@@ -498,6 +498,12 @@ What this shows:
   answered: encoding does matter for full-detail streams. The fixes, in order of expected gain,
   are compression with context across the frames of a stream, then packed bases.
 
+**Resolved in phase 3:** each direction of a connection is now one continuous zstd stream,
+flushed per batch of frames (`CompressedLink`, protocol version 2), instead of frames compressed
+one by one. The same 50 kb full-detail stream then moved 223 KB, four times less than the
+864 KB of BGZF the HTTP path reads, with the same timings elsewhere. Compressed bases at one
+byte each turned out not to matter once zstd had context.
+
 The first run also found a stream stall. With an initial credit of 8 items, a 50 kb stream took
 four round trips. The initial credit is now 16 MiB in up to 1,024 items, and the stream takes
 one.
@@ -528,9 +534,8 @@ one.
 
 ## Open questions
 
-- **How much encoding helps.** Answered by the first measurements: layout-detail reads are far
-  smaller served, but full-detail streams are 27% larger than BGZF. Compression with context
-  across a stream's frames is phase 3 work.
+- **How much encoding helps.** Answered: with one compressed stream per direction, served reads
+  are smaller than BGZF at every level of detail measured, so columnar packing is not needed.
 - **Coverage caches on the server.** Coverage sidecars and the summary index are normally written
   next to local data. On a server they go under `~/.cache/rgv/serve/`, keyed by the source stamp,
   because project directories are often not writable or are shared. How large this may grow, and

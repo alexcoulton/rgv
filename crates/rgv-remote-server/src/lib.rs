@@ -26,13 +26,13 @@ use rgv_hts::{
     PositionedAlignmentStreamCheckpoint, ProductionAlignmentSource, RemoteCancellation,
 };
 use rgv_remote_protocol::{
-    Frame, FrameKind, PROTOCOL_VERSION,
+    CompressedLink, Frame, FrameKind, PROTOCOL_VERSION,
     message::{
         AlignmentOpened, AlignmentQueryResult, BeginStream, Credit, ErrorKind, Handle, Hello,
         OpenAlignment, ReceiptToken, Request, Response, ServerStats, StreamItem, Welcome,
         WireError, decode, encode,
     },
-    read_frame, write_frame,
+    read_frame, write_frame_uncompressed,
 };
 
 use crate::receipts::ReceiptStore;
@@ -175,7 +175,7 @@ pub fn serve(
         requests: AtomicU64::new(0),
         payload_bytes: AtomicU64::new(0),
     });
-    let result = read_requests(input, &connection, &jobs);
+    let result = CompressedLink::reader(input).and_then(|input| read_requests(input, &connection, &jobs));
     // The client is gone: stop whatever is still running, then let the workers drain.
     for in_flight in lock(&connection.in_flight).values() {
         in_flight.cancel();
@@ -190,14 +190,19 @@ pub fn serve(
 }
 
 fn write_frames(output: impl Write, frames: &mpsc::Receiver<Frame>) {
+    // One compressed stream for the whole connection (`CompressedLink`), so each frame is
+    // compressed with the context of those before it.
+    let Ok(output) = CompressedLink::writer(output) else {
+        return;
+    };
     let mut output = io::BufWriter::new(output);
     while let Ok(frame) = frames.recv() {
-        if write_frame(&mut output, &frame).is_err() {
+        if write_frame_uncompressed(&mut output, &frame).is_err() {
             return;
         }
         // Flush once the queue is momentarily empty, so bursts go out together.
         while let Ok(frame) = frames.try_recv() {
-            if write_frame(&mut output, &frame).is_err() {
+            if write_frame_uncompressed(&mut output, &frame).is_err() {
                 return;
             }
         }

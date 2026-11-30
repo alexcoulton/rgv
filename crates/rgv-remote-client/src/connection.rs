@@ -15,11 +15,11 @@ use std::{
 };
 
 use rgv_remote_protocol::{
-    Frame, FrameKind, PROTOCOL_VERSION,
+    CompressedLink, Frame, FrameKind, PROTOCOL_VERSION,
     message::{
         Credit, ErrorKind, Hello, Request, Response, StreamItem, Welcome, WireError, decode, encode,
     },
-    read_frame, write_frame,
+    read_frame, write_frame_uncompressed,
 };
 use thiserror::Error;
 
@@ -128,6 +128,13 @@ impl Connection {
                 source,
             })?;
         let received_bytes = Arc::new(AtomicU64::new(0));
+        let transport_error = |source| ConnectError::Transport {
+            target: target.clone(),
+            source,
+        };
+        // Both directions are one compressed stream each (`CompressedLink`).
+        let writer: Box<dyn Write + Send> =
+            Box::new(CompressedLink::writer(writer).map_err(transport_error)?);
         let connection = Arc::new(Self {
             target: target.clone(),
             writer: Mutex::new(writer),
@@ -142,10 +149,12 @@ impl Connection {
         });
         let pending = Arc::clone(&connection.pending);
         let alive = Arc::clone(&connection.alive);
-        let mut reader = Counting {
+        // Counted before decompression: what actually crossed the network.
+        let mut reader = CompressedLink::reader(Counting {
             inner: reader,
             count: received_bytes,
-        };
+        })
+        .map_err(transport_error)?;
         thread::Builder::new()
             .name(format!("rgv-remote-{}", target.host))
             .spawn(move || {
@@ -240,7 +249,7 @@ impl Connection {
 
     fn write(&self, frame: &Frame) -> Result<(), WireError> {
         let mut writer = lock(&self.writer);
-        write_frame(&mut *writer, frame)
+        write_frame_uncompressed(&mut *writer, frame)
             .map_err(|_| self.connection_lost())
             .and_then(|()| writer.flush().map_err(|_| self.connection_lost()))
     }

@@ -10,10 +10,11 @@ pub mod frame;
 pub mod message;
 
 pub use frame::{
-    COMPRESSION_THRESHOLD, Frame, FrameError, FrameKind, MAXIMUM_FRAME_BYTES, read_frame,
-    write_frame,
+    COMPRESSION_THRESHOLD, CompressedLink, Frame, FrameError, FrameKind, MAXIMUM_FRAME_BYTES,
+    read_frame, write_frame, write_frame_uncompressed,
 };
 
 /// Version of the framing and message set. Client and server must also run the same RGV
 /// version (checked in the handshake), so this changes only when the framing itself changes.
-pub const PROTOCOL_VERSION: u32 = 1;
+/// 2: each direction is one compressed stream ([`CompressedLink`]).
+pub const PROTOCOL_VERSION: u32 = 2;

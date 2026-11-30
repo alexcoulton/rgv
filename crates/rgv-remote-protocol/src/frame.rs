@@ -111,10 +111,28 @@ pub enum FrameError {
 /// [`FrameError::TooLarge`] when the encoded frame would exceed [`MAXIMUM_FRAME_BYTES`]
 /// (nothing is written), otherwise any error of `writer`.
 pub fn write_frame(writer: &mut impl Write, frame: &Frame) -> Result<(), FrameError> {
+    write_frame_with(writer, frame, true)
+}
+
+/// Writes `frame` without compressing its payload: for a link that is itself one compressed
+/// stream ([`CompressedLink`]), where compressing each frame again would only cost time and
+/// lose the context earlier frames give.
+///
+/// # Errors
+/// As [`write_frame`].
+pub fn write_frame_uncompressed(writer: &mut impl Write, frame: &Frame) -> Result<(), FrameError> {
+    write_frame_with(writer, frame, false)
+}
+
+fn write_frame_with(
+    writer: &mut impl Write,
+    frame: &Frame,
+    compress: bool,
+) -> Result<(), FrameError> {
     if frame.payload.len() > MAXIMUM_FRAME_BYTES {
         return Err(FrameError::TooLarge(frame.payload.len()));
     }
-    let compressed = (frame.payload.len() >= COMPRESSION_THRESHOLD)
+    let compressed = (compress && frame.payload.len() >= COMPRESSION_THRESHOLD)
         .then(|| zstd::bulk::compress(&frame.payload, COMPRESSION_LEVEL))
         .transpose()?
         .filter(|compressed| compressed.len() < frame.payload.len());
@@ -180,6 +198,32 @@ pub fn read_frame(reader: &mut impl Read) -> Result<Option<Frame>, FrameError> {
         request_id,
         payload,
     }))
+}
+
+/// One direction of a connection carried as a single continuous zstd stream, flushed whenever
+/// the writer flushes (ADR 0010, "First measurements"). Compressing frames one by one gave
+/// each frame no context from the ones before it, so a stream of full-detail read blocks came
+/// out larger than the BAM they were read from; one stream lets later frames reuse what earlier
+/// ones taught the compressor. Frame limits still apply to the decompressed bytes.
+pub struct CompressedLink;
+
+impl CompressedLink {
+    /// The compressing side. Every `flush` ends a zstd block, so the peer can decode everything
+    /// written so far without waiting for more.
+    ///
+    /// # Errors
+    /// When the compressor cannot be created.
+    pub fn writer<W: Write>(writer: W) -> io::Result<impl Write> {
+        zstd::stream::write::Encoder::new(writer, COMPRESSION_LEVEL)
+    }
+
+    /// The decompressing side.
+    ///
+    /// # Errors
+    /// When the decompressor cannot be created.
+    pub fn reader<R: Read>(reader: R) -> io::Result<impl Read> {
+        zstd::stream::read::Decoder::new(reader)
+    }
 }
 
 fn decompress_bounded(compressed: &[u8]) -> Result<Vec<u8>, FrameError> {
@@ -335,6 +379,22 @@ mod tests {
         garbage[last] ^= 0xff;
         garbage[20] ^= 0xff;
         assert!(decode(&garbage).is_err());
+    }
+
+    #[test]
+    fn frames_cross_a_compressed_link_as_soon_as_they_are_flushed() {
+        let (reader, writer) = std::io::pipe().unwrap();
+        let mut writer = CompressedLink::writer(writer).unwrap();
+        let mut reader = CompressedLink::reader(reader).unwrap();
+        let first = Frame::new(FrameKind::Request, 1, b"ACGT".repeat(5_000));
+        write_frame_uncompressed(&mut writer, &first).unwrap();
+        writer.flush().unwrap();
+        // Readable after the flush, before anything else is written or the link closes.
+        assert_eq!(read_frame(&mut reader).unwrap(), Some(first));
+        let second = Frame::new(FrameKind::Cancel, 1, Vec::new());
+        write_frame_uncompressed(&mut writer, &second).unwrap();
+        writer.flush().unwrap();
+        assert_eq!(read_frame(&mut reader).unwrap(), Some(second));
     }
 
     #[test]

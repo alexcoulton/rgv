@@ -41,6 +41,8 @@ pub struct ServedAlignmentSource {
     cancellation: Option<RemoteCancellation>,
     stream: Option<ActiveStream>,
     stats: RemoteIoStats,
+    /// The connection's received-byte count when it was last added to `stats`.
+    bytes_seen: u64,
 }
 
 /// A companion path (index, reference) when it names a file on the same server; anything else
@@ -82,6 +84,8 @@ impl ServedAlignmentSource {
             backend: Some(options.local_bam_backend),
         };
         let connection = client.connection(&location.target)?;
+        // Counted from before the open, so its answer is part of this file's traffic.
+        let bytes_seen = connection.stats().received_bytes;
         let opened = open_on(&connection, &open)?;
         Ok(Self {
             client,
@@ -97,6 +101,7 @@ impl ServedAlignmentSource {
                 .stamp
                 .map(|stamp| served_stamp(stamp, &location.target)),
             is_cram: opened.is_cram,
+            bytes_seen,
             cancellation: None,
             stream: None,
             // The open itself: one round trip (the handshake, when this connected, is the
@@ -108,6 +113,15 @@ impl ServedAlignmentSource {
         })
     }
 
+    /// Adds what crossed the network since the last count: compressed bytes, as received.
+    /// Several files on one connection share its traffic; each counts what arrived while it
+    /// was waiting, so the totals add up.
+    fn count_received_bytes(&mut self) {
+        let received = self.connection.stats().received_bytes;
+        self.stats.response_bytes += received.saturating_sub(self.bytes_seen);
+        self.bytes_seen = received;
+    }
+
     /// Connects again after a lost connection and reopens the file. A file that changed in
     /// the meantime is [`AlignmentError::SourceChanged`].
     fn reconnect(&mut self) -> Result<(), AlignmentError> {
@@ -117,6 +131,7 @@ impl ServedAlignmentSource {
         if opened.stamp.map(|stamp| served_stamp(stamp, &self.target)) != self.stamp {
             return Err(AlignmentError::SourceChanged);
         }
+        self.bytes_seen = connection.stats().received_bytes;
         self.connection = connection;
         self.handle = opened.handle;
         Ok(())
@@ -129,7 +144,6 @@ impl ServedAlignmentSource {
         request: impl Fn(Handle) -> Request,
         keep_going: &dyn Fn() -> bool,
     ) -> Result<Response, AlignmentError> {
-        let before = self.connection.stats().received_bytes;
         self.stats.requests += 1;
         let answer = match self.connection.call(&request(self.handle), keep_going) {
             Err(error) if error.kind == ErrorKind::ConnectionLost => {
@@ -139,11 +153,7 @@ impl ServedAlignmentSource {
             }
             other => other,
         };
-        self.stats.response_bytes += self
-            .connection
-            .stats()
-            .received_bytes
-            .saturating_sub(before);
+        self.count_received_bytes();
         if matches!(&answer, Err(error) if error.kind == ErrorKind::Cancelled) {
             self.stats.cancellations += 1;
         }
@@ -327,7 +337,10 @@ impl ServedAlignmentBackend for ServedAlignmentSource {
             }
         };
         let (item, size) = item;
-        self.stats.response_bytes += size as u64;
+        // Inline rather than `count_received_bytes`: `active` still borrows the stream.
+        let received = self.connection.stats().received_bytes;
+        self.stats.response_bytes += received.saturating_sub(self.bytes_seen);
+        self.bytes_seen = received;
         match item {
             StreamItem::Block { block, receipt } => {
                 active.stream.grant(Credit {
