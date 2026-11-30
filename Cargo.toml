@@ -60,7 +60,7 @@ exclude = ["fuzz", "vendor"]
 [workspace.package]
 edition = "2024"
 rust-version = "1.93"
-license = "MIT OR Apache-2.0"
+license = "PolyForm-Noncommercial-1.0.0"
 
 [workspace.dependencies]
 ab_glyph = "0.2.32"

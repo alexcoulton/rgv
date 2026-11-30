@@ -268,5 +268,11 @@ troubleshooting, shared login nodes, and what an HPC administrator may want to k
 
 ## License
 
-RGV is free and open source, available under either the [MIT license](LICENSE-MIT) or the
-[Apache License 2.0](LICENSE-APACHE), at your option.
+RGV is free for any **non-commercial** use, under the
+[PolyForm Noncommercial License 1.0.0](LICENSE): research and teaching at universities and
+research institutes, non-profit organisations, government, and personal use. Commercial use needs
+a separate licence; please [get in touch](https://github.com/alexcoulton/rgv/issues).
+
+Versions up to and including 0.1.5 were released under the MIT or Apache 2.0 licences, and those
+releases remain available under those terms. Third-party components keep their own licences, listed
+in `THIRD_PARTY_LICENSES.txt` inside every download.

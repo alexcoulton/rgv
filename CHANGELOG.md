@@ -5,6 +5,10 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Licence:** RGV is now free for non-commercial use under the PolyForm Noncommercial License
+  1.0.0 (`LICENSE`); commercial use needs a separate licence. Releases up to and including 0.1.5
+  remain available under MIT or Apache 2.0.
+
 ## 0.1.5 — 2026-11-30
 
 The first release for **data on a cluster**: RGV on your computer reads BAMs, CRAMs and tracks on

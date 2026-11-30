@@ -43,7 +43,7 @@ Releases are unsigned: there is no Apple Developer ID or Windows code-signing ce
 - Linux: an x86-64 tarball plus AppImage; distribution packages can follow after beta. The release
   workflow pins and verifies the AppImage packaging tool before executing it.
 
-Every platform artifact contains `LICENSE-MIT`, `LICENSE-APACHE`,
+Every platform artifact contains `LICENSE` (PolyForm Noncommercial 1.0.0),
 `THIRD_PARTY_LICENSES.txt`, `RGV.cdx.json`, `BUILD-PROVENANCE.json`, and
 `PACKAGE-MANIFEST.sha256`. Platform-named SBOM and provenance copies are also published beside the
 installers, with `SHA256SUMS` covering every published file. On macOS the inner manifest

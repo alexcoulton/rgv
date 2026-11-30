@@ -20,8 +20,7 @@
         </Component>
         <Directory Id="LICENSEFOLDER" Name="licenses">
           <Component Id="RgvReleaseMetadata" Guid="A9C3A7CA-3F4B-4AE9-A8E6-9622991DF4C5">
-            <File Source="$(var.RgvResources)\LICENSE-MIT" />
-            <File Source="$(var.RgvResources)\LICENSE-APACHE" />
+            <File Source="$(var.RgvResources)\LICENSE" />
             <File Source="$(var.RgvResources)\THIRD_PARTY_LICENSES.txt" />
             <File Source="$(var.RgvResources)\RGV.cdx.json" />
             <File Source="$(var.RgvResources)\BUILD-PROVENANCE.json" />

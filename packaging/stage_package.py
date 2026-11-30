@@ -126,8 +126,7 @@ def stage_common(
     serve_binary: Optional[Path] = None,
 ) -> None:
     resources.mkdir(parents=True, exist_ok=True)
-    copy(ROOT / "LICENSE-MIT", resources / "LICENSE-MIT")
-    copy(ROOT / "LICENSE-APACHE", resources / "LICENSE-APACHE")
+    copy(ROOT / "LICENSE", resources / "LICENSE")
     copy(ROOT / "README.md", resources / "README.md")
     release_metadata.generate(
         binary,
