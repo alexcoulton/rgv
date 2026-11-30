@@ -2896,7 +2896,7 @@ fn composite_display_keeps_gpu_identity_only_for_the_active_panel() {
     let mut workspace = PanelWorkspace::new(first);
     assert!(workspace.push(second));
 
-    let first_active = composite_panel_display_lists(&workspace);
+    let first_active = composite_panel_display_lists(&workspace, &|_| None);
     assert_eq!(
         first_active
             .rectangles
@@ -2907,7 +2907,7 @@ fn composite_display_keeps_gpu_identity_only_for_the_active_panel() {
     );
 
     assert!(workspace.activate(PanelId::new(2)));
-    let second_active = composite_panel_display_lists(&workspace);
+    let second_active = composite_panel_display_lists(&workspace, &|_| None);
     assert_eq!(
         second_active
             .rectangles
@@ -2915,6 +2915,34 @@ fn composite_display_keeps_gpu_identity_only_for_the_active_panel() {
             .map(|rectangle| rectangle.object_id)
             .collect::<Vec<_>>(),
         vec![0, 41]
+    );
+}
+
+#[test]
+fn panel_text_stays_inside_its_own_panel() {
+    let letter = |x: f32| rgv_layout::TextPrimitive {
+        x,
+        y: 10.0,
+        text: "A".to_owned(),
+        font_size: 12.0,
+        color: rgv_layout::Rgba::new(0.0, 0.0, 0.0, 1.0),
+    };
+    // Panel 7 spans 0-200 and panel 2 spans 200-400; each drew letters past its edge.
+    let mut first = test_panel(7);
+    first.display_list.texts = vec![letter(190.0), letter(210.0), letter(260.0)];
+    let mut second = test_panel(2);
+    second.display_list.texts = vec![letter(150.0), letter(205.0), letter(395.0)];
+    let mut workspace = PanelWorkspace::new(first);
+    assert!(workspace.push(second));
+    let columns = |id: PanelId| match id.get() {
+        7 => Some((0.0, 200.0)),
+        2 => Some((200.0, 400.0)),
+        _ => None,
+    };
+    let composite = composite_panel_display_lists(&workspace, &columns);
+    assert_eq!(
+        composite.texts.iter().map(|text| text.x).collect::<Vec<_>>(),
+        vec![190.0, 205.0, 395.0]
     );
 }
 
@@ -2927,7 +2955,7 @@ fn generic_gpu_composite_excludes_scene_owned_contextual_rectangles() {
     panel.generic_display_list.rectangles[0].object_id = 7;
     let workspace = PanelWorkspace::new(panel);
 
-    let semantic = composite_panel_display_lists(&workspace);
+    let semantic = composite_panel_display_lists(&workspace, &|_| None);
     let generic = composite_panel_generic_display_lists(&workspace);
     assert_eq!(semantic.rectangles[0].object_id, 41);
     assert_eq!(generic.rectangles[0].object_id, 7);
@@ -2950,7 +2978,7 @@ fn multi_panel_composite_export_matches_reviewed_golden_hash() {
         .translate_and_clip_horizontal(200.0, 200.0, 400.0);
     let mut workspace = PanelWorkspace::new(first);
     assert!(workspace.push(second));
-    let composite = composite_panel_display_lists(&workspace);
+    let composite = composite_panel_display_lists(&workspace, &|_| None);
     let directory = tempfile::tempdir().unwrap();
     let first_path = directory.path().join("multi-panel-first.png");
     let second_path = directory.path().join("multi-panel-second.png");

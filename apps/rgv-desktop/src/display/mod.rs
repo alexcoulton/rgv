@@ -1029,7 +1029,11 @@ impl Viewer {
             }
             return false;
         }
-        self.composite_display_list = composite_panel_display_lists(&self.session.panels);
+        self.composite_display_list = composite_panel_display_lists(&self.session.panels, &|id| {
+            self.workspace_layout
+                .panel(id)
+                .map(|layout| (layout.canvas.left(), layout.canvas.right()))
+        });
         self.prepare_rectangle_renderer();
         true
     }
@@ -1059,7 +1063,11 @@ impl Viewer {
         if !self.rebuild_panel_from_scroll_cache(panel_id) {
             return false;
         }
-        self.composite_display_list = composite_panel_display_lists(&self.session.panels);
+        self.composite_display_list = composite_panel_display_lists(&self.session.panels, &|id| {
+            self.workspace_layout
+                .panel(id)
+                .map(|layout| (layout.canvas.left(), layout.canvas.right()))
+        });
         // Generic screen-space chrome is invariant under horizontal genomic movement. Contextual
         // shapes already live in source-coordinate GPU buffers, so only their camera uniforms
         // (plus the bounded text projection above) change on this path.
@@ -1158,7 +1166,11 @@ impl Viewer {
                 return false;
             }
         }
-        self.composite_display_list = composite_panel_display_lists(&self.session.panels);
+        self.composite_display_list = composite_panel_display_lists(&self.session.panels, &|id| {
+            self.workspace_layout
+                .panel(id)
+                .map(|layout| (layout.canvas.left(), layout.canvas.right()))
+        });
         self.prepare_rectangle_renderer();
         true
     }
@@ -1355,7 +1367,11 @@ impl Viewer {
             }
         }
 
-        self.composite_display_list = composite_panel_display_lists(&self.session.panels);
+        self.composite_display_list = composite_panel_display_lists(&self.session.panels, &|id| {
+            self.workspace_layout
+                .panel(id)
+                .map(|layout| (layout.canvas.left(), layout.canvas.right()))
+        });
     }
 
     pub(crate) fn rebuild_display_list(&mut self) {
@@ -1755,7 +1771,12 @@ impl Viewer {
                     .project_content(target, &frames);
                 let _ = self.rebuild_panel_from_scroll_cache(panel_id);
             }
-            self.composite_display_list = composite_panel_display_lists(&self.session.panels);
+            self.composite_display_list =
+                composite_panel_display_lists(&self.session.panels, &|id| {
+                    self.workspace_layout
+                        .panel(id)
+                        .map(|layout| (layout.canvas.left(), layout.canvas.right()))
+                });
         }
     }
 }

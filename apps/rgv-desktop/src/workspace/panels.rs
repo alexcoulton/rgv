@@ -437,7 +437,14 @@ pub(crate) struct ViewPanelController {
     pub(crate) caption: Option<String>,
 }
 
-pub(crate) fn composite_panel_display_lists(panels: &PanelWorkspace) -> DisplayList {
+/// Every panel's display list in one. `column` gives a panel's horizontal extent in the window;
+/// a panel's text outside it is dropped. Panels draw text (reference bases, labels) for a margin
+/// beyond what they show, and without this it landed in the neighbouring panel: base letters
+/// from two panels overlapped at their border, and stayed after the neighbour zoomed out.
+pub(crate) fn composite_panel_display_lists(
+    panels: &PanelWorkspace,
+    column: &dyn Fn(PanelId) -> Option<(f32, f32)>,
+) -> DisplayList {
     let mut composite = DisplayList::default();
     for panel in panels.iter() {
         if panel.id == panels.active().id {
@@ -463,9 +470,15 @@ pub(crate) fn composite_panel_display_lists(panels: &PanelWorkspace) -> DisplayL
                         }),
                 );
         }
-        composite
-            .texts
-            .extend(panel.display_list.texts.iter().cloned());
+        let extent = column(panel.id);
+        composite.texts.extend(
+            panel
+                .display_list
+                .texts
+                .iter()
+                .filter(|text| extent.is_none_or(|(left, right)| text.x >= left && text.x <= right))
+                .cloned(),
+        );
     }
     composite
 }

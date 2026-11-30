@@ -48,6 +48,9 @@ versions follow Semantic Versioning.
   took 17 s instead of 53 s on four threads.
 - Each view panel has a close button (**×**) in its header while two or more are open, and the
   command palette has **Close the active view panel**.
+- With several panels open, base letters (and other text) from one panel no longer spill into
+  the next: letters from two panels overlapped at their border, and stayed after the
+  neighbouring panel zoomed out.
 - When a reads track cannot be opened (no permission, a missing file, a server version
   mismatch), the track keeps showing why instead of "the engine actor is disconnected".
 
