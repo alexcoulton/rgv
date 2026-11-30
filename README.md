@@ -9,6 +9,7 @@ Open a BAM file and see every read, base and splice junction, instantly.
 
 <p align="center">
 <a href="https://github.com/alexcoulton/rgv/releases/latest"><b>Download</b></a> ·
+<a href="#install-for-data-on-a-cluster"><b>Install for a cluster</b></a> ·
 <a href="docs/USER_GUIDE.md">User guide</a> ·
 <a href="docs/FEATURES.md">All features</a> ·
 <a href="https://github.com/alexcoulton/rgv/issues">Report a problem</a>
@@ -73,6 +74,93 @@ an Apple or Microsoft developer certificate, so the system cannot vouch for it. 
 - **macOS** says it cannot verify the developer. Open **System Settings → Privacy & Security**,
   scroll down and click **Open Anyway**.
 - **Windows** shows "Windows protected your PC". Click **More info**, then **Run anyway**.
+
+## Install for data on a cluster
+
+Your BAMs are on a Linux cluster and you want to look at them on your own computer: install
+**RGV** on your computer and its companion **`rgv-serve`** on the cluster. `rgv-serve` reads the
+files where they are and sends RGV only what is on screen, over your own `ssh`. No administrator
+rights are needed anywhere. ([How it works](#data-on-a-cluster-or-hpc-server).)
+
+You need: a Mac (or Windows or Linux computer), a Linux x86-64 cluster with glibc 2.28 or newer
+(RHEL/Rocky/Alma 8+, Ubuntu 20.04+; `ldd --version` shows it), and a working
+`ssh you@cluster.example.org`.
+
+**1. On your Mac** (Terminal). Use `RGV-macos-x86_64.dmg` instead on an Intel Mac.
+
+```sh
+curl -fLO https://github.com/alexcoulton/rgv/releases/latest/download/RGV-macos-arm64.dmg
+hdiutil attach -nobrowse RGV-macos-arm64.dmg
+cp -R /Volumes/RGV/RGV.app /Applications/
+hdiutil detach /Volumes/RGV
+xattr -dr com.apple.quarantine /Applications/RGV.app
+```
+
+**2. On the cluster** (log in with `ssh`, then run):
+
+```sh
+mkdir -p ~/rgv && cd ~/rgv
+curl -fLO https://github.com/alexcoulton/rgv/releases/latest/download/RGV-linux-x86_64.tar.gz
+tar xzf RGV-linux-x86_64.tar.gz
+~/rgv/RGV-linux-x86_64/bin/rgv-serve --check /path/to/one/of/your/files.bam
+```
+
+The last line should end with `rgv-serve 0.1.5 can serve this file.` (with the current version).
+If the cluster cannot reach GitHub, run the `curl` line on your Mac and copy the file over with
+`scp RGV-linux-x86_64.tar.gz you@cluster.example.org:~/rgv/`. Your `rgv-serve` is now at
+`~/rgv/RGV-linux-x86_64/bin/rgv-serve`; RGV needs its full path, which this prints on the
+cluster:
+
+```sh
+echo ~/rgv/RGV-linux-x86_64/bin/rgv-serve
+```
+
+**3. Connect.** Open RGV and choose **File → Connect to server…**:
+
+| Field | Type |
+|---|---|
+| **Server** | `you@cluster.example.org` (as for `ssh`) |
+| **rgv-serve on the server** | the full path printed above, e.g. `/home/you/rgv/RGV-linux-x86_64/bin/rgv-serve` |
+
+Press **Connect**. Passwords, one-time codes and new host keys are asked for in a dialog. Browse
+to your data, click a BAM or CRAM for **Reads**, its FASTA (with `.fai`) for **Reference** (a
+CRAM needs it) and any annotation **Tracks**, and press **Open**. RGV remembers the server under
+**Recent servers**.
+
+Or open files directly from the Mac's Terminal:
+
+```sh
+RGV_SERVE_COMMAND=/home/you/rgv/RGV-linux-x86_64/bin/rgv-serve \
+/Applications/RGV.app/Contents/MacOS/rgv-desktop \
+  --bam rgv+ssh://you@cluster.example.org/path/to/sample.cram \
+  --reference rgv+ssh://you@cluster.example.org/path/to/genome.fa \
+  --locus BRCA1
+```
+
+**To update**, run steps 1 and 2 again: RGV and `rgv-serve` must be **exactly the same version**,
+and downloading both from `latest` at the same time keeps them so. The path stays the same. To
+check, compare these two (on the Mac, then on the cluster):
+
+```sh
+defaults read /Applications/RGV.app/Contents/Info.plist CFBundleShortVersionString
+~/rgv/RGV-linux-x86_64/bin/rgv-serve --version
+```
+
+**Asked for your password every time RGV reconnects** (for example after your Mac sleeps)? Let
+`ssh` reuse one login: add this to `~/.ssh/config` on your Mac, then connect to `cluster` in RGV.
+
+```
+Host cluster
+    HostName cluster.example.org
+    User you
+    ControlMaster auto
+    ControlPath ~/.ssh/cm-%r@%h:%p
+    ControlPersist 4h
+```
+
+On a **Windows** or **Linux** computer, install RGV from the table above instead of step 1; the
+rest is the same (on Windows, `ssh` must log in with a key: there is no password dialog yet).
+Problems? See [Troubleshooting](docs/USER_GUIDE.md#troubleshooting) in the user guide.
 
 ## Getting started
 
@@ -156,31 +244,9 @@ instant, which forwarding its window with `ssh -X` cannot offer.
 `rgv-serve` opens no network port, runs as you, reads your files without changing them, and
 stops when RGV disconnects. Nothing is installed with administrator rights.
 
-**Set up, once, on the cluster:** download the Linux `.tar.gz` of **the same RGV version** as on
-your computer from the [releases page](https://github.com/alexcoulton/rgv/releases/latest),
-unpack it anywhere you can write, and check it can read one of your files:
-
-```sh
-tar xzf RGV-linux-x86_64.tar.gz
-RGV-linux-x86_64/bin/rgv-serve --check /path/to/sample.bam
-```
-
-**Connect, on your computer:** choose **File → Connect to server…**, type the server as you would
-give it to `ssh` (for example `me@cluster.example.org`) and the path to `rgv-serve` there, and
-press **Connect**. Browse to a BAM or CRAM, its reference and any tracks, and press **Open**.
-Passwords and one-time codes are asked for in a dialog (on macOS and Linux; on Windows, use an
-`ssh` key). From the command line:
-
-```sh
-RGV_SERVE_COMMAND=/path/on/cluster/RGV-linux-x86_64/bin/rgv-serve \
-  rgv-desktop --bam rgv+ssh://me@cluster.example.org/data/sample.cram \
-              --reference rgv+ssh://me@cluster.example.org/data/genome.fa --locus BRCA1
-```
-
-**Requirements:** a Linux x86-64 cluster with glibc 2.28 or newer, `ssh` access to it, and
-matching versions: **when you update RGV, update `rgv-serve` too** (RGV says so if they differ).
-The [user guide](docs/USER_GUIDE.md#data-on-a-cluster-or-server) covers updating,
-troubleshooting, shared login nodes and what an HPC administrator may want to know.
+To set it up, follow [Install for data on a cluster](#install-for-data-on-a-cluster). The
+[user guide](docs/USER_GUIDE.md#data-on-a-cluster-or-server) covers everything else: updating,
+troubleshooting, shared login nodes, and what an HPC administrator may want to know.
 
 ## Known limitations
 
