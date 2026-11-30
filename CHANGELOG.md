@@ -46,6 +46,8 @@ versions follow Semantic Versioning.
 - Exact coverage of wide views of files on a server is computed on the server's threads in
   parallel, on readers separate from the reads: a whole chromosome of a 52 GB whole-genome CRAM
   took 17 s instead of 53 s on four threads.
+- Each view panel has a close button (**×**) in its header while two or more are open, and the
+  command palette has **Close the active view panel**.
 - When a reads track cannot be opened (no permission, a missing file, a server version
   mismatch), the track keeps showing why instead of "the engine actor is disconnected".
 

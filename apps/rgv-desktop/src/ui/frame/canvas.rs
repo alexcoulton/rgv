@@ -113,7 +113,8 @@ impl Viewer {
                     let row = egui::Rect::from_min_size(
                         panel_layout.header.left_top() + egui::vec2(44.0, 0.0),
                         egui::vec2(
-                            (panel_layout.header.width() - 44.0).max(0.0),
+                            // Room at the right for the panel's close button.
+                            (panel_layout.header.width() - 66.0).max(0.0),
                             font.size + 6.0,
                         ),
                     );
@@ -129,6 +130,31 @@ impl Viewer {
                         font,
                         ui.visuals().strong_text_color(),
                     );
+                }
+                if st.nav.panel_controls.len() > 1 {
+                    // Close this panel where it is, not only from the Panels list.
+                    let size = egui::vec2(18.0, 18.0);
+                    let rect = egui::Rect::from_min_size(
+                        panel_layout.header.right_top() + egui::vec2(-size.x - 4.0, 0.0),
+                        size,
+                    );
+                    let close = ui
+                        .put(
+                            rect,
+                            ui::icons::IconButton::new(ui::icons::AppIcon::Close, "Close panel")
+                                .small(),
+                        )
+                        .on_hover_text("Close this panel");
+                    close.widget_info(|| {
+                        egui::WidgetInfo::labeled(
+                            egui::WidgetType::Button,
+                            true,
+                            format!("Close panel {}", id.get()),
+                        )
+                    });
+                    if close.clicked() {
+                        st.nav.panel_to_close = Some(*id);
+                    }
                 }
                 if index > 0 {
                     ui.painter().line_segment(

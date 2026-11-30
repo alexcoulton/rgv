@@ -437,7 +437,9 @@ members. If parent columns are unavailable, RGV states that it is retaining VCF 
 - Arrow Left/Right pans by ten percent; `+` and `-` zoom around the centre.
 - Home returns to the initial locus; Alt+Left/Right traverses locus history.
 - `Ctrl/Cmd+L` focuses the locus field and Enter navigates.
-- The **Panels** control activates, moves left/right, or closes a panel. Clicking or zooming inside
+- Close a panel with the **×** at the right of its header (shown while two or more panels are
+  open), with **Close the active view panel** in the command palette, or from the **Panels**
+  control, which also activates and moves panels left/right. Clicking or zooming inside
   a panel also activates it. Each panel owns its locus history, selection, read-stack scroll,
   retained results, and query generation; a result from one panel cannot replace another panel.
   Tracks keep one source and settings identity while projecting independently into every panel.

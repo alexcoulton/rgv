@@ -403,6 +403,11 @@ impl Viewer {
                             st.nav.panel_controls.get(target).map(|(_, id, _)| *id);
                     }
                 }
+                // The last panel cannot close; the panel action refuses it quietly.
+                UiCommand::CloseActivePanel if st.nav.panel_controls.len() > 1 => {
+                    st.nav.panel_to_close = Some(st.snapshot.active_panel_id);
+                }
+                UiCommand::CloseActivePanel => {}
                 UiCommand::Metadata => st.lists.metadata_open = true,
                 UiCommand::Regions => st.lists.regions_open = true,
                 UiCommand::ReviewQueue => st.lists.review_open = true,
