@@ -48,29 +48,38 @@ impl Client {
     /// # Errors
     /// When connecting fails; see [`ConnectError`].
     pub fn connection(&self, target: &Target) -> Result<Arc<Connection>, ConnectError> {
-        let mut connections = self
-            .connections
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        if let Some(connection) = connections.get(target)
-            && connection.is_alive()
-        {
-            return Ok(Arc::clone(connection));
+        let live = |connections: &HashMap<Target, Arc<Connection>>| {
+            connections
+                .get(target)
+                .filter(|connection| connection.is_alive())
+                .map(Arc::clone)
+        };
+        if let Some(connection) = live(&self.lock()) {
+            return Ok(connection);
         }
+        // Connect without holding the map: logging in can take seconds (or wait for the user
+        // to answer a password prompt), and the interface reads the map every frame for the
+        // status bar. Two threads may race to connect to one server; the first to finish is
+        // kept and the other connection is dropped.
         let connection = Connection::open(target, self.connector.as_ref(), &self.rgv_version)?;
+        let mut connections = self.lock();
+        if let Some(existing) = live(&connections) {
+            return Ok(existing);
+        }
         connections.insert(target.clone(), Arc::clone(&connection));
         Ok(connection)
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<Target, Arc<Connection>>> {
+        self.connections
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The connections opened so far, live or not.
     #[must_use]
     pub fn connections(&self) -> Vec<Arc<Connection>> {
-        self.connections
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .values()
-            .cloned()
-            .collect()
+        self.lock().values().cloned().collect()
     }
 }
 
