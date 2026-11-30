@@ -8,6 +8,7 @@ mod decode_allowance;
 mod local_bam_source;
 mod mailbox;
 mod reference_engine;
+mod served_track;
 mod source_actor;
 mod track_engine;
 mod track_source;
@@ -52,6 +53,10 @@ pub use reference_engine::{
     MAX_REFERENCE_QUERY_BASES, MAX_REFERENCE_SLICE_BASES, MAX_SPLICE_MOTIF_QUERY_INTRONS,
     ReferenceEngine, ReferenceEngineEvent, ReferenceQueryIdentity, ReferenceSliceDelivery,
     ReferenceSliceSink, SpliceMotifQuery,
+};
+pub use served_track::{
+    TrackOpenCache, TrackQueryOptions, TrackReader, TrackSearchMatches, TrackSearchQuery,
+    open_local_track_reader, register_served_track_opener,
 };
 pub use source_actor::{
     AlignmentSourceActor, AlignmentSourceActorAction, AlignmentSourceActorError,

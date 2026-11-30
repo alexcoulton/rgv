@@ -21,6 +21,8 @@ use std::{
     thread,
 };
 
+use rgv_core::TrackId;
+use rgv_engine::{TrackOpenCache, TrackReader, TrackSpec, open_local_track_reader};
 use rgv_hts::{
     AlignmentOpenOptions, AlignmentSource as _, FastaReference,
     PositionedAlignmentStreamCheckpoint, ProductionAlignmentSource, RemoteCancellation,
@@ -29,8 +31,8 @@ use rgv_remote_protocol::{
     CompressedLink, Frame, FrameKind, PROTOCOL_VERSION,
     message::{
         AlignmentOpened, AlignmentQueryResult, BeginStream, Credit, ErrorKind, Handle, Hello,
-        OpenAlignment, ReceiptToken, Request, Response, ServerStats, StreamItem, Welcome,
-        WireError, decode, encode,
+        OpenAlignment, ReceiptToken, Request, Response, ServerStats, StreamItem, TrackAnswer,
+        TrackOpened, TrackSnapshot, Welcome, WireError, decode, encode,
     },
     read_frame, write_frame_uncompressed,
 };
@@ -61,6 +63,7 @@ impl ServerConfig {
 enum OpenFile {
     Alignment(Box<Mutex<ProductionAlignmentSource>>),
     Reference(Mutex<FastaReference>),
+    Track(Mutex<Box<dyn TrackReader>>),
 }
 
 /// What a running request can be told while it works.
@@ -123,6 +126,8 @@ struct Connection {
     next_handle: AtomicU64,
     in_flight: Mutex<HashMap<u64, Arc<InFlight>>>,
     receipts: Mutex<ReceiptStore>,
+    /// Multi-channel archives (TDF) already open, shared by the tracks showing their channels.
+    track_cache: Mutex<TrackOpenCache>,
     greeted: AtomicBool,
     requests: AtomicU64,
     payload_bytes: AtomicU64,
@@ -171,11 +176,13 @@ pub fn serve(
         next_handle: AtomicU64::new(1),
         in_flight: Mutex::new(HashMap::new()),
         receipts: Mutex::new(ReceiptStore::default()),
+        track_cache: Mutex::new(TrackOpenCache::default()),
         greeted: AtomicBool::new(false),
         requests: AtomicU64::new(0),
         payload_bytes: AtomicU64::new(0),
     });
-    let result = CompressedLink::reader(input).and_then(|input| read_requests(input, &connection, &jobs));
+    let result =
+        CompressedLink::reader(input).and_then(|input| read_requests(input, &connection, &jobs));
     // The client is gone: stop whatever is still running, then let the workers drain.
     for in_flight in lock(&connection.in_flight).values() {
         in_flight.cancel();
@@ -390,9 +397,36 @@ impl Connection {
     ) -> Result<R, WireError> {
         match &*self.file(handle)? {
             OpenFile::Alignment(source) => work(&mut lock(source)),
-            OpenFile::Reference(_) => Err(WireError::new(
+            OpenFile::Reference(_) | OpenFile::Track(_) => Err(WireError::new(
                 ErrorKind::BadRequest,
-                "the handle names a reference, not an alignment",
+                "the handle does not name an alignment",
+            )),
+        }
+    }
+
+    /// Runs `work` on the track `handle` names, with `keep_going` as its cancellation probe,
+    /// and returns its result with the track's diagnostics after it.
+    fn track<T>(
+        &self,
+        handle: Handle,
+        keep_going: &RemoteCancellation,
+        work: impl FnOnce(&mut dyn TrackReader) -> Result<T, String>,
+    ) -> Result<TrackAnswer<T>, WireError> {
+        match &*self.file(handle)? {
+            OpenFile::Track(reader) => {
+                let mut reader = lock(reader);
+                reader.set_cancellation(Some(Arc::clone(keep_going)));
+                let value = work(reader.as_mut());
+                reader.set_cancellation(None);
+                let value = value.map_err(|error| WireError::new(ErrorKind::Other, error))?;
+                Ok(TrackAnswer {
+                    value,
+                    diagnostics: reader.diagnostics(),
+                })
+            }
+            OpenFile::Alignment(_) | OpenFile::Reference(_) => Err(WireError::new(
+                ErrorKind::BadRequest,
+                "the handle does not name a track",
             )),
         }
     }
@@ -470,12 +504,78 @@ impl Connection {
                     .fetch_slice(interval)
                     .map(Response::ReferenceSlice)
                     .map_err(|error| WireError::from(&error)),
-                OpenFile::Alignment(_) => Err(WireError::new(
+                OpenFile::Alignment(_) | OpenFile::Track(_) => Err(WireError::new(
                     ErrorKind::BadRequest,
-                    "the handle names an alignment, not a reference",
+                    "the handle does not name a reference",
                 )),
             },
+            Request::OpenTrack(open) => self.open_track(&open),
+            Request::TrackQuery {
+                handle,
+                contig,
+                start,
+                end,
+                options,
+            } => self
+                .track(handle, &keep_going, |reader| {
+                    reader.query(&contig, start, end, &options)
+                })
+                .map(|answer| {
+                    Response::TrackSnapshot(Box::new(TrackAnswer {
+                        value: TrackSnapshot::from(answer.value),
+                        diagnostics: answer.diagnostics,
+                    }))
+                }),
+            Request::TrackAdjacentFeature {
+                handle,
+                contig,
+                position,
+                forward,
+            } => self
+                .track(handle, &keep_going, |reader| {
+                    reader.adjacent_feature(&contig, position, forward)
+                })
+                .map(Response::TrackFeature),
+            Request::TrackSearch { handle, query } => self
+                .track(handle, &keep_going, |reader| reader.search(&query))
+                .map(Response::TrackSearch),
         }
+    }
+
+    fn open_track(
+        &self,
+        open: &rgv_remote_protocol::message::OpenTrack,
+    ) -> Result<Response, WireError> {
+        let path = files::local_path(&open.path)?;
+        if files::is_url(&path) {
+            return Err(WireError::new(
+                ErrorKind::BadRequest,
+                "rgv-serve opens files on its own machine, not URLs",
+            ));
+        }
+        let specification = TrackSpec {
+            id: TrackId::new(1),
+            name: String::new(),
+            path: path.clone(),
+            kind: open.kind,
+        };
+        let reader = open_local_track_reader(&specification, &mut lock(&self.track_cache))
+            .map_err(|error| {
+                let kind = if path.exists() {
+                    ErrorKind::Other
+                } else {
+                    ErrorKind::NotFound
+                };
+                WireError::new(kind, format!("{}: {error}", path.display()))
+            })?;
+        let channels = reader.channels();
+        let diagnostics = reader.diagnostics();
+        let handle = self.insert(OpenFile::Track(Mutex::new(reader)))?;
+        Ok(Response::TrackOpened(TrackOpened {
+            handle,
+            channels,
+            diagnostics,
+        }))
     }
 
     fn open_alignment(&self, open: &OpenAlignment) -> Result<Response, WireError> {

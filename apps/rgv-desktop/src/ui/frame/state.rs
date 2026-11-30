@@ -232,6 +232,8 @@ pub(super) struct CommandDraft {
     pub(super) server_browser_requested: bool,
     /// A server whose files were just opened, with its `rgv-serve` command, to remember.
     pub(super) server_to_remember: Option<(String, String)>,
+    /// Annotation tracks on a server to add after the files above (`rgv+ssh://` locations).
+    pub(super) server_tracks_to_load: Vec<String>,
     pub(super) settings_open: bool,
     pub(super) project_issues_open: bool,
     pub(super) unresolved_session_sources: Vec<UnresolvedSessionSource>,

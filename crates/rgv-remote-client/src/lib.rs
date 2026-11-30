@@ -6,6 +6,7 @@ mod alignment;
 mod connection;
 mod location;
 mod reference;
+mod track;
 mod transport;
 
 use std::{
@@ -19,6 +20,7 @@ pub use alignment::ServedAlignmentSource;
 pub use connection::{ConnectError, Connection, ConnectionStats, Stream};
 pub use location::{LocationError, ServedLocation, Target};
 pub use reference::ServedReference;
+pub use track::ServedTrack;
 pub use transport::{
     ASKPASS_MARKER, Connector, Link, ProcessConnector, ServerCommand, SshConnector,
 };
@@ -98,6 +100,11 @@ fn location(location: &str) -> Result<ServedLocation, AlignmentError> {
 pub fn install(client: &Arc<Client>) -> bool {
     let alignment_client = Arc::clone(client);
     let reference_client = Arc::clone(client);
+    let track_client = Arc::clone(client);
+    rgv_engine::register_served_track_opener(move |specification| {
+        ServedTrack::open(Arc::clone(&track_client), specification)
+            .map(|track| Box::new(track) as Box<dyn rgv_engine::TrackReader>)
+    });
     register_served_openers(ServedOpeners {
         alignment: Box::new(move |raw, options| {
             let location = location(raw)?;

@@ -5,6 +5,11 @@
 //! versions match".
 
 use rgv_core::{GenomicInterval, ReferenceDictionary};
+use rgv_engine::{
+    TrackQueryOptions, TrackSearchMatches, TrackSearchQuery, TrackSnapshotData,
+    TrackSourceDiagnostics, TrackSpecKind,
+};
+use rgv_hts::FeatureRecord;
 use rgv_hts::{
     AlignmentBackendPreference, AlignmentIndexOverview, CoverageTileOutcome, CoverageTileRequest,
     PositionedAlignmentBlock, PositionedAlignmentStreamCompletion, ServedReceiptFacts,
@@ -13,7 +18,11 @@ use rgv_model::{
     AlignmentBatch, AlignmentHeaderMetadata, AlignmentSourceStamp, JunctionSummary, PairSummary,
     PileupSummary, QueryOptions, QueryStats, ReferenceSlice,
 };
+use rgv_model::{
+    CopyNumberQuery, GwasQuery, InteractionQuery, MutationQuery, QuantitativeQuery, VariantQuery,
+};
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 
 /// A server-side open file: an alignment, a reference or (phase 3) a track.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
@@ -128,6 +137,75 @@ pub struct BeginStream {
     pub credit: Credit,
 }
 
+/// An annotation track to open on the server (phase 3).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct OpenTrack {
+    pub path: ServerPath,
+    pub kind: TrackSpecKind,
+}
+
+/// What the client keeps from an opened track.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TrackOpened {
+    pub handle: Handle,
+    /// Every channel of a multi-channel archive (TDF) and the one this track shows.
+    pub channels: Option<(Vec<String>, usize)>,
+    pub diagnostics: Option<TrackSourceDiagnostics>,
+}
+
+/// A track query's result with the source's diagnostics after it: what a source reports about
+/// skipped input can change with every query, and the client answers `diagnostics()` from it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TrackAnswer<T> {
+    pub value: T,
+    pub diagnostics: Option<TrackSourceDiagnostics>,
+}
+
+/// [`TrackSnapshotData`] owned: the engine shares query results behind `Arc`s, which the wire
+/// carries by value.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum TrackSnapshot {
+    Features(Vec<FeatureRecord>),
+    Variants(VariantQuery),
+    Quantitative(QuantitativeQuery),
+    CopyNumber(CopyNumberQuery),
+    Mutations(MutationQuery),
+    Interactions(InteractionQuery),
+    Gwas(GwasQuery),
+}
+
+impl From<TrackSnapshotData> for TrackSnapshot {
+    fn from(data: TrackSnapshotData) -> Self {
+        match data {
+            TrackSnapshotData::Features(features) => Self::Features(features),
+            TrackSnapshotData::Variants(query) => Self::Variants(Arc::unwrap_or_clone(query)),
+            TrackSnapshotData::Quantitative(query) => {
+                Self::Quantitative(Arc::unwrap_or_clone(query))
+            }
+            TrackSnapshotData::CopyNumber(query) => Self::CopyNumber(Arc::unwrap_or_clone(query)),
+            TrackSnapshotData::Mutations(query) => Self::Mutations(Arc::unwrap_or_clone(query)),
+            TrackSnapshotData::Interactions(query) => {
+                Self::Interactions(Arc::unwrap_or_clone(query))
+            }
+            TrackSnapshotData::Gwas(query) => Self::Gwas(Arc::unwrap_or_clone(query)),
+        }
+    }
+}
+
+impl From<TrackSnapshot> for TrackSnapshotData {
+    fn from(snapshot: TrackSnapshot) -> Self {
+        match snapshot {
+            TrackSnapshot::Features(features) => Self::Features(features),
+            TrackSnapshot::Variants(query) => Self::Variants(Arc::new(query)),
+            TrackSnapshot::Quantitative(query) => Self::Quantitative(Arc::new(query)),
+            TrackSnapshot::CopyNumber(query) => Self::CopyNumber(Arc::new(query)),
+            TrackSnapshot::Mutations(query) => Self::Mutations(Arc::new(query)),
+            TrackSnapshot::Interactions(query) => Self::Interactions(Arc::new(query)),
+            TrackSnapshot::Gwas(query) => Self::Gwas(Arc::new(query)),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum EntryKind {
     File,
@@ -179,6 +257,24 @@ pub enum Request {
         handle: Handle,
         interval: GenomicInterval,
     },
+    OpenTrack(OpenTrack),
+    TrackQuery {
+        handle: Handle,
+        contig: String,
+        start: u64,
+        end: u64,
+        options: TrackQueryOptions,
+    },
+    TrackAdjacentFeature {
+        handle: Handle,
+        contig: String,
+        position: u64,
+        forward: bool,
+    },
+    TrackSearch {
+        handle: Handle,
+        query: TrackSearchQuery,
+    },
 }
 
 /// The single answer to a request that is not a stream.
@@ -199,6 +295,10 @@ pub enum Response {
         dictionary: ReferenceDictionary,
     },
     ReferenceSlice(ReferenceSlice),
+    TrackOpened(TrackOpened),
+    TrackSnapshot(Box<TrackAnswer<TrackSnapshot>>),
+    TrackFeature(TrackAnswer<Option<FeatureRecord>>),
+    TrackSearch(TrackAnswer<Option<TrackSearchMatches>>),
 }
 
 /// One item of a [`Request::BeginStream`] answer. `Started` comes first; `Complete` or

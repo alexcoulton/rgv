@@ -188,7 +188,9 @@ with ⌘K / Ctrl+K). Type the server as you would give it to `ssh`, such as
 one-time code, or your confirmation of a new host key, RGV asks in a dialog (on macOS, and on
 Linux with zenity, kdialog or an OpenSSH askpass program installed; on Windows, set up a key).
 RGV then lists your home folder on the server. Browse to your data, click a BAM or CRAM for the
-reads and, optionally, a FASTA or 2bit for the reference, and press **Open**. RGV remembers the
+reads and, optionally, a FASTA or 2bit for the reference and any annotation tracks (genes,
+variants, signal, peaks and the other formats RGV reads), and press **Open**. Tracks are read on
+the server too: only what the view shows crosses the network. RGV remembers the
 server and its `rgv-serve` path under **Recent servers**. `rgv-desktop --browse-server
 me@cluster.example.org` opens the window already connecting.
 

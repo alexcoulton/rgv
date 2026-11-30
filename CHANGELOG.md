@@ -16,6 +16,11 @@ versions follow Semantic Versioning.
   dialog (macOS; Linux with zenity, kdialog or ssh-askpass). Recent servers are remembered,
   `--browse-server SERVER` opens the window connecting, and the status bar shows each server
   connection.
+- Annotation tracks on a server (genes, VCF/BCF, BigWig, BigBed, TDF, bedGraph/WIG, peaks, SEG,
+  MAF, GWAS, BEDPE and the rest) open as `rgv+ssh://` locations too, from the server browser or
+  the command line, and are read there.
+- Served connections are compressed as one stream, so even full-detail reads move about a
+  quarter of the bytes of the BAM they come from.
 - The Linux release is built on Rocky Linux 8, so it runs on systems with glibc 2.28 or later
   (RHEL/Rocky/Alma 8 and newer), which covers most compute clusters. It also contains
   `rgv-serve`.

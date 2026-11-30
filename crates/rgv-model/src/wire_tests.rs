@@ -524,3 +524,356 @@ fn alignment_batches_travel_as_their_logical_records() {
     assert_eq!(decoded.read_name(1), Some(&b"read-3"[..]));
     assert!(bytes.len() < postcard::to_stdvec(&batch).unwrap().len());
 }
+
+fn feature_record() -> crate::FeatureRecord {
+    crate::FeatureRecord {
+        contig: "chr7".to_owned(),
+        start: 1_000,
+        end: 5_000,
+        name: Some("ENST00000001".to_owned()),
+        feature_type: Some("transcript".to_owned()),
+        score: Some(812.5),
+        strand: crate::Strand::Reverse,
+        blocks: vec![(1_000, 1_200), (2_400, 2_600), (4_800, 5_000)],
+        coding_interval: Some((1_100, 4_900)),
+        peak: Some(crate::PeakMetrics {
+            signal_value: 12.25,
+            p_value: Some(-1.0),
+            q_value: None,
+            summit: Some(2_450),
+        }),
+        attributes: vec![
+            ("gene_name".to_owned(), "EGFR".to_owned()),
+            ("transcript_id".to_owned(), "ENST00000001".to_owned()),
+        ],
+    }
+}
+
+#[test]
+fn feature_records_and_search_index_coverage_round_trip() {
+    use crate::{FeatureSearchIndexCoverage, Strand};
+
+    let full = feature_record();
+    round_trip(&full);
+    for strand in [Strand::Forward, Strand::Unstranded] {
+        round_trip(&crate::FeatureRecord {
+            name: None,
+            feature_type: None,
+            score: None,
+            strand,
+            blocks: Vec::new(),
+            coding_interval: None,
+            peak: None,
+            attributes: Vec::new(),
+            ..full.clone()
+        });
+    }
+    round_trip(&FeatureSearchIndexCoverage {
+        associations: 1_000_000,
+        truncated: true,
+        complete_through: Some("chr12".to_owned()),
+    });
+    round_trip(&FeatureSearchIndexCoverage::default());
+}
+
+fn variant_header() -> crate::VariantHeader {
+    use crate::{VariantFieldSchema, VariantFilterSchema, VariantHeader, VariantValueType};
+
+    let schema = |id: &str, number: &str, value_type| VariantFieldSchema {
+        id: id.to_owned(),
+        number: number.to_owned(),
+        value_type,
+        description: format!("{id} description"),
+    };
+    VariantHeader {
+        samples: vec!["tumour".to_owned(), "normal".to_owned()],
+        filters: vec![VariantFilterSchema {
+            id: "LowQual".to_owned(),
+            description: "Low quality".to_owned(),
+        }],
+        info: vec![
+            schema("DP", "1", VariantValueType::Integer),
+            schema("AF", "A", VariantValueType::Float),
+            schema("SOMATIC", "0", VariantValueType::Flag),
+            schema("SVTYPE", "1", VariantValueType::String),
+        ],
+        formats: vec![schema("GT", "1", VariantValueType::String)],
+    }
+}
+
+#[test]
+fn variant_queries_round_trip_with_header_genotypes_and_breakends() {
+    use crate::{
+        BreakendPartner, BreakpointOrientation, VariantField, VariantGenotype,
+        VariantGenotypeAllele, VariantQuery, VariantQueryProvenance, VariantRecord, VariantType,
+        VariantValue,
+    };
+
+    let field = |key: &str, value| VariantField {
+        key: key.to_owned(),
+        value,
+        truncated: false,
+    };
+    let allele = |index, phased| VariantGenotypeAllele { index, phased };
+    let snv = VariantRecord {
+        contig: "chr1".to_owned(),
+        start: 99,
+        end: 100,
+        id: Some("rs123".to_owned()),
+        reference: b"A".to_vec(),
+        alternates: vec![b"G".to_vec(), b"T".to_vec()],
+        quality: Some(57.5),
+        filters: vec!["PASS".to_owned()],
+        info: vec![
+            field("DP", VariantValue::Integers(vec![Some(40)])),
+            field("AF", VariantValue::Floats(vec![Some(0.25), None])),
+            field("SOMATIC", VariantValue::Flag(true)),
+            VariantField {
+                truncated: true,
+                ..field("CSQ", VariantValue::Strings(vec!["missense".to_owned()]))
+            },
+        ],
+        genotypes: vec![
+            VariantGenotype {
+                sample_index: 0,
+                alleles: vec![allele(Some(0), false), allele(Some(1), true)],
+                fields: vec![field("DP", VariantValue::Integers(vec![Some(21), None]))],
+            },
+            VariantGenotype {
+                sample_index: 1,
+                alleles: vec![allele(None, false), allele(None, false)],
+                fields: Vec::new(),
+            },
+        ],
+        variant_types: vec![
+            VariantType::Snv,
+            VariantType::Symbolic("<NON_REF>".to_owned()),
+        ],
+        breakends: Vec::new(),
+        breakpoint_orientations: Vec::new(),
+    };
+    let breakend = VariantRecord {
+        id: None,
+        reference: b"C".to_vec(),
+        alternates: vec![b"C[chr5:2000[".to_vec()],
+        quality: None,
+        filters: vec!["LowQual".to_owned()],
+        info: vec![field(
+            "SVTYPE",
+            VariantValue::Strings(vec!["BND".to_owned()]),
+        )],
+        genotypes: Vec::new(),
+        variant_types: vec![VariantType::Breakend],
+        breakends: vec![BreakendPartner {
+            alternate_index: 0,
+            contig: "chr5".to_owned(),
+            position: 1_999,
+            local_join_after_position: true,
+            partner_join_after_position: false,
+        }],
+        breakpoint_orientations: vec![BreakpointOrientation {
+            local_join_after_position: true,
+            partner_join_after_position: false,
+            support: Some(7),
+        }],
+        ..snv.clone()
+    };
+    round_trip(&VariantQuery {
+        header: variant_header(),
+        records: vec![snv, breakend],
+        provenance: VariantQueryProvenance {
+            records_truncated: true,
+            records_examined: 10,
+            records_filtered: 8,
+            total_samples: 2,
+            selected_samples: 2,
+            genotype_cells_loaded: 2,
+            info_fields_truncated: 1,
+            ..VariantQueryProvenance::default()
+        },
+    });
+}
+
+#[test]
+fn quantitative_queries_round_trip_with_tdf_metadata() {
+    use crate::{
+        QuantitativeQuery, QuantitativeQueryProvenance, QuantitativeRecord,
+        QuantitativeSourceMetadata, TdfQueryMetadata,
+    };
+
+    let query = QuantitativeQuery {
+        records: vec![
+            QuantitativeRecord {
+                start: 0,
+                end: 25,
+                value: 1.5,
+            },
+            QuantitativeRecord {
+                start: 25,
+                end: 50,
+                value: -0.125,
+            },
+        ],
+        provenance: QuantitativeQueryProvenance {
+            records_examined: 3,
+            records_retained: 2,
+            non_finite_records: 1,
+            records_truncated: false,
+            summary_reduction_bases: Some(25),
+        },
+        source_metadata: Some(QuantitativeSourceMetadata::Tdf(TdfQueryMetadata {
+            version: 4,
+            genome_id: Some("hg38".to_owned()),
+            data_type: "COVERAGE".to_owned(),
+            selected_track_name: "sample".to_owned(),
+            selected_track_index: 0,
+            track_count: 1,
+            dataset: "/chr1/z3/mean".to_owned(),
+            zoom: Some(3),
+            window_function: "mean".to_owned(),
+            compressed: true,
+        })),
+    };
+    round_trip(&query);
+    round_trip(&QuantitativeQuery::default());
+}
+
+#[test]
+fn copy_number_and_mutation_queries_round_trip() {
+    use crate::{
+        CopyNumberQuery, CopyNumberQueryProvenance, CopyNumberSegment, CopyNumberValueSemantics,
+        MutationAnnotation, MutationQuery, MutationQueryProvenance, MutationRecord,
+    };
+
+    for inferred_value_semantics in [
+        CopyNumberValueSemantics::LogRatio,
+        CopyNumberValueSemantics::Absolute,
+    ] {
+        round_trip(&CopyNumberQuery {
+            samples: vec!["s1".to_owned(), "s2".to_owned()],
+            segments: vec![
+                CopyNumberSegment {
+                    sample_index: 0,
+                    start: 100,
+                    end: 9_000,
+                    marker_count: Some(42),
+                    value: -0.75,
+                },
+                CopyNumberSegment {
+                    sample_index: 1,
+                    start: 200,
+                    end: 300,
+                    marker_count: None,
+                    value: 2.0,
+                },
+            ],
+            sample_sort_values: vec![Some(-0.75), None],
+            inferred_value_semantics,
+            provenance: CopyNumberQueryProvenance {
+                records_examined: 5,
+                records_retained: 2,
+                source_rows_ignored: 1,
+                records_truncated: false,
+                sort_records_examined: 5,
+                sort_records_truncated: true,
+            },
+        });
+    }
+    round_trip(&MutationQuery {
+        headers: vec!["Hugo_Symbol".to_owned(), "HGVSp_Short".to_owned()],
+        samples: vec!["TCGA-01".to_owned()],
+        records: vec![MutationRecord {
+            sample_index: 0,
+            start: 7_675_087,
+            end: 7_675_088,
+            source_start: 7_675_088,
+            source_end: 7_675_088,
+            insertion_boundary: false,
+            gene: "TP53".to_owned(),
+            classification: "Missense_Mutation".to_owned(),
+            variant_type: "SNP".to_owned(),
+            reference: "C".to_owned(),
+            tumor_allele_one: "C".to_owned(),
+            tumor_allele_two: "T".to_owned(),
+            annotations: vec![MutationAnnotation {
+                column_index: 1,
+                value: "p.R175H".to_owned(),
+                truncated: true,
+            }],
+            annotation_values_omitted: 3,
+        }],
+        provenance: MutationQueryProvenance {
+            records_examined: 4,
+            records_retained: 1,
+            header_columns_omitted: 2,
+            annotation_values_truncated: 1,
+            source_annotation_bytes: 512,
+            ..MutationQueryProvenance::default()
+        },
+    });
+}
+
+#[test]
+fn interaction_and_gwas_queries_round_trip() {
+    use crate::{
+        GwasQuery, GwasQueryProvenance, GwasRecord, InteractionEndpoint, InteractionQuery,
+        InteractionQueryProvenance, InteractionRecord, Strand,
+    };
+
+    let endpoint = |contig: &str, start, name: Option<&str>, strand| InteractionEndpoint {
+        contig: contig.to_owned(),
+        start,
+        end: start + 5_000,
+        name: name.map(str::to_owned),
+        strand,
+    };
+    round_trip(&InteractionQuery {
+        records: vec![
+            InteractionRecord {
+                source: endpoint("chr1", 10_000, Some("promoter"), Strand::Forward),
+                target: endpoint("chr1", 80_000, None, Strand::Unstranded),
+                name: Some("loop-1".to_owned()),
+                score: Some(500.0),
+                value: Some(3.25),
+                experiment: Some("HiC".to_owned()),
+                color: Some([255, 0, 128, 255]),
+                directional: true,
+            },
+            InteractionRecord {
+                source: endpoint("chr2", 0, None, Strand::Reverse),
+                target: endpoint("chr9", 1_000, None, Strand::Unstranded),
+                name: None,
+                score: None,
+                value: None,
+                experiment: None,
+                color: None,
+                directional: false,
+            },
+        ],
+        provenance: InteractionQueryProvenance {
+            endpoint_entries_examined: 4,
+            duplicate_entries_ignored: 1,
+            records_filtered: 1,
+            records_truncated: true,
+        },
+    });
+    round_trip(&GwasQuery {
+        records: vec![GwasRecord {
+            contig: "chr6".to_owned(),
+            position: 31_000_000,
+            identifier: "rs9999".to_owned(),
+            p_value: 1.5e-300,
+            minus_log10_p: 299.82,
+            fields: vec![
+                ("BP".to_owned(), "31000001".to_owned()),
+                ("P".to_owned(), "1.5E-300".to_owned()),
+            ],
+        }],
+        provenance: GwasQueryProvenance {
+            records_examined: 2,
+            records_retained: 1,
+            source_rows_ignored: 1,
+            records_truncated: false,
+        },
+    });
+}

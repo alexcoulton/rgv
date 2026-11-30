@@ -50,6 +50,7 @@ pub(crate) const REMOTE_TRACK_OPERATION_TRANSFER_BUDGET: RemoteTransferBudget =
 /// Input lines a track source skipped because they could not be parsed, and a name-search
 /// index that does not cover the whole source.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct TrackSourceDiagnostics {
     /// Lines skipped so far. A fully loaded source counts its whole file at open; an indexed
     /// source counts the lines met by the queries run so far.
@@ -79,6 +80,7 @@ fn record_track_diagnostics(diagnostics: &SharedTrackDiagnostics, track: &OpenTr
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub enum TrackSpecKind {
     Bed,
     Gff3,
@@ -1390,7 +1392,8 @@ pub(crate) fn open_tile_source(
     tdf_sources: &mut TdfSourceCache,
     remote: &HttpRangeConfig,
 ) -> Result<Box<dyn crate::TrackTileSource>, String> {
-    if specification.kind == TrackSpecKind::BigWig {
+    let served = rgv_core::is_served_location(&specification.path.to_string_lossy());
+    if specification.kind == TrackSpecKind::BigWig && !served {
         return BigWigSource::open_with_remote_config(&specification.path, remote.clone())
             .map(|source| {
                 Box::new(crate::track_tile_source::BigWigTileSource::new(source))
@@ -1403,6 +1406,15 @@ pub(crate) fn open_tile_source(
             track.source,
         )) as Box<dyn crate::TrackTileSource>
     })
+}
+
+/// Opens one track's source as the engine does, for [`crate::open_local_track_reader`].
+pub(crate) fn open_track_source(
+    specification: &TrackSpec,
+    tdf_sources: &mut TdfSourceCache,
+    remote: &HttpRangeConfig,
+) -> Result<Box<dyn TrackSource>, String> {
+    open_track_with(specification, tdf_sources, remote).map(|track| track.source)
 }
 
 /// The feature records the legacy query returns for `[start, end)`: what the legacy
@@ -1448,6 +1460,10 @@ fn open_track_with(
 ) -> Result<OpenTrack, String> {
     let id = specification.id;
     let name = specification.name.clone();
+    // A track on a server (`rgv+ssh://`) is read there, whatever its kind (ADR 0010).
+    if let Some(source) = crate::served_track::open_served_track(specification) {
+        return source.map(|source| OpenTrack { id, name, source });
+    }
     match specification.kind {
         TrackSpecKind::Bed
         | TrackSpecKind::Gff3

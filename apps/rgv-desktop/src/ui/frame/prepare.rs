@@ -813,6 +813,7 @@ impl Viewer {
             remote_source_request,
             server_browser_requested: false,
             server_to_remember: None,
+            server_tracks_to_load: Vec::new(),
             settings_open,
             project_issues_open,
             unresolved_session_sources,

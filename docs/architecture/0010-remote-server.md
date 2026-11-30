@@ -277,10 +277,32 @@ so reference bases cross the network only when RGV draws them.
 
 ### Annotation tracks (phase 3)
 
-The server opens tracks with the same factory the engine uses (`open_tile_source` in
-`crates/rgv-engine/src/track_engine.rs`, which becomes public for this) and serves the public
-`TrackTileSource` contract. Its results "must depend only on the request", so the client's tile
-cache keeps working unchanged.
+**As built.** The desktop draws nearly every track kind through the legacy pipeline
+(`TrackPipeline::Legacy` is the default, and even `Tiles` routes only plain BED, bigBed, GFF3 and
+GTF to tiles). Both pipelines open tracks through one factory, `open_track_with`, and the tile
+pipeline wraps those same sources. So tracks are served at that factory, not at the tile
+contract proposed below:
+
+- `rgv-engine` has a public, owned twin of its private track-source trait, `TrackReader`
+  (`crates/rgv-engine/src/served_track.rs`): `query`, `adjacent_feature`, `search`, `channels`,
+  `diagnostics`, `set_cancellation`.
+- `rgv-serve` opens a track with `open_local_track_reader`, which uses the desktop's own readers
+  for every kind (BED, GFF/GTF, genePred, peaks, PSL, VCF/BCF, BigWig, BigBed, TDF channels,
+  bedGraph/WIG, BEDPE/interact, SEG, MAF, GWAS), with one TDF cache per connection.
+- The desktop registers an opener for `rgv+ssh://` tracks; `open_track_with` hands such tracks to
+  it first, and the served reader is used through the private trait like any local source, so
+  both pipelines show served tracks.
+- Messages: `OpenTrack { path, kind }` → `TrackOpened { handle, channels, diagnostics }`;
+  `TrackQuery`, `TrackAdjacentFeature` and `TrackSearch` return their result together with the
+  source's diagnostics after it, which the client keeps for the synchronous `diagnostics()`.
+  Query results travel as an owned copy of `TrackSnapshotData` (whose variants are `Arc`s).
+- The 38 result types in `rgv-model/src/tracks.rs` derive serde behind `wire`.
+- Parity tests compare served and local answers for BED (queries, search, adjacent features and
+  malformed-line diagnostics), GFF3, VCF and bedGraph.
+
+**Original proposal, kept for the record.** The server would open tracks with
+`open_tile_source` and serve the public `TrackTileSource` contract, whose results "must depend
+only on the request", so the client's tile cache keeps working unchanged.
 
 | Request | Response |
 |---|---|
@@ -531,6 +553,23 @@ one.
    - Bounded server-side prefetch of neighbouring regions and the next zoom level, at low thread
      priority.
    - Whatever the measurements show is worth doing next, for example columnar read encoding.
+
+   **Phase 3 as built:**
+   - **Served annotation tracks:** done, for every track kind, through the engine's track
+     factory rather than the tile contract (see "Annotation tracks").
+   - **Connection-wide compression:** done; it was what the measurements showed to be worth
+     doing next (see "First measurements"). Columnar read encoding is not needed.
+   - **Real-`ssh` test:** `crates/rgv-remote-client/tests/real_ssh.rs` and the CI job
+     `served-over-ssh`, which starts an `sshd` on the runner. It also checks that a version
+     mismatch, a missing `rgv-serve` and an unreachable host each fail promptly with a message.
+   - **Read details on demand: not built.** The scene already asks for the payload each view
+     needs (detail level, sequence and retained tags) through its payload contract, and with
+     the compressed link a full-detail stream moves a quarter of the BAM's bytes. Fetching
+     details read by read would mean a new engine contract for little measured gain.
+   - **Server-side prefetch: not built.** The desktop already queries three times the visible
+     width (the read-browsing buffer), so a pan normally lands on loaded data, and a server
+     prefetching on its own would compete with real requests on a shared login node. Revisit
+     only if measurements over a slow link show stalls when panning.
 
 ## Open questions
 

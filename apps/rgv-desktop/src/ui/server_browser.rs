@@ -18,6 +18,7 @@ pub(crate) struct ServerOpenRequest {
     pub(crate) server_command: String,
     pub(crate) alignment: Option<String>,
     pub(crate) reference: Option<String>,
+    pub(crate) tracks: Vec<String>,
 }
 
 enum WorkerResult {
@@ -49,31 +50,20 @@ enum Connection {
 enum Openable {
     Reads,
     Reference,
+    /// An annotation track: genes, variants, signal, peaks and the rest.
+    Track,
 }
 
-// `lower` is already lower case, which the extension lint cannot see.
-#[allow(clippy::case_sensitive_file_extension_comparisons)]
 fn openable(name: &str) -> Option<Openable> {
-    let lower = name.to_ascii_lowercase();
-    if lower.ends_with(".bam") || lower.ends_with(".cram") {
-        Some(Openable::Reads)
-    } else if [
-        ".fa",
-        ".fasta",
-        ".fna",
-        ".fas",
-        ".fa.gz",
-        ".fasta.gz",
-        ".fna.gz",
-        ".2bit",
-    ]
-    .iter()
-    .any(|suffix| lower.ends_with(suffix))
-    {
-        Some(Openable::Reference)
-    } else {
-        None
+    if name.to_ascii_lowercase().ends_with(".2bit") {
+        return Some(Openable::Reference);
     }
+    let source = rgv_core::classify_genomic_source(name)?;
+    Some(match source.format {
+        rgv_core::GenomicSourceFormat::Bam | rgv_core::GenomicSourceFormat::Cram => Openable::Reads,
+        rgv_core::GenomicSourceFormat::Fasta => Openable::Reference,
+        _ => Openable::Track,
+    })
 }
 
 fn human_size(bytes: u64) -> String {
@@ -116,6 +106,7 @@ pub(crate) struct ServerBrowser {
     listing: bool,
     alignment: Option<String>,
     reference: Option<String>,
+    tracks: Vec<String>,
     error: Option<String>,
     worker: Option<mpsc::Receiver<WorkerResult>>,
     show_all_files: bool,
@@ -181,6 +172,7 @@ impl ServerBrowser {
         self.entries.clear();
         self.alignment = None;
         self.reference = None;
+        self.tracks.clear();
         self.connection = Connection::Connecting;
         let (sender, receiver) = mpsc::channel();
         self.worker = Some(receiver);
@@ -419,7 +411,8 @@ impl ServerBrowser {
                                     }
                                     ui.horizontal(|ui| {
                                         let chosen = self.alignment.as_deref() == Some(&path)
-                                            || self.reference.as_deref() == Some(&path);
+                                            || self.reference.as_deref() == Some(&path)
+                                            || self.tracks.contains(&path);
                                         let text = format!("{name}   {}", human_size(entry.size));
                                         match kind {
                                             Some(Openable::Reads) => {
@@ -430,6 +423,15 @@ impl ServerBrowser {
                                             Some(Openable::Reference) => {
                                                 if ui.selectable_label(chosen, text).clicked() {
                                                     self.reference = Some(path.clone());
+                                                }
+                                            }
+                                            Some(Openable::Track) => {
+                                                if ui.selectable_label(chosen, text).clicked() {
+                                                    if chosen {
+                                                        self.tracks.retain(|track| track != &path);
+                                                    } else {
+                                                        self.tracks.push(path.clone());
+                                                    }
                                                 }
                                             }
                                             None => {
@@ -464,8 +466,22 @@ impl ServerBrowser {
                             self.reference = None;
                         }
                         ui.end_row();
+                        ui.label("Tracks");
+                        if self.tracks.is_empty() {
+                            ui.label("optional: click genes, variants, signal or peak files");
+                        } else {
+                            ui.label(match self.tracks.as_slice() {
+                                [one] => one.clone(),
+                                many => format!("{} files", many.len()),
+                            });
+                            if ui.small_button("Clear").clicked() {
+                                self.tracks.clear();
+                            }
+                        }
+                        ui.end_row();
                     });
-                let ready = self.alignment.is_some() || self.reference.is_some();
+                let ready =
+                    self.alignment.is_some() || self.reference.is_some() || !self.tracks.is_empty();
                 if ui.add_enabled(ready, egui::Button::new("Open")).clicked() {
                     request = Some(ServerOpenRequest {
                         server: self.server.trim().to_owned(),
@@ -478,6 +494,11 @@ impl ServerBrowser {
                             .reference
                             .as_deref()
                             .and_then(|path| self.location(path)),
+                        tracks: self
+                            .tracks
+                            .iter()
+                            .filter_map(|path| self.location(path))
+                            .collect(),
                     });
                 }
             });
@@ -498,6 +519,10 @@ mod tests {
         assert_eq!(openable("hs1.fa.gz"), Some(Openable::Reference));
         assert_eq!(openable("V2d1.bam.bai"), None);
         assert_eq!(openable("notes.txt"), None);
+        assert_eq!(openable("calls.vcf.gz"), Some(Openable::Track));
+        assert_eq!(openable("genes.gff3"), Some(Openable::Track));
+        assert_eq!(openable("signal.bw"), Some(Openable::Track));
+        assert_eq!(openable("hs1.2bit"), Some(Openable::Reference));
     }
 
     #[test]

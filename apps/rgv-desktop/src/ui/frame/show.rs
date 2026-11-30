@@ -164,6 +164,7 @@ impl Viewer {
             return;
         };
         st.commands.server_to_remember = Some((request.server, request.server_command));
+        st.commands.server_tracks_to_load = request.tracks;
         st.commands.remote_source_request = match (request.alignment, request.reference) {
             (Some(alignment), reference) => Some(crate::RemoteSourceRequest {
                 kind: crate::RemoteSourceKind::Alignment,

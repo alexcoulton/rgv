@@ -39,6 +39,7 @@ pub enum InteractionFormat {
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub enum CopyNumberValueSemantics {
     #[default]
     LogRatio,
@@ -46,6 +47,7 @@ pub enum CopyNumberValueSemantics {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub enum Strand {
     Forward,
     Reverse,
@@ -53,6 +55,7 @@ pub enum Strand {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct FeatureRecord {
     pub contig: String,
     pub start: u64,
@@ -127,6 +130,7 @@ impl FeatureRecord {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct PeakMetrics {
     pub signal_value: f32,
     pub p_value: Option<f32>,
@@ -162,6 +166,7 @@ pub struct FeatureSearchResults {
 /// [`MAX_FEATURE_SEARCH_ASSOCIATIONS`] (or a remote scan its transfer limit) it is truncated,
 /// and `complete_through` names the last contig whose names were all indexed.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct FeatureSearchIndexCoverage {
     /// Term-to-feature associations held by the index.
     pub associations: usize,
@@ -173,12 +178,15 @@ pub struct FeatureSearchIndexCoverage {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct VariantRecord {
     pub contig: String,
     pub start: u64,
     pub end: u64,
     pub id: Option<String>,
+    #[cfg_attr(feature = "wire", serde(with = "serde_bytes"))]
     pub reference: Vec<u8>,
+    #[cfg_attr(feature = "wire", serde(with = "byte_strings"))]
     pub alternates: Vec<Vec<u8>>,
     pub quality: Option<f32>,
     pub filters: Vec<String>,
@@ -188,6 +196,27 @@ pub struct VariantRecord {
     pub breakends: Vec<BreakendPartner>,
     /// Breakpoint join orientations declared by symbolic-SV `STRANDS` INFO values.
     pub breakpoint_orientations: Vec<BreakpointOrientation>,
+}
+
+/// Serde for a list of byte strings, each sent as one byte string rather than a list of bytes.
+#[cfg(feature = "wire")]
+mod byte_strings {
+    use serde::{Deserialize, Deserializer, Serializer};
+    use serde_bytes::{ByteBuf, Bytes};
+
+    pub(super) fn serialize<S: Serializer>(
+        values: &[Vec<u8>],
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(values.iter().map(|value| Bytes::new(value)))
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Vec<Vec<u8>>, D::Error> {
+        let values = Vec::<ByteBuf>::deserialize(deserializer)?;
+        Ok(values.into_iter().map(ByteBuf::into_vec).collect())
+    }
 }
 
 pub const MAX_VARIANT_ID_INDEX_RECORDS: usize = 2_000_000;
@@ -211,6 +240,7 @@ pub struct VariantIdSearchResults {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub enum VariantValueType {
     Flag,
     Integer,
@@ -219,6 +249,7 @@ pub enum VariantValueType {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub enum VariantValue {
     Flag(bool),
     Integers(Vec<Option<i32>>),
@@ -227,6 +258,7 @@ pub enum VariantValue {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct VariantField {
     pub key: String,
     pub value: VariantValue,
@@ -234,6 +266,7 @@ pub struct VariantField {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct VariantFieldSchema {
     pub id: String,
     pub number: String,
@@ -242,12 +275,14 @@ pub struct VariantFieldSchema {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct VariantFilterSchema {
     pub id: String,
     pub description: String,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct VariantHeader {
     pub samples: Vec<String>,
     pub filters: Vec<VariantFilterSchema>,
@@ -256,6 +291,7 @@ pub struct VariantHeader {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct VariantGenotypeAllele {
     pub index: Option<u32>,
     /// Whether the separator before this allele is phased. Always false for the first allele.
@@ -263,6 +299,7 @@ pub struct VariantGenotypeAllele {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct VariantGenotype {
     pub sample_index: usize,
     pub alleles: Vec<VariantGenotypeAllele>,
@@ -270,6 +307,7 @@ pub struct VariantGenotype {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub enum VariantType {
     Snv,
     Mnv,
@@ -287,6 +325,7 @@ pub enum VariantType {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct BreakendPartner {
     pub alternate_index: usize,
     pub contig: String,
@@ -297,6 +336,7 @@ pub struct BreakendPartner {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct BreakpointOrientation {
     pub local_join_after_position: bool,
     pub partner_join_after_position: bool,
@@ -304,6 +344,7 @@ pub struct BreakpointOrientation {
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct VariantQueryProvenance {
     pub records_truncated: bool,
     pub records_examined: usize,
@@ -319,6 +360,7 @@ pub struct VariantQueryProvenance {
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct VariantQuery {
     pub header: VariantHeader,
     pub records: Vec<VariantRecord>,
@@ -334,6 +376,7 @@ pub const MAX_GENOTYPE_SAMPLES_PER_RECORD: usize = 10_000;
 pub const MAX_VARIANT_GENOTYPE_CELLS_PER_QUERY: usize = 250_000;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct QuantitativeRecord {
     pub start: u64,
     pub end: u64,
@@ -343,6 +386,7 @@ pub struct QuantitativeRecord {
 pub const MAX_QUANTITATIVE_RECORDS_PER_QUERY: usize = 250_000;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct QuantitativeQueryProvenance {
     pub records_examined: usize,
     pub records_retained: usize,
@@ -354,6 +398,7 @@ pub struct QuantitativeQueryProvenance {
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct QuantitativeQuery {
     pub records: Vec<QuantitativeRecord>,
     pub provenance: QuantitativeQueryProvenance,
@@ -361,11 +406,13 @@ pub struct QuantitativeQuery {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub enum QuantitativeSourceMetadata {
     Tdf(TdfQueryMetadata),
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct TdfQueryMetadata {
     pub version: u32,
     pub genome_id: Option<String>,
@@ -383,6 +430,7 @@ pub struct TdfQueryMetadata {
 /// zero-based internally; the source BP value and p-value spelling are retained
 /// in `fields` for exact inspection.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct GwasRecord {
     pub contig: String,
     pub position: u64,
@@ -416,6 +464,7 @@ pub struct GwasSearchResults {
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct GwasQueryProvenance {
     pub records_examined: usize,
     pub records_retained: usize,
@@ -424,12 +473,14 @@ pub struct GwasQueryProvenance {
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct GwasQuery {
     pub records: Vec<GwasRecord>,
     pub provenance: GwasQueryProvenance,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct CopyNumberSegment {
     pub sample_index: usize,
     pub start: u64,
@@ -445,6 +496,7 @@ pub const MAX_COPY_NUMBER_SORT_SEGMENTS: usize = 500_000;
 pub const MAX_COPY_NUMBER_SAMPLE_NAME_BYTES: usize = 1_024;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct CopyNumberQueryProvenance {
     pub records_examined: usize,
     pub records_retained: usize,
@@ -455,6 +507,7 @@ pub struct CopyNumberQueryProvenance {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct CopyNumberQuery {
     pub samples: Vec<String>,
     pub segments: Vec<CopyNumberSegment>,
@@ -464,6 +517,7 @@ pub struct CopyNumberQuery {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct MutationAnnotation {
     pub column_index: u16,
     pub value: String,
@@ -471,6 +525,7 @@ pub struct MutationAnnotation {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct MutationRecord {
     pub sample_index: usize,
     pub start: u64,
@@ -499,6 +554,7 @@ pub const MAX_MUTATION_SAMPLE_NAME_BYTES: usize = 1_024;
 pub const MAX_MUTATION_LINE_BYTES: usize = 1_048_576;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct MutationQueryProvenance {
     pub records_examined: usize,
     pub records_retained: usize,
@@ -510,6 +566,7 @@ pub struct MutationQueryProvenance {
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct MutationQuery {
     pub headers: Vec<String>,
     pub samples: Vec<String>,
@@ -518,6 +575,7 @@ pub struct MutationQuery {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct InteractionEndpoint {
     pub contig: String,
     pub start: u64,
@@ -527,6 +585,7 @@ pub struct InteractionEndpoint {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct InteractionRecord {
     pub source: InteractionEndpoint,
     pub target: InteractionEndpoint,
@@ -541,6 +600,7 @@ pub struct InteractionRecord {
 pub const MAX_INTERACTION_RECORDS_PER_QUERY: usize = 100_000;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct InteractionQueryProvenance {
     pub endpoint_entries_examined: usize,
     pub duplicate_entries_ignored: usize,
@@ -549,6 +609,7 @@ pub struct InteractionQueryProvenance {
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct InteractionQuery {
     pub records: Vec<InteractionRecord>,
     pub provenance: InteractionQueryProvenance,

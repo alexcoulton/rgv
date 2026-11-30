@@ -4130,6 +4130,7 @@ dependencies = [
  "rgv-hts",
  "rgv-layout",
  "rgv-model",
+ "serde",
  "tempfile",
  "thiserror 2.0.20",
  "tiny_http",
@@ -4252,6 +4253,7 @@ name = "rgv-remote-client"
 version = "0.1.0"
 dependencies = [
  "rgv-core",
+ "rgv-engine",
  "rgv-hts",
  "rgv-model",
  "rgv-remote-protocol",
@@ -4268,6 +4270,7 @@ version = "0.1.0"
 dependencies = [
  "postcard",
  "rgv-core",
+ "rgv-engine",
  "rgv-hts",
  "rgv-model",
  "serde",
@@ -4294,6 +4297,7 @@ name = "rgv-remote-server"
 version = "0.1.0"
 dependencies = [
  "rgv-core",
+ "rgv-engine",
  "rgv-hts",
  "rgv-model",
  "rgv-remote-protocol",

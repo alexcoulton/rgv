@@ -370,3 +370,132 @@ fn missing_files_and_wrong_versions_are_reported() {
     assert!(matches!(refused, ConnectError::Refused(_)));
     assert!(refused.to_string().contains(VERSION), "{refused}");
 }
+
+mod tracks {
+    //! Served annotation tracks answer exactly as the same file opened locally (phase 3).
+
+    use super::*;
+    use rgv_core::TrackId;
+    use rgv_engine::{
+        TrackOpenCache, TrackQueryOptions, TrackReader, TrackSearchQuery, TrackSpec, TrackSpecKind,
+        open_local_track_reader,
+    };
+    use rgv_remote_client::ServedTrack;
+
+    fn write(name: &str, text: &str) -> PathBuf {
+        let path = fixture().join(name);
+        std::fs::write(&path, text).unwrap();
+        path
+    }
+
+    fn pair(path: &Path, kind: TrackSpecKind) -> (Box<dyn TrackReader>, ServedTrack) {
+        let local = TrackSpec {
+            id: TrackId::new(1),
+            name: "local".to_owned(),
+            path: path.to_path_buf(),
+            kind,
+        };
+        let remote = TrackSpec {
+            path: PathBuf::from(served(path)),
+            ..local.clone()
+        };
+        let client = Client::new(Arc::new(InProcess), VERSION);
+        (
+            open_local_track_reader(&local, &mut TrackOpenCache::default()).unwrap(),
+            ServedTrack::open(client, &remote).unwrap(),
+        )
+    }
+
+    fn assert_same_queries(
+        local: &mut dyn TrackReader,
+        served: &mut dyn TrackReader,
+        windows: &[(u64, u64)],
+    ) {
+        let options = TrackQueryOptions::default();
+        for &(start, end) in windows {
+            assert_eq!(
+                served.query("chr1", start, end, &options),
+                local.query("chr1", start, end, &options),
+                "chr1:{start}-{end}"
+            );
+        }
+        assert_eq!(served.diagnostics(), local.diagnostics());
+        assert_eq!(served.channels(), local.channels());
+    }
+
+    #[test]
+    fn feature_tracks_match_the_local_file() {
+        let bed = write(
+            "genes.bed",
+            "chr1\t100\t500\tGENEA\t0\t+\nchr1\t2000\t2600\tGENEB\t5\t-\nnot a line\nchr1\t9000\t9100\tGENEC\t0\t+\n",
+        );
+        let (mut local, mut served) = pair(&bed, TrackSpecKind::Bed);
+        assert_same_queries(
+            local.as_mut(),
+            &mut served,
+            &[(0, 1_000), (0, 10_000), (5_000, 6_000)],
+        );
+        let search = TrackSearchQuery {
+            query: "GENEB".to_owned(),
+            normalized: "geneb".to_owned(),
+            limit: 10,
+            include_variant_ids: false,
+        };
+        assert_eq!(served.search(&search), local.search(&search));
+        assert!(served.search(&search).unwrap().is_some());
+        for (position, forward) in [(600, true), (2_700, false), (9_500, true)] {
+            assert_eq!(
+                served.adjacent_feature("chr1", position, forward),
+                local.adjacent_feature("chr1", position, forward)
+            );
+        }
+        // The malformed line is reported the same way.
+        assert!(
+            served
+                .diagnostics()
+                .is_some_and(|diagnostics| diagnostics.malformed_lines == 1)
+        );
+    }
+
+    #[test]
+    fn gene_models_variants_and_signal_match_the_local_file() {
+        let gff = write(
+            "genes.gff3",
+            "##gff-version 3\nchr1\tt\tgene\t101\t900\t.\t+\t.\tID=g1;Name=ALPHA\nchr1\tt\tmRNA\t101\t900\t.\t+\t.\tID=t1;Parent=g1;Name=ALPHA-201\nchr1\tt\texon\t101\t200\t.\t+\t.\tParent=t1\nchr1\tt\texon\t701\t900\t.\t+\t.\tParent=t1\n",
+        );
+        let (mut local, mut served) = pair(&gff, TrackSpecKind::Gff3);
+        assert_same_queries(local.as_mut(), &mut served, &[(0, 1_000), (150, 160)]);
+
+        let vcf = write(
+            "calls.vcf",
+            "##fileformat=VCFv4.2\n##contig=<ID=chr1,length=100000>\n##FORMAT=<ID=GT,Number=1,Type=String,Description=\"Genotype\">\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\ts1\ts2\nchr1\t150\trs1\tA\tG\t50\tPASS\t.\tGT\t0/1\t1/1\nchr1\t800\t.\tAT\tA\t20\tq10\t.\tGT\t0/0\t./.\n",
+        );
+        let (mut local, mut served) = pair(&vcf, TrackSpecKind::VcfOrBcf);
+        assert_same_queries(local.as_mut(), &mut served, &[(0, 1_000), (100, 200)]);
+
+        let signal = write(
+            "signal.bedgraph",
+            "chr1\t0\t100\t1.5\nchr1\t100\t250\t-2\nchr1\t400\t500\t7.25\n",
+        );
+        let (mut local, mut served) = pair(&signal, TrackSpecKind::BedGraph);
+        assert_same_queries(local.as_mut(), &mut served, &[(0, 1_000), (90, 110)]);
+    }
+
+    #[test]
+    fn a_missing_track_is_reported() {
+        let missing = fixture().join("missing.bed");
+        let client = Client::new(Arc::new(InProcess), VERSION);
+        let error = ServedTrack::open(
+            client,
+            &TrackSpec {
+                id: TrackId::new(1),
+                name: "missing".to_owned(),
+                path: PathBuf::from(served(&missing)),
+                kind: TrackSpecKind::Bed,
+            },
+        )
+        .err()
+        .expect("a missing file cannot be opened");
+        assert!(error.contains("missing.bed"), "{error}");
+    }
+}

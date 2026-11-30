@@ -13,8 +13,13 @@ rgv-alignment-scene = { version = "0.1.0", path = "../rgv-alignment-scene" }
 rgv-hts = { version = "0.1.0", path = "../rgv-hts" }
 rgv-layout = { version = "0.1.0", path = "../rgv-layout" }
 rgv-model = { version = "0.1.0", path = "../rgv-model" }
+serde = { workspace = true, optional = true }
 thiserror.workspace = true
 tracing.workspace = true
+
+[features]
+# Serde derives on the types `rgv-serve` sends for annotation tracks (ADR 0010).
+wire = ["dep:serde", "rgv-hts/wire", "rgv-model/wire"]
 
 [dev-dependencies]
 tempfile.workspace = true

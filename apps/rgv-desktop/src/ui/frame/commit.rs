@@ -552,6 +552,18 @@ impl Viewer {
                 }
             }
         }
+        for url in std::mem::take(&mut st.commands.server_tracks_to_load) {
+            let request = RemoteSourceRequest {
+                kind: RemoteSourceKind::IndexedTrack,
+                source_url: url,
+                index_url: None,
+                reference_url: None,
+                reference_index_url: None,
+            };
+            if let Err(error) = self.load_tracks(remote_source_loads(request)) {
+                tracing::warn!(%error, "could not add a track from the server");
+            }
+        }
         self.open_panel = resolve_open_panel(
             self.open_panel,
             &[
