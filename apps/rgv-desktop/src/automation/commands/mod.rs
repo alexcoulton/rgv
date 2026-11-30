@@ -6,6 +6,7 @@ mod features;
 mod lifecycle;
 mod mutations;
 mod navigation;
+mod read_search;
 mod selection_currency;
 mod snapshot;
 

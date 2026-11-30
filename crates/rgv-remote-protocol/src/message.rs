@@ -12,7 +12,8 @@ use rgv_engine::{
 use rgv_hts::FeatureRecord;
 use rgv_hts::{
     AlignmentBackendPreference, AlignmentIndexOverview, CoverageTileOutcome, CoverageTileRequest,
-    PositionedAlignmentBlock, PositionedAlignmentStreamCompletion, ServedReceiptFacts,
+    PositionedAlignmentBlock, PositionedAlignmentStreamCompletion, ReadSearch, ReadSearchEnd,
+    ReadSearchHit, ReadSearchProgress, ServedReceiptFacts,
 };
 use rgv_model::{
     AlignmentBatch, AlignmentHeaderMetadata, AlignmentRecord, AlignmentSourcePosition,
@@ -150,6 +151,24 @@ pub struct BeginStream {
     pub options: QueryOptions,
     pub skip: Vec<u64>,
     pub credit: Credit,
+}
+
+/// A search for reads by name in a BAM or CRAM on the server, answered by a stream of
+/// [`SearchItem`]s. Only hits and progress cross the network.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FindReads {
+    pub path: ServerPath,
+    pub index_path: Option<ServerPath>,
+    pub reference_path: Option<ServerPath>,
+    pub search: ReadSearch,
+}
+
+/// One item of a [`Request::FindReads`] answer. `Done` comes last, in a final frame.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum SearchItem {
+    Hit(ReadSearchHit),
+    Progress(ReadSearchProgress),
+    Done(ReadSearchEnd),
 }
 
 /// An annotation track to open on the server (phase 3).
@@ -294,6 +313,8 @@ pub enum Request {
         handle: Handle,
         query: TrackSearchQuery,
     },
+    /// Answered by a stream of [`SearchItem`]s.
+    FindReads(FindReads),
 }
 
 /// The single answer to a request that is not a stream.

@@ -6,7 +6,7 @@ already does today, so the gap is clear.
 
 Status: **wanted** (not started), **partial** (some of it exists), **planned** (in the plan).
 
-## 1. Find a read by its name — planned
+## 1. Find a read by its name — done (the read-name index is still optional and later)
 
 **What:** type a read's name (its ID, the BAM `QNAME`) and go straight to it, with the read
 selected and its details shown.

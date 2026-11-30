@@ -371,7 +371,7 @@ impl PendingReadSelection {
     }
 }
 
-fn template_read_end(flags: rgv_hts::AlignmentFlags) -> Option<TemplateReadEnd> {
+pub(crate) fn template_read_end(flags: rgv_hts::AlignmentFlags) -> Option<TemplateReadEnd> {
     match (flags.is_first_in_template(), flags.is_last_in_template()) {
         (true, false) => Some(TemplateReadEnd::First),
         (false, true) => Some(TemplateReadEnd::Last),
@@ -572,9 +572,12 @@ impl Panel for ViewPanelController {
     }
 
     fn clear_pending_alignment_reveal(&mut self, only_track: Option<TrackId>) {
-        if self.pending_alignment_reveal.is_some_and(|(pending_track, _)| {
-            only_track.is_none_or(|track_id| pending_track == track_id)
-        }) {
+        if self
+            .pending_alignment_reveal
+            .is_some_and(|(pending_track, _)| {
+                only_track.is_none_or(|track_id| pending_track == track_id)
+            })
+        {
             self.pending_alignment_reveal = None;
         }
     }

@@ -18,4 +18,5 @@ pub use frame::{
 /// version (checked in the handshake), so this changes only when the framing itself changes.
 /// 2: each direction is one compressed stream ([`CompressedLink`]).
 /// 3: lean reads and single-record details (`Request::AlignmentRecord`).
-pub const PROTOCOL_VERSION: u32 = 3;
+/// 4: read search by name (`Request::FindReads`) and dropping a cancelled request's queued frames.
+pub const PROTOCOL_VERSION: u32 = 4;

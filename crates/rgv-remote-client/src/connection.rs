@@ -376,6 +376,18 @@ impl Stream {
         &mut self,
         keep_going: &dyn Fn() -> bool,
     ) -> Result<Option<(StreamItem, usize)>, WireError> {
+        self.next_as(keep_going)
+    }
+
+    /// [`Self::next`] for a stream whose items are of type `T`, such as a read search's
+    /// [`rgv_remote_protocol::message::SearchItem`]s.
+    ///
+    /// # Errors
+    /// As [`Self::next`].
+    pub fn next_as<T: serde::de::DeserializeOwned>(
+        &mut self,
+        keep_going: &dyn Fn() -> bool,
+    ) -> Result<Option<(T, usize)>, WireError> {
         if self.finished {
             return Ok(None);
         }

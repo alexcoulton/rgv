@@ -1477,6 +1477,8 @@ struct Viewer {
     remote_source_editor: RemoteSourceEditor,
     /// **File > Connect to server…** (ADR 0010). Drawn from `&Viewer`, so behind a cell.
     server_browser: std::cell::RefCell<ui::server_browser::ServerBrowser>,
+    /// **Find read…** and its background search.
+    find_read: std::cell::RefCell<ui::find_read::FindReadWindow>,
     diagnostics_open: bool,
     diagnostics: Diagnostics,
     manual_diagnostic_trace_autostart_pending: bool,

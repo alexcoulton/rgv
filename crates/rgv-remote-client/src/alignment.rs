@@ -81,7 +81,7 @@ pub struct ServedAlignmentSource {
 
 /// A companion path (index, reference) when it names a file on the same server; anything else
 /// is not the server's to open.
-fn companion(path: Option<&Path>, target: &Target) -> Option<ServerPath> {
+pub(crate) fn companion(path: Option<&Path>, target: &Target) -> Option<ServerPath> {
     let location = ServedLocation::parse(&path?.to_string_lossy()).ok()?;
     (location.target == *target).then_some(location.path)
 }

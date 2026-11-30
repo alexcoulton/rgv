@@ -4259,6 +4259,7 @@ dependencies = [
  "rgv-remote-protocol",
  "rgv-remote-server",
  "rust-htslib",
+ "serde",
  "tempfile",
  "thiserror 2.0.20",
  "tracing",

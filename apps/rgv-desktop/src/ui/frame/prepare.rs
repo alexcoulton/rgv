@@ -814,6 +814,8 @@ impl Viewer {
             server_browser_requested: false,
             server_to_remember: None,
             server_tracks_to_load: Vec::new(),
+            find_read_requested: false,
+            find_read_request: None,
             settings_open,
             project_issues_open,
             unresolved_session_sources,

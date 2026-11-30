@@ -242,6 +242,36 @@ search finds nothing for a bare FASTA, check the Genomes menu: "not configured" 
 catalogue was found (set `RGV_LANDMARK_RESOURCE_ROOT` or use **Genomes → Choose landmark folder…**),
 and "Assembly unidentified" means the reference did not match a catalogued build.
 
+### Finding a read by name
+
+**Edit → Find read by name…** (also in the command palette, and as **Find this read's other
+alignments…** in the read context menu) goes to a read given its name, the BAM `QNAME`. Paste one
+name per line; Illumina `/1` and `/2` suffixes and anything after a space (a FASTQ comment) are
+ignored.
+
+BAM and CRAM files are indexed by position, not by name, so a name is found by reading reads. Choose
+how far to look:
+
+- **Loaded reads, then ask** (the default) checks the reads already loaded around the view, which
+  is instant. If you also type a region, it searches that next. If the read is still not found, it
+  offers to search the current chromosome or the whole file, with an estimate of how long the
+  whole file takes, but never starts that on its own.
+- **A region** (for example `chr7:5.5M-5.6M`) or **This chromosome** reads only that stretch of
+  the file. A megabase takes a fraction of a second.
+- **Whole file** reads every read, unmapped ones included, on several threads, with progress, an
+  estimate of the time left and a **Cancel** button. A 10 GB RNA-seq BAM took 24 s on an 8-core
+  laptop. With **Stop at the first match** (the default) it stops at the first alignment it
+  finds; the read's other alignments are listed from that one.
+
+The results list each alignment's position, strand, kind (primary, supplementary, secondary,
+read 1 or 2) and mapping quality, followed by the alignments the found ones point to: the other
+parts of a split read (from its `SA` tag) and the mate. **Go** shows an alignment in the current
+panel and selects the read once it loads; **New panel** opens it beside the current view.
+
+For files on a server (see **Data on a cluster or server**), the search runs on the server and
+only the matches cross the network. A CRAM can be searched without its reference, because only
+names and positions are decoded.
+
 Open the reference track settings to display the reverse strand and enable any combination of the
 three forward and three reverse translation frames. Translation uses absolute genomic phase and an
 explicit **Standard** or **Vertebrate mitochondrial** genetic code. Ambiguous codons render as

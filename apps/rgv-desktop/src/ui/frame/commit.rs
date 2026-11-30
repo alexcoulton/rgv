@@ -348,6 +348,10 @@ impl Viewer {
                 UiCommand::OpenAlignment => st.commands.open_alignment_requested = true,
                 UiCommand::OpenUrl => st.commands.remote_source_open = true,
                 UiCommand::ConnectToServer => self.server_browser.borrow_mut().open_window(),
+                UiCommand::FindRead => {
+                    let track = self.session.panels.active().selected_alignment_track;
+                    self.find_read.borrow_mut().open_window(None, track);
+                }
                 UiCommand::AddTrack => st.commands.add_track_requested = true,
                 UiCommand::OpenSession => st.commands.open_session_requested = true,
                 UiCommand::SaveSession => st.commands.save_session_requested = true,
@@ -538,6 +542,9 @@ impl Viewer {
 
     /// Opens a requested remote source and records which single dialog is open.
     pub(super) fn commit_open_panel(&mut self, st: &mut ShellFrame) {
+        if let Some(request) = st.commands.find_read_request.take() {
+            self.handle_find_read_request(request);
+        }
         if let Some((server, command)) = st.commands.server_to_remember.take() {
             self.session.settings.remember_server(&server, &command);
             self.persist_settings();

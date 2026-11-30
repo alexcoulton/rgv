@@ -553,3 +553,118 @@ mod tracks {
         assert!(error.contains("missing.bed"), "{error}");
     }
 }
+
+mod search {
+    //! A read search on the server finds exactly what the same search finds locally.
+
+    use super::*;
+    use rgv_hts::{
+        ReadSearch, ReadSearchArea, ReadSearchEnd, ReadSearchEvent, ReadSearchHit,
+        ReadSearchSource, search_reads,
+    };
+    use std::sync::Mutex;
+
+    fn local(search: &ReadSearch) -> (ReadSearchEnd, Vec<ReadSearchHit>) {
+        let hits = Mutex::new(Vec::new());
+        let source = ReadSearchSource {
+            path: fixture().join("reads.bam"),
+            index_path: None,
+            reference_path: None,
+        };
+        let end = search_reads(&source, search, 2, &|| true, &|event| {
+            if let ReadSearchEvent::Hit(hit) = event {
+                hits.lock().unwrap().push(hit);
+            }
+        })
+        .unwrap();
+        let mut hits = hits.into_inner().unwrap();
+        hits.sort_by_key(|hit| (hit.start, hit.flags));
+        (end, hits)
+    }
+
+    fn served_search(search: &ReadSearch) -> (ReadSearchEnd, Vec<ReadSearchHit>, usize) {
+        let client = Client::new(Arc::new(InProcess), VERSION);
+        let mut hits = Vec::new();
+        let mut progress = 0;
+        let end = rgv_remote_client::find_reads(
+            &client,
+            &served(&fixture().join("reads.bam")),
+            None,
+            None,
+            search.clone(),
+            &|| true,
+            &mut |event| match event {
+                ReadSearchEvent::Hit(hit) => hits.push(hit),
+                ReadSearchEvent::Progress(_) => progress += 1,
+            },
+        )
+        .unwrap();
+        hits.sort_by_key(|hit| (hit.start, hit.flags));
+        (end, hits, progress)
+    }
+
+    #[test]
+    fn searches_on_the_server_match_local_searches() {
+        for (names, area) in [
+            (
+                vec!["read-00042", "read-01999/2"],
+                ReadSearchArea::WholeFile,
+            ),
+            (
+                vec!["read-00500"],
+                ReadSearchArea::Region {
+                    contig: "chr1".to_owned(),
+                    start: 18_000,
+                    end: 19_000,
+                },
+            ),
+            (
+                vec!["read-00500"],
+                ReadSearchArea::Region {
+                    contig: "chr1".to_owned(),
+                    start: 0,
+                    end: 1_000,
+                },
+            ),
+            (vec!["nobody"], ReadSearchArea::WholeFile),
+        ] {
+            let search = ReadSearch {
+                names: names.iter().map(|name| (*name).to_owned()).collect(),
+                area,
+                first_hit_only: false,
+            };
+            let (local_end, local_hits) = local(&search);
+            let (served_end, served_hits, progress) = served_search(&search);
+            assert_eq!(served_end, local_end, "{search:?}");
+            assert_eq!(served_hits, local_hits, "{search:?}");
+            assert!(progress > 0, "a finished search reports its final progress");
+        }
+        let (_, hits) = local(&ReadSearch {
+            names: vec!["read-00042".to_owned()],
+            area: ReadSearchArea::WholeFile,
+            first_hit_only: false,
+        });
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].start, 42 * 37);
+    }
+
+    #[test]
+    fn a_search_of_a_missing_file_reports_why() {
+        let client = Client::new(Arc::new(InProcess), VERSION);
+        let error = rgv_remote_client::find_reads(
+            &client,
+            &served(&fixture().join("missing.bam")),
+            None,
+            None,
+            ReadSearch {
+                names: vec!["x".to_owned()],
+                area: ReadSearchArea::WholeFile,
+                first_hit_only: true,
+            },
+            &|| true,
+            &mut |_| {},
+        )
+        .unwrap_err();
+        assert!(error.message.contains("missing.bam"), "{error:?}");
+    }
+}

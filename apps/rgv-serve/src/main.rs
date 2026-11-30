@@ -14,6 +14,7 @@ use anyhow::Context as _;
 use clap::Parser;
 use rgv_hts::{
     AlignmentOpenOptions, AlignmentSource as _, FastaReference, ProductionAlignmentSource,
+    ReadSearch, ReadSearchArea, ReadSearchEvent, ReadSearchSource, search_reads,
 };
 use rgv_remote_server::{ServerConfig, serve};
 
@@ -29,10 +30,33 @@ struct Arguments {
     /// Worker threads (default: the machine's cores, at most 4).
     #[arg(long)]
     threads: Option<NonZeroUsize>,
+    /// With --check: search FILE for reads with this name, as RGV's Find read does, and print
+    /// the hits and how long the search took.
+    #[arg(long, value_name = "NAME", requires = "check")]
+    find_read: Option<String>,
+    /// With --find-read: search only this region (`contig:start-end`, 1-based) instead of the
+    /// whole file.
+    #[arg(long, value_name = "REGION", requires = "find_read")]
+    region: Option<String>,
+    /// With --find-read: the FASTA reference of a CRAM.
+    #[arg(long, value_name = "FASTA", requires = "find_read")]
+    reference: Option<PathBuf>,
 }
 
 fn main() -> anyhow::Result<()> {
     let arguments = Arguments::parse();
+    let threads = arguments
+        .threads
+        .map_or_else(ServerConfig::default_threads, NonZeroUsize::get);
+    if let (Some(path), Some(name)) = (&arguments.check, &arguments.find_read) {
+        return find_read(
+            path,
+            name,
+            arguments.region.as_deref(),
+            arguments.reference.clone(),
+            threads,
+        );
+    }
     if let Some(path) = arguments.check {
         return check(&path);
     }
@@ -48,11 +72,77 @@ fn main() -> anyhow::Result<()> {
         build: option_env!("RGV_BUILD_COMMIT")
             .unwrap_or("unknown")
             .to_owned(),
-        threads: arguments
-            .threads
-            .map_or_else(ServerConfig::default_threads, NonZeroUsize::get),
+        threads,
     };
     serve(io::stdin().lock(), io::stdout(), config).context("connection to RGV failed")
+}
+
+fn find_read(
+    path: &Path,
+    name: &str,
+    region: Option<&str>,
+    reference_path: Option<PathBuf>,
+    threads: usize,
+) -> anyhow::Result<()> {
+    let area = match region {
+        None => ReadSearchArea::WholeFile,
+        Some(region) => {
+            let (contig, range) = region
+                .rsplit_once(':')
+                .context("a region is written contig:start-end")?;
+            let (start, end) = range
+                .replace(',', "")
+                .split_once('-')
+                .map(|(start, end)| (start.parse::<u64>(), end.parse::<u64>()))
+                .context("a region is written contig:start-end")?;
+            ReadSearchArea::Region {
+                contig: contig.to_owned(),
+                start: start?.saturating_sub(1),
+                end: end?,
+            }
+        }
+    };
+    let started = std::time::Instant::now();
+    let end = search_reads(
+        &ReadSearchSource {
+            path: path.to_owned(),
+            index_path: None,
+            reference_path,
+        },
+        &ReadSearch {
+            names: vec![name.to_owned()],
+            area,
+            first_hit_only: false,
+        },
+        threads,
+        &|| true,
+        &|event| match event {
+            ReadSearchEvent::Hit(hit) => println!(
+                "{}\t{}:{}-{}\t{}\t{}\tMAPQ {}{}",
+                hit.read_name,
+                hit.contig.as_deref().unwrap_or("*"),
+                hit.start + 1,
+                hit.end,
+                if hit.is_reverse() { "-" } else { "+" },
+                hit.kind(),
+                hit.mapping_quality,
+                hit.supplementary
+                    .map_or_else(String::new, |tag| format!("\tSA:{tag}")),
+            ),
+            ReadSearchEvent::Progress(progress) => eprint!(
+                "\r{:.1}% searched, {} reads read",
+                100.0 * progress.done as f64 / progress.total.max(1) as f64,
+                progress.records_read
+            ),
+        },
+    )
+    .with_context(|| format!("searching {}", path.display()))?;
+    eprintln!();
+    println!(
+        "{end:?} in {:.1} s on {threads} threads",
+        started.elapsed().as_secs_f64()
+    );
+    Ok(())
 }
 
 fn check(path: &Path) -> anyhow::Result<()> {

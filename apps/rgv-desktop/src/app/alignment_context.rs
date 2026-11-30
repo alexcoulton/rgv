@@ -84,6 +84,7 @@ pub(crate) enum AlignmentContextAction {
     InspectRead,
     SelectRead,
     CopyReadName,
+    FindReadByName,
     CopyReadDetails,
     CopyReadSequence,
     GoToMate,
@@ -162,6 +163,7 @@ impl AlignmentContextAction {
             Self::InspectRead
             | Self::SelectRead
             | Self::CopyReadName
+            | Self::FindReadByName
             | Self::CopyReadDetails
             | Self::CopyReadSequence
             | Self::GoToMate
@@ -530,6 +532,15 @@ impl Viewer {
                 self.egui_context
                     .copy_text(String::from_utf8_lossy(&record.read_name).into_owned());
             }
+            AlignmentContextAction::FindReadByName => {
+                let name = target
+                    .hit
+                    .and_then(|hit| self.alignment_scene_record_for_hit(target.panel_id, hit))
+                    .map(|record| String::from_utf8_lossy(&record.read_name).into_owned());
+                self.find_read
+                    .borrow_mut()
+                    .open_window(name.as_deref(), Some(target.track_id));
+            }
             AlignmentContextAction::CopyReadDetails => {
                 let Some(hit) = target.hit else {
                     self.record_alignment_context_action_result(
@@ -802,6 +813,7 @@ impl Viewer {
                     AlignmentContextAction::InspectRead
                     | AlignmentContextAction::SelectRead
                     | AlignmentContextAction::CopyReadName
+                    | AlignmentContextAction::FindReadByName
                     | AlignmentContextAction::CopyReadDetails
                     | AlignmentContextAction::CopyReadSequence
                     | AlignmentContextAction::GoToMate
@@ -1213,6 +1225,15 @@ pub(crate) fn show_alignment_context_menu(
                 ui,
                 "Copy read name",
                 AlignmentContextAction::CopyReadName,
+                action,
+                menu.target,
+            ) {
+                return;
+            }
+            if context_button(
+                ui,
+                "Find this read's other alignments…",
+                AlignmentContextAction::FindReadByName,
                 action,
                 menu.target,
             ) {

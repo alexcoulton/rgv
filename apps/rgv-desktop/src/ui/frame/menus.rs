@@ -86,6 +86,11 @@ impl Viewer {
             st.commands.redo_requested = true;
             ui.close();
         }
+        ui.separator();
+        if ui.button("Find read by name…").clicked() {
+            st.commands.find_read_requested = true;
+            ui.close();
+        }
     }
 
     pub(super) fn file_menu_ui(ui: &mut egui::Ui, st: &mut ShellFrame) {

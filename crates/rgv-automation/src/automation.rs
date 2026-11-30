@@ -436,6 +436,40 @@ pub enum AutomationCommand {
         #[serde(default)]
         expected_workspace_revision: Option<u64>,
     },
+    /// Find reads by name, as **Edit > Find read by name…** does, and wait for the search.
+    /// Reports every alignment found (position, strand, kind), followed by the other alignments
+    /// their `SA` tags and mate fields point to. The results are kept for `go_to_found_read`.
+    FindReads {
+        /// Read names (1 to 64). `/1`, `/2` and anything after whitespace are ignored. Treated
+        /// as sensitive, like `find_alignments` read names: never echoed in results, and
+        /// redacted when a batch is serialised.
+        names: Vec<String>,
+        /// Where to look.
+        scope: AutomationReadSearchScope,
+        /// The locus to search when `scope` is `region` (for example `chr7:5500000-5600000`).
+        #[serde(default)]
+        region: Option<String>,
+        /// Stop at the first match; the other alignments are listed from it (default false).
+        #[serde(default)]
+        first_hit_only: bool,
+        /// Positive stable ID of the alignment track to search (default: the active panel's
+        /// selected track, else the first).
+        #[serde(default)]
+        track_id: Option<TrackId>,
+        /// How long to wait for a file search, 1 to 3,600,000 ms (default 600,000).
+        #[serde(default = "default_read_search_timeout_ms")]
+        #[cfg_attr(feature = "schema", schemars(range(min = 1, max = 3_600_000)))]
+        timeout_ms: u64,
+    },
+    /// Go to one result of the last `find_reads`, by its zero-based `index`, and select the
+    /// read once its reads arrive.
+    GoToFoundRead {
+        /// Zero-based index into the `results` of the last `find_reads`.
+        index: usize,
+        /// Where to show it (default `current_panel`).
+        #[serde(default)]
+        destination: AutomationNavigationDestination,
+    },
     /// Navigate the active panel to a review item's locus.
     NavigateReviewItem {
         /// Which review item to open.
@@ -600,6 +634,8 @@ impl AutomationCommand {
             Self::SelectAlignment { .. } => "select_alignment",
             Self::DescribeRelatedAlignments => "describe_related_alignments",
             Self::NavigateRelatedAlignment { .. } => "navigate_related_alignment",
+            Self::FindReads { .. } => "find_reads",
+            Self::GoToFoundRead { .. } => "go_to_found_read",
             Self::NavigateReviewItem { .. } => "navigate_review_item",
             Self::NavigateHistory { .. } => "navigate_history",
             Self::QueryFeatures { .. } => "query_features",
@@ -628,7 +664,31 @@ impl AutomationCommand {
             | Self::DescribeReviewQueue
             | Self::DescribeRelatedAlignments
             | Self::NewWorkspace
+            | Self::GoToFoundRead { .. }
             | Self::Exit => Ok(()),
+            Self::FindReads {
+                names,
+                scope,
+                region,
+                timeout_ms,
+                ..
+            } => {
+                if names.is_empty() || names.len() > 64 {
+                    return Err("find_reads needs 1 to 64 names".to_owned());
+                }
+                for name in names {
+                    validate_string(name, "read name")?;
+                }
+                if *scope == AutomationReadSearchScope::Region {
+                    validate_string(region.as_deref().unwrap_or(""), "region")?;
+                } else {
+                    validate_optional_string(region.as_deref(), "region")?;
+                }
+                if !(1..=3_600_000).contains(timeout_ms) {
+                    return Err("timeout_ms must be 1 to 3600000".to_owned());
+                }
+                Ok(())
+            }
             Self::StartInteractionRecording { path, fixture, .. } => {
                 validate_string(path, "interaction recording path")?;
                 validate_optional_string(fixture.as_deref(), "fixture")
@@ -862,6 +922,11 @@ impl AutomationCommand {
                 selector: AutomationAlignmentSelector::ExactReadName { read_name },
                 ..
             } => "[redacted]".clone_into(read_name),
+            Self::FindReads { names, .. } => {
+                for name in names {
+                    "[redacted]".clone_into(name);
+                }
+            }
             _ => {}
         }
     }
@@ -1770,6 +1835,25 @@ pub enum AutomationAlignmentRelationship {
     /// One segment of the selected read's supplementary (split-read) chain, chosen by
     /// `segment_index`.
     SupplementarySegment,
+}
+
+/// Where `find_reads` looks.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum AutomationReadSearchScope {
+    /// The reads loaded in the active panel (instant).
+    Loaded,
+    /// The locus given as `region`.
+    Region,
+    /// The active panel's chromosome.
+    Chromosome,
+    /// Every read in the file, unmapped reads included.
+    WholeFile,
+}
+
+const fn default_read_search_timeout_ms() -> u64 {
+    600_000
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -3752,6 +3836,21 @@ mod tests {
                     read_name: "private-read-name".to_owned(),
                 },
                 maximum_results: 1,
+            }],
+        };
+        let json = batch.to_json().unwrap();
+        assert!(!json.contains("private-read-name"));
+        assert!(json.contains("[redacted]"));
+
+        let batch = AutomationBatch {
+            schema_version: AUTOMATION_SCHEMA_VERSION,
+            commands: vec![AutomationCommand::FindReads {
+                names: vec!["private-read-name".to_owned()],
+                scope: AutomationReadSearchScope::WholeFile,
+                region: None,
+                first_hit_only: true,
+                track_id: None,
+                timeout_ms: 1_000,
             }],
         };
         let json = batch.to_json().unwrap();

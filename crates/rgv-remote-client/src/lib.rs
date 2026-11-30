@@ -6,6 +6,7 @@ mod alignment;
 mod connection;
 mod location;
 mod reference;
+mod search;
 mod track;
 mod transport;
 
@@ -20,6 +21,7 @@ pub use alignment::{SERVED_MAXIMUM_READS, ServedAlignmentSource, lean as lean_qu
 pub use connection::{ConnectError, Connection, ConnectionStats, Stream};
 pub use location::{LocationError, ServedLocation, Target};
 pub use reference::ServedReference;
+pub use search::find_reads;
 pub use track::ServedTrack;
 pub use transport::{
     ASKPASS_MARKER, Connector, Link, ProcessConnector, ServerCommand, SshConnector,

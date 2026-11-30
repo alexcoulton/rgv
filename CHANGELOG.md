@@ -26,6 +26,16 @@ versions follow Semantic Versioning.
   `rgv-serve`.
 - On Linux without Vulkan (for example a cluster login node reached with `ssh -X`), RGV now draws
   through OpenGL, including Mesa's software renderer.
+- **Find read by name** (Edit menu, command palette and the read context menu) goes to a read
+  given its name. It looks among the loaded reads first, then in a region, the current
+  chromosome or the whole file, unmapped reads included, in parallel, with progress and Cancel.
+  A found read's other alignments come from its `SA` tag and mate. Files on a server are
+  searched there. Automation has `find_reads` and `go_to_found_read`, and
+  `rgv-serve --check FILE --find-read NAME` times a search on a server.
+- Zooming in on a file on a server no longer waits behind reads for the wider area it left:
+  `rgv-serve` drops a cancelled request's queued reads, and runs at most 2 MB ahead of RGV.
+- When a reads track cannot be opened (no permission, a missing file, a server version
+  mismatch), the track keeps showing why instead of "the engine actor is disconnected".
 
 ## 0.1.4 — 2026-11-24
 

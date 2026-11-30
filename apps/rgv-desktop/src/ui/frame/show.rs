@@ -184,6 +184,18 @@ impl Viewer {
         };
     }
 
+    /// Draws **Find read…**; what it asks for is carried out when the frame commits.
+    fn show_find_read(&self, context: &egui::Context, st: &mut ShellFrame) {
+        let find = self.find_read_context();
+        let mut window = self.find_read.borrow_mut();
+        if std::mem::take(&mut st.commands.find_read_requested) {
+            window.open_window(None, find.selected_track);
+        }
+        if let Some(request) = window.show(context, &find) {
+            st.commands.find_read_request = Some(request);
+        }
+    }
+
     /// Round-trips the command and settings state through the system dialogs.
     pub(super) fn show_system_dialogs(&self, ui: &mut egui::Ui, st: &mut ShellFrame) {
         let mut system_dialogs = ui::system_dialogs::SystemDialogDraft {
@@ -253,5 +265,6 @@ impl Viewer {
         st.commands.dismiss_recovery = system_dialogs.dismiss_recovery;
         // After the copy-back above, which would otherwise overwrite the request this makes.
         self.show_server_browser(ui.ctx(), st);
+        self.show_find_read(ui.ctx(), st);
     }
 }

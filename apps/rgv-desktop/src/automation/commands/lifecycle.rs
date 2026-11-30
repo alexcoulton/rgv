@@ -490,6 +490,13 @@ impl Viewer {
                 self.poll_automation_track_reply(command_index, deadline, &pending, now);
                 return;
             }
+            Some(AutomationWait::ReadSearch {
+                command_index,
+                deadline,
+            }) => {
+                self.poll_automation_read_search(command_index, deadline, now);
+                return;
+            }
             None => {}
         }
 
@@ -592,6 +599,7 @@ impl Viewer {
                 | AutomationWait::AlignmentTrack { command_index, .. }
                 | AutomationWait::AuxiliaryTrack { command_index, .. }
                 | AutomationWait::ExactBaseSelection { command_index, .. }
+                | AutomationWait::ReadSearch { command_index, .. }
                 | AutomationWait::TrackReply { command_index, .. } => *command_index,
             });
             tracing::warn!(
@@ -695,6 +703,7 @@ impl Viewer {
             | AutomationWait::AlignmentTrack { command_index, .. }
             | AutomationWait::AuxiliaryTrack { command_index, .. }
             | AutomationWait::ExactBaseSelection { command_index, .. }
+            | AutomationWait::ReadSearch { command_index, .. }
             | AutomationWait::TrackReply { command_index, .. } => *command_index,
         });
         if let Some(command_index) = active {

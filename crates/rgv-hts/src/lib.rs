@@ -8,6 +8,7 @@ mod igv_genome;
 mod index_overview;
 mod local;
 mod positioned_resume;
+mod read_search;
 mod reference;
 mod remote;
 mod remote_alignment;
@@ -88,6 +89,11 @@ pub use pileup::{
     base_observation_is_counted,
 };
 pub use positioned_resume::{PositionedChunkReceipt, ServedReceiptFacts};
+pub use read_search::{
+    MAXIMUM_READ_SEARCH_HITS, ReadSearch, ReadSearchArea, ReadSearchEnd, ReadSearchError,
+    ReadSearchEvent, ReadSearchHit, ReadSearchProgress, ReadSearchSource, SupplementaryEntry,
+    alignment_at, normalize_read_name, parse_supplementary_tag, search_reads,
+};
 pub use reference::{FastaOpenOptions, FastaReference, ReferenceSlice};
 pub use remote::{
     HttpRangeConfig, HttpRangeReader, RemoteAuthentication, RemoteCancellation, RemoteError,

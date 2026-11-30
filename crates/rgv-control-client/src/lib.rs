@@ -174,6 +174,7 @@ const fn command_mutates_viewer(command: &AutomationCommand) -> bool {
         | AutomationCommand::DescribeReviewQueue
         | AutomationCommand::DescribeNavigationHistory { .. }
         | AutomationCommand::DescribeRelatedAlignments
+        | AutomationCommand::FindReads { .. }
         | AutomationCommand::QueryFeatures { .. }
         | AutomationCommand::WaitUntilSettled { .. }
         | AutomationCommand::Snapshot { .. }
@@ -209,6 +210,7 @@ const fn command_mutates_viewer(command: &AutomationCommand) -> bool {
         | AutomationCommand::FindAlignments { .. }
         | AutomationCommand::SelectAlignment { .. }
         | AutomationCommand::NavigateRelatedAlignment { .. }
+        | AutomationCommand::GoToFoundRead { .. }
         | AutomationCommand::NavigateReviewItem { .. }
         | AutomationCommand::NavigateHistory { .. }
         | AutomationCommand::GotoGene { .. }

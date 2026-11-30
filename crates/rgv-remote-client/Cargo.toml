@@ -13,6 +13,7 @@ rgv-engine = { version = "0.1.0", path = "../rgv-engine", features = ["wire"] }
 rgv-hts = { version = "0.1.0", path = "../rgv-hts", features = ["wire"] }
 rgv-model = { version = "0.1.0", path = "../rgv-model", features = ["wire"] }
 rgv-remote-protocol = { version = "0.1.0", path = "../rgv-remote-protocol" }
+serde.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 

@@ -24,13 +24,17 @@ use std::{
 use rgv_core::TrackId;
 use rgv_engine::{TrackOpenCache, TrackReader, TrackSpec, open_local_track_reader};
 use rgv_hts::{
+    ReadSearchError, ReadSearchEvent, ReadSearchSource,
+};
+use rgv_hts::{
     AlignmentOpenOptions, AlignmentSource as _, FastaReference,
     PositionedAlignmentStreamCheckpoint, ProductionAlignmentSource, RemoteCancellation,
 };
 use rgv_remote_protocol::{
     CompressedLink, Frame, FrameKind, PROTOCOL_VERSION,
     message::{
-        AlignmentOpened, AlignmentQueryResult, BeginStream, Credit, ErrorKind, Handle, Hello,
+        AlignmentOpened, AlignmentQueryResult, BeginStream, Credit, ErrorKind, FindReads, Handle,
+        Hello, SearchItem,
         OpenAlignment, ReceiptToken, Request, Response, ServerStats, StreamItem, TrackAnswer,
         TrackOpened, TrackSnapshot, Welcome, WireError, decode, encode,
     },
@@ -449,9 +453,78 @@ impl Connection {
             self.stream(id, begin, in_flight);
             return;
         }
+        if let Request::FindReads(find) = request {
+            self.find_reads(id, &find, in_flight);
+            return;
+        }
         match self.answer(request, in_flight) {
             Ok(response) => self.send_response(id, &response),
             Err(error) => self.send_error(id, error),
+        }
+    }
+
+    /// Searches a file for reads by name on this server's threads, streaming hits as they are
+    /// found and progress at most four times a second.
+    fn find_reads(&self, id: u64, find: &FindReads, in_flight: &Arc<InFlight>) {
+        let source = (|| -> Result<ReadSearchSource, WireError> {
+            Ok(ReadSearchSource {
+                path: files::local_path(&find.path)?,
+                index_path: find.index_path.as_ref().map(files::local_path).transpose()?,
+                reference_path: find
+                    .reference_path
+                    .as_ref()
+                    .map(files::local_path)
+                    .transpose()?,
+            })
+        })();
+        let source = match source {
+            Ok(source) => source,
+            Err(error) => {
+                self.send_error(id, error);
+                return;
+            }
+        };
+        let send = |item: &SearchItem, is_final: bool| match encode(item) {
+            Ok(payload) => {
+                let mut frame = Frame::new(FrameKind::StreamItem, id, payload);
+                frame.is_final = is_final;
+                self.send(frame);
+            }
+            Err(error) => self.send_error(id, WireError::new(ErrorKind::Other, error.to_string())),
+        };
+        let last_progress = Mutex::new(std::time::Instant::now());
+        let result = rgv_hts::search_reads(
+            &source,
+            &find.search,
+            self.config.threads,
+            &|| !in_flight.is_cancelled(),
+            &|event| match event {
+                ReadSearchEvent::Hit(hit) => send(&SearchItem::Hit(hit), false),
+                ReadSearchEvent::Progress(progress) => {
+                    let mut last = lock(&last_progress);
+                    if last.elapsed() >= std::time::Duration::from_millis(250)
+                        || progress.done == progress.total
+                    {
+                        *last = std::time::Instant::now();
+                        send(&SearchItem::Progress(progress), false);
+                    }
+                }
+            },
+        );
+        match result {
+            Ok(end) => send(&SearchItem::Done(end), true),
+            Err(error) => {
+                let kind = match &error {
+                    ReadSearchError::UnknownContig(_) => ErrorKind::NotFound,
+                    ReadSearchError::Open { message, .. }
+                        if message.contains("ermission denied") =>
+                    {
+                        ErrorKind::PermissionDenied
+                    }
+                    _ => ErrorKind::Other,
+                };
+                self.send_error(id, WireError::new(kind, error.to_string()));
+            }
         }
     }
 
@@ -522,7 +595,7 @@ impl Connection {
             Arc::new(move || !in_flight.is_cancelled())
         };
         match request {
-            Request::Hello(_) | Request::BeginStream(_) => {
+            Request::Hello(_) | Request::BeginStream(_) | Request::FindReads(_) => {
                 unreachable!("answered before dispatch")
             }
             Request::Ping => Ok(Response::Pong),

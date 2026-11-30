@@ -800,6 +800,31 @@ impl Viewer {
                     }
                 }
             }
+            AutomationCommand::FindReads {
+                names,
+                scope,
+                region,
+                first_hit_only,
+                track_id,
+                timeout_ms,
+            } => self.start_automation_read_search(
+                command_index,
+                &names,
+                scope,
+                region,
+                first_hit_only,
+                track_id,
+                now + Duration::from_millis(timeout_ms),
+            ),
+            AutomationCommand::GoToFoundRead { index, destination } => {
+                match self.go_to_automation_found_read(index, destination) {
+                    Ok(data) => AutomationExecution::Complete {
+                        message: "Went to a found read".to_owned(),
+                        data,
+                    },
+                    Err(error) => automation_failure(AutomationErrorCode::InvalidState, error),
+                }
+            }
             AutomationCommand::NavigateReviewItem { action } => {
                 match self.apply_automation_review_navigation(&action) {
                     Ok(data) => AutomationExecution::Complete {

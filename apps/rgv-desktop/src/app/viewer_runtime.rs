@@ -1078,6 +1078,7 @@ impl Viewer {
                     options.browse_server.clone(),
                 ),
             ),
+            find_read: std::cell::RefCell::default(),
             diagnostics_open: false,
             diagnostics: Diagnostics::new(
                 stress_health,
