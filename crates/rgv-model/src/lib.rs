@@ -30,6 +30,9 @@ pub mod track_tile;
 pub mod tracks;
 pub mod ultima;
 
+#[cfg(all(test, feature = "wire"))]
+mod wire_tests;
+
 pub use alignment::{
     AlignedBaseClassification, AlignmentBatch, AlignmentFlags, AlignmentHeaderMetadata,
     AlignmentOverlapIndex, AlignmentPayloadBatch, AlignmentPayloadError, AlignmentReadGroup,

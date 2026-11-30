@@ -200,7 +200,9 @@ mod normal_dependency_graph {
             .into_iter()
             .map(|dependency| dependency.package)
             .collect::<BTreeSet<_>>();
-        let allowed = ["rgv-core", "serde", "thiserror"];
+        // `serde_bytes` is serde's companion for byte strings, used by the optional `wire`
+        // feature (ADR 0010) so sequences travel as bytes rather than as lists of numbers.
+        let allowed = ["rgv-core", "serde", "serde_bytes", "thiserror"];
         for dependency in &declared {
             assert!(
                 allowed.contains(&dependency.as_str()),

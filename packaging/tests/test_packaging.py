@@ -95,13 +95,16 @@ class PackagingTests(unittest.TestCase):
             binary.write_bytes(b"test executable")
             mcp_binary = directory / "rgv-mcp"
             mcp_binary.write_bytes(b"test mcp executable")
+            serve_binary = directory / "rgv-serve"
+            serve_binary.write_bytes(b"test serve executable")
             linux_root = stage_package.stage_linux(
-                binary, directory / "linux", "x86_64", VERSION, mcp_binary
+                binary, directory / "linux", "x86_64", VERSION, mcp_binary, serve_binary
             )
             stage_package.write_manifest(linux_root)
             stage_package.verify_manifest(linux_root)
             self.assertTrue((linux_root / "bin" / "rgv-desktop").is_file())
             self.assertTrue((linux_root / "bin" / "rgv-mcp").is_file())
+            self.assertTrue((linux_root / "bin" / "rgv-serve").is_file())
             linux_resources = linux_root / "share" / "doc" / "rgv"
             release_metadata.check(linux_resources)
             desktop = (linux_root / "share" / "applications" / "rgv.desktop").read_text()

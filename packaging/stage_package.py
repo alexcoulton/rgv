@@ -72,11 +72,15 @@ def stage_linux(
     architecture: str,
     version: str,
     mcp_binary: Optional[Path] = None,
+    serve_binary: Optional[Path] = None,
 ) -> Path:
     root = destination / f"RGV-linux-{architecture}"
     copy(binary, root / "bin" / "rgv-desktop", executable=True)
     if mcp_binary is not None:
         copy(mcp_binary, root / "bin" / "rgv-mcp", executable=True)
+    # rgv-serve runs on servers and clusters, which run Linux (ADR 0010).
+    if serve_binary is not None:
+        copy(serve_binary, root / "bin" / "rgv-serve", executable=True)
     copy(
         ROOT / "packaging/linux/rgv.desktop",
         root / "share" / "applications" / "rgv.desktop",
@@ -92,6 +96,7 @@ def stage_linux(
         f"linux-{architecture}",
         version,
         mcp_binary,
+        serve_binary,
     )
     return root
 
@@ -118,6 +123,7 @@ def stage_common(
     target: str,
     version: str,
     mcp_binary: Optional[Path] = None,
+    serve_binary: Optional[Path] = None,
 ) -> None:
     resources.mkdir(parents=True, exist_ok=True)
     copy(ROOT / "LICENSE-MIT", resources / "LICENSE-MIT")
@@ -128,7 +134,9 @@ def stage_common(
         target,
         version,
         resources,
-        additional_binaries=() if mcp_binary is None else (mcp_binary,),
+        additional_binaries=tuple(
+            path for path in (mcp_binary, serve_binary) if path is not None
+        ),
     )
     release_metadata.check(resources)
 
@@ -200,10 +208,16 @@ def main() -> int:
     parser.add_argument("--build-number", default="1")
     parser.add_argument("--binary", type=Path, required=True)
     parser.add_argument("--mcp-binary", type=Path)
+    parser.add_argument("--serve-binary", type=Path, help="Linux only: rgv-serve")
     parser.add_argument("--destination", type=Path, required=True)
     arguments = parser.parse_args()
     binary = arguments.binary.resolve(strict=True)
     mcp_binary = arguments.mcp_binary.resolve(strict=True) if arguments.mcp_binary else None
+    serve_binary = (
+        arguments.serve_binary.resolve(strict=True) if arguments.serve_binary else None
+    )
+    if serve_binary is not None and arguments.platform != "linux":
+        parser.error("--serve-binary is only packaged for Linux")
     require_empty(arguments.destination)
     if arguments.platform == "macos":
         root = stage_macos(
@@ -220,6 +234,7 @@ def main() -> int:
             arguments.architecture,
             arguments.version,
             mcp_binary,
+            serve_binary,
         )
     else:
         root = stage_windows(

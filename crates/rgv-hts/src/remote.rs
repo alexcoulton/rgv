@@ -127,6 +127,7 @@ impl Default for HttpRangeConfig {
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct RemoteIoStats {
     pub requests: u64,
     pub response_bytes: u64,
@@ -138,6 +139,7 @@ pub struct RemoteIoStats {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct RemoteTransferBudget {
     pub maximum_requests: u64,
     pub maximum_response_bytes: u64,

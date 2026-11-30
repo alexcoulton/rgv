@@ -12,6 +12,7 @@ pub enum AlignmentSourceFormat {
 /// local copy and an HTTP object are known to be the same immutable resource; otherwise adapters
 /// derive a conservative access-path-specific stamp automatically.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct AlignmentSourceStamp {
     source: [u8; 16],
     revision: [u8; 16],

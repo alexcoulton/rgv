@@ -49,6 +49,7 @@ impl JunctionStrandInput {
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct JunctionEvidence {
     pub start: u64,
     pub end: u64,
@@ -76,6 +77,7 @@ pub struct JunctionEvidence {
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct JunctionProvenance {
     pub eligible_records: usize,
     pub spliced_records: usize,
@@ -95,6 +97,7 @@ pub struct JunctionProvenance {
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct JunctionSummary {
     pub junctions: Vec<JunctionEvidence>,
     pub provenance: JunctionProvenance,

@@ -50,6 +50,8 @@ enum FastaReader {
     Local(faidx::Reader, Box<LocalFastaGuard>),
     Remote(Box<RemoteFastaReference>),
     TwoBit(Box<TwoBitReference>),
+    /// A FASTA or 2bit file on a server reached over `ssh` (ADR 0010).
+    Served(Box<dyn crate::ServedReferenceBackend>),
 }
 
 #[derive(Clone, Debug)]
@@ -127,6 +129,13 @@ impl FastaReference {
     ) -> Result<Self, AlignmentError> {
         let path = path.as_ref();
         let raw = path.to_string_lossy();
+        if crate::is_served_location(&raw) {
+            let served = crate::served::open_reference(&raw)?;
+            return Ok(Self {
+                dictionary: served.reference_dictionary().clone(),
+                reader: FastaReader::Served(served),
+            });
+        }
         let is_remote = raw.starts_with("http://") || raw.starts_with("https://");
         if let Some(scheme) = crate::local::unsupported_url_scheme(&raw) {
             // Refused by name: `HTSlib` would hand `s3://`, `gs://` or `ftp://` to libcurl.
@@ -278,10 +287,15 @@ impl FastaReference {
         match &self.reader {
             FastaReader::Local(..) | FastaReader::TwoBit(_) => None,
             FastaReader::Remote(remote) => Some(remote.remote_io_stats()),
+            FastaReader::Served(served) => Some(served.io_stats()),
         }
     }
 
     pub fn set_remote_cancellation(&self, cancellation: Option<RemoteCancellation>) {
+        if let FastaReader::Served(served) = &self.reader {
+            served.set_cancellation(cancellation);
+            return;
+        }
         if let FastaReader::Remote(remote) = &self.reader
             && let Ok(mut reader) = remote.reader.lock()
         {
@@ -290,6 +304,10 @@ impl FastaReference {
     }
 
     pub fn set_remote_transfer_budget(&self, budget: Option<RemoteTransferBudget>) {
+        if let FastaReader::Served(served) = &self.reader {
+            served.set_transfer_budget(budget);
+            return;
+        }
         if let FastaReader::Remote(remote) = &self.reader
             && let Ok(mut reader) = remote.reader.lock()
         {
@@ -337,6 +355,22 @@ impl FastaReference {
             }
             FastaReader::Remote(remote) => remote.fetch(contig_name, start, end),
             FastaReader::TwoBit(two_bit) => two_bit.fetch(contig_name, start, end),
+            FastaReader::Served(served) => {
+                let Some(contig) = self.dictionary.id_by_name(contig_name) else {
+                    return Ok(Vec::new());
+                };
+                let length = self
+                    .dictionary
+                    .get(contig)
+                    .map_or(0, rgv_core::Contig::length);
+                let end = end.min(length);
+                if start >= end {
+                    return Ok(Vec::new());
+                }
+                let interval = GenomicInterval::new(contig, start, end)
+                    .map_err(|_| AlignmentError::CoordinateOverflow)?;
+                Ok(served.fetch_slice(interval)?.bases)
+            }
         }
     }
 }

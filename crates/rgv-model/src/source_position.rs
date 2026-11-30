@@ -4,6 +4,7 @@
 /// different physical positions are different evidence and therefore receive different scene
 /// handles. The source revision is carried by the higher-level scene handle.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub enum AlignmentSourcePosition {
     /// The BGZF virtual offset immediately after a BAM record.
     ///

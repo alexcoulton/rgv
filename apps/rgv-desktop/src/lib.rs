@@ -152,6 +152,17 @@ pub(crate) fn wake_ui() {
     }
 }
 
+/// Lets every part of RGV open `rgv+ssh://` locations: files on a server reached over the
+/// user's own `ssh`, read there by `rgv-serve` (ADR 0010). `RGV_SERVE_COMMAND` names the server
+/// program on the remote side (default `rgv-serve`) and `RGV_SSH` the local `ssh` program.
+fn install_served_sources() {
+    let client = rgv_remote_client::Client::new(
+        Arc::new(rgv_remote_client::SshConnector::from_environment()),
+        env!("CARGO_PKG_VERSION"),
+    );
+    rgv_remote_client::install(&client);
+}
+
 pub fn run() -> Result<()> {
     let process_started = Instant::now();
     tracing_subscriber::fmt()
@@ -160,6 +171,7 @@ pub fn run() -> Result<()> {
                 .unwrap_or_else(|_| "rgv=info".into()),
         )
         .init();
+    install_served_sources();
 
     let mut options = LaunchOptions::parse();
     options.load_session()?;

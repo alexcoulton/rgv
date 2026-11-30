@@ -18,6 +18,7 @@ use crate::AlignmentSourceFormat;
 pub const ALIGNMENT_INDEX_OVERVIEW_BINS: usize = 256;
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct AlignmentIndexOverview {
     contigs: Vec<Vec<u64>>,
     mapped_record_counts: Vec<Option<u64>>,

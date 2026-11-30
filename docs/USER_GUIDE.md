@@ -160,6 +160,47 @@ paths are relative to that file. See [Portable genome configuration](GENOME_CONF
 Aliases can also be supplied as repeatable `--contig-alias ALIAS=CANONICAL` arguments. They are
 exact and persisted in sessions; conflicts and aliases targeting absent FASTA contigs are errors.
 
+### Data on a cluster or server
+
+When your BAMs live on a compute cluster, run RGV on your own computer and let a small companion
+program, `rgv-serve`, read them on the cluster. RGV connects with your own `ssh`. Menus, scrolling
+and drawing stay local and instant; only the reads, coverage and bases for what you are looking
+at cross the network. That is far faster than forwarding RGV's window with `ssh -X`, and it
+needs no graphics on the cluster.
+
+**Once, on the cluster:** download the Linux `.tar.gz` from the releases page, unpack it, and
+check that `rgv-serve` can read one of your files. It must be the same RGV version as the one on
+your computer.
+
+```sh
+tar xzf RGV-linux-x86_64.tar.gz
+RGV-linux-x86_64/bin/rgv-serve --check /path/to/sample.bam
+```
+
+`rgv-serve` runs on any Linux with glibc 2.28 or later (RHEL, Rocky or Alma 8 and newer, Ubuntu
+20.04 and newer). It opens no network port and only reads files: RGV starts it through `ssh`
+when it connects, and it stops when RGV disconnects.
+
+**On your computer:** `ssh user@cluster` must work without typing a password, using a key,
+your `ssh-agent` or Kerberos. Hosts, users, ports and jump hosts set up in `~/.ssh/config` all
+apply. Then open files on the cluster with `rgv+ssh://` locations:
+
+```sh
+export RGV_SERVE_COMMAND=/path/on/cluster/RGV-linux-x86_64/bin/rgv-serve
+rgv-desktop \
+  --bam rgv+ssh://me@cluster.example.org/data/project/sample.bam \
+  --reference rgv+ssh://me@cluster.example.org/data/reference/hg38.fa \
+  --locus BRCA1
+```
+
+`RGV_SERVE_COMMAND` names `rgv-serve` on the cluster; leave it unset if `rgv-serve` is on your
+`PATH` there for non-interactive logins. The index and, for CRAM, the reference are found on the
+cluster next to the files as usual. A location is `rgv+ssh://[user@]host[:port]/absolute/path`,
+where `host` may be an alias from `~/.ssh/config`; paths are taken literally, spaces included.
+Saved sessions keep these locations and reconnect when they are opened again. If the connection
+drops, RGV reconnects and repeats what was in flight; a file that changed on the cluster in the
+meantime is reloaded.
+
 ## Navigation and inspection
 
 The locus field also searches open text annotation tracks. Type at least two characters that are

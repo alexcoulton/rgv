@@ -3,18 +3,21 @@ use thiserror::Error;
 use crate::{AlignmentFlags, AlignmentRecord, AuxField, AuxValue, CigarOpKind, SequenceData};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub enum BaseModificationStrand {
     Forward,
     Reverse,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub enum ImplicitModificationMode {
     Canonical,
     Unknown,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub enum ModificationCode {
     Letter(u8),
     Chebi(u32),

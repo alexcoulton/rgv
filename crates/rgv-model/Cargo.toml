@@ -8,7 +8,16 @@ publish = false
 
 [dependencies]
 rgv-core = { version = "0.1.0", path = "../rgv-core" }
+serde = { workspace = true, optional = true }
+serde_bytes = { workspace = true, optional = true }
 thiserror.workspace = true
+
+[features]
+# Serde derives for the types `rgv-serve` sends over its framed protocol (ADR 0010).
+wire = ["dep:serde", "dep:serde_bytes"]
+
+[dev-dependencies]
+postcard.workspace = true
 
 [lints]
 workspace = true

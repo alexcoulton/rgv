@@ -5,6 +5,18 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Files on a cluster or server.** RGV opens `rgv+ssh://user@host/path` locations: a small
+  companion program, `rgv-serve`, reads the files on the server and sends back only what the view
+  needs, over your own `ssh`. Menus and drawing stay local, a file opens without downloading its
+  index, and zoomed-out coverage is computed on the server (a whole-contig coverage view moved
+  104 bytes instead of 12.8 MB in our benchmark). See "Data on a cluster or server" in the user
+  guide and ADR 0010.
+- The Linux release is built on Rocky Linux 8, so it runs on systems with glibc 2.28 or later
+  (RHEL/Rocky/Alma 8 and newer), which covers most compute clusters. It also contains
+  `rgv-serve`.
+- On Linux without Vulkan (for example a cluster login node reached with `ssh -X`), RGV now draws
+  through OpenGL, including Mesa's software renderer.
+
 ## 0.1.4 — 2026-11-24
 
 - Gene tracks from UCSC's RefSeq bigGenePred files (the hosted T2T/hs1 genome's gene track)

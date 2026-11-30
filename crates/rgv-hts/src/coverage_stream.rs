@@ -26,6 +26,7 @@ const CANCELLATION_CHUNK: u64 = 256;
 
 /// Tiles of one pyramid level to build from one contiguous run of a contig.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct CoverageTileRequest {
     pub parameters: CoveragePyramidParameters,
     pub contig: ContigId,
@@ -37,6 +38,7 @@ pub struct CoverageTileRequest {
 
 /// Tiles built by one request, with the provenance needed to judge them.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct CoverageTileProduction {
     pub tiles: Vec<CoverageTile>,
     /// Records the index returned.
@@ -61,6 +63,7 @@ pub struct CoverageTileProduction {
 
 /// Result of a coverage request that did not fail.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub enum CoverageTileOutcome {
     Complete(CoverageTileProduction),
     /// The cancellation probe fired; nothing is returned.

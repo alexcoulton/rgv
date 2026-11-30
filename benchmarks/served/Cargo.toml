@@ -1,0 +1,20 @@
+[package]
+name = "rgv-served-bench"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Compares served (rgv-serve), HTTP range and local reading of one BAM (ADR 0010)"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+rgv-core = { version = "0.1.0", path = "../../crates/rgv-core" }
+rgv-hts = { version = "0.1.0", path = "../../crates/rgv-hts", features = ["wire"] }
+rgv-remote-client = { version = "0.1.0", path = "../../crates/rgv-remote-client" }
+rgv-remote-server = { version = "0.1.0", path = "../../crates/rgv-remote-server" }
+tiny_http.workspace = true
+
+[lints]
+workspace = true

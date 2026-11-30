@@ -1,7 +1,10 @@
 # Releasing RGV
 
 RGV targets macOS, Linux, and Windows from the same locked Rust workspace. Releases that advertise
-agent control must build and package both `rgv-desktop` and `rgv-mcp` from the same lockfile. A release candidate must
+agent control must build and package both `rgv-desktop` and `rgv-mcp` from the same lockfile. The Linux package also
+carries `rgv-serve` (ADR 0010), which RGV refuses to talk to unless its version is exactly the desktop's: bump the
+versions in `apps/rgv-desktop`, `apps/rgv-mcp` and `apps/rgv-serve` together. The Linux binaries are built on Rocky
+Linux 8 so they need nothing newer than glibc 2.28, and the workflow checks that. A release candidate must
 pass formatting, strict Clippy, workspace tests, dependency policy checks, the interaction budget,
 and the fixture-matrix audit before packaging.
 

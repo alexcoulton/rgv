@@ -29,6 +29,7 @@ rgv-engine = { version = "0.1.0", path = "../../crates/rgv-engine" }
 rgv-hts = { version = "0.1.0", path = "../../crates/rgv-hts" }
 rgv-layout = { version = "0.1.0", path = "../../crates/rgv-layout" }
 rgv-model = { version = "0.1.0", path = "../../crates/rgv-model" }
+rgv-remote-client = { version = "0.1.0", path = "../../crates/rgv-remote-client" }
 rgv-render = { version = "0.1.0", path = "../../crates/rgv-render" }
 rgv-session = { version = "0.1.0", path = "../../crates/rgv-session" }
 serde.workspace = true

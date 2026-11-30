@@ -1,0 +1,378 @@
+//! An alignment file opened on a server: [`rgv_hts::ServedAlignmentBackend`] over a connection.
+
+use std::{path::Path, sync::Arc};
+
+use rgv_core::{GenomicInterval, ReferenceDictionary};
+use rgv_hts::{
+    AlignmentError, AlignmentIndexOverview, AlignmentOpenOptions, CoverageTileOutcome,
+    CoverageTileRequest, PositionedAlignmentStreamCheckpoint, PositionedChunkReceipt, QueryOptions,
+    RemoteCancellation, RemoteError, RemoteIoStats, RemoteTransferBudget, ServedAlignmentBackend,
+};
+use rgv_model::{AlignmentHeaderMetadata, AlignmentQuery, AlignmentSourceStamp};
+use rgv_remote_protocol::message::{
+    AlignmentOpened, BeginStream, Credit, ErrorKind, Handle, OpenAlignment, Request, Response,
+    ServerPath, StreamItem, WireError,
+};
+
+use crate::{
+    Client,
+    connection::{Connection, Stream},
+    location::{ServedLocation, Target},
+};
+
+struct ActiveStream {
+    stream: Stream,
+    /// The receipt of the last block, until the engine takes it.
+    receipt: Option<PositionedChunkReceipt>,
+}
+
+pub struct ServedAlignmentSource {
+    client: Arc<Client>,
+    target: Target,
+    open: OpenAlignment,
+    connection: Arc<Connection>,
+    handle: Handle,
+    header: Arc<AlignmentHeaderMetadata>,
+    dictionary: ReferenceDictionary,
+    index_overview: Option<AlignmentIndexOverview>,
+    normalization_mapped_records: Option<u64>,
+    stamp: Option<AlignmentSourceStamp>,
+    is_cram: bool,
+    cancellation: Option<RemoteCancellation>,
+    stream: Option<ActiveStream>,
+    stats: RemoteIoStats,
+}
+
+/// A companion path (index, reference) when it names a file on the same server; anything else
+/// is not the server's to open.
+fn companion(path: Option<&Path>, target: &Target) -> Option<ServerPath> {
+    let location = ServedLocation::parse(&path?.to_string_lossy()).ok()?;
+    (location.target == *target).then_some(location.path)
+}
+
+/// The server's stamp with the server's identity folded in, so the same path on two machines is
+/// never the same source in a cache.
+fn served_stamp(stamp: AlignmentSourceStamp, target: &Target) -> AlignmentSourceStamp {
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    for byte in target.to_string().bytes() {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    let mut source = stamp.source();
+    for (index, byte) in source.iter_mut().enumerate() {
+        *byte ^= hash.to_le_bytes()[index % 8].rotate_left(u32::try_from(index / 8).unwrap_or(0));
+    }
+    AlignmentSourceStamp::new(source, stamp.revision())
+}
+
+impl ServedAlignmentSource {
+    /// Opens `location` on its server, connecting first if needed.
+    ///
+    /// # Errors
+    /// When the server cannot be reached or cannot open the file.
+    pub fn open(
+        client: Arc<Client>,
+        location: &ServedLocation,
+        options: &AlignmentOpenOptions,
+    ) -> Result<Self, AlignmentError> {
+        let open = OpenAlignment {
+            path: location.path.clone(),
+            index_path: companion(options.index_path.as_deref(), &location.target),
+            reference_path: companion(options.reference_path.as_deref(), &location.target),
+            backend: Some(options.local_bam_backend),
+        };
+        let connection = client.connection(&location.target)?;
+        let opened = open_on(&connection, &open)?;
+        Ok(Self {
+            client,
+            target: location.target.clone(),
+            open,
+            connection,
+            handle: opened.handle,
+            header: Arc::new(opened.header),
+            dictionary: opened.dictionary,
+            index_overview: opened.index_overview,
+            normalization_mapped_records: opened.normalization_mapped_records,
+            stamp: opened
+                .stamp
+                .map(|stamp| served_stamp(stamp, &location.target)),
+            is_cram: opened.is_cram,
+            cancellation: None,
+            stream: None,
+            // The open itself: one round trip (the handshake, when this connected, is the
+            // connection's, not this file's).
+            stats: RemoteIoStats {
+                requests: 1,
+                ..RemoteIoStats::default()
+            },
+        })
+    }
+
+    /// Connects again after a lost connection and reopens the file. A file that changed in
+    /// the meantime is [`AlignmentError::SourceChanged`].
+    fn reconnect(&mut self) -> Result<(), AlignmentError> {
+        self.stream = None;
+        let connection = self.client.connection(&self.target)?;
+        let opened = open_on(&connection, &self.open)?;
+        if opened.stamp.map(|stamp| served_stamp(stamp, &self.target)) != self.stamp {
+            return Err(AlignmentError::SourceChanged);
+        }
+        self.connection = connection;
+        self.handle = opened.handle;
+        Ok(())
+    }
+
+    /// Sends a request built for the current handle; after a lost connection, reconnects and
+    /// sends it once more. Every request is a read, so repeating one is safe.
+    fn call(
+        &mut self,
+        request: impl Fn(Handle) -> Request,
+        keep_going: &dyn Fn() -> bool,
+    ) -> Result<Response, AlignmentError> {
+        let before = self.connection.stats().received_bytes;
+        self.stats.requests += 1;
+        let answer = match self.connection.call(&request(self.handle), keep_going) {
+            Err(error) if error.kind == ErrorKind::ConnectionLost => {
+                self.reconnect()?;
+                self.stats.retries += 1;
+                self.connection.call(&request(self.handle), keep_going)
+            }
+            other => other,
+        };
+        self.stats.response_bytes += self
+            .connection
+            .stats()
+            .received_bytes
+            .saturating_sub(before);
+        if matches!(&answer, Err(error) if error.kind == ErrorKind::Cancelled) {
+            self.stats.cancellations += 1;
+        }
+        answer.map_err(AlignmentError::from)
+    }
+}
+
+fn open_on(
+    connection: &Connection,
+    open: &OpenAlignment,
+) -> Result<AlignmentOpened, AlignmentError> {
+    match connection.call(&Request::OpenAlignment(open.clone()), &|| true)? {
+        Response::AlignmentOpened(opened) => Ok(*opened),
+        other => Err(unexpected(&other)),
+    }
+}
+
+pub(crate) fn unexpected(response: &Response) -> AlignmentError {
+    AlignmentError::from(WireError::new(
+        ErrorKind::BadRequest,
+        format!("unexpected answer from the server: {response:?}"),
+    ))
+}
+
+impl ServedAlignmentBackend for ServedAlignmentSource {
+    fn reference_dictionary(&self) -> &ReferenceDictionary {
+        &self.dictionary
+    }
+
+    fn header_metadata(&self) -> &Arc<AlignmentHeaderMetadata> {
+        &self.header
+    }
+
+    fn index_overview(&self) -> Option<&AlignmentIndexOverview> {
+        self.index_overview.as_ref()
+    }
+
+    fn normalization_mapped_records(&self) -> Option<u64> {
+        self.normalization_mapped_records
+    }
+
+    fn source_stamp(&self) -> Option<AlignmentSourceStamp> {
+        self.stamp
+    }
+
+    fn is_cram(&self) -> bool {
+        self.is_cram
+    }
+
+    fn io_stats(&self) -> RemoteIoStats {
+        self.stats
+    }
+
+    fn set_transfer_budget(&mut self, _budget: Option<RemoteTransferBudget>) {
+        // Served answers are already bounded by what the request asks for; the budget exists
+        // to stop byte-range reading from fetching too much, which does not happen here.
+    }
+
+    fn set_cancellation(&mut self, cancellation: Option<RemoteCancellation>) {
+        self.cancellation = cancellation;
+    }
+
+    fn query(
+        &mut self,
+        interval: GenomicInterval,
+        options: QueryOptions,
+        keep_going: &dyn Fn() -> bool,
+    ) -> Result<AlignmentQuery, AlignmentError> {
+        let probe = self.cancellation.clone();
+        let keep_going = move || keep_going() && probe.as_ref().is_none_or(|probe| probe());
+        let response = self.call(
+            |handle| Request::AlignmentQuery {
+                handle,
+                interval,
+                options: options.clone(),
+            },
+            &keep_going,
+        )?;
+        match response {
+            Response::AlignmentQuery(result) => Ok(AlignmentQuery {
+                interval: result.interval,
+                header: Arc::clone(&self.header),
+                batch: result.batch,
+                pileup: result.pileup,
+                junctions: result.junctions,
+                pairs: result.pairs,
+                reference: result.reference,
+                stats: result.stats,
+            }),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    fn coverage_tiles(
+        &mut self,
+        request: &CoverageTileRequest,
+        _transfer_budget: Option<RemoteTransferBudget>,
+        keep_going: &dyn Fn() -> bool,
+    ) -> Result<CoverageTileOutcome, AlignmentError> {
+        let probe = self.cancellation.clone();
+        let keep_going = move || keep_going() && probe.as_ref().is_none_or(|probe| probe());
+        match self.call(
+            |handle| Request::CoverageTiles {
+                handle,
+                request: request.clone(),
+            },
+            &keep_going,
+        ) {
+            Ok(Response::CoverageTiles(outcome)) => Ok(outcome),
+            Ok(other) => Err(unexpected(&other)),
+            Err(AlignmentError::Remote(RemoteError::Cancelled)) => {
+                Ok(CoverageTileOutcome::Cancelled)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    fn begin_positioned_stream(
+        &mut self,
+        interval: GenomicInterval,
+        admission_interval: GenomicInterval,
+        options: QueryOptions,
+        skip: Vec<PositionedChunkReceipt>,
+    ) -> Result<usize, AlignmentError> {
+        // Starting a stream abandons the previous one, as on a local source.
+        self.stream = None;
+        let request = |handle| {
+            Request::BeginStream(BeginStream {
+                handle,
+                interval,
+                admission_interval,
+                options: options.clone(),
+                skip: skip
+                    .iter()
+                    .filter_map(PositionedChunkReceipt::served_token)
+                    .collect(),
+                credit: Credit::INITIAL,
+            })
+        };
+        if !self.connection.is_alive() {
+            self.reconnect()?;
+        }
+        self.stats.requests += 1;
+        let mut stream = self.connection.start_stream(&request(self.handle))?;
+        match stream.next(&|| true)? {
+            Some((StreamItem::Started { skipped, .. }, _)) => {
+                self.stream = Some(ActiveStream {
+                    stream,
+                    receipt: None,
+                });
+                Ok(skipped)
+            }
+            Some((other, _)) => Err(AlignmentError::from(WireError::new(
+                ErrorKind::BadRequest,
+                format!("the stream began with {other:?}"),
+            ))),
+            None => Err(AlignmentError::NoActivePositionedStream),
+        }
+    }
+
+    fn next_positioned_stream_checkpoint(
+        &mut self,
+        keep_going: &dyn Fn() -> bool,
+    ) -> Result<PositionedAlignmentStreamCheckpoint, AlignmentError> {
+        let probe = self.cancellation.clone();
+        let keep_going = move || keep_going() && probe.as_ref().is_none_or(|probe| probe());
+        let active = self
+            .stream
+            .as_mut()
+            .ok_or(AlignmentError::NoActivePositionedStream)?;
+        let next = active.stream.next(&keep_going);
+        let item = match next {
+            Ok(Some(item)) => item,
+            Ok(None) => {
+                self.stream = None;
+                return Err(AlignmentError::NoActivePositionedStream);
+            }
+            Err(error) => {
+                self.stream = None;
+                return Err(error.into());
+            }
+        };
+        let (item, size) = item;
+        self.stats.response_bytes += size as u64;
+        match item {
+            StreamItem::Block { block, receipt } => {
+                active.stream.grant(Credit {
+                    items: 1,
+                    bytes: size as u64,
+                });
+                active.receipt =
+                    receipt.map(|token| PositionedChunkReceipt::served(token.id, token.facts));
+                Ok(PositionedAlignmentStreamCheckpoint::Block(block))
+            }
+            StreamItem::Complete(completion) => {
+                self.stream = None;
+                Ok(PositionedAlignmentStreamCheckpoint::Complete(completion))
+            }
+            StreamItem::Cancelled(completion) => {
+                self.stream = None;
+                Ok(PositionedAlignmentStreamCheckpoint::Cancelled(completion))
+            }
+            StreamItem::Started { .. } => Err(AlignmentError::from(WireError::new(
+                ErrorKind::BadRequest,
+                "the stream started twice",
+            ))),
+        }
+    }
+
+    fn take_positioned_chunk_receipt(&mut self) -> Option<PositionedChunkReceipt> {
+        self.stream.as_mut()?.receipt.take()
+    }
+
+    fn cancel_positioned_stream(&mut self) {
+        // Dropping the stream tells the server to stop it.
+        self.stream = None;
+    }
+}
+
+impl Drop for ServedAlignmentSource {
+    fn drop(&mut self) {
+        self.stream = None;
+        if self.connection.is_alive() {
+            let handle = self.handle;
+            let connection = Arc::clone(&self.connection);
+            // Closing is a courtesy; do not wait for the answer on the dropping thread.
+            std::thread::spawn(move || {
+                let _ = connection.call(&Request::Close(handle), &|| true);
+            });
+        }
+    }
+}

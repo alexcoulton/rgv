@@ -97,6 +97,25 @@ pub struct PositionedChunkReceipt {
     records_complete: bool,
     extent: Option<ChunkExtent>,
     entries: Box<[ChunkEntry]>,
+    /// Set on a client's stand-in for a receipt that a remote server keeps (ADR 0010): the id of
+    /// that receipt in the server's store. Such a receipt has no extent and no entries, so no
+    /// local decoder can use it to skip anything; it answers [`Self::can_resume`] exactly like the
+    /// receipt it stands for.
+    served_token: Option<u64>,
+}
+
+/// The facts of a receipt that decide [`PositionedChunkReceipt::can_resume`] and identify the
+/// chunk: what a client keeps for a receipt held by a remote server.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
+pub struct ServedReceiptFacts {
+    pub compressed_offset: u64,
+    pub cram_slice_landmark: Option<u64>,
+    pub interval: GenomicInterval,
+    pub eligibility: u64,
+    pub left_complete: bool,
+    pub right_complete: bool,
+    pub records_complete: bool,
 }
 
 /// The options that decide which records are eligible, and nothing else: detail and retained
@@ -185,6 +204,45 @@ impl PositionedChunkReceipt {
 
     fn key(&self) -> (u64, u64) {
         (self.owner, self.cram_slice_landmark.unwrap_or(0))
+    }
+
+    /// The facts a remote server sends for this receipt along with the id it keeps it under.
+    #[must_use]
+    pub const fn served_facts(&self) -> ServedReceiptFacts {
+        ServedReceiptFacts {
+            compressed_offset: self.owner,
+            cram_slice_landmark: self.cram_slice_landmark,
+            interval: self.interval,
+            eligibility: self.eligibility,
+            left_complete: self.left_complete,
+            right_complete: self.right_complete,
+            records_complete: self.records_complete,
+        }
+    }
+
+    /// A client's stand-in for the receipt a remote server keeps under `token`.
+    #[must_use]
+    pub fn served(token: u64, facts: ServedReceiptFacts) -> Self {
+        Self {
+            owner: facts.compressed_offset,
+            cram_slice_landmark: facts.cram_slice_landmark,
+            stream: 0,
+            ordinal: 0,
+            interval: facts.interval,
+            eligibility: facts.eligibility,
+            left_complete: facts.left_complete,
+            right_complete: facts.right_complete,
+            records_complete: facts.records_complete,
+            extent: None,
+            entries: Box::new([]),
+            served_token: Some(token),
+        }
+    }
+
+    /// The server's id for this receipt, when it is a stand-in made by [`Self::served`].
+    #[must_use]
+    pub const fn served_token(&self) -> Option<u64> {
+        self.served_token
     }
 }
 
@@ -316,6 +374,7 @@ impl ResumeLedger {
             records_complete,
             extent: completion.extent,
             entries: entries.into_boxed_slice(),
+            served_token: None,
         }
     }
 

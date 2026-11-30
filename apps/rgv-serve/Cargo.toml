@@ -1,0 +1,18 @@
+[package]
+name = "rgv-serve"
+# Must equal rgv-desktop's version: the client refuses a server of any other version.
+version = "0.1.4"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Serves alignments and references on this machine to RGV over ssh (ADR 0010)"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+rgv-hts = { version = "0.1.0", path = "../../crates/rgv-hts", features = ["wire"] }
+rgv-remote-server = { version = "0.1.0", path = "../../crates/rgv-remote-server" }
+
+[lints]
+workspace = true

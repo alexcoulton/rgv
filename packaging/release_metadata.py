@@ -300,6 +300,10 @@ def build_timestamp() -> str:
     return instant.replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
+# Binaries shipped beside rgv-desktop. Each must have rgv-desktop's version.
+COMPANION_BINARIES = ("rgv-mcp", "rgv-serve")
+
+
 def generate(
     binary: Path,
     target: str,
@@ -310,8 +314,8 @@ def generate(
     binary = binary.resolve(strict=True)
     additional_binaries = tuple(path.resolve(strict=True) for path in additional_binaries)
     root_names = ("rgv-desktop",) + tuple(path.stem for path in additional_binaries)
-    if any(name != "rgv-mcp" for name in root_names[1:]):
-        raise ValueError("only the rgv-mcp companion binary is supported")
+    if any(name not in COMPANION_BINARIES for name in root_names[1:]):
+        raise ValueError(f"only the {', '.join(COMPANION_BINARIES)} companion binaries are supported")
     output.mkdir(parents=True, exist_ok=True)
     timestamp = build_timestamp()
     metadata = cargo_metadata()

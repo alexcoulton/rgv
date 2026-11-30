@@ -9,6 +9,7 @@ use crate::{AlignmentFlags, CigarOp, CigarOpKind, ModificationSummary, TemplateI
 pub const QUALITY_WEIGHT_SCALE: u64 = 1_000_000;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct AlleleSupport {
     pub a: u32,
     pub c: u32,
@@ -55,6 +56,7 @@ impl AlleleSupport {
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct QualityWeightedAlleleSupport {
     pub a: u64,
     pub c: u64,
@@ -95,6 +97,7 @@ impl QualityWeightedAlleleSupport {
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct PileupBin {
     /// Maximum concurrent eligible aligned-base depth at any position in this bin.
     pub depth: u32,
@@ -132,6 +135,7 @@ impl PileupBin {
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct PileupProvenance {
     pub eligible_records: usize,
     pub rendered_records: usize,
@@ -611,6 +615,7 @@ impl OverlapCollapser {
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct PileupSummary {
     pub bins: Vec<PileupBin>,
     pub minimum_base_quality: u8,

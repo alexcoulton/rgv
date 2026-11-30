@@ -877,6 +877,9 @@ impl TrackCollection {
 }
 
 fn redact_url_credentials(url: &str) -> String {
+    if crate::is_served_location(url) {
+        return crate::served_location_for_persistence(url);
+    }
     let Ok(mut parsed) = url::Url::parse(url) else {
         return "[redacted remote URL]".to_owned();
     };

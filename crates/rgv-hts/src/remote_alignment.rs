@@ -90,11 +90,17 @@ pub enum ProductionAlignmentSource {
     LocalCram(Box<LocalCramAlignmentSource>),
     RemoteBam(Box<RemoteBamAlignmentSource>),
     RemoteCram(Box<RemoteCramAlignmentSource>),
+    /// A BAM or CRAM file on a server reached over `ssh` (`rgv+ssh://`, ADR 0010), read and
+    /// summarised there.
+    Served(Box<dyn crate::ServedAlignmentBackend>),
 }
 
 impl ProductionAlignmentSource {
     pub fn is_remote(&self) -> bool {
-        matches!(self, Self::RemoteBam(_) | Self::RemoteCram(_))
+        matches!(
+            self,
+            Self::RemoteBam(_) | Self::RemoteCram(_) | Self::Served(_)
+        )
     }
 
     pub fn open(
@@ -103,6 +109,9 @@ impl ProductionAlignmentSource {
     ) -> Result<Self, AlignmentError> {
         let path = path.as_ref();
         let raw = path.to_string_lossy();
+        if crate::is_served_location(&raw) {
+            return crate::served::open_alignment(&raw, options).map(Self::Served);
+        }
         if raw.starts_with("http://") || raw.starts_with("https://") {
             let kind = url::Url::parse(&raw).ok().and_then(|url| {
                 let extension = std::path::Path::new(url.path()).extension()?;
@@ -176,6 +185,7 @@ impl ProductionAlignmentSource {
             Self::Htslib(_) | Self::LocalBam(_) | Self::LocalCram(_) => None,
             Self::RemoteBam(source) => Some(source.remote_io_stats()),
             Self::RemoteCram(source) => Some(source.remote_io_stats()),
+            Self::Served(source) => Some(source.io_stats()),
         }
     }
 
@@ -184,6 +194,7 @@ impl ProductionAlignmentSource {
             Self::Htslib(_) | Self::LocalBam(_) | Self::LocalCram(_) => {}
             Self::RemoteBam(source) => source.set_transfer_budget(budget),
             Self::RemoteCram(source) => source.set_transfer_budget(budget),
+            Self::Served(source) => source.set_transfer_budget(budget),
         }
     }
 
@@ -194,6 +205,7 @@ impl ProductionAlignmentSource {
             Self::LocalCram(_) => None,
             Self::RemoteBam(source) => source.index_overview.as_ref(),
             Self::RemoteCram(_) => None,
+            Self::Served(source) => source.index_overview(),
         }
     }
 
@@ -206,6 +218,7 @@ impl ProductionAlignmentSource {
             Self::LocalCram(source) => &source.metadata,
             Self::RemoteBam(source) => &source.metadata,
             Self::RemoteCram(source) => &source.metadata,
+            Self::Served(source) => source.header_metadata(),
         }
     }
 
@@ -217,13 +230,18 @@ impl ProductionAlignmentSource {
             Self::LocalBam(source) => source.normalization_mapped_records,
             Self::RemoteBam(source) => source.normalization_mapped_records,
             Self::LocalCram(_) | Self::RemoteCram(_) => None,
+            Self::Served(source) => source.normalization_mapped_records(),
         }
     }
 
     /// Whether decoding needs a reference sequence supplied at open time.
     #[must_use]
-    pub const fn is_cram(&self) -> bool {
-        matches!(self, Self::LocalCram(_) | Self::RemoteCram(_))
+    pub fn is_cram(&self) -> bool {
+        match self {
+            Self::LocalCram(_) | Self::RemoteCram(_) => true,
+            Self::Htslib(_) | Self::LocalBam(_) | Self::RemoteBam(_) => false,
+            Self::Served(source) => source.is_cram(),
+        }
     }
 
     /// Installs or clears the cancellation probe consulted by remote range requests.
@@ -232,6 +250,7 @@ impl ProductionAlignmentSource {
             Self::Htslib(_) | Self::LocalBam(_) | Self::LocalCram(_) => {}
             Self::RemoteBam(source) => source.set_cancellation(cancellation),
             Self::RemoteCram(source) => source.set_cancellation(cancellation),
+            Self::Served(source) => source.set_cancellation(cancellation),
         }
     }
 
@@ -326,6 +345,9 @@ impl ProductionAlignmentSource {
                 source.positioned_stream = Some(stream);
                 Ok(skipped)
             }
+            Self::Served(source) => {
+                source.begin_positioned_stream(interval, admission_interval, options, skip)
+            }
         }
     }
 
@@ -339,6 +361,7 @@ impl ProductionAlignmentSource {
             Self::LocalCram(source) => source.positioned_stream.as_mut()?.take_receipt(),
             Self::RemoteBam(source) => source.positioned_stream.as_mut()?.take_receipt(),
             Self::RemoteCram(source) => source.positioned_stream.as_mut()?.take_receipt(),
+            Self::Served(source) => source.take_positioned_chunk_receipt(),
         }
     }
 
@@ -350,6 +373,7 @@ impl ProductionAlignmentSource {
             Self::LocalCram(source) => source.positioned_stream = None,
             Self::RemoteBam(source) => source.positioned_stream = None,
             Self::RemoteCram(source) => source.positioned_stream = None,
+            Self::Served(source) => source.cancel_positioned_stream(),
         }
     }
 
@@ -378,6 +402,7 @@ impl ProductionAlignmentSource {
                 &mut source.reader,
                 &source.header,
             ),
+            Self::Served(source) => source.next_positioned_stream_checkpoint(keep_going),
         }
     }
 
@@ -404,6 +429,10 @@ impl ProductionAlignmentSource {
         transfer_budget: Option<RemoteTransferBudget>,
         cancellation: &RemoteCancellation,
     ) -> Result<crate::CoverageTileOutcome, AlignmentError> {
+        // The server applies the mate-overlap fallback itself, next to the data.
+        if let Self::Served(source) = self {
+            return source.coverage_tiles(request, transfer_budget, cancellation.as_ref());
+        }
         crate::coverage_stream::with_mate_overlap_fallback(request, |request| {
             self.coverage_tiles_once(request, transfer_budget, cancellation)
         })
@@ -434,6 +463,7 @@ impl ProductionAlignmentSource {
                 source.set_transfer_budget(None);
                 cancelled_coverage(result, keep_going)
             }
+            Self::Served(source) => source.coverage_tiles(request, transfer_budget, keep_going),
         }
     }
 
@@ -452,6 +482,10 @@ impl ProductionAlignmentSource {
                 source.query(interval, options, cancellation.as_ref())
             }
             Self::RemoteCram(source) => {
+                source.set_cancellation(Some(Arc::clone(cancellation)));
+                source.query(interval, options, cancellation.as_ref())
+            }
+            Self::Served(source) => {
                 source.set_cancellation(Some(Arc::clone(cancellation)));
                 source.query(interval, options, cancellation.as_ref())
             }
@@ -580,6 +614,7 @@ impl AlignmentSource for ProductionAlignmentSource {
             Self::LocalCram(source) => source.reference_dictionary(),
             Self::RemoteBam(source) => source.reference_dictionary(),
             Self::RemoteCram(source) => source.reference_dictionary(),
+            Self::Served(source) => source.reference_dictionary(),
         }
     }
 
@@ -590,6 +625,7 @@ impl AlignmentSource for ProductionAlignmentSource {
             Self::LocalCram(source) => source.source_stamp(),
             Self::RemoteBam(source) => source.source_stamp(),
             Self::RemoteCram(source) => source.source_stamp(),
+            Self::Served(source) => source.source_stamp(),
         }
     }
 
@@ -605,6 +641,7 @@ impl AlignmentSource for ProductionAlignmentSource {
             Self::LocalCram(source) => source.query(interval, options, keep_going),
             Self::RemoteBam(source) => source.query(interval, options, keep_going),
             Self::RemoteCram(source) => source.query(interval, options, keep_going),
+            Self::Served(source) => source.query(interval, options, keep_going),
         }
     }
 }

@@ -425,7 +425,10 @@ pub(super) fn classify_dropped_json(text: &str) -> DroppedJsonKind {
 
 pub(super) fn track_source(path: &std::path::Path) -> TrackSource {
     let value = path.display().to_string();
-    if value.starts_with("http://") || value.starts_with("https://") {
+    if value.starts_with("http://")
+        || value.starts_with("https://")
+        || rgv_core::is_served_location(&value)
+    {
         TrackSource::Remote { url: value }
     } else {
         TrackSource::Local { path: value }

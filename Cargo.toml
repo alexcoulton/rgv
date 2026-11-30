@@ -2,11 +2,13 @@
 members = [
     "apps/rgv-desktop",
     "apps/rgv-mcp",
+    "apps/rgv-serve",
     "apps/rgv-snapshot",
     "benchmarks/alignment-io",
     "benchmarks/interaction",
     "benchmarks/comparison",
     "benchmarks/remote-range",
+    "benchmarks/served",
     "validation/runner",
     "crates/rgv-alignment-scene",
     "crates/rgv-automation",
@@ -16,6 +18,9 @@ members = [
     "crates/rgv-hts",
     "crates/rgv-layout",
     "crates/rgv-model",
+    "crates/rgv-remote-client",
+    "crates/rgv-remote-protocol",
+    "crates/rgv-remote-server",
     "crates/rgv-render",
     "crates/rgv-session",
     "tools/interaction-stress",
@@ -27,10 +32,12 @@ members = [
 default-members = [
     "apps/rgv-desktop",
     "apps/rgv-mcp",
+    "apps/rgv-serve",
     "apps/rgv-snapshot",
     "benchmarks/interaction",
     "benchmarks/comparison",
     "benchmarks/remote-range",
+    "benchmarks/served",
     "validation/runner",
     "crates/rgv-alignment-scene",
     "crates/rgv-automation",
@@ -40,6 +47,9 @@ default-members = [
     "crates/rgv-hts",
     "crates/rgv-layout",
     "crates/rgv-model",
+    "crates/rgv-remote-client",
+    "crates/rgv-remote-protocol",
+    "crates/rgv-remote-server",
     "crates/rgv-render",
     "crates/rgv-session",
     "tools/interaction-stress",
@@ -71,6 +81,7 @@ noodles = { version = "0.115.0", features = ["bam", "bgzf", "core", "cram", "csi
 noodles-bgzf = { version = "0.51.0", features = ["libdeflate"] }
 noodles110 = { package = "noodles", version = "=0.110.0", features = ["bam", "core", "sam"] }
 pollster = "0.4.0"
+postcard = { version = "1", default-features = false, features = ["use-std"] }
 quick-xml = "0.41"
 rayon = "1.12.0"
 reqwest = { version = "0.13.4", default-features = false, features = ["blocking", "rustls"] }
@@ -80,6 +91,7 @@ rsomics-bamio = { version = "0.8.4", default-features = false }
 rust-htslib = { version = "1.0.1", default-features = false, features = ["libdeflate"] }
 schemars = "1.2.2"
 serde = { version = "1.0", features = ["derive"] }
+serde_bytes = "0.11"
 serde_json = "1.0"
 sha2 = "0.11"
 tempfile = "3.23"

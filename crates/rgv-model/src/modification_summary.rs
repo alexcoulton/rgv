@@ -12,6 +12,7 @@ use crate::{
 pub const MAX_MODIFICATION_SERIES: usize = 32;
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct ModificationSeriesKey {
     pub canonical_base: u8,
     pub code: ModificationCode,
@@ -28,6 +29,7 @@ pub struct ModificationSeriesKey {
 /// modification (the state the read stack draws), so a low-probability call is a called,
 /// unmodified read. Reads without usable `MM`/`ML` are not counted at all.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct ModificationBin {
     /// Called reads whose likelier state is this series' modification.
     pub modified_calls: u32,
@@ -186,12 +188,14 @@ impl ModificationSiteTally {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct ModificationSeries {
     pub key: ModificationSeriesKey,
     pub bins: Vec<ModificationBin>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct ModificationProvenance {
     pub eligible_records: usize,
     pub records_with_modification_tags: usize,
@@ -203,6 +207,7 @@ pub struct ModificationProvenance {
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct ModificationSummary {
     pub bin_count: usize,
     pub series: Vec<ModificationSeries>,

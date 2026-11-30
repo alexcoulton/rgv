@@ -1,0 +1,589 @@
+//! The server side of `rgv-serve` (ADR 0010): answers protocol requests from files on this
+//! machine, using the same `rgv-hts` code RGV uses for local files.
+//!
+//! [`serve`] reads frames from `input` until it closes and writes answers to `output`. Requests
+//! run on a small worker pool; operations on one open file run one at a time (its source sits
+//! behind a mutex), operations on different files in parallel. `Cancel` frames set the flag the
+//! running operation's cancellation probe reads, and `Credit` frames let a positioned stream send
+//! further items.
+
+mod files;
+mod receipts;
+
+use std::{
+    collections::HashMap,
+    io::{self, Read, Write},
+    sync::{
+        Arc, Condvar, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        mpsc,
+    },
+    thread,
+};
+
+use rgv_hts::{
+    AlignmentOpenOptions, AlignmentSource as _, FastaReference,
+    PositionedAlignmentStreamCheckpoint, ProductionAlignmentSource, RemoteCancellation,
+};
+use rgv_remote_protocol::{
+    Frame, FrameKind, PROTOCOL_VERSION,
+    message::{
+        AlignmentOpened, AlignmentQueryResult, BeginStream, Credit, ErrorKind, Handle, Hello,
+        OpenAlignment, ReceiptToken, Request, Response, ServerStats, StreamItem, Welcome,
+        WireError, decode, encode,
+    },
+    read_frame, write_frame,
+};
+
+use crate::receipts::ReceiptStore;
+
+/// Most files one connection may hold open.
+const MAXIMUM_HANDLES: usize = 256;
+
+/// How the server identifies itself and how much work it does at once.
+#[derive(Clone, Debug)]
+pub struct ServerConfig {
+    /// RGV version; the client must run exactly the same one.
+    pub rgv_version: String,
+    pub build: String,
+    pub threads: usize,
+}
+
+impl ServerConfig {
+    /// The default worker count: the machine's cores, at most four, to stay polite on a shared
+    /// login node.
+    #[must_use]
+    pub fn default_threads() -> usize {
+        thread::available_parallelism().map_or(1, |cores| cores.get().min(4))
+    }
+}
+
+enum OpenFile {
+    Alignment(Box<Mutex<ProductionAlignmentSource>>),
+    Reference(Mutex<FastaReference>),
+}
+
+/// What a running request can be told while it works.
+struct InFlight {
+    cancelled: AtomicBool,
+    /// Items and bytes a stream may still send.
+    credit: Mutex<Credit>,
+    credit_changed: Condvar,
+}
+
+impl InFlight {
+    fn new(credit: Credit) -> Self {
+        Self {
+            cancelled: AtomicBool::new(false),
+            credit: Mutex::new(credit),
+            credit_changed: Condvar::new(),
+        }
+    }
+
+    fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Relaxed);
+        let _credit = lock(&self.credit);
+        self.credit_changed.notify_all();
+    }
+
+    fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Relaxed)
+    }
+
+    fn grant(&self, more: Credit) {
+        let mut credit = lock(&self.credit);
+        credit.items = credit.items.saturating_add(more.items);
+        credit.bytes = credit.bytes.saturating_add(more.bytes);
+        self.credit_changed.notify_all();
+    }
+
+    /// Waits until at least one item may be sent; false when the request was cancelled first.
+    fn wait_for_credit(&self) -> bool {
+        let mut credit = lock(&self.credit);
+        while !self.is_cancelled() && (credit.items == 0 || credit.bytes == 0) {
+            credit = self
+                .credit_changed
+                .wait(credit)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+        !self.is_cancelled()
+    }
+
+    fn spend(&self, bytes: usize) {
+        let mut credit = lock(&self.credit);
+        credit.items = credit.items.saturating_sub(1);
+        credit.bytes = credit.bytes.saturating_sub(bytes as u64);
+    }
+}
+
+struct Connection {
+    config: ServerConfig,
+    output: mpsc::Sender<Frame>,
+    files: Mutex<HashMap<u64, Arc<OpenFile>>>,
+    next_handle: AtomicU64,
+    in_flight: Mutex<HashMap<u64, Arc<InFlight>>>,
+    receipts: Mutex<ReceiptStore>,
+    greeted: AtomicBool,
+    requests: AtomicU64,
+    payload_bytes: AtomicU64,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Serves one connection: reads frames from `input` until it closes, answers on `output`.
+///
+/// # Errors
+/// A malformed frame or an I/O error on `input`. Errors writing `output` end the connection
+/// quietly, since nobody is left to answer.
+pub fn serve(
+    input: impl Read,
+    output: impl Write + Send + 'static,
+    config: ServerConfig,
+) -> io::Result<()> {
+    let (sender, receiver) = mpsc::channel::<Frame>();
+    let writer = thread::Builder::new()
+        .name("rgv-serve-writer".into())
+        .spawn(move || write_frames(output, &receiver))?;
+    let (jobs, job_receiver) = mpsc::channel::<Box<dyn FnOnce() + Send>>();
+    let job_receiver = Arc::new(Mutex::new(job_receiver));
+    let workers = (0..config.threads.max(1))
+        .map(|index| {
+            let job_receiver = Arc::clone(&job_receiver);
+            thread::Builder::new()
+                .name(format!("rgv-serve-worker-{index}"))
+                .spawn(move || {
+                    loop {
+                        let job = lock(&job_receiver).recv();
+                        match job {
+                            Ok(job) => job(),
+                            Err(_) => break,
+                        }
+                    }
+                })
+        })
+        .collect::<io::Result<Vec<_>>>()?;
+    let connection = Arc::new(Connection {
+        config,
+        output: sender,
+        files: Mutex::new(HashMap::new()),
+        next_handle: AtomicU64::new(1),
+        in_flight: Mutex::new(HashMap::new()),
+        receipts: Mutex::new(ReceiptStore::default()),
+        greeted: AtomicBool::new(false),
+        requests: AtomicU64::new(0),
+        payload_bytes: AtomicU64::new(0),
+    });
+    let result = read_requests(input, &connection, &jobs);
+    // The client is gone: stop whatever is still running, then let the workers drain.
+    for in_flight in lock(&connection.in_flight).values() {
+        in_flight.cancel();
+    }
+    drop(jobs);
+    for worker in workers {
+        let _ = worker.join();
+    }
+    drop(connection);
+    let _ = writer.join();
+    result
+}
+
+fn write_frames(output: impl Write, frames: &mpsc::Receiver<Frame>) {
+    let mut output = io::BufWriter::new(output);
+    while let Ok(frame) = frames.recv() {
+        if write_frame(&mut output, &frame).is_err() {
+            return;
+        }
+        // Flush once the queue is momentarily empty, so bursts go out together.
+        while let Ok(frame) = frames.try_recv() {
+            if write_frame(&mut output, &frame).is_err() {
+                return;
+            }
+        }
+        if output.flush().is_err() {
+            return;
+        }
+    }
+}
+
+fn read_requests(
+    mut input: impl Read,
+    connection: &Arc<Connection>,
+    jobs: &mpsc::Sender<Box<dyn FnOnce() + Send>>,
+) -> io::Result<()> {
+    loop {
+        let frame = match read_frame(&mut input) {
+            Ok(Some(frame)) => frame,
+            Ok(None) => return Ok(()),
+            Err(error) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    error.to_string(),
+                ));
+            }
+        };
+        match frame.kind {
+            FrameKind::Request => {
+                let request = match decode::<Request>(&frame.payload) {
+                    Ok(request) => request,
+                    Err(error) => {
+                        connection.send_error(
+                            frame.request_id,
+                            WireError::new(ErrorKind::BadRequest, error.to_string()),
+                        );
+                        continue;
+                    }
+                };
+                connection.requests.fetch_add(1, Ordering::Relaxed);
+                if let Request::Hello(hello) = &request {
+                    connection.greet(frame.request_id, hello);
+                    continue;
+                }
+                if !connection.greeted.load(Ordering::Relaxed) {
+                    connection.send_error(
+                        frame.request_id,
+                        WireError::new(ErrorKind::BadRequest, "the first request must be Hello"),
+                    );
+                    continue;
+                }
+                let credit = match &request {
+                    Request::BeginStream(begin) => begin.credit,
+                    _ => Credit { items: 0, bytes: 0 },
+                };
+                let in_flight = Arc::new(InFlight::new(credit));
+                lock(&connection.in_flight).insert(frame.request_id, Arc::clone(&in_flight));
+                let connection = Arc::clone(connection);
+                let id = frame.request_id;
+                if jobs
+                    .send(Box::new(move || {
+                        connection.handle(id, request, &in_flight);
+                        lock(&connection.in_flight).remove(&id);
+                    }))
+                    .is_err()
+                {
+                    return Ok(());
+                }
+            }
+            FrameKind::Cancel => {
+                if let Some(in_flight) = lock(&connection.in_flight).get(&frame.request_id) {
+                    in_flight.cancel();
+                }
+            }
+            FrameKind::Credit => {
+                if let Ok(credit) = decode::<Credit>(&frame.payload)
+                    && let Some(in_flight) = lock(&connection.in_flight).get(&frame.request_id)
+                {
+                    in_flight.grant(credit);
+                }
+            }
+            FrameKind::Response | FrameKind::StreamItem | FrameKind::Error => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "the client sent a frame only a server sends",
+                ));
+            }
+        }
+    }
+}
+
+impl Connection {
+    fn send(&self, frame: Frame) {
+        self.payload_bytes
+            .fetch_add(frame.payload.len() as u64, Ordering::Relaxed);
+        // A closed channel means the connection is ending; nothing to tell anyone.
+        let _ = self.output.send(frame);
+    }
+
+    fn send_response(&self, id: u64, response: &Response) {
+        match encode(response) {
+            Ok(payload) => self.send(Frame::new(FrameKind::Response, id, payload)),
+            Err(error) => self.send_error(id, WireError::new(ErrorKind::Other, error.to_string())),
+        }
+    }
+
+    #[allow(clippy::needless_pass_by_value)] // Every caller has just built the error.
+    fn send_error(&self, id: u64, error: WireError) {
+        let payload = encode(&error).unwrap_or_default();
+        self.send(Frame::new(FrameKind::Error, id, payload));
+    }
+
+    /// Sends one stream item; returns its encoded size, or `None` when it could not be encoded
+    /// (an error was sent instead and the stream is over).
+    fn send_stream_item(&self, id: u64, item: &StreamItem, is_final: bool) -> Option<usize> {
+        match encode(item) {
+            Ok(payload) => {
+                let size = payload.len();
+                let mut frame = Frame::new(FrameKind::StreamItem, id, payload);
+                frame.is_final = is_final;
+                self.send(frame);
+                Some(size)
+            }
+            Err(error) => {
+                self.send_error(id, WireError::new(ErrorKind::Other, error.to_string()));
+                None
+            }
+        }
+    }
+
+    fn greet(&self, id: u64, hello: &Hello) {
+        if hello.protocol != PROTOCOL_VERSION || hello.rgv_version != self.config.rgv_version {
+            self.send_error(
+                id,
+                WireError::new(
+                    ErrorKind::VersionMismatch,
+                    format!(
+                        "this server runs RGV {} (protocol {}), the client RGV {} (protocol {}); \
+                         install rgv-serve {} on the server",
+                        self.config.rgv_version,
+                        PROTOCOL_VERSION,
+                        hello.rgv_version,
+                        hello.protocol,
+                        hello.rgv_version
+                    ),
+                ),
+            );
+            return;
+        }
+        self.greeted.store(true, Ordering::Relaxed);
+        self.send_response(
+            id,
+            &Response::Welcome(Welcome {
+                protocol: PROTOCOL_VERSION,
+                rgv_version: self.config.rgv_version.clone(),
+                build: self.config.build.clone(),
+                hostname: files::hostname(),
+                cores: thread::available_parallelism()
+                    .map_or(1, |cores| u32::try_from(cores.get()).unwrap_or(u32::MAX)),
+                threads: u32::try_from(self.config.threads).unwrap_or(u32::MAX),
+            }),
+        );
+    }
+
+    fn handle(&self, id: u64, request: Request, in_flight: &Arc<InFlight>) {
+        if let Request::BeginStream(begin) = request {
+            self.stream(id, begin, in_flight);
+            return;
+        }
+        match self.answer(request, in_flight) {
+            Ok(response) => self.send_response(id, &response),
+            Err(error) => self.send_error(id, error),
+        }
+    }
+
+    fn file(&self, handle: Handle) -> Result<Arc<OpenFile>, WireError> {
+        lock(&self.files)
+            .get(&handle.0)
+            .cloned()
+            .ok_or_else(|| WireError::new(ErrorKind::UnknownHandle, "no such open file"))
+    }
+
+    fn alignment<R>(
+        &self,
+        handle: Handle,
+        work: impl FnOnce(&mut ProductionAlignmentSource) -> Result<R, WireError>,
+    ) -> Result<R, WireError> {
+        match &*self.file(handle)? {
+            OpenFile::Alignment(source) => work(&mut lock(source)),
+            OpenFile::Reference(_) => Err(WireError::new(
+                ErrorKind::BadRequest,
+                "the handle names a reference, not an alignment",
+            )),
+        }
+    }
+
+    fn insert(&self, file: OpenFile) -> Result<Handle, WireError> {
+        let mut files = lock(&self.files);
+        if files.len() >= MAXIMUM_HANDLES {
+            return Err(WireError::new(
+                ErrorKind::Limit,
+                format!("at most {MAXIMUM_HANDLES} files can be open at once"),
+            ));
+        }
+        let handle = self.next_handle.fetch_add(1, Ordering::Relaxed);
+        files.insert(handle, Arc::new(file));
+        Ok(Handle(handle))
+    }
+
+    fn answer(&self, request: Request, in_flight: &Arc<InFlight>) -> Result<Response, WireError> {
+        let keep_going: RemoteCancellation = {
+            let in_flight = Arc::clone(in_flight);
+            Arc::new(move || !in_flight.is_cancelled())
+        };
+        match request {
+            Request::Hello(_) | Request::BeginStream(_) => {
+                unreachable!("answered before dispatch")
+            }
+            Request::Ping => Ok(Response::Pong),
+            Request::ServerStats => Ok(Response::ServerStats(ServerStats {
+                open_handles: lock(&self.files).len() as u64,
+                requests: self.requests.load(Ordering::Relaxed),
+                payload_bytes: self.payload_bytes.load(Ordering::Relaxed),
+                wire_bytes: 0,
+            })),
+            Request::Close(handle) => {
+                lock(&self.files).remove(&handle.0);
+                Ok(Response::Closed)
+            }
+            Request::Home => files::home().map(Response::Home),
+            Request::ListDirectory(path) => files::list_directory(&path).map(Response::Directory),
+            Request::Stat(path) => files::stat(&path).map(Response::Entry),
+            Request::OpenAlignment(open) => self.open_alignment(&open),
+            Request::AlignmentQuery {
+                handle,
+                interval,
+                options,
+            } => self.alignment(handle, |source| {
+                let query = source
+                    .query_with_cancellation(interval, options, &keep_going)
+                    .map_err(|error| WireError::from(&error))?;
+                Ok(Response::AlignmentQuery(Box::new(AlignmentQueryResult {
+                    interval: query.interval,
+                    batch: query.batch,
+                    pileup: query.pileup,
+                    junctions: query.junctions,
+                    pairs: query.pairs,
+                    reference: query.reference,
+                    stats: query.stats,
+                })))
+            }),
+            Request::CoverageTiles { handle, request } => self.alignment(handle, |source| {
+                source
+                    .coverage_tiles(&request, None, &keep_going)
+                    .map(Response::CoverageTiles)
+                    .map_err(|error| WireError::from(&error))
+            }),
+            Request::OpenReference(path) => {
+                let reference = FastaReference::open(files::local_path(&path)?)
+                    .map_err(|error| WireError::from(&error))?;
+                let dictionary = reference.reference_dictionary().clone();
+                let handle = self.insert(OpenFile::Reference(Mutex::new(reference)))?;
+                Ok(Response::ReferenceOpened { handle, dictionary })
+            }
+            Request::ReferenceSlice { handle, interval } => match &*self.file(handle)? {
+                OpenFile::Reference(reference) => lock(reference)
+                    .fetch_slice(interval)
+                    .map(Response::ReferenceSlice)
+                    .map_err(|error| WireError::from(&error)),
+                OpenFile::Alignment(_) => Err(WireError::new(
+                    ErrorKind::BadRequest,
+                    "the handle names an alignment, not a reference",
+                )),
+            },
+        }
+    }
+
+    fn open_alignment(&self, open: &OpenAlignment) -> Result<Response, WireError> {
+        let path = files::local_path(&open.path)?;
+        let options = AlignmentOpenOptions {
+            index_path: open
+                .index_path
+                .as_ref()
+                .map(files::local_path)
+                .transpose()?,
+            reference_path: open
+                .reference_path
+                .as_ref()
+                .map(files::local_path)
+                .transpose()?,
+            local_bam_backend: open.backend.unwrap_or_default(),
+            ..AlignmentOpenOptions::default()
+        };
+        if files::is_url(&path) {
+            return Err(WireError::new(
+                ErrorKind::BadRequest,
+                "rgv-serve opens files on its own machine, not URLs",
+            ));
+        }
+        let source = ProductionAlignmentSource::open(&path, &options)
+            .map_err(|error| WireError::from(&error))?;
+        let opened = AlignmentOpened {
+            handle: Handle(0),
+            header: source.header_metadata().as_ref().clone(),
+            dictionary: source.reference_dictionary().clone(),
+            index_overview: source.index_overview().cloned(),
+            normalization_mapped_records: source.normalization_mapped_records(),
+            stamp: source.source_stamp(),
+            is_cram: source.is_cram(),
+        };
+        let handle = self.insert(OpenFile::Alignment(Box::new(Mutex::new(source))))?;
+        Ok(Response::AlignmentOpened(Box::new(AlignmentOpened {
+            handle,
+            ..opened
+        })))
+    }
+
+    /// Runs a positioned stream, sending items as far ahead as the client's credit allows. The
+    /// source is locked per checkpoint, not for the whole stream, so other requests on the same
+    /// file interleave with it exactly as calls on a local source would.
+    fn stream(&self, id: u64, begin: BeginStream, in_flight: &Arc<InFlight>) {
+        let keep_going = {
+            let in_flight = Arc::clone(in_flight);
+            move || !in_flight.is_cancelled()
+        };
+        let started = self.alignment(begin.handle, |source| {
+            let (skip, unknown) = lock(&self.receipts).resolve(&begin.skip);
+            let skipped = source
+                .begin_positioned_stream_resuming(
+                    begin.interval,
+                    begin.admission_interval,
+                    begin.options,
+                    skip,
+                )
+                .map_err(|error| WireError::from(&error))?;
+            Ok(StreamItem::Started { skipped, unknown })
+        });
+        match started {
+            Ok(item) => {
+                if self.send_stream_item(id, &item, false).is_none() {
+                    return;
+                }
+            }
+            Err(error) => return self.send_error(id, error),
+        }
+        loop {
+            if !in_flight.wait_for_credit() {
+                let _ = self.alignment(begin.handle, |source| {
+                    source.cancel_positioned_stream();
+                    Ok(())
+                });
+                return self.send_error(id, WireError::new(ErrorKind::Cancelled, "cancelled"));
+            }
+            let next = self.alignment(begin.handle, |source| {
+                let checkpoint = source
+                    .next_positioned_stream_checkpoint(&keep_going)
+                    .map_err(|error| WireError::from(&error))?;
+                let receipt = match &checkpoint {
+                    PositionedAlignmentStreamCheckpoint::Block(_) => source
+                        .take_positioned_chunk_receipt()
+                        .map(|receipt| lock(&self.receipts).insert(receipt)),
+                    _ => None,
+                };
+                Ok((checkpoint, receipt))
+            });
+            let (item, is_final) = match next {
+                Ok((PositionedAlignmentStreamCheckpoint::Block(block), receipt)) => (
+                    StreamItem::Block {
+                        block,
+                        receipt: receipt.map(|(id, facts)| ReceiptToken { id, facts }),
+                    },
+                    false,
+                ),
+                Ok((PositionedAlignmentStreamCheckpoint::Complete(completion), _)) => {
+                    (StreamItem::Complete(completion), true)
+                }
+                Ok((PositionedAlignmentStreamCheckpoint::Cancelled(completion), _)) => {
+                    (StreamItem::Cancelled(completion), true)
+                }
+                Err(error) => return self.send_error(id, error),
+            };
+            let Some(size) = self.send_stream_item(id, &item, is_final) else {
+                return;
+            };
+            if is_final {
+                return;
+            }
+            in_flight.spend(size);
+        }
+    }
+}

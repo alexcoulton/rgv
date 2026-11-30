@@ -5,6 +5,7 @@ use thiserror::Error;
 use crate::AuxValue;
 
 #[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct AlignmentFilter {
     pub minimum_mapping_quality: Option<u8>,
     pub required_flags: u16,
@@ -43,6 +44,7 @@ impl AlignmentFilter {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub enum AuxComparison {
     Exists,
     Equal,
@@ -54,6 +56,7 @@ pub enum AuxComparison {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub enum FilterValue {
     Integer(i64),
     Float(f64),
@@ -61,6 +64,7 @@ pub enum FilterValue {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct AuxPredicate {
     pub tag: [u8; 2],
     pub comparison: AuxComparison,

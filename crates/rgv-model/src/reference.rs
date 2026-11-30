@@ -1,8 +1,10 @@
 use rgv_core::GenomicInterval;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct ReferenceSlice {
     pub interval: GenomicInterval,
+    #[cfg_attr(feature = "wire", serde(with = "serde_bytes"))]
     pub bases: Vec<u8>,
 }
 

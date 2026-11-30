@@ -10,6 +10,7 @@ mod lod;
 mod navigation;
 mod panel;
 mod sample_metadata;
+mod served;
 mod session;
 mod settings;
 mod source;
@@ -51,6 +52,7 @@ pub use sample_metadata::{
     MAXIMUM_SAMPLE_METADATA_COLUMNS, MAXIMUM_SAMPLE_METADATA_FIELD_BYTES,
     MAXIMUM_SAMPLE_METADATA_ROWS, SampleMetadataError, SampleMetadataRow, SampleMetadataTable,
 };
+pub use served::{SERVED_SCHEME, is_served_location, served_location_for_persistence};
 pub use session::newer_writer_notice;
 /// Validation shared with the automation protocol in `rgv-automation`. Not a supported API.
 #[doc(hidden)]

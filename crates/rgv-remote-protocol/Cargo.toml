@@ -1,0 +1,21 @@
+[package]
+name = "rgv-remote-protocol"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Frames and messages exchanged between RGV and rgv-serve (ADR 0010)"
+
+[dependencies]
+postcard.workspace = true
+rgv-core = { version = "0.1.0", path = "../rgv-core" }
+rgv-hts = { version = "0.1.0", path = "../rgv-hts", features = ["wire"] }
+rgv-model = { version = "0.1.0", path = "../rgv-model", features = ["wire"] }
+serde.workspace = true
+serde_bytes.workspace = true
+thiserror.workspace = true
+zstd = { version = "0.13", default-features = false }
+
+[lints]
+workspace = true

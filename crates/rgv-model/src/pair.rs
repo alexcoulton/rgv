@@ -61,6 +61,7 @@ pub enum MateVisibility {
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct TemplateLengthBounds {
     pub minimum: Option<u64>,
     pub maximum: Option<u64>,
@@ -93,6 +94,7 @@ pub struct PairEvidence {
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct PairSummary {
     pub eligible_proper_templates: usize,
     pub sampled_templates: usize,

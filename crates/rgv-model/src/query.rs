@@ -8,6 +8,7 @@ use crate::{
 };
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub enum QueryDetail {
     Layout,
     /// Layout columns plus sequence/qualities for fixed-position base sorting,
@@ -18,6 +19,7 @@ pub enum QueryDetail {
 
 #[allow(clippy::struct_excessive_bools)]
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct QueryOptions {
     pub detail: QueryDetail,
     /// Auxiliary tags retained by layout-only queries because the active row
@@ -97,6 +99,7 @@ impl QueryOptions {
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub enum IndividualReadStatus {
     #[default]
     Complete,
@@ -113,6 +116,7 @@ impl IndividualReadStatus {
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct QueryStats {
     pub records_seen: usize,
     /// Unmapped records ignored even when an index returns a placed record.

@@ -121,6 +121,7 @@ impl Drop for DecompressionThreadLease {
 /// differs and for what has to hold before the default changes. Local CRAM and every remote
 /// source are read by `noodles` whatever this says.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub enum AlignmentBackendPreference {
     /// `rust-htslib`: the default.
     #[default]
@@ -596,6 +597,7 @@ pub trait AlignmentSource {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct PositionedAlignmentRecord {
     pub record: AlignmentRecord,
     pub source_position: crate::AlignmentSourcePosition,
@@ -605,6 +607,7 @@ pub struct PositionedAlignmentRecord {
 /// the eligible records observed by this regional transaction in the physical unit; transaction
 /// completeness is reported separately and must never be inferred from this fragment alone.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct PositionedAlignmentBlock {
     pub compressed_offset: u64,
     pub records: Vec<PositionedAlignmentRecord>,
@@ -686,12 +689,14 @@ fn auxiliary_value_heap_bytes(value: &crate::AuxValue) -> usize {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct PositionedAlignmentStreamCompletion {
     pub interval: GenomicInterval,
     pub stats: QueryStats,
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub enum PositionedAlignmentStreamCheckpoint {
     Block(PositionedAlignmentBlock),
     Complete(PositionedAlignmentStreamCompletion),

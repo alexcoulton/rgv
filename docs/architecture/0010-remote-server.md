@@ -1,6 +1,7 @@
 # ADR 0010: remote server (`rgv-serve`) for data on another machine
 
-Status: proposed, 30 November 2026. Not implemented.
+Status: accepted, 30 November 2026. Phase 1 is implemented: `crates/rgv-remote-protocol`,
+`crates/rgv-remote-server`, `crates/rgv-remote-client`, `apps/rgv-serve` and `benchmarks/served`.
 
 ## Context
 
@@ -288,6 +289,50 @@ cache keeps working unchanged.
 BigWig and TDF zoom levels, and the name-search index of a large annotation file, are then read
 or built on the server. Only tiles and search hits cross the network.
 
+## Wire types
+
+A survey of everything reachable from the alignment and reference payloads (30 November 2026)
+found 64 types:
+
+- Five are in `rgv-core` and already derive `serde`, with `try_from` validation.
+- 59 are in `rgv-model` (48) and `rgv-hts` (11), and none of those derive it yet.
+- About 54 of the 59 need only a derive behind the `wire` feature.
+
+No type from noodles, rust-htslib or bigtools appears in a payload. The exceptions are handled
+like this:
+
+- **`AlignmentBatch`** is stored as shared column arrays (`Arc`) with integrity checks, optional
+  zero-copy projections and composites, content-derived stable ids, and a hand-written
+  `PartialEq` that ignores source positions. A derived encoding would ship whole backing storages
+  for a projection, send ids that can be recomputed, and widen every aux integer to 8 bytes. It
+  gets a hand-written wire form instead:
+  - per-record lengths rather than cumulative offsets;
+  - start positions sent as differences from the previous read;
+  - byte arenas sent as raw bytes;
+  - aux values in their natural widths;
+  - the filtered-record spans and their completeness flag.
+
+  Decoding rebuilds the storage, recomputes the stable ids, and must pass `validate()`; accessors
+  `expect` a valid batch. The estimate is 45–55 bytes of fixed data per record for layout queries,
+  against roughly 100 for a derive.
+- **`AlignmentQuery.header`** is an `Arc` of a header that can hold 16,384 read groups, identical
+  on every query. It is not sent: the client attaches the header it cached from
+  `AlignmentOpened`.
+- **`CoveragePyramidParameters` and `CoverageTile`** have validating constructors. They decode
+  through those constructors (`try_from`), never around them.
+- **`AlignmentError`** wraps `io::Error`, `rust_htslib` and `reqwest` errors, which can't be
+  serialised. A separate wire error carries the kind, message, I/O kind and HTTP status. The
+  client maps it back to the `AlignmentError` cases callers match on: `SourceChanged`,
+  `UnknownContig`, cancellation, transfer budget, and so on.
+- **`AlignmentOpenOptions`** isn't sent as a whole. `OpenAlignment` carries only the paths and the
+  backend preference, and the server chooses its own thread count. Paths are sent as bytes,
+  because Linux paths need not be UTF-8.
+- **`AlignmentIndexOverview`** keeps 256 bins per contig. On an assembly with hundreds of
+  thousands of scaffolds, that reaches tens of MB. Contigs without data are sent sparsely, and
+  the 64 MiB frame limit is checked with a fragmented-assembly fixture.
+- **`AlignmentSourceStamp`** hashes only the canonical path. A served stamp also hashes the host,
+  so the same path on two servers can never be confused in a cache.
+
 ## Receipts and reconnection
 
 `PositionedChunkReceipt` lets a resumed stream skip chunks the client already holds. Receipts can
@@ -296,6 +341,30 @@ the receipts it issues in a per-connection store, and the client holds a small t
 receipt's id plus the public facts the engine reads from it. `BeginStream { skip }` sends tokens.
 If the server no longer has a token (after a reconnect, or when the store is full), it reports
 which ones, and the stream treats those chunks as not held. That's correct, just less efficient.
+
+The engine (`crates/rgv-engine/src/local_bam_source.rs`) reads exactly these from a receipt:
+
+- `compressed_offset()` and `cram_slice_landmark()`, which together key it;
+- `estimated_bytes()`, which counts against an 8 MiB receipt budget;
+- `can_resume(target, options)`;
+- `Clone`.
+
+A token therefore carries:
+
+- its id and the owner offset;
+- the CRAM landmark;
+- the decoded interval;
+- the eligibility fingerprint;
+- the three completeness flags.
+
+That's enough to answer `can_resume` on the client without a round trip. Its `estimated_bytes` is
+the token's own small size; the server's store enforces its own limit.
+
+Receipts must never be serialised and replayed across server processes. Their `stream` number
+comes from a process-wide counter, and consecutive ordinals of one stream are treated as a single
+run the reader may seek across. After a server restart, numbers collide, and a replayed receipt
+could make the server skip records the client doesn't hold. Tokens that the store doesn't
+recognise are treated as not held, which avoids this.
 
 When the `ssh` process exits unexpectedly:
 
@@ -395,6 +464,40 @@ Targets:
 - wide-view coverage using under 1% of the HTTP path's bytes on whole-genome data;
 - no regression against HTTP reading in any scenario.
 
+### First measurements (phase 1)
+
+`cargo run --release -p rgv-served-bench` reads `benchmark-data/mixed.bam` (two 3 Mb contigs,
+282,017 reads) from local disk, by HTTP ranges, and served, at the same round-trip time. Each
+scenario opens the file afresh, so no scenario reads another's cached bytes. Bandwidth is not
+throttled; bytes are counted. Apple M4, 30 November 2026, 30 ms round trip:
+
+| Scenario | HTTP: round trips, bytes, ms | Served: round trips, bytes, ms |
+|---|---|---|
+| Open | 4, 2.1 MB (the index), 149 | 1, under 1 KB, 84 (includes the handshake) |
+| 10 kb of reads, layout detail | 1, 453 KB, 45 | 1, 7 KB, 46 |
+| 10 kb of reads, full detail | 1, 513 KB, 40 | 1, 47 KB, 48 |
+| 100 kb of reads, layout detail | 1, 677 KB, 60 | 1, 63 KB, 68 |
+| Coverage of a whole 3 Mb contig | 3, 12.8 MB, 275 | 1, 104 B, 114 |
+| 50 kb positioned stream, full detail | 1, 864 KB, 43 | 1, 1.1 MB, 47 |
+
+What this shows:
+
+- **Latency.** Every served operation costs one round trip, and opening a file costs no index
+  download.
+- **Bytes.** Layout-detail reads are 11–65 times smaller served, because the server drops what
+  the view does not draw. Whole-contig coverage is about 100,000 times smaller.
+- **Time.** On a fast link the times are close. On 50 Mbit/s the byte differences dominate:
+  12.8 MB of coverage costs about two extra seconds over HTTP and nothing served.
+- **One case is worse.** A full-detail positioned stream is 27% *larger* served than as BAM.
+  Each streamed block is a separate frame compressed on its own, so zstd has no context from
+  earlier blocks, and bases travel one byte each. The first open question below is now
+  answered: encoding does matter for full-detail streams. The fixes, in order of expected gain,
+  are compression with context across the frames of a stream, then packed bases.
+
+The first run also found a stream stall. With an initial credit of 8 items, a 50 kb stream took
+four round trips. The initial credit is now 16 MiB in up to 1,024 items, and the stream takes
+one.
+
 ## Phases
 
 1. **Protocol and alignments.**
@@ -421,9 +524,9 @@ Targets:
 
 ## Open questions
 
-- **How much encoding helps.** Do served reads (postcard plus zstd) come out smaller than the BGZF
-  blocks they came from? If not by much, columnar packing of positions, CIGARs and bases moves
-  into phase 1. Measure before deciding.
+- **How much encoding helps.** Answered by the first measurements: layout-detail reads are far
+  smaller served, but full-detail streams are 27% larger than BGZF. Compression with context
+  across a stream's frames is phase 3 work.
 - **Coverage caches on the server.** Coverage sidecars and the summary index are normally written
   next to local data. On a server they go under `~/.cache/rgv/serve/`, keyed by the source stamp,
   because project directories are often not writable or are shared. How large this may grow, and

@@ -11,11 +11,14 @@ mod positioned_resume;
 mod reference;
 mod remote;
 mod remote_alignment;
+mod served;
 mod source_revision;
 mod summary_index;
 mod tdf;
 mod tracks;
 mod two_bit;
+#[cfg(all(test, feature = "wire"))]
+mod wire_tests;
 
 use rgv_model::{
     alignment, bisulfite, exact_depth, filter, junction, modification_summary, modified_bases,
@@ -84,7 +87,7 @@ pub use pileup::{
     QualityWeightedAlleleSupport, add_unmasked_range, aligned_observation,
     base_observation_is_counted,
 };
-pub use positioned_resume::PositionedChunkReceipt;
+pub use positioned_resume::{PositionedChunkReceipt, ServedReceiptFacts};
 pub use reference::{FastaOpenOptions, FastaReference, ReferenceSlice};
 pub use remote::{
     HttpRangeConfig, HttpRangeReader, RemoteAuthentication, RemoteCancellation, RemoteError,
@@ -105,6 +108,10 @@ pub use rgv_model::coverage_pyramid::{
 pub use sbx::{
     SbxEvidenceError, SbxInsertionState, SbxSummary, SbxTailBounds, classify_sbx_insertion,
     sbx_tail_bounds, summarize_sbx_record,
+};
+pub use served::{
+    SERVED_SCHEME, ServedAlignmentBackend, ServedOpeners, ServedReferenceBackend,
+    is_served_location, register_served_openers,
 };
 pub use smrt_kinetics::{
     MAX_SMRT_KINETICS_VALUES_PER_RECORD, SmrtKineticsError, SmrtKineticsSeries,
@@ -560,8 +567,7 @@ mod fuzzing_smoke_tests {
 
     fn gzip(bytes: &[u8]) -> Vec<u8> {
         use std::io::Write as _;
-        let mut encoder =
-            flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
         encoder.write_all(bytes).unwrap();
         encoder.finish().unwrap()
     }
@@ -633,8 +639,7 @@ mod fuzzing_smoke_tests {
             prefixed.extend_from_slice(&input);
             case.run(|| crate::fuzzing::parse_inflated_tabix_index(&prefixed));
             case.run(|| crate::fuzzing::parse_variant_index(&input));
-            framed +=
-                usize::from(case.run(|| crate::fuzzing::parse_variant_index(&gzip(&input))));
+            framed += usize::from(case.run(|| crate::fuzzing::parse_variant_index(&gzip(&input))));
             case.run(|| crate::fuzzing::parse_variant_index(&gzip(&prefixed)));
         }
         assert!(accepted > 0 && accepted < FIELD_SWEEP_ROUNDS, "{accepted}");
@@ -844,9 +849,9 @@ mod fuzzing_smoke_tests {
             let framed = gzip(&input);
             for source_length in SOURCE_LENGTHS {
                 for (bytes, text_length) in [(&input, None), (&framed, Some(input.len()))] {
-                    let Ok(index) = case.run(|| {
-                        crate::remote_alignment::parse_cram_index(bytes, source_length)
-                    }) else {
+                    let Ok(index) = case
+                        .run(|| crate::remote_alignment::parse_cram_index(bytes, source_length))
+                    else {
                         continue;
                     };
                     // A record is a line of at least eleven bytes. Input that is itself
@@ -873,12 +878,14 @@ mod fuzzing_smoke_tests {
         // Several unknown and soft-masked runs, and a second sequence, so the run tables and
         // the sequence index are all there to corrupt. Both byte orders are swept.
         let sequences = [
-            ("chrA", "NANACNACGTACGTACnnnnACGTacgtACGTNNACGTTTGACCAGATTACAGATTACAnnC"),
+            (
+                "chrA",
+                "NANACNACGTACGTACnnnnACGTacgtACGTNNACGTTTGACCAGATTACAGATTACAnnC",
+            ),
             ("chrB", "GGGCCCTTTAAACnnGATTACA"),
         ];
-        let seeds = [false, true].map(|big_endian| {
-            crate::two_bit::tests::encode_two_bit(&sequences, big_endian)
-        });
+        let seeds = [false, true]
+            .map(|big_endian| crate::two_bit::tests::encode_two_bit(&sequences, big_endian));
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("genome.2bit");
         let soft_masked = crate::FastaOpenOptions {

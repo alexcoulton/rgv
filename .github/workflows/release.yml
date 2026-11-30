@@ -128,8 +128,25 @@ jobs:
 
   linux:
     runs-on: ubuntu-24.04
+    # Built on Rocky Linux 8 so the binaries need nothing newer than glibc 2.28 and run on
+    # RHEL/Rocky 8 and later, which is what most compute clusters use. Built on the runner's own
+    # Ubuntu 24.04 they required glibc 2.39 and would not start on those systems.
+    container: rockylinux:8
+    env:
+      CARGO_HOME: /usr/local/cargo
+      RUSTUP_HOME: /usr/local/rustup
     steps:
+      # git before checkout, so the checkout is a repository (the provenance records the commit).
+      # Python 3.11 because the packaging scripts need 3.10 or later; Rocky 8's default is 3.6.
+      - name: Install build tools
+        run: |
+          dnf install -y -q gcc gcc-c++ make perl clang clang-libs git python3.11 \
+            fontconfig-devel libxkbcommon-devel wayland-devel file
+          alternatives --set python3 /usr/bin/python3.11
+          curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+          echo "$CARGO_HOME/bin" >> "$GITHUB_PATH"
       - uses: actions/checkout@v4
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       # A tag names the version (and must match the app's); a manual run builds the app's.
       - name: Resolve the version
         shell: bash
@@ -143,14 +160,23 @@ jobs:
       - name: Install pinned Rust toolchain (rust-toolchain.toml)
         shell: bash
         run: rustup show active-toolchain || rustup toolchain install
-      - run: sudo apt-get update && sudo apt-get install --yes libfontconfig1-dev libxkbcommon-dev libwayland-dev
-      - run: cargo build --locked --profile dist -p rgv-desktop -p rgv-mcp
+      - run: cargo build --locked --profile dist -p rgv-desktop -p rgv-mcp -p rgv-serve
+      - name: Check the binaries need no glibc newer than 2.28
+        shell: bash
+        run: |
+          for binary in target/dist/rgv-desktop target/dist/rgv-mcp target/dist/rgv-serve; do
+            newest=$(grep -aoE 'GLIBC_[0-9]+\.[0-9]+(\.[0-9]+)?' "$binary" | sort -uV | tail -1)
+            echo "$binary needs $newest"
+            if [ "$(printf '%s\n' GLIBC_2.28 "$newest" | sort -V | tail -1)" != GLIBC_2.28 ]; then
+              echo "::error::$binary needs $newest, newer than glibc 2.28"; exit 1
+            fi
+          done
       # Staging lists the whole locked dependency graph offline for the SBOM; fetch every
       # package, not only those this build compiled.
       - run: cargo fetch --locked
       - name: Package tarball
         run: |
-          python3 packaging/stage_package.py --platform linux --architecture x86_64 --version "${RGV_VERSION#v}" --build-number "$GITHUB_RUN_NUMBER" --binary target/dist/rgv-desktop --mcp-binary target/dist/rgv-mcp --destination dist/stage
+          python3 packaging/stage_package.py --platform linux --architecture x86_64 --version "${RGV_VERSION#v}" --build-number "$GITHUB_RUN_NUMBER" --binary target/dist/rgv-desktop --mcp-binary target/dist/rgv-mcp --serve-binary target/dist/rgv-serve --destination dist/stage
           cp dist/stage/RGV-linux-x86_64/share/doc/rgv/RGV.cdx.json dist/RGV-linux-x86_64.cdx.json
           cp dist/stage/RGV-linux-x86_64/share/doc/rgv/BUILD-PROVENANCE.json dist/RGV-linux-x86_64.provenance.json
           tar -C dist/stage -czf dist/RGV-linux-x86_64.tar.gz RGV-linux-x86_64

@@ -8,7 +8,11 @@ use thiserror::Error;
 
 use crate::source_position::AlignmentSourcePosition;
 
+#[cfg(feature = "wire")]
+mod wire;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct AlignmentFlags(u16);
 
 impl AlignmentFlags {
@@ -70,6 +74,7 @@ impl AlignmentFlags {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub enum CigarOpKind {
     Match,
     Insertion,
@@ -121,12 +126,14 @@ pub fn classify_aligned_base(
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct CigarOp {
     pub kind: CigarOpKind,
     pub len: u32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub enum SequenceData {
     NotLoaded,
     Missing,
@@ -134,7 +141,9 @@ pub enum SequenceData {
     /// flag 0x10, SAM/BAM has already reverse-complemented SEQ and reversed
     /// QUAL, so CIGAR query positions index these arrays directly.
     Present {
+        #[cfg_attr(feature = "wire", serde(with = "serde_bytes"))]
         bases: Vec<u8>,
+        #[cfg_attr(feature = "wire", serde(with = "serde_bytes"))]
         qualities: Option<Vec<u8>>,
     },
 }
@@ -152,6 +161,7 @@ pub enum SequenceView<'a> {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub enum AuxValue {
     Character(u8),
     Signed(i64),
@@ -169,13 +179,16 @@ pub const MAX_ALIGNMENT_READ_GROUPS: usize = 16_384;
 pub const MAX_ALIGNMENT_READ_GROUP_ID_BYTES: usize = 1_024;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub enum UltimaTagOrientation {
     Reference,
     Synthesis,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct AlignmentReadGroup {
+    #[cfg_attr(feature = "wire", serde(with = "serde_bytes"))]
     pub id: Vec<u8>,
     pub platform: Option<String>,
     pub maximum_homopolymer_length: Option<u16>,
@@ -193,6 +206,7 @@ impl AlignmentReadGroup {
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct AlignmentHeaderMetadata {
     pub read_groups: Vec<AlignmentReadGroup>,
     pub read_groups_omitted: usize,
@@ -201,6 +215,7 @@ pub struct AlignmentHeaderMetadata {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct AlignmentReferenceSequence {
     pub name: String,
     pub length: u64,
@@ -347,6 +362,7 @@ pub fn resolve_assembly_from_header(
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct AuxField {
     pub tag: [u8; 2],
     pub value: AuxValue,
@@ -354,6 +370,7 @@ pub struct AuxField {
 
 /// Lossless normalized alignment materialized only at API boundaries such as inspection.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct AlignmentRecord {
     pub contig: ContigId,
     pub start: u64,
@@ -363,6 +380,7 @@ pub struct AlignmentRecord {
     pub mate_contig: Option<ContigId>,
     pub mate_start: Option<u64>,
     pub template_length: i64,
+    #[cfg_attr(feature = "wire", serde(with = "serde_bytes"))]
     pub read_name: Vec<u8>,
     pub cigar: Vec<CigarOp>,
     pub sequence: SequenceData,
@@ -561,6 +579,7 @@ impl AlignmentOverlapIndex {
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 #[doc(hidden)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub enum FilteredRecordReason {
     Unmapped,
     Secondary,
@@ -569,6 +588,7 @@ pub enum FilteredRecordReason {
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 struct FilteredRecordSpan {
     start: u64,
     end: u64,

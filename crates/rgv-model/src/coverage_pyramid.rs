@@ -52,11 +52,40 @@ pub const COVERAGE_PYRAMID_TILE_BINS: u32 = 1_024;
 pub const COVERAGE_PYRAMID_MAX_LEVELS: u8 = 12;
 
 /// Geometry of a pyramid. Tiles of different parameters are never interchangeable.
+///
+/// Deserialization goes through [`CoveragePyramidParameters::new`], so invalid geometry is a
+/// decode error.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[cfg_attr(
+    feature = "wire",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(try_from = "SerializedCoveragePyramidParameters")
+)]
 pub struct CoveragePyramidParameters {
     base_bin_bases: u32,
     level_factor: u32,
     tile_bins: u32,
+}
+
+#[cfg(feature = "wire")]
+#[derive(serde::Deserialize)]
+struct SerializedCoveragePyramidParameters {
+    base_bin_bases: u32,
+    level_factor: u32,
+    tile_bins: u32,
+}
+
+#[cfg(feature = "wire")]
+impl TryFrom<SerializedCoveragePyramidParameters> for CoveragePyramidParameters {
+    type Error = CoveragePyramidError;
+
+    fn try_from(serialized: SerializedCoveragePyramidParameters) -> Result<Self, Self::Error> {
+        Self::new(
+            serialized.base_bin_bases,
+            serialized.level_factor,
+            serialized.tile_bins,
+        )
+    }
 }
 
 impl Default for CoveragePyramidParameters {
@@ -240,6 +269,7 @@ impl CoveragePyramidParameters {
 
 /// Address of one tile of one contig's pyramid.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct CoverageTileId {
     pub contig: ContigId,
     pub level: u8,
@@ -259,6 +289,7 @@ impl CoverageTileId {
 
 /// Exact depth statistics of the bases one bin covers.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct CoverageBin {
     /// Sum of the per-base depth over the bin's bases. Divide by the base count for the mean.
     pub depth_sum: u64,
@@ -319,12 +350,43 @@ impl CoverageBin {
 }
 
 /// One immutable page of a pyramid level.
+///
+/// Deserialization goes through [`CoverageTile::from_bins`], so a tile with the wrong bin
+/// count or an inconsistent bin is a decode error.
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(
+    feature = "wire",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(try_from = "SerializedCoverageTile")
+)]
 pub struct CoverageTile {
     id: CoverageTileId,
     parameters: CoveragePyramidParameters,
     contig_length: u64,
     bins: Box<[CoverageBin]>,
+}
+
+#[cfg(feature = "wire")]
+#[derive(serde::Deserialize)]
+struct SerializedCoverageTile {
+    id: CoverageTileId,
+    parameters: CoveragePyramidParameters,
+    contig_length: u64,
+    bins: Vec<CoverageBin>,
+}
+
+#[cfg(feature = "wire")]
+impl TryFrom<SerializedCoverageTile> for CoverageTile {
+    type Error = CoveragePyramidError;
+
+    fn try_from(serialized: SerializedCoverageTile) -> Result<Self, Self::Error> {
+        Self::from_bins(
+            serialized.id,
+            serialized.parameters,
+            serialized.contig_length,
+            serialized.bins,
+        )
+    }
 }
 
 impl CoverageTile {
@@ -583,6 +645,7 @@ impl RunBinner {
 /// These are exactly the fields of [`QueryOptions`] that the shared eligibility rule and the
 /// mate-overlap rule read; nothing else in a query's options can change exact depth.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct CoverageEligibility {
     pub include_secondary: bool,
     pub include_supplementary: bool,
@@ -755,6 +818,7 @@ pub struct CoverageAccumulation {
 
 /// Working-set high-water marks of one accumulation.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(feature = "wire", derive(serde::Serialize, serde::Deserialize))]
 pub struct CoverageAccumulatorTelemetry {
     /// Bins held (constant for the accumulation: interval / bin width).
     pub bins: usize,
