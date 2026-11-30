@@ -4339,12 +4339,14 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "postcard",
  "rgv-core",
  "rgv-hts",
  "rgv-remote-client",
  "rgv-remote-protocol",
  "rgv-remote-server",
  "tiny_http",
+ "zstd",
 ]
 
 [[package]]

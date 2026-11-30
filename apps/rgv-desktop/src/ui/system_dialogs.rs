@@ -31,6 +31,7 @@ pub(crate) struct SystemDialogDraft {
     pub(crate) settings_open: bool,
     pub(crate) cache_budget_mib: usize,
     pub(crate) read_browsing_buffer_percent: u16,
+    pub(crate) served_read_browsing_buffer_percent: u16,
     pub(crate) diagnostics_opt_in: bool,
     pub(crate) autosave_enabled: bool,
     pub(crate) autosave_interval_seconds: u64,
@@ -283,6 +284,24 @@ pub(crate) fn show_system_dialogs(
                         ui.small(
                             "The 1× default targets one viewport or visible row-window on each side. 0× disables speculative adjacent preparation but keeps canonical page reuse. Remote sources acquire genomic margins conservatively and stop at hard transfer bounds.",
                         );
+                        ui.horizontal(|ui| {
+                            let label = ui.label("Read browsing buffer for files on a server");
+                            ui.add(
+                                egui::Slider::new(
+                                    &mut draft.served_read_browsing_buffer_percent,
+                                    MINIMUM_READ_BROWSING_BUFFER_PERCENT
+                                        ..=MAXIMUM_READ_BROWSING_BUFFER_PERCENT,
+                                )
+                                .step_by(25.0)
+                                .custom_formatter(|value, _| {
+                                    format!("{:.2}× / side", value / 100.0)
+                                }),
+                            )
+                            .labelled_by(label.id)
+                            .on_hover_text(
+                                "The same margin for reads from files opened with Connect to server (rgv+ssh://). Every read in it crosses the network, so the default is half a view on each side.",
+                            );
+                        });
                         ui.checkbox(
                             &mut draft.coverage_cache_enabled,
                             "Keep alignment coverage in a disk cache",

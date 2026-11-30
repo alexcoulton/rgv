@@ -758,6 +758,8 @@ impl Viewer {
         let dismiss_recovery = false;
         let cache_budget_mib = self.session.settings.cache_budget_mib;
         let read_browsing_buffer_percent = self.session.settings.read_browsing_buffer_percent;
+        let served_read_browsing_buffer_percent =
+            self.session.settings.served_read_browsing_buffer_percent;
         let diagnostics_opt_in = self.session.settings.diagnostics_opt_in;
         let autosave_enabled = self.session.settings.autosave_enabled;
         let autosave_interval_seconds = self.session.settings.autosave_interval_seconds;
@@ -830,6 +832,7 @@ impl Viewer {
             dismiss_recovery,
             cache_budget_mib,
             read_browsing_buffer_percent,
+            served_read_browsing_buffer_percent,
             diagnostics_opt_in,
             autosave_enabled,
             autosave_interval_seconds,

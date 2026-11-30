@@ -668,3 +668,127 @@ mod search {
         assert!(error.message.contains("missing.bam"), "{error:?}");
     }
 }
+
+mod parallel_coverage {
+    //! Coarse coverage tiles computed on the server as their children in parallel equal the
+    //! same tiles computed locally from the reads.
+
+    use super::*;
+    use rgv_hts::CoverageTileOutcome;
+    use rgv_remote_client::{ServedAlignmentSource, ServedLocation};
+
+    /// A server with `threads` workers, so coverage goes down as many levels as they need.
+    struct Threads(usize);
+
+    impl Connector for Threads {
+        fn connect(&self, _target: &Target) -> io::Result<Link> {
+            let (client_reader, server_writer) = io::pipe()?;
+            let (server_reader, client_writer) = io::pipe()?;
+            let threads = self.0;
+            thread::spawn(move || {
+                let _ = serve(
+                    server_reader,
+                    server_writer,
+                    ServerConfig {
+                        rgv_version: VERSION.to_owned(),
+                        build: "test".to_owned(),
+                        threads,
+                    },
+                );
+            });
+            Ok(Link {
+                reader: Box::new(client_reader),
+                writer: Box::new(client_writer),
+                child: None,
+                diagnostics: Arc::default(),
+            })
+        }
+    }
+
+    const WIDE_CONTIG: i64 = 3_000_000;
+
+    fn write_wide_bam(path: &Path) {
+        use rust_htslib::bam::{
+            self, Format, Header, Read as _, Record, Writer,
+            header::HeaderRecord,
+            record::{Cigar, CigarString},
+        };
+        let mut header = Header::new();
+        header.push_record(HeaderRecord::new(b"HD").push_tag(b"VN", "1.6").push_tag(b"SO", "coordinate"));
+        header.push_record(HeaderRecord::new(b"SQ").push_tag(b"SN", "chrW").push_tag(b"LN", WIDE_CONTIG));
+        let mut writer = Writer::from_path(path, &header, Format::Bam).unwrap();
+        let bases = b"ACGT".repeat(25);
+        let qualities = vec![30_u8; 100];
+        // Denser in places, and pairs whose mates overlap, so depth varies across children.
+        for index in 0..6_000_i64 {
+            let start = (index * 499) % (WIDE_CONTIG - 200) + (index % 7) * 13;
+            let mut record = Record::new();
+            record.set(
+                format!("w{index}").as_bytes(),
+                Some(&CigarString(vec![Cigar::Match(60), Cigar::Del(5), Cigar::Match(40)])),
+                &bases,
+                &qualities,
+            );
+            record.set_tid(0);
+            record.set_pos(start);
+            record.set_mapq(60);
+            record.set_mtid(0);
+            record.set_mpos(start + 50);
+            record.set_insert_size(150);
+            record.set_flags(0x1 | 0x2 | 0x20 | 0x40);
+            writer.write(&record).unwrap();
+        }
+        drop(writer);
+        // Coordinate order is required for the index.
+        let sorted = path.with_extension("sorted.bam");
+        let mut reader = bam::Reader::from_path(path).unwrap();
+        let mut records = reader.records().map(Result::unwrap).collect::<Vec<_>>();
+        records.sort_by_key(Record::pos);
+        let header = Header::from_template(reader.header());
+        let mut writer = Writer::from_path(&sorted, &header, Format::Bam).unwrap();
+        for record in &records {
+            writer.write(record).unwrap();
+        }
+        drop(writer);
+        std::fs::rename(&sorted, path).unwrap();
+        bam::index::build(path, None, bam::index::Type::Bai, 1).unwrap();
+    }
+
+    #[test]
+    fn coarse_tiles_merged_from_parallel_children_match_the_local_source() {
+        let path = fixture().join("wide.bam");
+        if !path.exists() {
+            write_wide_bam(&path);
+        }
+        let options = AlignmentOpenOptions::default();
+        let mut local = ProductionAlignmentSource::open(&path, &options).unwrap();
+        let parameters = CoveragePyramidParameters::DEFAULT;
+        let never: Arc<dyn Fn() -> bool + Send + Sync> = Arc::new(|| true);
+        let length = WIDE_CONTIG as u64;
+        for (threads, level) in [2, 16].into_iter().flat_map(|threads| [3, 4, 5].map(|level| (threads, level))) {
+            let client = Client::new(Arc::new(Threads(threads)), VERSION);
+            let location = ServedLocation::parse(&served(&path)).unwrap();
+            let mut served = ProductionAlignmentSource::Served(Box::new(
+                ServedAlignmentSource::open(client, &location, &options).unwrap(),
+            ));
+            let request = CoverageTileRequest {
+                parameters,
+                contig: ContigId::new(0),
+                level,
+                tiles: parameters.tile_range(level, 0, length, length),
+                eligibility: CoverageEligibility::default(),
+            };
+            let (CoverageTileOutcome::Complete(expected), CoverageTileOutcome::Complete(actual)) = (
+                local.coverage_tiles(&request, None, &never).unwrap(),
+                served.coverage_tiles(&request, None, &never).unwrap(),
+            ) else {
+                panic!("level {level} was cancelled");
+            };
+            assert!(!expected.tiles.is_empty());
+            assert_eq!(actual.tiles, expected.tiles, "level {level} on {threads} threads");
+            assert_eq!(actual.overlap_collapse_complete, expected.overlap_collapse_complete);
+            assert_eq!(actual.mate_overlap_not_collapsed, expected.mate_overlap_not_collapsed);
+            assert!(actual.records_eligible >= expected.records_eligible);
+        }
+    }
+}

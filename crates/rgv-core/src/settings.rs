@@ -12,6 +12,9 @@ pub const MAXIMUM_CACHE_BUDGET_MIB: usize = 4_096;
 pub const DEFAULT_READ_BROWSING_BUFFER_PERCENT: u16 = 100;
 pub const MINIMUM_READ_BROWSING_BUFFER_PERCENT: u16 = 0;
 pub const MAXIMUM_READ_BROWSING_BUFFER_PERCENT: u16 = 400;
+/// The read margin for files on a server (`rgv+ssh://`): half a view on each side. Every read of
+/// the margin crosses the network, so it is smaller than the local default.
+pub const DEFAULT_SERVED_READ_BROWSING_BUFFER_PERCENT: u16 = 50;
 pub const DEFAULT_AUTOSAVE_INTERVAL_SECONDS: u64 = 120;
 pub const MINIMUM_AUTOSAVE_INTERVAL_SECONDS: u64 = 30;
 pub const MAXIMUM_AUTOSAVE_INTERVAL_SECONDS: u64 = 3_600;
@@ -90,6 +93,8 @@ pub struct DesktopSettings {
     pub alignment_memory_policy: AlignmentMemoryPolicy,
     /// Desired decoded-read margin on each side, as a percentage of the viewport span.
     pub read_browsing_buffer_percent: u16,
+    /// The same margin for reads from files on a server (`rgv+ssh://`), which cross the network.
+    pub served_read_browsing_buffer_percent: u16,
     pub diagnostics_opt_in: bool,
     /// Periodic recovery snapshots are disabled until the user opts in.
     pub autosave_enabled: bool,
@@ -123,6 +128,7 @@ impl Default for DesktopSettings {
             cache_budget_mib: DEFAULT_CACHE_BUDGET_MIB,
             alignment_memory_policy: AlignmentMemoryPolicy::default(),
             read_browsing_buffer_percent: DEFAULT_READ_BROWSING_BUFFER_PERCENT,
+            served_read_browsing_buffer_percent: DEFAULT_SERVED_READ_BROWSING_BUFFER_PERCENT,
             diagnostics_opt_in: false,
             autosave_enabled: false,
             autosave_interval_seconds: DEFAULT_AUTOSAVE_INTERVAL_SECONDS,
@@ -254,12 +260,15 @@ impl DesktopSettings {
         if !(MINIMUM_CACHE_BUDGET_MIB..=MAXIMUM_CACHE_BUDGET_MIB).contains(&self.cache_budget_mib) {
             return Err(SettingsError::InvalidCacheBudget(self.cache_budget_mib));
         }
-        if !(MINIMUM_READ_BROWSING_BUFFER_PERCENT..=MAXIMUM_READ_BROWSING_BUFFER_PERCENT)
-            .contains(&self.read_browsing_buffer_percent)
-        {
-            return Err(SettingsError::InvalidReadBrowsingBuffer(
-                self.read_browsing_buffer_percent,
-            ));
+        for percent in [
+            self.read_browsing_buffer_percent,
+            self.served_read_browsing_buffer_percent,
+        ] {
+            if !(MINIMUM_READ_BROWSING_BUFFER_PERCENT..=MAXIMUM_READ_BROWSING_BUFFER_PERCENT)
+                .contains(&percent)
+            {
+                return Err(SettingsError::InvalidReadBrowsingBuffer(percent));
+            }
         }
         if !(MINIMUM_AUTOSAVE_INTERVAL_SECONDS..=MAXIMUM_AUTOSAVE_INTERVAL_SECONDS)
             .contains(&self.autosave_interval_seconds)
@@ -471,6 +480,21 @@ mod tests {
         assert_eq!(
             defaults.read_browsing_buffer_percent,
             DEFAULT_READ_BROWSING_BUFFER_PERCENT
+        );
+        assert_eq!(
+            defaults.served_read_browsing_buffer_percent,
+            DEFAULT_SERVED_READ_BROWSING_BUFFER_PERCENT
+        );
+        // Settings saved before the field existed take the default.
+        let older: DesktopSettings = serde_json::from_str(
+            &serde_json::to_string(&defaults)
+                .unwrap()
+                .replace(",\"served_read_browsing_buffer_percent\":50", ""),
+        )
+        .unwrap();
+        assert_eq!(
+            older.served_read_browsing_buffer_percent,
+            DEFAULT_SERVED_READ_BROWSING_BUFFER_PERCENT
         );
         assert!(!defaults.high_contrast);
         assert!(!defaults.reduced_motion);

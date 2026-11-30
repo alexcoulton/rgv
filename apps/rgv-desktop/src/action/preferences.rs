@@ -32,6 +32,8 @@ impl Viewer {
         }
         if cache_budget_changed
             || before.read_browsing_buffer_percent != next.read_browsing_buffer_percent
+            || before.served_read_browsing_buffer_percent
+                != next.served_read_browsing_buffer_percent
         {
             self.request_all_panel_queries();
         }

@@ -215,6 +215,7 @@ impl Viewer {
             settings_open: st.commands.settings_open,
             cache_budget_mib: st.commands.cache_budget_mib,
             read_browsing_buffer_percent: st.commands.read_browsing_buffer_percent,
+            served_read_browsing_buffer_percent: st.commands.served_read_browsing_buffer_percent,
             diagnostics_opt_in: st.commands.diagnostics_opt_in,
             autosave_enabled: st.commands.autosave_enabled,
             autosave_interval_seconds: st.commands.autosave_interval_seconds,
@@ -248,6 +249,8 @@ impl Viewer {
         st.commands.settings_open = system_dialogs.settings_open;
         st.commands.cache_budget_mib = system_dialogs.cache_budget_mib;
         st.commands.read_browsing_buffer_percent = system_dialogs.read_browsing_buffer_percent;
+        st.commands.served_read_browsing_buffer_percent =
+            system_dialogs.served_read_browsing_buffer_percent;
         st.commands.diagnostics_opt_in = system_dialogs.diagnostics_opt_in;
         st.commands.autosave_enabled = system_dialogs.autosave_enabled;
         st.commands.autosave_interval_seconds = system_dialogs.autosave_interval_seconds;

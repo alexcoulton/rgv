@@ -255,6 +255,7 @@ pub(super) struct CommandDraft {
     pub(super) dismiss_recovery: bool,
     pub(super) cache_budget_mib: usize,
     pub(super) read_browsing_buffer_percent: u16,
+    pub(super) served_read_browsing_buffer_percent: u16,
     pub(super) diagnostics_opt_in: bool,
     pub(super) autosave_enabled: bool,
     pub(super) autosave_interval_seconds: u64,

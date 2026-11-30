@@ -24,19 +24,16 @@ use std::{
 use rgv_core::TrackId;
 use rgv_engine::{TrackOpenCache, TrackReader, TrackSpec, open_local_track_reader};
 use rgv_hts::{
-    ReadSearchError, ReadSearchEvent, ReadSearchSource,
-};
-use rgv_hts::{
     AlignmentOpenOptions, AlignmentSource as _, FastaReference,
     PositionedAlignmentStreamCheckpoint, ProductionAlignmentSource, RemoteCancellation,
 };
+use rgv_hts::{ReadSearchError, ReadSearchEvent, ReadSearchSource};
 use rgv_remote_protocol::{
     CompressedLink, Frame, FrameKind, PROTOCOL_VERSION,
     message::{
         AlignmentOpened, AlignmentQueryResult, BeginStream, Credit, ErrorKind, FindReads, Handle,
-        Hello, SearchItem,
-        OpenAlignment, ReceiptToken, Request, Response, ServerStats, StreamItem, TrackAnswer,
-        TrackOpened, TrackSnapshot, Welcome, WireError, decode, encode,
+        Hello, OpenAlignment, ReceiptToken, Request, Response, SearchItem, ServerStats, StreamItem,
+        TrackAnswer, TrackOpened, TrackSnapshot, Welcome, WireError, decode, encode,
     },
     read_frame, write_frame_uncompressed,
 };
@@ -65,10 +62,38 @@ impl ServerConfig {
 }
 
 enum OpenFile {
-    Alignment(Box<Mutex<ProductionAlignmentSource>>),
+    Alignment(Box<AlignmentFile>),
     Reference(Mutex<FastaReference>),
     Track(Mutex<Box<dyn TrackReader>>),
 }
+
+/// An open BAM or CRAM. Reads use `source`; coverage uses readers of its own, opened as
+/// needed and kept for reuse, so a long coverage computation never holds up reads and a coarse
+/// tile can be computed on several threads at once.
+struct AlignmentFile {
+    source: Mutex<ProductionAlignmentSource>,
+    path: std::path::PathBuf,
+    options: AlignmentOpenOptions,
+    coverage_readers: Mutex<Vec<ProductionAlignmentSource>>,
+}
+
+impl AlignmentFile {
+    fn coverage_reader(&self) -> Result<ProductionAlignmentSource, WireError> {
+        if let Some(reader) = lock(&self.coverage_readers).pop() {
+            return Ok(reader);
+        }
+        ProductionAlignmentSource::open(&self.path, &self.options)
+            .map_err(|error| WireError::from(&error))
+    }
+
+    fn return_coverage_reader(&self, reader: ProductionAlignmentSource) {
+        lock(&self.coverage_readers).push(reader);
+    }
+}
+
+/// Tiles at least this wide are computed as their children, in parallel (4 Mb tiles, one level
+/// below the 16 Mb level, take minutes on one thread for a deep whole-genome file).
+const PARALLEL_COVERAGE_TILE_BASES: u64 = 1_000_000;
 
 /// What a running request can be told while it works.
 struct InFlight {
@@ -469,7 +494,11 @@ impl Connection {
         let source = (|| -> Result<ReadSearchSource, WireError> {
             Ok(ReadSearchSource {
                 path: files::local_path(&find.path)?,
-                index_path: find.index_path.as_ref().map(files::local_path).transpose()?,
+                index_path: find
+                    .index_path
+                    .as_ref()
+                    .map(files::local_path)
+                    .transpose()?,
                 reference_path: find
                     .reference_path
                     .as_ref()
@@ -541,12 +570,181 @@ impl Connection {
         work: impl FnOnce(&mut ProductionAlignmentSource) -> Result<R, WireError>,
     ) -> Result<R, WireError> {
         match &*self.file(handle)? {
-            OpenFile::Alignment(source) => work(&mut lock(source)),
+            OpenFile::Alignment(file) => work(&mut lock(&file.source)),
             OpenFile::Reference(_) | OpenFile::Track(_) => Err(WireError::new(
                 ErrorKind::BadRequest,
                 "the handle does not name an alignment",
             )),
         }
+    }
+
+    /// Coverage tiles, on readers separate from the reads. A coarse tile is computed as its
+    /// children (one level finer) split across the server's threads, then merged with
+    /// [`rgv_hts::CoverageTile::from_children`], which is exact. The merged production's record
+    /// counters are the children's sums (a read crossing a child boundary is counted in each);
+    /// nothing but diagnostics reads them.
+    fn coverage(
+        &self,
+        handle: Handle,
+        request: &rgv_hts::CoverageTileRequest,
+        keep_going: &RemoteCancellation,
+    ) -> Result<Response, WireError> {
+        let file = self.file(handle)?;
+        let OpenFile::Alignment(file) = &*file else {
+            return Err(WireError::new(
+                ErrorKind::BadRequest,
+                "the handle does not name an alignment",
+            ));
+        };
+        let compute = |request: &rgv_hts::CoverageTileRequest| {
+            let mut reader = file.coverage_reader()?;
+            let outcome = reader
+                .coverage_tiles(request, None, keep_going)
+                .map_err(|error| WireError::from(&error));
+            file.return_coverage_reader(reader);
+            outcome
+        };
+        let parameters = request.parameters;
+        let wide = parameters
+            .tile_bases(request.level)
+            .is_some_and(|bases| bases >= PARALLEL_COVERAGE_TILE_BASES);
+        let threads = self.config.threads.max(1);
+        if threads == 1 || request.level == 0 || !wide {
+            return compute(request).map(Response::CoverageTiles);
+        }
+        let Some(contig_length) = lock(&file.source)
+            .reference_dictionary()
+            .get(request.contig)
+            .map(|contig| contig.length())
+        else {
+            return compute(request).map(Response::CoverageTiles);
+        };
+        // Go down enough levels that there is a child for every thread (each level has
+        // `level_factor` times as many tiles), but not below 64 kb tiles.
+        let factor = u64::from(parameters.level_factor());
+        let parents = request.tiles.end.saturating_sub(request.tiles.start).max(1);
+        let mut depth = 1_u8;
+        while depth < request.level
+            && parents.saturating_mul(factor.saturating_pow(u32::from(depth))) < threads as u64
+            && parameters
+                .tile_bases(request.level - depth - 1)
+                .is_some_and(|bases| bases >= 65_536)
+        {
+            depth += 1;
+        }
+        let child_level = request.level - depth;
+        let scale = factor.saturating_pow(u32::from(depth));
+        // The last parent's descendants may run past the contig's end; those are not tiles.
+        let valid = parameters.tile_range(child_level, 0, contig_length, contig_length);
+        let children = request.tiles.start.saturating_mul(scale).max(valid.start)
+            ..request.tiles.end.saturating_mul(scale).min(valid.end);
+        if children.is_empty() {
+            return compute(request).map(Response::CoverageTiles);
+        }
+        let count = children.end - children.start;
+        let per_job = count.div_ceil(threads as u64).max(1);
+        let jobs = (0..count.div_ceil(per_job))
+            .map(|job| rgv_hts::CoverageTileRequest {
+                level: child_level,
+                tiles: children.start + job * per_job
+                    ..(children.start + (job + 1) * per_job).min(children.end),
+                ..request.clone()
+            })
+            .collect::<Vec<_>>();
+        let outcomes = thread::scope(|scope| {
+            let running = jobs
+                .iter()
+                .map(|job| scope.spawn(|| compute(job)))
+                .collect::<Vec<_>>();
+            running
+                .into_iter()
+                .map(|running| {
+                    running.join().unwrap_or_else(|_| {
+                        Err(WireError::new(ErrorKind::Other, "a coverage thread failed"))
+                    })
+                })
+                .collect::<Result<Vec<_>, _>>()
+        })?;
+        let mut productions = Vec::with_capacity(outcomes.len());
+        for outcome in outcomes {
+            match outcome {
+                rgv_hts::CoverageTileOutcome::Complete(production) => productions.push(production),
+                rgv_hts::CoverageTileOutcome::Cancelled => {
+                    return Ok(Response::CoverageTiles(
+                        rgv_hts::CoverageTileOutcome::Cancelled,
+                    ));
+                }
+            }
+        }
+        // Children that counted overlapping mates differently (one overflowed its count-once
+        // window) cannot be merged into one honest tile: compute the parent directly.
+        let consistent = productions.windows(2).all(|pair| {
+            pair[0].overlap_collapse_complete == pair[1].overlap_collapse_complete
+                && pair[0].mate_overlap_not_collapsed == pair[1].mate_overlap_not_collapsed
+        });
+        if !consistent {
+            return compute(request).map(Response::CoverageTiles);
+        }
+        // Merge one level at a time up to the requested level.
+        let mut level_tiles = productions
+            .iter()
+            .flat_map(|production| production.tiles.iter().cloned())
+            .collect::<Vec<_>>();
+        for level in child_level + 1..=request.level {
+            let scale = factor.saturating_pow(u32::from(request.level - level));
+            let mut merged = Vec::new();
+            for index in
+                request.tiles.start.saturating_mul(scale)..request.tiles.end.saturating_mul(scale)
+            {
+                let id = rgv_hts::CoverageTileId {
+                    contig: request.contig,
+                    level,
+                    index,
+                };
+                if parameters.tile_bin_count(id, contig_length).is_none() {
+                    continue;
+                }
+                let children = level_tiles.iter().collect::<Vec<_>>();
+                match rgv_hts::CoverageTile::from_children(id, parameters, contig_length, &children)
+                {
+                    Ok(tile) => merged.push(tile),
+                    Err(_) => return compute(request).map(Response::CoverageTiles),
+                }
+            }
+            level_tiles = merged;
+        }
+        let tiles = level_tiles;
+        let first = &productions[0];
+        let mut merged = rgv_hts::CoverageTileProduction {
+            tiles,
+            records_seen: 0,
+            records_eligible: 0,
+            collapsed_mate_bases: 0,
+            overlap_collapse_complete: first.overlap_collapse_complete,
+            mate_overlap_not_collapsed: first.mate_overlap_not_collapsed,
+            telemetry: first.telemetry,
+        };
+        for production in &productions {
+            merged.records_seen += production.records_seen;
+            merged.records_eligible += production.records_eligible;
+            merged.collapsed_mate_bases += production.collapsed_mate_bases;
+            merged.telemetry.bins = merged.telemetry.bins.max(production.telemetry.bins);
+            merged.telemetry.peak_pending_boundaries = merged
+                .telemetry
+                .peak_pending_boundaries
+                .max(production.telemetry.peak_pending_boundaries);
+            merged.telemetry.peak_pending_mates = merged
+                .telemetry
+                .peak_pending_mates
+                .max(production.telemetry.peak_pending_mates);
+            merged.telemetry.peak_scratch_segments = merged
+                .telemetry
+                .peak_scratch_segments
+                .max(production.telemetry.peak_scratch_segments);
+        }
+        Ok(Response::CoverageTiles(
+            rgv_hts::CoverageTileOutcome::Complete(merged),
+        ))
     }
 
     /// Runs `work` on the track `handle` names, with `keep_going` as its cancellation probe,
@@ -635,12 +833,9 @@ impl Connection {
                 find_record(source, &query, &keep_going)
                     .map(|record| Response::AlignmentRecord(record.map(Box::new)))
             }),
-            Request::CoverageTiles { handle, request } => self.alignment(handle, |source| {
-                source
-                    .coverage_tiles(&request, None, &keep_going)
-                    .map(Response::CoverageTiles)
-                    .map_err(|error| WireError::from(&error))
-            }),
+            Request::CoverageTiles { handle, request } => {
+                self.coverage(handle, &request, &keep_going)
+            }
             Request::OpenReference(path) => {
                 let reference = FastaReference::open(files::local_path(&path)?)
                     .map_err(|error| WireError::from(&error))?;
@@ -760,7 +955,12 @@ impl Connection {
             stamp: source.source_stamp(),
             is_cram: source.is_cram(),
         };
-        let handle = self.insert(OpenFile::Alignment(Box::new(Mutex::new(source))))?;
+        let handle = self.insert(OpenFile::Alignment(Box::new(AlignmentFile {
+            source: Mutex::new(source),
+            path,
+            options,
+            coverage_readers: Mutex::new(Vec::new()),
+        })))?;
         Ok(Response::AlignmentOpened(Box::new(AlignmentOpened {
             handle,
             ..opened

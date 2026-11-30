@@ -7,6 +7,8 @@
 //! bytes that crossed the network, and the `+50 Mbit/s` column adds the time those bytes would
 //! take on a 50 Mbit/s link.
 
+mod anatomy;
+
 use std::{
     io::{self, Read, Write},
     num::NonZeroUsize,
@@ -49,6 +51,13 @@ struct Arguments {
     /// The reference for a served CRAM (`rgv+ssh://` on the same server).
     #[arg(long, value_name = "LOCATION")]
     served_reference: Option<String>,
+    /// With --served and --served-reference: re-encode the reads of this locus
+    /// (`contig:start-end`, 1-based) to show where the wire bytes go.
+    #[arg(long, value_name = "LOCUS")]
+    anatomy: Option<String>,
+    /// With --served: time exact coverage of this whole contig, one 4 Mb tile per request.
+    #[arg(long, value_name = "CONTIG")]
+    coverage_contig: Option<String>,
     /// The rgv-serve version to expect on the server.
     #[arg(long, default_value = "0.1.4")]
     served_version: String,
@@ -73,6 +82,21 @@ fn main() -> Result<()> {
             Arc::new(rgv_remote_client::SshConnector::from_environment()),
             arguments.served_version.clone(),
         );
+        if let Some(contig) = &arguments.coverage_contig {
+            return anatomy::coverage(&client, location, arguments.served_reference.as_deref(), contig);
+        }
+        if let (Some(locus), Some(reference)) = (&arguments.anatomy, &arguments.served_reference) {
+            let (contig, range) = locus.rsplit_once(':').context("contig:start-end")?;
+            let (start, end) = range.split_once('-').context("contig:start-end")?;
+            return anatomy::run(
+                &client,
+                location,
+                reference,
+                contig,
+                start.replace(',', "").parse::<u64>()?.saturating_sub(1),
+                end.replace(',', "").parse()?,
+            );
+        }
         let location = ServedLocation::parse(location)?;
         let options = AlignmentOpenOptions {
             reference_path: arguments.served_reference.as_ref().map(PathBuf::from),

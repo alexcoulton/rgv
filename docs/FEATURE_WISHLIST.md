@@ -117,20 +117,34 @@ stops, and the track shows "the engine actor is disconnected" on every later req
 of the real reason. The track should keep showing the original error, for example "Permission
 denied: …".
 
-### 4.4 Smaller reads over the network — wanted
+### 4.4 Smaller reads over the network — measured; not built, one option open
 
-A read costs about 200 bytes on the wire against about 50 in a CRAM, because RGV sends every
-base and quality as they are. Sending bases as differences from the reference (as CRAM does),
-and packing qualities better, would cut transfer about four-fold. The client already has the
-reference.
+The guess was that sending bases as differences from the reference (as CRAM does) would cut
+transfer about four-fold. Measured on 28,579 reads of the whole-genome CRAM
+(`rgv-served-bench --anatomy`), re-encoded as the protocol sends them (postcard, then zstd as one
+stream), the compressed bytes split as:
 
-### 4.5 A smaller default read margin for server files — wanted
+| Part | Share |
+|---|---|
+| Base qualities | 69% |
+| Bases | 13% |
+| Names | 8% |
+| Tags | 4% |
+
+zstd already compresses bases well, so encoding them against the reference saves only 8%: not
+worth a wire-format change. Qualities are the lever, and lossless packing does not beat zstd.
+
+**Open decision:** binning qualities to Illumina's eight levels would save 47%, but it changes
+the data RGV shows (quality shading and minimum-base-quality filters would see binned values).
+It could be an opt-in setting for files on a server.
+
+### 4.5 A smaller default read margin for server files — done
 
 One view-width on each side is generous over a network. Half a view-width would halve the bytes
-for a small cost in pre-loaded panning room. Today this can be changed by hand in Settings
-("read browsing buffer").
+for a small cost in pre-loaded panning room. Settings now has a separate **Read browsing buffer
+for files on a server**, half a view on each side by default; the local setting is unchanged.
 
-### 4.6 Faster coverage for wide views of big files — wanted
+### 4.6 Faster coverage for wide views of big files — mostly done
 
 Exact coverage over a wide region of a whole-genome file means decoding every read there: five
 minutes for one chromosome on one thread. Wanted:
@@ -139,6 +153,12 @@ minutes for one chromosome on one thread. Wanted:
   it.
 - Coverage split across all the server's threads.
 - A cheap overview, from the file's index, shown until exact coverage is ready.
+
+Done: coverage runs on readers of its own on the server, so reads never wait behind it, and a
+coarse tile is computed as its children in parallel and merged exactly. Exact coverage of
+chromosome 21 of the whole-genome CRAM took 52.5 s before and 16.8 s after on four threads (8
+threads: 14.6 s; 16: 18.9 s on the shared login node, so four stays the default). Still open:
+the index overview as a stand-in while exact coverage computes.
 
 ### 4.7 Deferred
 

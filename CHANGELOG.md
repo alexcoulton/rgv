@@ -41,6 +41,11 @@ versions follow Semantic Versioning.
 - Going to several loci at once (for example `chr1:1-100 chr2:1-100` in the Locus box, or
   automation `goto` with several loci) no longer crashes RGV when it adds panels while reads are
   shown.
+- Files on a server have their own **read browsing buffer** in Settings, half a view on each
+  side by default, since every read in it crosses the network. The local setting is unchanged.
+- Exact coverage of wide views of files on a server is computed on the server's threads in
+  parallel, on readers separate from the reads: a whole chromosome of a 52 GB whole-genome CRAM
+  took 17 s instead of 53 s on four threads.
 - When a reads track cannot be opened (no permission, a missing file, a server version
   mismatch), the track keeps showing why instead of "the engine actor is disconnected".
 

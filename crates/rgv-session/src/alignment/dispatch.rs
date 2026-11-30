@@ -602,10 +602,13 @@ fn dispatch_queued_alignment_query<H: PresentationHost>(host: &mut H, panel_id: 
         };
         let session = host.session_mut();
         let preparation_camera = lane_capture.preparation_camera;
-        let policy = alignment_scene_preparation_policy(
-            session.settings.read_browsing_buffer_percent,
-            preparation_camera,
-        );
+        // Reads from a server cross the network, so they have their own, smaller margin.
+        let buffer_percent = if session.alignment_tracks[track_index].is_served() {
+            session.settings.served_read_browsing_buffer_percent
+        } else {
+            session.settings.read_browsing_buffer_percent
+        };
+        let policy = alignment_scene_preparation_policy(buffer_percent, preparation_camera);
         let complete_read_limit = session.alignment_tracks[track_index]
             .config
             .effective_complete_read_limit();

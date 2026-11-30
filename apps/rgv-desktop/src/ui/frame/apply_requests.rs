@@ -1,5 +1,6 @@
 //! Deferred navigation, export, settings, file and cache requests.
 
+use crate::Viewer;
 use crate::action::{Action, Preferences, TrackLoad, TrackLoadKind};
 use crate::app::tasks::SessionLoadKind;
 use crate::inspection::rna::{
@@ -9,7 +10,6 @@ use crate::inspection::variant::{
     variant_evidence_export_tsv, variant_export_file_name, variant_genotype_export_tsv,
 };
 use crate::ui::frame::ShellFrame;
-use crate::Viewer;
 use rgv_automation::{AutomationSnapshotFormat, AutomationSnapshotScope};
 use rgv_core::MAXIMUM_VIEW_PANELS;
 use rgv_render::ContextSceneGpuFrame;
@@ -258,6 +258,7 @@ impl Viewer {
         let requested = Preferences {
             cache_budget_mib: st.commands.cache_budget_mib,
             read_browsing_buffer_percent: st.commands.read_browsing_buffer_percent,
+            served_read_browsing_buffer_percent: st.commands.served_read_browsing_buffer_percent,
             diagnostics_opt_in: st.commands.diagnostics_opt_in,
             autosave_enabled: st.commands.autosave_enabled,
             autosave_interval_seconds: st.commands.autosave_interval_seconds,

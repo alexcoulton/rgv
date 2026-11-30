@@ -19,6 +19,7 @@ use rgv_core::{DesktopSettings, InterfaceTheme, TrackPipeline};
 pub struct Preferences {
     pub cache_budget_mib: usize,
     pub read_browsing_buffer_percent: u16,
+    pub served_read_browsing_buffer_percent: u16,
     pub diagnostics_opt_in: bool,
     pub autosave_enabled: bool,
     pub autosave_interval_seconds: u64,
@@ -36,6 +37,7 @@ impl Preferences {
         Self {
             cache_budget_mib: settings.cache_budget_mib,
             read_browsing_buffer_percent: settings.read_browsing_buffer_percent,
+            served_read_browsing_buffer_percent: settings.served_read_browsing_buffer_percent,
             diagnostics_opt_in: settings.diagnostics_opt_in,
             autosave_enabled: settings.autosave_enabled,
             autosave_interval_seconds: settings.autosave_interval_seconds,
@@ -52,6 +54,7 @@ impl Preferences {
     pub const fn write_to(self, settings: &mut DesktopSettings) {
         settings.cache_budget_mib = self.cache_budget_mib;
         settings.read_browsing_buffer_percent = self.read_browsing_buffer_percent;
+        settings.served_read_browsing_buffer_percent = self.served_read_browsing_buffer_percent;
         settings.diagnostics_opt_in = self.diagnostics_opt_in;
         settings.autosave_enabled = self.autosave_enabled;
         settings.autosave_interval_seconds = self.autosave_interval_seconds;

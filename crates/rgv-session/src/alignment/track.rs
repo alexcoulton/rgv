@@ -332,6 +332,13 @@ pub enum AlignmentTrackLifecycle {
     Failed(String),
 }
 
+impl AlignmentTrackController {
+    /// Whether the reads come from a file on a server (`rgv+ssh://`).
+    pub fn is_served(&self) -> bool {
+        matches!(&self.config.source, rgv_core::TrackSource::Remote { url } if rgv_core::is_served_location(url))
+    }
+}
+
 impl AlignmentTrackLifecycle {
     /// Records that the track's engine has gone. A worker stops after reporting why (a file
     /// that cannot be opened, a server that refuses the connection), and every later request
