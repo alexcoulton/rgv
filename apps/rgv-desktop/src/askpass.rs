@@ -71,7 +71,8 @@ pub(crate) fn run_if_requested() -> Option<ExitCode> {
     })
 }
 
-/// Runs `program` and returns its first line of output when it succeeded.
+/// Runs `program` and returns its first line of output when it succeeded. Used by the Unix dialogs.
+#[cfg_attr(not(unix), allow(dead_code))]
 fn answer_from(mut command: Command) -> Option<String> {
     let output = command
         .stdin(Stdio::null())

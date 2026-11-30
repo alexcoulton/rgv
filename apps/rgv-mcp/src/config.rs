@@ -161,6 +161,8 @@ pub(crate) enum ConfigError {
     )]
     InvalidSecretFile,
     #[error("the control secret file must not be accessible by group or others")]
+    // Raised only where Unix file permissions exist.
+    #[cfg_attr(not(unix), allow(dead_code))]
     InsecureSecretPermissions,
 }
 

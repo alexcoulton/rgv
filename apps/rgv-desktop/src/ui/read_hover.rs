@@ -327,7 +327,8 @@ pub(crate) fn palette_color32([red, green, blue, alpha]: [f32; 4]) -> egui::Colo
 }
 
 /// Whether `point` lies inside the content area at `origin` of `size`, all in one coordinate
-/// space.
+/// space. Used by the macOS pointer check (and tests).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn content_contains(origin: (f64, f64), size: (f64, f64), point: (f64, f64)) -> bool {
     point.0 >= origin.0
         && point.1 >= origin.1

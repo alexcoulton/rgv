@@ -265,8 +265,12 @@ fn a_remote_source_keeps_its_idle_handle_for_its_longer_grace_period() {
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!((counting.opens(), counting.held()), (1, 1));
     assert!(engine.telemetry().source_handle_open);
-    // Retiring the engine releases it.
-    engine.retire().unwrap().join().unwrap();
+    // Retiring the engine releases it. `retire` hands back a reaper only while the worker is
+    // still running; a worker that already exited after the shutdown signal (as on a slower
+    // machine) has been joined inside `retire`.
+    if let Some(reaper) = engine.retire() {
+        reaper.join().unwrap();
+    }
     assert_eq!(counting.held(), 0);
 }
 
