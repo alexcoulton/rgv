@@ -36,6 +36,9 @@ jobs:
         uses: ./.github/actions/windows-mingw
       - run: cargo build --workspace ${{ runner.os == 'Windows' && '--exclude rgv-alignment-bench' || '' }} --locked
       - run: cargo test --workspace ${{ runner.os == 'Windows' && '--exclude rgv-alignment-bench' || '' }} --locked --no-fail-fast
+      # The packaging tests read `cargo metadata --offline`, which needs every locked package,
+      # including those only other platforms build; the release workflow fetches them too.
+      - run: cargo fetch --locked
       - name: Test package staging, SBOM, provenance, and manifests
         run: python -m unittest discover -s packaging/tests -v
 
