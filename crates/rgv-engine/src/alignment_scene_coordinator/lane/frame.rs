@@ -62,7 +62,7 @@ impl AlignmentSceneSourceLane {
             })
             .flatten();
         let buffered_camera_refusal = visible_complete
-            .then(|| row_activity.as_ref())
+            .then_some(row_activity.as_ref())
             .flatten()
             .filter(|activity| {
                 activity.visible_record_count() > self.contract.complete_read_limit.get()

@@ -1002,7 +1002,7 @@ pub(crate) fn show_properties(
         let document = variant_inspector_presentation_document(
             inspector,
             record,
-            &variant_alignment_evidence,
+            variant_alignment_evidence,
             viewer.session.sample_metadata.as_ref(),
             &variant_sample_search,
             MAXIMUM_VIEW_PANELS.saturating_sub(panel_controls.len()),

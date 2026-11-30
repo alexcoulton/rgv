@@ -528,7 +528,6 @@ impl CpuAlignmentProjector {
         )
     }
 
-    #[must_use]
     pub fn project_with_interaction(
         scene: &Arc<AlignmentPresentationScene>,
         camera_sequence: u64,
@@ -1102,12 +1101,8 @@ fn pick_captured_scene(
     if !camera.clip.contains(x, y) {
         return None;
     }
-    let Some(position) = camera.position_for_x(x) else {
-        return None;
-    };
-    let Some(row) = camera.row_for_y(y) else {
-        return None;
-    };
+    let position = camera.position_for_x(x)?;
+    let row = camera.row_for_y(y)?;
     if !covered_interval.is_some_and(|interval| interval.contains(position))
         || row < covered_rows.start
         || row >= covered_rows.end

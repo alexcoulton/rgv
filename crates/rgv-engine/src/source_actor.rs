@@ -553,7 +553,7 @@ where
             // admitted independently, and let the still-desired latest intent restart cleanly.
             let failed_work = self.schedule.abandon_active();
             if let Some(work) = &failed_work {
-                self.backend.cancel(&work);
+                self.backend.cancel(work);
             }
             if matches!(error, AlignmentSourceActorError::Acquisition(_)) {
                 // The transaction's chunks did not add up to its certified population. If

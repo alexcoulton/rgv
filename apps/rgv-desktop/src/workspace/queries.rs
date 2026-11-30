@@ -432,9 +432,9 @@ impl Viewer {
     }
 
     fn dispatch_due_resolution_query_refresh(&mut self, now: Instant) {
-        if !self
+        if self
             .pending_resolution_query_refresh
-            .is_some_and(|deadline| deadline <= now)
+            .is_none_or(|deadline| deadline > now)
         {
             return;
         }

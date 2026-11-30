@@ -13,10 +13,8 @@ use rgv_alignment_scene::ReferenceRevision;
 #[cfg(test)]
 use rgv_core::{DetailLevel, MAXIMUM_BASE_MARK_BASES_PER_PIXEL};
 use rgv_core::{PanelId, ReferenceDictionary, SessionFilters, TrackId, TrackSource};
-use rgv_hts::ModificationCode;
 #[cfg(test)]
 use rgv_layout::AlignmentColorMode;
-use rgv_layout::MAX_HIDDEN_MODIFICATION_CODES;
 
 /// Resolves scene-owned derived lanes from the already-final pane layout; see
 /// [`rgv_session::alignment::lanes::alignment_scene_derived_lane_captures`].
@@ -152,15 +150,6 @@ impl Viewer {
             })
     }
 
-    pub(crate) fn primary_active_filters_mut(&mut self) -> &mut ActiveFilters {
-        self.session
-            .alignment_tracks
-            .first_mut()
-            .map_or(&mut self.session.empty_alignment.active_filters, |track| {
-                &mut track.active_filters
-            })
-    }
-
     pub(crate) fn primary_alignment_name(&self) -> &str {
         self.session
             .alignment_tracks
@@ -204,15 +193,6 @@ impl Viewer {
             .map(|track| &track.config.source)
     }
 
-    pub(crate) fn primary_hidden_modification_codes(&self) -> Vec<ModificationCode> {
-        self.primary_alignment_filters()
-            .hidden_modification_codes
-            .iter()
-            .filter_map(|value| parse_modification_code(value))
-            .take(MAX_HIDDEN_MODIFICATION_CODES)
-            .collect()
-    }
-
     pub(crate) fn set_primary_alignment_name(&mut self, name: String) {
         if let Some(track) = self.session.alignment_tracks.first_mut() {
             track.config.name = name;
@@ -234,19 +214,6 @@ impl Viewer {
             track.config.collapsed = collapsed;
         } else {
             self.session.empty_alignment.collapsed = collapsed;
-        }
-    }
-
-    pub(crate) fn set_primary_alignment_limit(&mut self, maximum_alignments: usize) {
-        let (workspace_limit, maximum_alignments) = expanded_workspace_alignment_limit(
-            self.session.workspace_alignment_limit,
-            maximum_alignments,
-        );
-        self.session.workspace_alignment_limit = workspace_limit;
-        if let Some(track) = self.session.alignment_tracks.first_mut() {
-            track.config.maximum_alignments = maximum_alignments;
-        } else {
-            self.session.empty_alignment.maximum_alignments = maximum_alignments;
         }
     }
 }

@@ -301,8 +301,6 @@ impl PanelContextScene {
                     }
                 } else if self.eligible_candidates.contains(key) || pending.contains(key) {
                     ContextLaneReadiness::Pending
-                } else if state.failed {
-                    ContextLaneReadiness::Unavailable
                 } else {
                     ContextLaneReadiness::Unavailable
                 }
@@ -440,7 +438,7 @@ impl PanelContextScene {
                 .then(|| self.candidates.get(key))
                 .flatten()
                 .map(Arc::as_ref);
-            let desired = candidate.or_else(|| state.lease.as_deref())?;
+            let desired = candidate.or(state.lease.as_deref())?;
             Some(ContextLaneGpuPublication {
                 desired,
                 retained: state.lease.as_deref(),

@@ -27,6 +27,7 @@ use rgv_render::{
 };
 use std::sync::Arc;
 
+#[allow(clippy::large_enum_variant)] // One per camera capture; the large arm is the common one.
 pub(super) enum AlignmentGpuCameraCaptureOutcome {
     Captured {
         reads: Option<AlignmentGpuFrame>,
@@ -698,14 +699,14 @@ pub(super) fn settle_alignment_gpu_bundle(
     let mut token = Some(composite);
     // `retire_and_settle` delegates to the prepared-settlement boundary: every `Err` occurs
     // before token consumption, while the successful destructive suffix is infallible.
-    let result = match commit.retire_and_settle(&mut token) {
+
+    match commit.retire_and_settle(&mut token) {
         Ok(leases) => Ok(leases),
         Err(error) => Err((
             error,
             token.expect("settlement preflight errors preserve the retirement token"),
         )),
-    };
-    result
+    }
 }
 
 /// The result of one shared-ledger foreground reclaim attempt. A boolean cannot distinguish an

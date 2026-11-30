@@ -1740,10 +1740,8 @@ impl AlignmentSummaryGpuRenderer {
                 retired_page_indices.push(index);
             }
         }
-        if can_retire_table {
-            if let Some(allocation) = &self.cache.page_table_allocation {
-                claimable.insert(allocation.id());
-            }
+        if can_retire_table && let Some(allocation) = &self.cache.page_table_allocation {
+            claimable.insert(allocation.id());
         }
 
         let mut retired_frame_buffer_indices = Vec::new();
@@ -4746,6 +4744,7 @@ fn unique_summary_requests(
     Ok(pages)
 }
 
+#[allow(clippy::type_complexity)]
 fn summary_cursor_page(
     scenes: &[(
         Arc<AlignmentSceneSnapshot>,
@@ -5861,6 +5860,7 @@ fn alignment_summary_gpu_frame_bytes(
 }
 
 #[derive(Clone, Copy, Debug, Error, Eq, PartialEq)]
+#[allow(clippy::large_enum_variant)] // An error reason, built rarely and copied by value.
 pub enum AlignmentSummaryGpuContentReplacementReason {
     #[error(
         "content authority belongs to device generation {authority}, renderer is generation {renderer}"
@@ -6171,6 +6171,7 @@ const fn summary_prepare_budget_pressure(
 }
 
 #[derive(Clone, Copy, Debug, Error, Eq, PartialEq)]
+#[allow(clippy::large_enum_variant)] // An error, built rarely and copied by value.
 pub enum AlignmentSummaryGpuRenderError {
     #[error(
         "GPU summary frame belongs to device generation {frame}; renderer is at generation {renderer}"

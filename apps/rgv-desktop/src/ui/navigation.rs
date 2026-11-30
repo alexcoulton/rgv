@@ -1019,7 +1019,7 @@ mod tests {
             let _ = context.run_ui(input, |ui| {
                 interaction = paint_genome_context(
                     ui,
-                    &assembly,
+                    assembly,
                     "chr2",
                     10_000,
                     viewport,

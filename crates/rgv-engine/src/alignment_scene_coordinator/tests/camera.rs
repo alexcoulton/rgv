@@ -252,7 +252,7 @@ fn outrunning_preparation_preserves_the_truthfully_covered_edge() {
         .covered_interval
         .expect("the old immutable scene must remain visible over its truthful overlap");
     assert!(covered.overlaps(beyond.interval()));
-    assert!(covered.len() > 0);
+    assert!(!covered.is_empty());
 }
 
 #[test]

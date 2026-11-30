@@ -322,21 +322,22 @@ impl StressRunner {
         {
             let _ = Self::retain_diagnostic_trace(&report, &mut artifacts);
         }
-        if !self.configuration.dry_run && self.original_pointer_position.is_some() {
-            if let Err(pointer_failure) = self.restore_original_pointer(&mut artifacts).await {
-                let _ = artifacts.append_json_line(
-                    "controller-events.jsonl",
-                    &serde_json::json!({
-                        "event": "pointer_restore_failed",
-                        "failure": pointer_failure,
-                        "at_unix_millis": unix_millis(),
-                    }),
-                    true,
-                );
-                if final_state == StressRunState::Passed {
-                    artifacts.manifest_mut().failure = Some(pointer_failure);
-                    final_state = StressRunState::Failed;
-                }
+        if !self.configuration.dry_run
+            && self.original_pointer_position.is_some()
+            && let Err(pointer_failure) = self.restore_original_pointer(&mut artifacts).await
+        {
+            let _ = artifacts.append_json_line(
+                "controller-events.jsonl",
+                &serde_json::json!({
+                    "event": "pointer_restore_failed",
+                    "failure": pointer_failure,
+                    "at_unix_millis": unix_millis(),
+                }),
+                true,
+            );
+            if final_state == StressRunState::Passed {
+                artifacts.manifest_mut().failure = Some(pointer_failure);
+                final_state = StressRunState::Failed;
             }
         }
         let expanded = InteractionStressScenario {

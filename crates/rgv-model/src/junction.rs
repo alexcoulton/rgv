@@ -131,24 +131,13 @@ pub struct JunctionObservation {
 ///
 /// A flank is the number of aligned `M`, `=` or `X` bases in the adjacent exon block. Insertions,
 /// deletions and clipping do not add support, while another reference skip starts the next block.
+#[derive(Default)]
 pub struct RecordJunctionCollector {
     observations: Vec<JunctionObservation>,
     aligned_flank: u32,
     pending_observation: Option<usize>,
     dropped_observations: usize,
     unbounded: bool,
-}
-
-impl Default for RecordJunctionCollector {
-    fn default() -> Self {
-        Self {
-            observations: Vec::new(),
-            aligned_flank: 0,
-            pending_observation: None,
-            dropped_observations: 0,
-            unbounded: false,
-        }
-    }
 }
 
 impl RecordJunctionCollector {

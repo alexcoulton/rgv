@@ -4514,7 +4514,7 @@ mod tests {
             test_engine_with_completion_gate(Some(Arc::clone(&completion_gate)));
         let revision = ReferenceRevision::new(RevisionFingerprint::new(
             0x5245_4645_5245_4e43,
-            0x4841_4e44_4f46_46,
+            0x0048_414e_444f_4646,
         ));
         contract.payload = PayloadContract::new(
             CapabilityRequirement::Required,

@@ -3113,13 +3113,13 @@ impl AlignmentGpuRenderer {
                 .expect("mandatory page presence was checked before frame mutation");
             self.touch_page_at(page_index, next_revision);
             let page = &self.cache.pages[page_index];
-            if !page_leases.contains_key(&request.page) {
+            if let std::collections::btree_map::Entry::Vacant(e) = page_leases.entry(request.page) {
                 let (lease, acquired) = content_authority
                     .leases
                     .acquire(request.page, &page.allocation)?;
                 debug_assert_eq!(lease.key, request.page);
                 page_pin_acquisitions = page_pin_acquisitions.saturating_add(usize::from(acquired));
-                page_leases.insert(request.page, lease);
+                e.insert(lease);
             }
             draws.push(PreparedAlignmentDraw {
                 page: request.page,

@@ -99,8 +99,8 @@ fn foreground_jump_is_latest_wins_and_matches_a_clean_load() {
         {
             assert_eq!(sequence, latest, "stale foreground work must never publish");
         }
-        if pump.published_scene.is_some() {
-            assert!(published.replace(pump.published_scene.unwrap()).is_none());
+        if let Some(scene) = pump.published_scene {
+            assert!(published.replace(scene).is_none());
             break;
         }
     }

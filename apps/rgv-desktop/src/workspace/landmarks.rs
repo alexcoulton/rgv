@@ -204,7 +204,7 @@ impl Viewer {
             .map(|identity| identity.stable_id.as_str());
         let resolution = catalogue.resolve(&rgv_core::AssemblyResolutionInput {
             explicit_stable_id: explicit,
-            dictionary: &dictionary,
+            dictionary,
             sequence_md5,
         });
         if self.landmark_resolution.as_ref() == Some(&resolution) {
@@ -219,13 +219,14 @@ impl Viewer {
             .as_ref()
             .and_then(|previous| previous.bundle_id.clone());
         let next_bundle = resolution.bundle_id.clone();
-        if previous_bundle.is_some() && previous_bundle != next_bundle {
-            if let Err(error) = self.remove_installed_landmark_context(previous_bundle.as_deref()) {
-                self.landmark_catalogue_error = Some(format!(
-                    "Could not retire the previous landmark context: {error}"
-                ));
-                return;
-            }
+        if previous_bundle.is_some()
+            && previous_bundle != next_bundle
+            && let Err(error) = self.remove_installed_landmark_context(previous_bundle.as_deref())
+        {
+            self.landmark_catalogue_error = Some(format!(
+                "Could not retire the previous landmark context: {error}"
+            ));
+            return;
         }
         let stable_id = resolution.stable_id.clone();
         let display_name = resolution.display_name.clone();

@@ -1003,18 +1003,18 @@ impl Viewer {
         });
         let active_track_gesture = self
             .resizing_annotation_track
-            .and_then(|(key, _)| match key {
-                TrackFrameKey::Reference => Some(PresentationNodeId::Reference),
+            .map(|(key, _)| match key {
+                TrackFrameKey::Reference => PresentationNodeId::Reference,
                 TrackFrameKey::Alignment(track_id) | TrackFrameKey::Auxiliary(track_id) => {
-                    Some(PresentationNodeId::Track {
+                    PresentationNodeId::Track {
                         channel: ui::TrackPane::Annotation,
                         track_id,
-                    })
+                    }
                 }
-                TrackFrameKey::Group { channel, id } => Some(PresentationNodeId::Group {
+                TrackFrameKey::Group { channel, id } => PresentationNodeId::Group {
                     channel,
                     group_id: id,
-                }),
+                },
             })
             .map(|target| AutomationTrackGestureSnapshot {
                 kind: AutomationTrackGestureKind::ResizeNode,

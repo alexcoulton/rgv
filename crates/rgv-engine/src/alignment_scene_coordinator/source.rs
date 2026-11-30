@@ -208,15 +208,15 @@ where
         } else {
             0
         };
-        if demoted > 0 {
-            if let Some(lane) = self.lanes.get_mut(&owner) {
-                lane.telemetry.return_cache_demotions =
-                    lane.telemetry.return_cache_demotions.saturating_add(1);
-                lane.telemetry.return_cache_entries_demoted = lane
-                    .telemetry
-                    .return_cache_entries_demoted
-                    .saturating_add(usize_as_u64(demoted));
-            }
+        if demoted > 0
+            && let Some(lane) = self.lanes.get_mut(&owner)
+        {
+            lane.telemetry.return_cache_demotions =
+                lane.telemetry.return_cache_demotions.saturating_add(1);
+            lane.telemetry.return_cache_entries_demoted = lane
+                .telemetry
+                .return_cache_entries_demoted
+                .saturating_add(usize_as_u64(demoted));
         }
         let published_scene = update_result
             .as_ref()
@@ -637,7 +637,6 @@ where
         })
     }
 
-    #[must_use]
     pub fn frame(
         &self,
         owner: SourceOwnerId,
@@ -649,7 +648,6 @@ where
         Ok(lane.frame(owner, &self.presentation))
     }
 
-    #[must_use]
     pub fn telemetry(
         &self,
         owner: SourceOwnerId,
@@ -670,7 +668,6 @@ where
             .ok_or(AlignmentSceneCoordinatorConfigError::UnknownOwner(owner))
     }
 
-    #[must_use]
     pub fn preparation_policy(
         &self,
         owner: SourceOwnerId,
@@ -681,7 +678,6 @@ where
             .ok_or(AlignmentSceneCoordinatorConfigError::UnknownOwner(owner))
     }
 
-    #[must_use]
     pub fn contract(
         &self,
         owner: SourceOwnerId,
@@ -692,7 +688,6 @@ where
             .ok_or(AlignmentSceneCoordinatorConfigError::UnknownOwner(owner))
     }
 
-    #[must_use]
     pub fn desired_prepared_interval(
         &self,
         owner: SourceOwnerId,
@@ -733,7 +728,6 @@ where
         self.actor.schedule().pending_slots() > 0
     }
 
-    #[must_use]
     pub fn owner_work_state(
         &self,
         owner: SourceOwnerId,

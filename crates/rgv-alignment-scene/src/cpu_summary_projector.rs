@@ -525,8 +525,8 @@ impl CpuSummaryProjector {
                 })
         });
         let auxiliary_facts = covered.map_or(0, |interval| {
-            (family == SummaryPageFamily::Alleles)
-                .then(|| {
+            if family == SummaryPageFamily::Alleles {
+                {
                     scene
                         .summary_pages()
                         .iter()
@@ -537,8 +537,10 @@ impl CpuSummaryProjector {
                         .fold(0_usize, |total, page| {
                             total.saturating_add(page.primitives().len())
                         })
-                })
-                .unwrap_or_default()
+                }
+            } else {
+                Default::default()
+            }
         });
         let maximum_output = maximum_summary_output(maximum_facts, options);
         let mut projection_resources = scene.metadata_allocation().ledger().reserve_transient(

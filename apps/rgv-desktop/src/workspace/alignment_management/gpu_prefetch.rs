@@ -54,8 +54,8 @@ impl Viewer {
             .iter()
             .map(|request| request.borrowed(publication_attempt_sequence, screen_size_points))
             .collect::<Vec<_>>();
-        if published_has_reads != !read_requests.is_empty()
-            || published_has_summaries != !summary_requests.is_empty()
+        if published_has_reads == read_requests.is_empty()
+            || published_has_summaries == summary_requests.is_empty()
         {
             self.alignment_gpu_prefetch.clear();
             return;

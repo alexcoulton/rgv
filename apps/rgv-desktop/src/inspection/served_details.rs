@@ -91,7 +91,7 @@ impl ServedDetails {
         let sources = Arc::clone(&self.sources);
         std::thread::spawn(move || {
             let state = fetch(&client, &sources, &location, reference, &record)
-                .map_or_else(ServedTags::Failed, |fields| ServedTags::Ready(fields));
+                .map_or_else(ServedTags::Failed, ServedTags::Ready);
             let _ = sender.send((key, state));
             crate::wake_ui();
         });

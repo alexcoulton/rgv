@@ -435,7 +435,8 @@ impl Viewer {
                     .as_ref()
                     .expect("read panel index came from this cache")
                     .read_panels[read_panel_index];
-                let current = if update.camera.is_none() {
+
+                if update.camera.is_none() {
                     read_panel.presentation_target_revision == update.target_revision
                         && read_panel.row_coordinate_authority == ReadRowCoordinateAuthority::Absent
                         && read_panel.row_activity_atlas_revision.is_none()
@@ -449,8 +450,7 @@ impl Viewer {
                         update.target_revision,
                         activity_identity,
                     )
-                };
-                current
+                }
             };
             if record_cache_mismatches && !cache_was_current {
                 let read_panel = &panel

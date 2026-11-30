@@ -277,14 +277,14 @@ impl LaunchOptions {
         } else {
             None
         };
-        if let Some(document) = &mut document {
-            if let Some(error) = Self::rebind_builtin_session_tracks(
+        if let Some(document) = &mut document
+            && let Some(error) = Self::rebind_builtin_session_tracks(
                 document,
                 self.landmark_resource_root.as_deref(),
                 self.loaded_landmark_catalogue.as_ref(),
-            ) {
-                self.landmark_catalogue_error = Some(error);
-            }
+            )
+        {
+            self.landmark_catalogue_error = Some(error);
         }
         if let Some(document) = &document {
             self.bam = primary_alignment_track(document).map(|track| source_path(&track.source));

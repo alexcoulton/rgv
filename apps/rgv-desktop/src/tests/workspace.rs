@@ -892,7 +892,7 @@ fn stripping_a_discontinuous_snapshot_preserves_the_new_camera_reference_require
         .unwrap(),
     );
     let frame = AlignmentCoordinatorFrame {
-        camera: camera.into(),
+        camera,
         camera_sequence: 2,
         snapshot: None,
         row_activity: None,

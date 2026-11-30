@@ -637,8 +637,10 @@ const fn default_alignment_predicate_version() -> u16 {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "scope", rename_all = "snake_case")]
+#[derive(Default)]
 pub enum AlignmentPredicateScope {
     /// No positional restriction: anywhere in the record.
+    #[default]
     Anywhere,
     /// Restrict the predicate to one reference base.
     Position {
@@ -660,12 +662,6 @@ pub enum AlignmentPredicateScope {
         /// `start`.
         end: u64,
     },
-}
-
-impl Default for AlignmentPredicateScope {
-    fn default() -> Self {
-        Self::Anywhere
-    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]

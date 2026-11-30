@@ -114,6 +114,12 @@ pub struct PairSummaryBuilder {
     eligible_proper_templates: usize,
 }
 
+impl Default for PairSummaryBuilder {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl PairSummaryBuilder {
     pub fn new() -> Self {
         Self {

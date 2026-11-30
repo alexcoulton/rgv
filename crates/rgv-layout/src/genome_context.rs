@@ -269,7 +269,7 @@ fn ideogram_centromere(
     let start = segments[first].start;
     let end = segments[last].end;
     let waist = if first < last {
-        segments[first + (last - first + 1) / 2 - 1].end
+        segments[first + (last - first).div_ceil(2) - 1].end
     } else {
         start + end.saturating_sub(start) / 2
     };

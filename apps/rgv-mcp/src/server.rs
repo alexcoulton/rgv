@@ -21,7 +21,7 @@ use rmcp::schemars;
 use rmcp::{
     ServerHandler,
     handler::server::wrapper::Parameters,
-    model::{CallToolResult, ContentBlock, Implementation, ServerCapabilities, ServerInfo},
+    model::{CallToolResult, ContentBlock, Implementation, ServerCapabilities, ServerConfig},
     schemars::JsonSchema,
     tool, tool_handler, tool_router,
 };
@@ -1484,8 +1484,8 @@ fn png_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
 
 #[tool_handler]
 impl ServerHandler for RgvMcpServer {
-    fn get_info(&self) -> ServerInfo {
-        ServerInfo::new(ServerCapabilities::builder().enable_tools().build())
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("rgv-mcp", env!("CARGO_PKG_VERSION")))
             .with_instructions(
                 "Inspect the live RGV workspace before mutating it. Mutation tools visibly change the attached RGV desktop window. Genomic loci are one-based strings; explicit position and interval fields are zero-based, half-open coordinates.",

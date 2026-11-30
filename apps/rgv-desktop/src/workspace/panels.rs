@@ -731,6 +731,42 @@ impl ViewPanelController {
     }
 }
 
+impl ViewPanelController {
+    pub(crate) fn effective_vertical_scroll_points(&self) -> f32 {
+        (self.vertical_scroll_points - self.vertical_content_origin_points).max(0.0)
+    }
+
+    /// Returns the physical row allocated to an exposed read panel by the live pane layout.
+    ///
+    /// Scene display caches are allowed to lag this layout during navigation and window reflow,
+    /// so their clip rectangles must never define scrollbar paint or interaction geometry.
+    pub(crate) fn live_read_panel_rect(&self, track_id: TrackId) -> Option<egui::Rect> {
+        read_panel_allocation_rect(&self.pane_layout, track_id)
+    }
+
+    /// Resolves a read panel from the same live allocation used by its scrollbar rail.
+    pub(crate) fn live_read_panel_at_y(&self, screen_y: f32) -> Option<TrackId> {
+        read_panel_allocation_at_y(&self.pane_layout, screen_y)
+    }
+
+    pub(crate) fn live_read_panel_allocations(
+        &self,
+    ) -> impl Iterator<Item = (TrackId, egui::Rect)> + '_ {
+        self.pane_layout
+            .reads
+            .items
+            .iter()
+            .filter_map(read_panel_allocation)
+    }
+
+    pub(crate) fn read_panel_scroll_state(&self, track_id: TrackId) -> ReadPanelScrollState {
+        self.read_panel_scrolls
+            .get(&track_id)
+            .copied()
+            .unwrap_or_default()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -944,41 +980,5 @@ mod tests {
         let normalized =
             normalize_materialized_row_ranges([16..24, 0..8, 0..8, 8..16, 40..48, 44..52, 60..60]);
         assert_eq!(normalized.as_ref(), &[(0, 24), (40, 52)]);
-    }
-}
-
-impl ViewPanelController {
-    pub(crate) fn effective_vertical_scroll_points(&self) -> f32 {
-        (self.vertical_scroll_points - self.vertical_content_origin_points).max(0.0)
-    }
-
-    /// Returns the physical row allocated to an exposed read panel by the live pane layout.
-    ///
-    /// Scene display caches are allowed to lag this layout during navigation and window reflow,
-    /// so their clip rectangles must never define scrollbar paint or interaction geometry.
-    pub(crate) fn live_read_panel_rect(&self, track_id: TrackId) -> Option<egui::Rect> {
-        read_panel_allocation_rect(&self.pane_layout, track_id)
-    }
-
-    /// Resolves a read panel from the same live allocation used by its scrollbar rail.
-    pub(crate) fn live_read_panel_at_y(&self, screen_y: f32) -> Option<TrackId> {
-        read_panel_allocation_at_y(&self.pane_layout, screen_y)
-    }
-
-    pub(crate) fn live_read_panel_allocations(
-        &self,
-    ) -> impl Iterator<Item = (TrackId, egui::Rect)> + '_ {
-        self.pane_layout
-            .reads
-            .items
-            .iter()
-            .filter_map(read_panel_allocation)
-    }
-
-    pub(crate) fn read_panel_scroll_state(&self, track_id: TrackId) -> ReadPanelScrollState {
-        self.read_panel_scrolls
-            .get(&track_id)
-            .copied()
-            .unwrap_or_default()
     }
 }

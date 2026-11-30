@@ -1,3 +1,5 @@
+// Tests set up a default workspace and change only what each needs.
+#![allow(clippy::field_reassign_with_default)]
 use crate::display::alignment::{
     INDEX_ONLY_READ_NOTICE, ReadPanelKey, ReadPanelSpec, alignment_scene_annotation_frame,
     index_only_read_display, index_only_read_notice, materialized_alignment_row_range,

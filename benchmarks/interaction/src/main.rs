@@ -342,8 +342,7 @@ fn main() -> Result<()> {
         {
             committed_records =
                 committed_records.saturating_add(snapshot.reads().evidence().record_count());
-            committed_rows =
-                committed_rows.saturating_add(snapshot.reads().atlas().row_count() as usize);
+            committed_rows = committed_rows.saturating_add(snapshot.reads().atlas().row_count());
         }
     }
     let telemetry = sum_scene_telemetry(telemetry_by_owner.values().copied());

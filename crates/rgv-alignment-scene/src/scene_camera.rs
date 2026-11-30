@@ -219,8 +219,11 @@ mod tests {
             AlignmentSceneCamera::with_visible_rows(viewport(), 4..4),
             Err(AlignmentSceneCameraError::InvalidVisibleRows { start: 4, end: 4 })
         );
+        // A reversed range on purpose: it must be refused.
+        #[allow(clippy::reversed_empty_ranges)]
+        let reversed = 5..4;
         assert_eq!(
-            AlignmentSceneCamera::with_visible_rows(viewport(), 5..4),
+            AlignmentSceneCamera::with_visible_rows(viewport(), reversed),
             Err(AlignmentSceneCameraError::InvalidVisibleRows { start: 5, end: 4 })
         );
     }

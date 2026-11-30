@@ -1298,6 +1298,74 @@ fn coverage_insertion_fields(
     fields
 }
 
+/// A position with thousands separators, as loci are written: `219219` is `219,219`.
+pub(crate) fn grouped_position(position: u64) -> String {
+    let digits = position.to_string();
+    let mut grouped = String::with_capacity(digits.len() + digits.len() / 3);
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            grouped.push(',');
+        }
+        grouped.push(digit);
+    }
+    grouped
+}
+
+/// The Modifications lane bin holding `position` at `bin_bases` (bins start at multiples of
+/// the width from the summary tile's start), with its locus, its sequence context (`CpG` for a
+/// single site whose reference reads `CG` from it) and every code's reads pooled over its
+/// sites. `None` when the position is outside the summary.
+pub(crate) fn modification_lane_site(
+    contig_name: &str,
+    summary_interval: GenomicInterval,
+    summary: &rgv_hts::ModificationSummary,
+    position: u64,
+    bin_bases: u64,
+    reference: Option<&rgv_hts::ReferenceSlice>,
+) -> Option<(String, Option<&'static str>, rgv_hts::ModificationSiteTally)> {
+    if !summary_interval.contains(position) {
+        return None;
+    }
+    let bin_bases = bin_bases.max(1);
+    let start =
+        summary_interval.start() + (position - summary_interval.start()) / bin_bases * bin_bases;
+    let end = start.saturating_add(bin_bases).min(summary_interval.end());
+    let mut tally = rgv_hts::ModificationSiteTally::default();
+    let mut previous = None;
+    for site in start..end {
+        let Some(index) = summary.bin_index_at(summary_interval, site) else {
+            continue;
+        };
+        if previous != Some(index) {
+            tally.merge(&summary.site_tally(index));
+            previous = Some(index);
+        }
+    }
+    let locus = if end - start == 1 {
+        format!("{contig_name}:{}", grouped_position(start + 1))
+    } else {
+        format!(
+            "{contig_name}:{}-{}",
+            grouped_position(start + 1),
+            grouped_position(end)
+        )
+    };
+    let base = |site: u64| {
+        reference
+            .filter(|slice| slice.interval.contig() == summary_interval.contig())
+            .filter(|slice| slice.interval.contains(site))
+            .and_then(|slice| {
+                slice
+                    .bases
+                    .get(usize::try_from(site - slice.interval.start()).ok()?)
+                    .map(u8::to_ascii_uppercase)
+            })
+    };
+    let context = (end - start == 1 && base(start) == Some(b'C') && base(start + 1) == Some(b'G'))
+        .then_some("CpG");
+    Some((locus, context, tally))
+}
+
 #[cfg(test)]
 mod scene_inspection_tests {
     use super::*;
@@ -1438,72 +1506,4 @@ mod scene_inspection_tests {
             Some((0, None))
         );
     }
-}
-
-/// A position with thousands separators, as loci are written: `219219` is `219,219`.
-pub(crate) fn grouped_position(position: u64) -> String {
-    let digits = position.to_string();
-    let mut grouped = String::with_capacity(digits.len() + digits.len() / 3);
-    for (index, digit) in digits.chars().enumerate() {
-        if index > 0 && (digits.len() - index).is_multiple_of(3) {
-            grouped.push(',');
-        }
-        grouped.push(digit);
-    }
-    grouped
-}
-
-/// The Modifications lane bin holding `position` at `bin_bases` (bins start at multiples of
-/// the width from the summary tile's start), with its locus, its sequence context (`CpG` for a
-/// single site whose reference reads `CG` from it) and every code's reads pooled over its
-/// sites. `None` when the position is outside the summary.
-pub(crate) fn modification_lane_site(
-    contig_name: &str,
-    summary_interval: GenomicInterval,
-    summary: &rgv_hts::ModificationSummary,
-    position: u64,
-    bin_bases: u64,
-    reference: Option<&rgv_hts::ReferenceSlice>,
-) -> Option<(String, Option<&'static str>, rgv_hts::ModificationSiteTally)> {
-    if !summary_interval.contains(position) {
-        return None;
-    }
-    let bin_bases = bin_bases.max(1);
-    let start =
-        summary_interval.start() + (position - summary_interval.start()) / bin_bases * bin_bases;
-    let end = start.saturating_add(bin_bases).min(summary_interval.end());
-    let mut tally = rgv_hts::ModificationSiteTally::default();
-    let mut previous = None;
-    for site in start..end {
-        let Some(index) = summary.bin_index_at(summary_interval, site) else {
-            continue;
-        };
-        if previous != Some(index) {
-            tally.merge(&summary.site_tally(index));
-            previous = Some(index);
-        }
-    }
-    let locus = if end - start == 1 {
-        format!("{contig_name}:{}", grouped_position(start + 1))
-    } else {
-        format!(
-            "{contig_name}:{}-{}",
-            grouped_position(start + 1),
-            grouped_position(end)
-        )
-    };
-    let base = |site: u64| {
-        reference
-            .filter(|slice| slice.interval.contig() == summary_interval.contig())
-            .filter(|slice| slice.interval.contains(site))
-            .and_then(|slice| {
-                slice
-                    .bases
-                    .get(usize::try_from(site - slice.interval.start()).ok()?)
-                    .map(u8::to_ascii_uppercase)
-            })
-    };
-    let context = (end - start == 1 && base(start) == Some(b'C') && base(start + 1) == Some(b'G'))
-        .then_some("CpG");
-    Some((locus, context, tally))
 }

@@ -507,7 +507,7 @@ mod tests {
             )
             .unwrap();
         let xs_tag = [*b"XS"];
-        let retained_tags = retain_xs.then_some(xs_tag.as_slice()).unwrap_or(&[]);
+        let retained_tags = if retain_xs { xs_tag.as_slice() } else { &[] };
         let payload = Arc::new(
             AlignmentPayloadBatch::from_batch(&decoded, false, false, Some(retained_tags)).unwrap(),
         );

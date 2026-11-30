@@ -1615,7 +1615,6 @@ impl Viewer {
             self.synchronize_alignment_scene_interactions(panel_id);
             self.prepare_alignment_scene_frame();
             self.mark_display_dirty("explicit display invalidation");
-            return;
         }
     }
 

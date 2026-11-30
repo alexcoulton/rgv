@@ -210,7 +210,7 @@ fn narrower_camera_restarts_after_a_containing_foreground_refusal() {
             pump.refusals
                 .iter()
                 .any(|refusal| refusal.owner == owner)
-                .then(|| pump.source_event)
+                .then_some(pump.source_event)
                 .flatten()
         })
         .expect("the broad exact camera should exceed the limit");

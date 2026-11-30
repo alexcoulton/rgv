@@ -937,8 +937,7 @@ impl Viewer {
                             // pair publishes; missing visible row pages remain explicit coverage,
                             // not a reason to revoke the scrollbar's independent row authority.
                             let candidate_contracts_current = snapshot_contract_current
-                                && (exact_staging && frame.scene_contracts_current
-                                    || !exact_staging);
+                                && (!exact_staging || frame.scene_contracts_current);
                             let defers_to_incumbent =
                                 alignment_scene_progress_frame_defers_to_incumbent(
                                     exact_staging,

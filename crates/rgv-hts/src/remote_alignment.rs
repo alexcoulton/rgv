@@ -84,6 +84,7 @@ fn alignment_header_metadata_from_noodles(header: &sam::Header) -> AlignmentHead
 /// [`AlignmentOpenOptions::local_bam_backend`] asks for noodles; local CRAM and every remote
 /// object (BAM or CRAM, whatever its URL looks like) use noodles, remote ones over the
 /// observable range reader. `HTSlib` never opens a URL.
+#[allow(clippy::large_enum_variant)] // One per open file; boxing the local arm buys nothing.
 pub enum ProductionAlignmentSource {
     Htslib(LocalAlignmentSource),
     LocalBam(Box<LocalBamAlignmentSource>),

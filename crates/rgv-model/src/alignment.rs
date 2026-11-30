@@ -1770,9 +1770,11 @@ impl AlignmentBatch {
 
     /// Bytes newly allocated for this batch rather than retained through shared storage.
     pub fn incremental_estimated_bytes(&self) -> usize {
-        let storage = (!self.is_projection())
-            .then(|| self.storage_estimated_bytes())
-            .unwrap_or_default();
+        let storage = if !self.is_projection() {
+            self.storage_estimated_bytes()
+        } else {
+            Default::default()
+        };
         storage
             .saturating_add(self.projection_indices_bytes())
             .saturating_add(self.filtered_provenance_estimated_bytes())
@@ -1854,18 +1856,20 @@ impl AlignmentPayloadBatch {
         if retain_qualities && !retain_sequence {
             return Err(AlignmentPayloadError::QualitiesRequireSequence);
         }
-        let mut payload = Self::default();
-        payload.sequence_capability_retained = retain_sequence;
-        payload.quality_capability_retained = retain_qualities;
-        payload.all_auxiliary_tags_retained = retained_auxiliary_tags.is_none();
-        payload.retained_auxiliary_tags = retained_auxiliary_tags
-            .map(|tags| {
-                let mut tags = tags.to_vec();
-                tags.sort_unstable();
-                tags.dedup();
-                Arc::<[[u8; 2]]>::from(tags)
-            })
-            .unwrap_or_else(|| Arc::from([]));
+        let mut payload = Self {
+            sequence_capability_retained: retain_sequence,
+            quality_capability_retained: retain_qualities,
+            all_auxiliary_tags_retained: retained_auxiliary_tags.is_none(),
+            retained_auxiliary_tags: retained_auxiliary_tags
+                .map(|tags| {
+                    let mut tags = tags.to_vec();
+                    tags.sort_unstable();
+                    tags.dedup();
+                    Arc::<[[u8; 2]]>::from(tags)
+                })
+                .unwrap_or_else(|| Arc::from([])),
+            ..Self::default()
+        };
         payload.source_positions.reserve(batch.len());
         payload.sequence_states.reserve(batch.len());
         payload.sequence_offsets.reserve(batch.len());

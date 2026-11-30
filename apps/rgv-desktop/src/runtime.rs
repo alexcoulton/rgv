@@ -582,6 +582,16 @@ fn is_exit_shortcut(key: &Key, modifiers: ModifiersState) -> bool {
         && matches!(key, Key::Character(character) if character.eq_ignore_ascii_case("w"))
 }
 
+/// RGV's icon for the window's title bar and taskbar entry on Windows and X11. macOS shows the
+/// app bundle's icon and Wayland the desktop entry's, so both ignore it.
+fn window_icon() -> Option<winit::window::Icon> {
+    let image = image::load_from_memory(include_bytes!("../../../packaging/icons/rgv-256.png"))
+        .ok()?
+        .into_rgba8();
+    let (width, height) = image.dimensions();
+    winit::window::Icon::from_rgba(image.into_raw(), width, height).ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -649,14 +659,4 @@ mod tests {
             ModifiersState::SUPER,
         ));
     }
-}
-
-/// RGV's icon for the window's title bar and taskbar entry on Windows and X11. macOS shows the
-/// app bundle's icon and Wayland the desktop entry's, so both ignore it.
-fn window_icon() -> Option<winit::window::Icon> {
-    let image = image::load_from_memory(include_bytes!("../../../packaging/icons/rgv-256.png"))
-        .ok()?
-        .into_rgba8();
-    let (width, height) = image.dimensions();
-    winit::window::Icon::from_rgba(image.into_raw(), width, height).ok()
 }

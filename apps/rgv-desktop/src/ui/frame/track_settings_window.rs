@@ -122,12 +122,12 @@ impl Viewer {
                 st.align.bulk_alignment_ids.len()
             ));
             ui.horizontal_wrapped(|ui| {
-                if ui.button("Group selected tracks").clicked() {
-                    if let Some(pane) = st.align.bulk_alignment_pane {
-                        st.tracks
-                            .track_ui_actions
-                            .push(TrackUiAction::GroupSelectedTracks(pane));
-                    }
+                if ui.button("Group selected tracks").clicked()
+                    && let Some(pane) = st.align.bulk_alignment_pane
+                {
+                    st.tracks
+                        .track_ui_actions
+                        .push(TrackUiAction::GroupSelectedTracks(pane));
                 }
                 if let Some(group) = &st.layout.bulk_alignment_group {
                     if ui

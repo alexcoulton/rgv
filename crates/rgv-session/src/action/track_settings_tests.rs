@@ -285,6 +285,7 @@ fn preference_settings_and_the_settings_window_leave_the_same_settings_document(
     use rgv_automation::AutomationSetting;
     use rgv_core::TrackPipeline;
 
+    #[allow(clippy::type_complexity)]
     let window_edits: [(AutomationSetting, fn(&mut Preferences)); 3] = [
         (
             AutomationSetting::TotalCacheBudgetMib { value: 2_048 },

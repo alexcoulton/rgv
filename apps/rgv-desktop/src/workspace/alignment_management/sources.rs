@@ -4,10 +4,7 @@ use crate::sources::{
 };
 use crate::ui::TrackFrameKey;
 use crate::workspace::alignments::{AlignmentTrackController, spawn_alignment_track_controller};
-use crate::{
-    RemoteSourceKind, RemoteSourceRequest, SYNTHETIC_ALIGNMENT_TRACK_ID, UiPanel, Viewer,
-    clear_removed_alignment_panel_state,
-};
+use crate::{SYNTHETIC_ALIGNMENT_TRACK_ID, UiPanel, Viewer, clear_removed_alignment_panel_state};
 use anyhow::Result;
 use rgv_alignment_scene::AlignmentPanelSceneStore;
 use rgv_core::{
@@ -65,33 +62,6 @@ impl Viewer {
 
     pub(crate) fn open_alignment_source(&mut self, path: &Path) {
         self.open_alignment_source_with_remote_index(path, None);
-    }
-
-    pub(crate) fn open_remote_source(&mut self, request: RemoteSourceRequest) -> Result<()> {
-        match request.kind {
-            RemoteSourceKind::Alignment => {
-                if let Some(reference_url) = request.reference_url {
-                    self.open_reference_source_with_remote_index(
-                        Path::new(&reference_url),
-                        request.reference_index_url,
-                    );
-                }
-                self.open_alignment_source_with_remote_index(
-                    Path::new(&request.source_url),
-                    request.index_url,
-                );
-            }
-            RemoteSourceKind::Reference => {
-                self.open_reference_source_with_remote_index(
-                    Path::new(&request.source_url),
-                    request.index_url,
-                );
-            }
-            RemoteSourceKind::IndexedTrack => {
-                self.add_track_source(Path::new(&request.source_url))?;
-            }
-        }
-        Ok(())
     }
 
     pub(crate) fn open_alignment_source_with_remote_index(

@@ -304,7 +304,7 @@ impl<P: Panel> Session<P> {
         let cached = self.panels.get(panel_id).and_then(|panel| {
             let panel = panel.state();
             (panel.reference_slice_revision == Some(revision))
-                .then(|| panel.reference_slice.as_ref())
+                .then_some(panel.reference_slice.as_ref())
                 .flatten()
                 .cloned()
         });

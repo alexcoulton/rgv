@@ -242,7 +242,6 @@ impl Viewer {
             .for_each_full(search_interval, |exported| {
                 visit(exported.handle, exported.record)
             })?;
-        drop(visit);
         if let Some(error) = scan_error {
             anyhow::bail!(error);
         }
@@ -262,7 +261,6 @@ impl Viewer {
             .for_each_identity(search_interval, |_, read_name, flags| {
                 count_selected_chain(read_name, flags.is_supplementary());
             })?;
-        drop(count_selected_chain);
         for (hit, read_name) in hits.iter_mut().zip(&hit_read_names) {
             let Some((count, true)) = selected_chain_counts.get(read_name).copied() else {
                 continue;
@@ -336,8 +334,7 @@ impl Viewer {
             snapshot.reads(),
             target.handle,
             &record,
-            &self
-                .session
+            self.session
                 .panels
                 .get(target.panel_id)
                 .map(|panel| panel.contig_name.as_str())

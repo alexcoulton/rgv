@@ -31,6 +31,7 @@ use winit::{
 const RECORDING_QUEUE_CAPACITY: usize = 16_384;
 const RECORDING_START_TIMEOUT: Duration = Duration::from_secs(5);
 
+#[derive(Default)]
 pub(crate) struct InteractionRecorder {
     active: Option<ActiveRecording>,
     last_status: InteractionRecordingStatus,
@@ -100,15 +101,6 @@ pub(crate) struct PendingNativeInputObservation {
     interaction_id: Option<u64>,
     before_interval: Option<[u64; 2]>,
     before_read_scroll: Option<RecordedReadScroll>,
-}
-
-impl Default for InteractionRecorder {
-    fn default() -> Self {
-        Self {
-            active: None,
-            last_status: InteractionRecordingStatus::default(),
-        }
-    }
 }
 
 impl InteractionRecorder {

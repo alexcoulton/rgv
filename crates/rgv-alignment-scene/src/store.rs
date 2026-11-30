@@ -706,6 +706,7 @@ impl EvidenceStore {
     /// atlas may have been derived from an older compatible evidence publication because its
     /// physical handles are source-stable; it must cover the full candidate target under the same
     /// source and record contract.
+    #[allow(clippy::type_complexity)]
     pub fn publish_complete_authority(
         &mut self,
         evidence: EvidenceCandidate,
@@ -2442,7 +2443,7 @@ fn acquisition_satisfies(
 }
 
 fn payload_satisfies(available: &EvidenceChunk, requested: &EvidenceChunk) -> bool {
-    requested.payload().map_or(true, |required| {
+    requested.payload().is_none_or(|required| {
         available
             .payload()
             .is_some_and(|payload| payload.contract().satisfies(required.contract()))

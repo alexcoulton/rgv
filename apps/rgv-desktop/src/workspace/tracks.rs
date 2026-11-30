@@ -51,18 +51,16 @@ fn updated_track_pane_selection<T: Copy + Eq>(
             (target_index, anchor_index)
         };
         track_order[start..=end].to_vec()
-    } else {
-        if toggle {
-            let mut next = selected.to_vec();
-            if let Some(index) = next.iter().position(|candidate| *candidate == target) {
-                next.remove(index);
-            } else {
-                next.push(target);
-            }
-            next
+    } else if toggle {
+        let mut next = selected.to_vec();
+        if let Some(index) = next.iter().position(|candidate| *candidate == target) {
+            next.remove(index);
         } else {
-            vec![target]
+            next.push(target);
         }
+        next
+    } else {
+        vec![target]
     };
     let next_anchor = if shift_range {
         Some(anchor)
@@ -554,9 +552,7 @@ impl Viewer {
         track: &AlignmentTrackController,
         interval: GenomicInterval,
     ) -> Option<rgv_hts::JunctionSummary> {
-        if track.scene_engine.is_none() {
-            return None;
-        }
+        track.scene_engine.as_ref()?;
         let presented =
             self.presented_alignment_lane(self.session.panels.active().id, track.config.id)?;
         if !presented.lane.summary_current() || !presented.source.semantic_target_complete {

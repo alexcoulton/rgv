@@ -132,9 +132,7 @@ impl Viewer {
             .alignment_tracks
             .iter()
             .find(|track| track.config.id == track_id)?;
-        if track.scene_engine.is_none() {
-            return None;
-        }
+        track.scene_engine.as_ref()?;
         let presented = self.presented_alignment_lane(panel_id, track_id)?;
         if !presented.lane.summary_current() || !presented.source.semantic_target_complete {
             return None;

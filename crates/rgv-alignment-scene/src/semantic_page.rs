@@ -1321,8 +1321,12 @@ impl AlignmentSemanticPage {
         primitives.sort_unstable_by_key(page_paint_key);
         let mut row_offsets = vec![0_u32; row_offset_count];
         let mut cursor = 0_usize;
-        for row in 0..row_offset_count.saturating_sub(1) {
-            row_offsets[row] =
+        for (row, offset) in row_offsets
+            .iter_mut()
+            .enumerate()
+            .take(row_offset_count.saturating_sub(1))
+        {
+            *offset =
                 u32::try_from(cursor).map_err(|_| SemanticPageError::PrimitiveCountOverflow)?;
             while primitives
                 .get(cursor)
@@ -1338,10 +1342,10 @@ impl AlignmentSemanticPage {
         let mut label_primitive_indices = primitives
             .iter()
             .enumerate()
-            .filter_map(|(index, primitive)| {
+            .filter(|&(_index, primitive)| {
                 matches!(primitive.component, AlignmentComponent::Label { .. })
-                    .then(|| u32::try_from(index))
             })
+            .map(|(index, _primitive)| u32::try_from(index))
             .collect::<Result<Vec<_>, _>>()
             .map_err(|_| SemanticPageError::PrimitiveCountOverflow)?;
         let (layer_offsets, long_primitive_indices) =
@@ -4284,8 +4288,8 @@ mod tests {
                     qualities: Some(qualities),
                 }
             },
-            auxiliary_fields: (name == b"events")
-                .then(|| {
+            auxiliary_fields: if name == b"events" {
+                {
                     vec![
                         AuxField {
                             tag: *b"RG",
@@ -4326,8 +4330,10 @@ mod tests {
                             value: AuxValue::String("IIIIIIIIIII".to_owned()),
                         },
                     ]
-                })
-                .unwrap_or_default(),
+                }
+            } else {
+                Default::default()
+            },
         }
     }
 
@@ -4997,35 +5003,41 @@ mod tests {
                 .unwrap()
                 .style
                 .body;
-            let valid = match (mode, token) {
+            let valid = matches!(
+                (mode, token),
                 (AlignmentColorMode::None, AlignmentBodyColorToken::Neutral)
-                | (AlignmentColorMode::Strand, AlignmentBodyColorToken::Strand { .. })
-                | (
-                    AlignmentColorMode::MappingQuality,
-                    AlignmentBodyColorToken::MappingQuality(_),
-                )
-                | (
-                    AlignmentColorMode::ReadGroup
-                    | AlignmentColorMode::Haplotype
-                    | AlignmentColorMode::MateContig
-                    | AlignmentColorMode::Tag(_),
-                    AlignmentBodyColorToken::Category(_),
-                )
-                | (
-                    AlignmentColorMode::TemplateLength,
-                    AlignmentBodyColorToken::TemplateLength { .. },
-                )
-                | (
-                    AlignmentColorMode::PairOrientation,
-                    AlignmentBodyColorToken::PairOrientation(_),
-                )
-                | (AlignmentColorMode::UnexpectedPair, AlignmentBodyColorToken::PairStatus(_))
-                | (
-                    AlignmentColorMode::FirstOfPairStrand,
-                    AlignmentBodyColorToken::FirstOfPairStrand(_),
-                ) => true,
-                _ => false,
-            };
+                    | (
+                        AlignmentColorMode::Strand,
+                        AlignmentBodyColorToken::Strand { .. }
+                    )
+                    | (
+                        AlignmentColorMode::MappingQuality,
+                        AlignmentBodyColorToken::MappingQuality(_),
+                    )
+                    | (
+                        AlignmentColorMode::ReadGroup
+                            | AlignmentColorMode::Haplotype
+                            | AlignmentColorMode::MateContig
+                            | AlignmentColorMode::Tag(_),
+                        AlignmentBodyColorToken::Category(_),
+                    )
+                    | (
+                        AlignmentColorMode::TemplateLength,
+                        AlignmentBodyColorToken::TemplateLength { .. },
+                    )
+                    | (
+                        AlignmentColorMode::PairOrientation,
+                        AlignmentBodyColorToken::PairOrientation(_),
+                    )
+                    | (
+                        AlignmentColorMode::UnexpectedPair,
+                        AlignmentBodyColorToken::PairStatus(_)
+                    )
+                    | (
+                        AlignmentColorMode::FirstOfPairStrand,
+                        AlignmentBodyColorToken::FirstOfPairStrand(_),
+                    )
+            );
             assert!(valid, "wrong body token {token:?} for {mode:?}");
         }
     }
@@ -8040,7 +8052,12 @@ mod tests {
             &[b'A'; 24],
         );
         let style = crate::AlignmentStyleContract::default();
-        let alone = scene_for_records(&ledger, &[clipped.clone()], GeometryLod::Base, style);
+        let alone = scene_for_records(
+            &ledger,
+            std::slice::from_ref(&clipped),
+            GeometryLod::Base,
+            style,
+        );
         let packed = scene_for_records(&ledger, &[clipped, neighbour], GeometryLod::Base, style);
 
         // 6.5 points per base: base LOD builds the ghosts but they are not drawn (< 7).
@@ -8521,6 +8538,7 @@ mod tests {
 
     /// The component hovered at `(x, y)` under `camera`, by the indexed hover (checked against
     /// the unindexed reference).
+    #[allow(clippy::type_complexity)]
     fn hovered(
         scene: &Arc<crate::AlignmentPresentationScene>,
         camera: crate::AlignmentCamera,
@@ -8899,7 +8917,7 @@ mod tests {
         base.row_offset = segment.row_offset;
         base.start_offset = segment.start_offset;
         base.end_offset = segment.start_offset + 1;
-        let mut ordered = vec![base, segment];
+        let mut ordered = [base, segment];
         ordered.sort_unstable_by_key(page_paint_key);
         assert!(
             matches!(
