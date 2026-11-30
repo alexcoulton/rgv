@@ -220,7 +220,6 @@ impl Viewer {
             dismiss_recovery: st.commands.dismiss_recovery,
         };
         ui::system_dialogs::show_system_dialogs(self, ui, &mut system_dialogs);
-        self.show_server_browser(ui.ctx(), st);
         st.commands.exit_confirmation_open = system_dialogs.exit_confirmation_open;
         st.commands.user_exit_requested |= system_dialogs.exit_requested;
         st.commands.command_palette_open = system_dialogs.command_palette_open;
@@ -252,5 +251,7 @@ impl Viewer {
         st.commands.recovery_open = system_dialogs.recovery_open;
         st.commands.recovery_requested = system_dialogs.recovery_requested;
         st.commands.dismiss_recovery = system_dialogs.dismiss_recovery;
+        // After the copy-back above, which would otherwise overwrite the request this makes.
+        self.show_server_browser(ui.ctx(), st);
     }
 }
