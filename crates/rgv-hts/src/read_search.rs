@@ -667,20 +667,22 @@ fn open_with_fields(
                 .set_reference(reference)
                 .map_err(|error| failed(error.to_string()))?;
         }
-        let mut fields = htslib::sam_fields_SAM_QNAME
-            | htslib::sam_fields_SAM_FLAG
-            | htslib::sam_fields_SAM_RNAME
-            | htslib::sam_fields_SAM_POS
-            | htslib::sam_fields_SAM_MAPQ
-            | htslib::sam_fields_SAM_CIGAR
-            | htslib::sam_fields_SAM_RNEXT
-            | htslib::sam_fields_SAM_PNEXT;
-        if with_tags {
-            fields |= htslib::sam_fields_SAM_AUX;
+        // A scan decodes only what a hit needs: no bases, qualities or tags. A hit's tags are
+        // re-read with every field decoded; asking htslib for tags without bases (it rebuilds MD
+        // and NM from the bases) crashed it, so that combination is never requested.
+        if !with_tags {
+            let fields = htslib::sam_fields_SAM_QNAME
+                | htslib::sam_fields_SAM_FLAG
+                | htslib::sam_fields_SAM_RNAME
+                | htslib::sam_fields_SAM_POS
+                | htslib::sam_fields_SAM_MAPQ
+                | htslib::sam_fields_SAM_CIGAR
+                | htslib::sam_fields_SAM_RNEXT
+                | htslib::sam_fields_SAM_PNEXT;
+            reader
+                .set_cram_options(htslib::hts_fmt_option_CRAM_OPT_REQUIRED_FIELDS, fields)
+                .map_err(|error| failed(error.to_string()))?;
         }
-        reader
-            .set_cram_options(htslib::hts_fmt_option_CRAM_OPT_REQUIRED_FIELDS, fields)
-            .map_err(|error| failed(error.to_string()))?;
     }
     Ok(reader)
 }
