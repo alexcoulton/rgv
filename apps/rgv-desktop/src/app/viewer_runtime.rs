@@ -273,11 +273,21 @@ async fn create_gpu_context(
     size: PhysicalSize<u32>,
     health: &Arc<rgv_render::GpuDeviceHealth>,
 ) -> Result<GpuContext> {
-    let instance =
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    // The OpenGL backend (EGL) can only present to a window when the instance knows the window's
+    // display connection; without it, GL adapters report "not compatible with provided surface".
+    // That is the only backend left on Linux machines without Vulkan, such as cluster login nodes
+    // reached through X forwarding. Vulkan, Metal and Direct3D 12 ignore the handle.
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_with_display_handle_from_env(
+        Box::new(Arc::clone(window)),
+    ));
     let surface = instance
         .create_surface(Arc::clone(window))
-        .context("failed to create GPU surface")?;
+        .context(
+            "failed to create a GPU surface for this window. RGV needs Vulkan, Metal, \
+             Direct3D 12 or OpenGL. Without a GPU, a software renderer such as Mesa's llvmpipe \
+             is enough: install your distribution's Mesa drivers (mesa-dri-drivers on \
+             RHEL/Rocky, libgl1-mesa-dri on Debian/Ubuntu) or, on a cluster, load a Mesa module",
+        )?;
 
     let mut failures = Vec::new();
     let candidates = gpu_adapter_candidates(&instance, &surface, &mut failures).await;
