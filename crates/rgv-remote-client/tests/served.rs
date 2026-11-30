@@ -203,8 +203,14 @@ fn queries_match_the_local_source() {
             CONTIG_LENGTH,
         ),
     ] {
+        // Served reads are lean: full detail arrives as sequence detail with the tags RGV
+        // draws from, the rest fetched per read on demand.
         let expected = local
-            .query_with_cancellation(interval(start, end), options.clone(), &never)
+            .query_with_cancellation(
+                interval(start, end),
+                rgv_remote_client::lean_query_options(options.clone()),
+                &never,
+            )
             .unwrap();
         let actual = served
             .query_with_cancellation(interval(start, end), options, &never)
@@ -276,7 +282,8 @@ fn positioned_streams_and_resumes_match_the_local_source() {
         ..QueryOptions::default()
     };
     let first = interval(10_000, 40_000);
-    let (_, expected, local_receipts) = stream_all(&mut local, first, &options, Vec::new());
+    let lean = rgv_remote_client::lean_query_options(options.clone());
+    let (_, expected, local_receipts) = stream_all(&mut local, first, &lean, Vec::new());
     let (_, actual, served_receipts) = stream_all(&mut served, first, &options, Vec::new());
     assert!(expected.len() > 3, "the fixture spans several blocks");
     assert_eq!(actual, expected);
@@ -294,11 +301,58 @@ fn positioned_streams_and_resumes_match_the_local_source() {
 
     // Resuming over an overlapping target skips the same chunks and yields the same rest.
     let second = interval(20_000, 60_000);
-    let (local_skipped, expected, _) = stream_all(&mut local, second, &options, local_receipts);
+    let (local_skipped, expected, _) = stream_all(&mut local, second, &lean, local_receipts);
     let (served_skipped, actual, _) = stream_all(&mut served, second, &options, served_receipts);
     assert!(local_skipped > 0);
     assert_eq!(served_skipped, local_skipped);
     assert_eq!(actual, expected);
+}
+
+#[test]
+fn lean_reads_drop_other_tags_and_details_bring_them_back() {
+    let path = fixture().join("reads.bam");
+    let options = rgv_hts::AlignmentOpenOptions::default();
+    let mut local = ProductionAlignmentSource::open(&path, &options).unwrap();
+    let client = Client::new(Arc::new(InProcess), VERSION);
+    let location = rgv_remote_client::ServedLocation::parse(&served(&path)).unwrap();
+    let mut served =
+        rgv_remote_client::ServedAlignmentSource::open(client, &location, &options).unwrap();
+    let never: Arc<dyn Fn() -> bool + Send + Sync> = Arc::new(|| true);
+    let full = QueryOptions {
+        detail: QueryDetail::Full,
+        ..QueryOptions::default()
+    };
+    let window = interval(30_000, 31_000);
+    let complete = local
+        .query_with_cancellation(window, full.clone(), &never)
+        .unwrap();
+    let lean = rgv_hts::ServedAlignmentBackend::query(&mut served, window, full, &|| true).unwrap();
+    assert_eq!(lean.batch.len(), complete.batch.len());
+    for index in 0..complete.batch.len() {
+        let complete_record = complete.batch.materialize_record(index).unwrap();
+        let lean_record = lean.batch.materialize_record(index).unwrap();
+        let tags = |record: &rgv_hts::AlignmentRecord| {
+            record
+                .auxiliary_fields
+                .iter()
+                .map(|field| field.tag)
+                .collect::<Vec<_>>()
+        };
+        // NM and RG are kept for drawing; the float tag `de` stays on the server.
+        assert_eq!(tags(&complete_record), [*b"NM", *b"RG", *b"de"]);
+        assert_eq!(tags(&lean_record), [*b"NM", *b"RG"]);
+        assert_eq!(lean_record.sequence, complete_record.sequence);
+        // Asking for the read's details returns the complete record, found by its position.
+        let details = served
+            .record_details(
+                interval(lean_record.start, lean_record.start + 1),
+                lean.batch.source_position(index),
+                &lean_record,
+            )
+            .unwrap()
+            .expect("the read is found");
+        assert_eq!(details, complete_record);
+    }
 }
 
 #[test]

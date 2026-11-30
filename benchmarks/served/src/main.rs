@@ -42,6 +42,16 @@ struct Arguments {
     /// Contig (by position in the header) the scenarios read.
     #[arg(long, default_value_t = 0)]
     contig: u32,
+    /// Instead of the simulated modes, read this file on a real server over the system's ssh
+    /// (`rgv+ssh://user@host/path`); `RGV_SERVE_COMMAND` names rgv-serve there.
+    #[arg(long, value_name = "LOCATION")]
+    served: Option<String>,
+    /// The reference for a served CRAM (`rgv+ssh://` on the same server).
+    #[arg(long, value_name = "LOCATION")]
+    served_reference: Option<String>,
+    /// The rgv-serve version to expect on the server.
+    #[arg(long, default_value = "0.1.4")]
+    served_version: String,
 }
 
 const BANDWIDTH_BITS_PER_SECOND: f64 = 50e6;
@@ -58,6 +68,36 @@ struct Measurement {
 
 fn main() -> Result<()> {
     let arguments = Arguments::parse();
+    if let Some(location) = &arguments.served {
+        let client = Client::new(
+            Arc::new(rgv_remote_client::SshConnector::from_environment()),
+            arguments.served_version.clone(),
+        );
+        let location = ServedLocation::parse(location)?;
+        let options = AlignmentOpenOptions {
+            reference_path: arguments.served_reference.as_ref().map(PathBuf::from),
+            ..AlignmentOpenOptions::default()
+        };
+        let open = || -> Result<ProductionAlignmentSource> {
+            Ok(ProductionAlignmentSource::Served(Box::new(
+                ServedAlignmentSource::open(Arc::clone(&client), &location, &options)?,
+            )))
+        };
+        let rows = run_scenarios("ssh", 0, &open, arguments.contig)?;
+        print_table(&rows);
+        let connection = client.connection(&location.target)?;
+        if let Ok(rgv_remote_protocol::message::Response::ServerStats(stats)) = connection.call(
+            &rgv_remote_protocol::message::Request::ServerStats,
+            &|| true,
+        ) {
+            println!(
+                "\nserver sent {} payload bytes before compression; client received {} on the wire",
+                stats.payload_bytes,
+                connection.stats().received_bytes
+            );
+        }
+        return Ok(());
+    }
     let bam = std::fs::read(&arguments.bam).with_context(|| arguments.bam.display().to_string())?;
     let index_path = PathBuf::from(format!("{}.bai", arguments.bam.display()));
     let index = std::fs::read(&index_path).with_context(|| index_path.display().to_string())?;
@@ -154,6 +194,12 @@ fn run_scenarios(
             length / 2,
             length / 2 + 10_000,
             QueryDetail::Full,
+        ),
+        (
+            "10 kb reads (sequence, no tags)",
+            length / 2,
+            length / 2 + 10_000,
+            QueryDetail::Sequence,
         ),
         (
             "100 kb reads (layout)",

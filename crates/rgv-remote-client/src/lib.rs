@@ -16,7 +16,7 @@ use std::{
 
 use rgv_hts::{AlignmentError, ServedOpeners, register_served_openers};
 
-pub use alignment::ServedAlignmentSource;
+pub use alignment::{SERVED_MAXIMUM_READS, ServedAlignmentSource, lean as lean_query_options};
 pub use connection::{ConnectError, Connection, ConnectionStats, Stream};
 pub use location::{LocationError, ServedLocation, Target};
 pub use reference::ServedReference;

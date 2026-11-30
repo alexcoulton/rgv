@@ -1492,6 +1492,8 @@ struct Viewer {
     locus_search_note: Option<workspace::navigation_controller::LocusSearchNote>,
     /// Derived strings of the read shown in the inspector, reused across frames.
     read_inspector_derived: std::cell::RefCell<crate::inspection::read::ReadInspectorDerivedCache>,
+    /// Complete tags of selected reads from a server, fetched on demand (ADR 0010).
+    served_details: std::cell::RefCell<crate::inspection::served_details::ServedDetails>,
     /// The modification codes each presented read panel's legend lists; see
     /// [`ui::modification_legend`].
     modification_legend_codes:

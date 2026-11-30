@@ -526,6 +526,33 @@ one by one. The same 50 kb full-detail stream then moved 223 KB, four times less
 864 KB of BGZF the HTTP path reads, with the same timings elsewhere. Compressed bases at one
 byte each turned out not to matter once zstd had context.
 
+**Measured on a real cluster (30 November 2026).** A 52 GB whole-genome CRAM (about 47x, b37)
+on a Rocky Linux 8 login node, read from macOS over `ssh`:
+
+- Reads are cheap per request: 10 kb in 0.2–0.4 s, a 50 kb stream in 0.75 s.
+- Coverage of a whole chromosome computed from reads took 302 s on one thread. Normal browsing
+  did not trigger it, because whole-chromosome views use the index overview.
+- Browsing cost was dominated by read volume. A 100 kb view first moved 63 MB in 20 s (287,000
+  reads at about 220 bytes each), then 20 MB in 6 s (96,000 reads) once the scene was not
+  over-wide; see "Zooming in" below. Over the network a read costs about 200 bytes, against
+  about 50 in the CRAM, which stores bases against the reference.
+- Lean reads (below) saved about 10% on this CRAM, whose tags are small. They save far more on
+  CRAMs that keep recalibration qualities (`OQ`, `BI`, `BD`). A first measurement suggesting
+  tags were 90% of the bytes was wrong: the tag-less query ran right after the full one on the
+  same region, so the shared zstd stream compressed the second against the first.
+
+**Lean reads and the read cap (phase 3).** For served sources, a full-detail request becomes
+sequence detail with the tags RGV draws from (`SA`, `MC`, `MM`, `ML`, `MN`, `RG`, `HP`, `PS`,
+`NM`, `MD`, `XS`, plus any a display mode names). The Properties panel fetches a selected read's
+complete record from the server (`Request::AlignmentRecord`, by its position in the file).
+Served queries and streams admit at most 150,000 reads, so wide views show coverage and a
+"too dense" notice instead of loading every read; with downsampling on, the desktop otherwise
+lifts its limit to ten million reads.
+
+**Zooming in (open).** Twice, right after a 1 Mb view, a 20 kb view prepared 180 kb of reads
+(nine times the view) instead of 60 kb (three times, the default margin). Fresh views prepared
+three times. The cause is not yet known.
+
 The first run also found a stream stall. With an initial credit of 8 items, a 50 kb stream took
 four round trips. The initial credit is now 16 MiB in up to 1,024 items, and the stream takes
 one.

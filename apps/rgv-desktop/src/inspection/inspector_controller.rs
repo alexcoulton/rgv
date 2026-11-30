@@ -12,7 +12,7 @@ use crate::ui::alignment_settings::{
 use crate::{HoverInspectorTarget, Viewer};
 use rgv_alignment_scene::AlignmentComponent;
 use rgv_automation::AutomationSelectionKind;
-use rgv_core::{GenomicInterval, OverlappingMatePolicy, SashimiCountMode, TrackId};
+use rgv_core::{GenomicInterval, OverlappingMatePolicy, SashimiCountMode, TrackId, TrackSource};
 use rgv_hts::{
     AlignmentRecord, AuxValue, CigarOpKind, QUALITY_WEIGHT_SCALE, SequenceData,
     UltimaTagOrientation, analyze_ultima_record_with_tag_orientation, bisulfite_strand_is_reverse,
@@ -153,6 +153,20 @@ pub(crate) const fn mate_visibility_label(value: rgv_hts::MateVisibility) -> &'s
 
 impl Viewer {
     #[allow(clippy::too_many_lines)]
+    /// The `rgv+ssh://` location of an alignment track read from a server, if it is one.
+    fn served_alignment_location(&self, track_id: TrackId) -> Option<String> {
+        self.session
+            .alignment_tracks
+            .iter()
+            .find(|track| track.config.id == track_id)
+            .and_then(|track| match &track.config.source {
+                TrackSource::Remote { url } if rgv_core::is_served_location(url) => {
+                    Some(url.clone())
+                }
+                _ => None,
+            })
+    }
+
     pub(crate) fn inspector_snapshot(&self) -> Option<InspectorSnapshot> {
         let panel = self.session.panels.active();
         let scene_hit = panel.selected_alignment_hit;
@@ -578,16 +592,48 @@ impl Viewer {
                 )),
             }
         }
-        let auxiliary = record
-            .auxiliary_fields
-            .iter()
-            .map(|field| {
-                (
-                    String::from_utf8_lossy(&field.tag).into_owned(),
-                    format_aux_value(&field.value),
-                )
-            })
-            .collect();
+        let format_fields = |fields: &[rgv_hts::AuxField]| -> Vec<(String, String)> {
+            fields
+                .iter()
+                .map(|field| {
+                    (
+                        String::from_utf8_lossy(&field.tag).into_owned(),
+                        format_aux_value(&field.value),
+                    )
+                })
+                .collect()
+        };
+        // A read from a server arrives lean (ADR 0010); its complete tags are fetched on demand.
+        let auxiliary = match self.served_alignment_location(track_id) {
+            Some(location) => {
+                let reference = self
+                    .session
+                    .reference_source
+                    .as_ref()
+                    .map(|source| match source {
+                        TrackSource::Local { path } => path.clone(),
+                        TrackSource::Remote { url } => url.clone(),
+                    });
+                match self.served_details.borrow_mut().tags(
+                    track_id,
+                    &location,
+                    reference.as_deref(),
+                    &record,
+                ) {
+                    crate::inspection::served_details::ServedTags::Ready(fields) => {
+                        format_fields(&fields)
+                    }
+                    crate::inspection::served_details::ServedTags::Loading => {
+                        vec![("Tags".to_owned(), "loading from the server…".to_owned())]
+                    }
+                    crate::inspection::served_details::ServedTags::Failed(error) => vec![(
+                        "Tags".to_owned(),
+                        format!("could not be loaded from the server: {error}"),
+                    )],
+                }
+            }
+            None => format_fields(&record.auxiliary_fields),
+        };
         let event_sequence = selected_event.and_then(|(operation_index, operation_offset)| {
             let details = read_event_details(
                 &record,

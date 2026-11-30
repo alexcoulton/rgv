@@ -15,8 +15,9 @@ use rgv_hts::{
     PositionedAlignmentBlock, PositionedAlignmentStreamCompletion, ServedReceiptFacts,
 };
 use rgv_model::{
-    AlignmentBatch, AlignmentHeaderMetadata, AlignmentSourceStamp, JunctionSummary, PairSummary,
-    PileupSummary, QueryOptions, QueryStats, ReferenceSlice,
+    AlignmentBatch, AlignmentHeaderMetadata, AlignmentRecord, AlignmentSourcePosition,
+    AlignmentSourceStamp, JunctionSummary, PairSummary, PileupSummary, QueryOptions, QueryStats,
+    ReferenceSlice,
 };
 use rgv_model::{
     CopyNumberQuery, GwasQuery, InteractionQuery, MutationQuery, QuantitativeQuery, VariantQuery,
@@ -86,6 +87,19 @@ pub struct AlignmentOpened {
     pub normalization_mapped_records: Option<u64>,
     pub stamp: Option<AlignmentSourceStamp>,
     pub is_cram: bool,
+}
+
+/// Which read [`Request::AlignmentRecord`] asks for.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AlignmentRecordQuery {
+    pub handle: Handle,
+    /// An interval the read overlaps (its own start is enough).
+    pub interval: GenomicInterval,
+    pub position: Option<AlignmentSourcePosition>,
+    #[serde(with = "serde_bytes")]
+    pub read_name: Vec<u8>,
+    pub flags: u16,
+    pub start: u64,
 }
 
 /// An `AlignmentQuery` without its header, which the client attaches from
@@ -250,6 +264,10 @@ pub enum Request {
         handle: Handle,
         request: CoverageTileRequest,
     },
+    /// One read's complete record, with every tag: what the inspector shows for a read whose
+    /// scene copy is lean. The read is found among those overlapping `interval` by its exact
+    /// position in the file or, when that is unknown, by name, flags and start.
+    AlignmentRecord(AlignmentRecordQuery),
     /// Answered by a stream of [`StreamItem`]s.
     BeginStream(BeginStream),
     OpenReference(ServerPath),
@@ -289,6 +307,7 @@ pub enum Response {
     Entry(DirectoryEntry),
     AlignmentOpened(Box<AlignmentOpened>),
     AlignmentQuery(Box<AlignmentQueryResult>),
+    AlignmentRecord(Option<Box<AlignmentRecord>>),
     CoverageTiles(CoverageTileOutcome),
     ReferenceOpened {
         handle: Handle,

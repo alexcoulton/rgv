@@ -137,6 +137,39 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// The complete record of the read `query` names, among those overlapping its interval: by its
+/// position in the file when given, else by name, flags and start.
+fn find_record(
+    source: &mut ProductionAlignmentSource,
+    query: &rgv_remote_protocol::message::AlignmentRecordQuery,
+    keep_going: &RemoteCancellation,
+) -> Result<Option<rgv_model::AlignmentRecord>, WireError> {
+    let options = rgv_model::QueryOptions {
+        detail: rgv_model::QueryDetail::Full,
+        max_records: std::num::NonZeroUsize::new(1_000_000).expect("nonzero"),
+        include_secondary: true,
+        include_supplementary: true,
+        ..rgv_model::QueryOptions::default()
+    };
+    let result = source
+        .query_with_cancellation(query.interval, options, keep_going)
+        .map_err(|error| WireError::from(&error))?;
+    let batch = &result.batch;
+    let matches = |index: usize| match (query.position, batch.source_position(index)) {
+        (Some(wanted), Some(found)) => wanted == found,
+        _ => {
+            batch.read_name(index) == Some(query.read_name.as_slice())
+                && batch.flags(index).map(rgv_model::AlignmentFlags::bits) == Some(query.flags)
+                && batch.start(index) == Some(query.start)
+        }
+    };
+    (0..batch.len())
+        .find(|&index| matches(index))
+        .map(|index| batch.materialize_record(index))
+        .transpose()
+        .map_err(|error| WireError::new(ErrorKind::Other, error.to_string()))
+}
+
 /// Serves one connection: reads frames from `input` until it closes, answers on `output`.
 ///
 /// # Errors
@@ -485,6 +518,10 @@ impl Connection {
                     reference: query.reference,
                     stats: query.stats,
                 })))
+            }),
+            Request::AlignmentRecord(query) => self.alignment(query.handle, |source| {
+                find_record(source, &query, &keep_going)
+                    .map(|record| Response::AlignmentRecord(record.map(Box::new)))
             }),
             Request::CoverageTiles { handle, request } => self.alignment(handle, |source| {
                 source

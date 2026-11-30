@@ -17,4 +17,5 @@ pub use frame::{
 /// Version of the framing and message set. Client and server must also run the same RGV
 /// version (checked in the handshake), so this changes only when the framing itself changes.
 /// 2: each direction is one compressed stream ([`CompressedLink`]).
-pub const PROTOCOL_VERSION: u32 = 2;
+/// 3: lean reads and single-record details (`Request::AlignmentRecord`).
+pub const PROTOCOL_VERSION: u32 = 3;

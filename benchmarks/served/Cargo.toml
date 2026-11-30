@@ -13,6 +13,7 @@ clap.workspace = true
 rgv-core = { version = "0.1.0", path = "../../crates/rgv-core" }
 rgv-hts = { version = "0.1.0", path = "../../crates/rgv-hts", features = ["wire"] }
 rgv-remote-client = { version = "0.1.0", path = "../../crates/rgv-remote-client" }
+rgv-remote-protocol = { version = "0.1.0", path = "../../crates/rgv-remote-protocol" }
 rgv-remote-server = { version = "0.1.0", path = "../../crates/rgv-remote-server" }
 tiny_http.workspace = true
 

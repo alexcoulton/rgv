@@ -4341,6 +4341,7 @@ dependencies = [
  "rgv-core",
  "rgv-hts",
  "rgv-remote-client",
+ "rgv-remote-protocol",
  "rgv-remote-server",
  "tiny_http",
 ]

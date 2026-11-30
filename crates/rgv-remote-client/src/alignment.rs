@@ -20,6 +20,40 @@ use crate::{
     location::{ServedLocation, Target},
 };
 
+/// Tags a lean read keeps besides those its query names: what RGV draws or links from without
+/// being asked (split-read partners, mate CIGARs, base modifications, read groups, haplotypes,
+/// edit distance and mismatch strings, splice strand).
+const LEAN_READ_TAGS: [[u8; 2]; 11] = [
+    *b"SA", *b"MC", *b"MM", *b"ML", *b"MN", *b"RG", *b"HP", *b"PS", *b"NM", *b"MD", *b"XS",
+];
+
+/// Most reads a served query or stream may admit. Wider or deeper views are refused as too
+/// dense, as any source refuses past its read limit, and show coverage until the user zooms in.
+/// Downsampling otherwise lifts the desktop's limit to ten million reads, which over a network
+/// meant tens of megabytes per view and scenes past the memory budget on a 30x genome. About
+/// 300-400 kb of a 30-50x genome.
+pub const SERVED_MAXIMUM_READS: usize = 150_000;
+
+/// What a served source asks the server for: a full-detail request becomes sequence detail with
+/// the tags it names and [`LEAN_READ_TAGS`]. Every other tag stays on the server until a read's
+/// details are asked for ([`ServedAlignmentSource::record_details`]). On a recalibrated
+/// whole-genome CRAM the dropped tags (original qualities and the like) were 90% of the bytes.
+/// The read limit is capped at [`SERVED_MAXIMUM_READS`].
+#[must_use]
+pub fn lean(mut options: QueryOptions) -> QueryOptions {
+    options.max_records = options.max_records.min(
+        std::num::NonZeroUsize::new(SERVED_MAXIMUM_READS)
+            .expect("the served read limit is non-zero"),
+    );
+    if options.detail == rgv_model::QueryDetail::Full {
+        options.detail = rgv_model::QueryDetail::Sequence;
+        options.retained_auxiliary_tags.extend(LEAN_READ_TAGS);
+        options.retained_auxiliary_tags.sort_unstable();
+        options.retained_auxiliary_tags.dedup();
+    }
+    options
+}
+
 struct ActiveStream {
     stream: Stream,
     /// The receipt of the last block, until the engine takes it.
@@ -161,6 +195,36 @@ impl ServedAlignmentSource {
     }
 }
 
+impl ServedAlignmentSource {
+    /// The complete record, every tag included, of a read this source returned lean: found
+    /// among the reads overlapping `interval` by its `position` in the file, or by name, flags
+    /// and start when the position is unknown.
+    ///
+    /// # Errors
+    /// When the server cannot be reached or cannot read the file.
+    pub fn record_details(
+        &mut self,
+        interval: GenomicInterval,
+        position: Option<rgv_hts::AlignmentSourcePosition>,
+        record: &rgv_model::AlignmentRecord,
+    ) -> Result<Option<rgv_model::AlignmentRecord>, AlignmentError> {
+        let query = |handle| {
+            Request::AlignmentRecord(rgv_remote_protocol::message::AlignmentRecordQuery {
+                handle,
+                interval,
+                position,
+                read_name: record.read_name.clone(),
+                flags: record.flags.bits(),
+                start: record.start,
+            })
+        };
+        match self.call(query, &|| true)? {
+            Response::AlignmentRecord(found) => Ok(found.map(|record| *record)),
+            other => Err(unexpected(&other)),
+        }
+    }
+}
+
 fn open_on(
     connection: &Connection,
     open: &OpenAlignment,
@@ -224,6 +288,7 @@ impl ServedAlignmentBackend for ServedAlignmentSource {
     ) -> Result<AlignmentQuery, AlignmentError> {
         let probe = self.cancellation.clone();
         let keep_going = move || keep_going() && probe.as_ref().is_none_or(|probe| probe());
+        let options = lean(options);
         let response = self.call(
             |handle| Request::AlignmentQuery {
                 handle,
@@ -280,6 +345,7 @@ impl ServedAlignmentBackend for ServedAlignmentSource {
     ) -> Result<usize, AlignmentError> {
         // Starting a stream abandons the previous one, as on a local source.
         self.stream = None;
+        let options = lean(options);
         let request = |handle| {
             Request::BeginStream(BeginStream {
                 handle,
