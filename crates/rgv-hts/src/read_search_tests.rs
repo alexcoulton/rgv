@@ -64,13 +64,10 @@ fn fixture() -> Fixture {
         String::from_utf8_lossy(&bases[start..start + 50]).into_owned()
     };
     let qual = "I".repeat(50);
-    // `UR` lets htslib find the reference when writing the CRAM, which is then encoded against
-    // it like a real one (the header is written before a reference could be set).
-    let url = format!("file://{}", reference.display());
     let mut lines = vec![
         "@HD\tVN:1.6\tSO:coordinate".to_owned(),
-        format!("@SQ\tSN:chr1\tLN:{CHR1}\tUR:{url}"),
-        format!("@SQ\tSN:chr2\tLN:{CHR2}\tUR:{url}"),
+        format!("@SQ\tSN:chr1\tLN:{CHR1}"),
+        format!("@SQ\tSN:chr2\tLN:{CHR2}"),
     ];
     let mut chr1_reads = vec![
         (
@@ -127,26 +124,57 @@ fn fixture() -> Fixture {
     let sam = directory.path().join("reads.sam");
     std::fs::write(&sam, lines.join("\n") + "\n").unwrap();
 
-    let convert = |output: &Path, format: bam::Format| {
+    let bam = directory.path().join("reads.bam");
+    {
         let mut reader = bam::Reader::from_path(&sam).unwrap();
         let header = bam::Header::from_template(reader.header());
-        let mut writer = bam::Writer::from_path(output, &header, format).unwrap();
+        let mut writer = bam::Writer::from_path(&bam, &header, bam::Format::Bam).unwrap();
         for record in reader.records() {
             writer.write(&record.unwrap()).unwrap();
         }
-        drop(writer);
-        bam::index::build(output, None, bam::index::Type::Bai, 1).unwrap();
-    };
-    let bam = directory.path().join("reads.bam");
+    }
+    bam::index::build(&bam, None, bam::index::Type::Bai, 1).unwrap();
+    // The CRAM is written by noodles against the reference sequences themselves, as a real
+    // CRAM is encoded against its FASTA, with no reference path in its header.
     let cram = directory.path().join("reads.cram");
-    convert(&bam, bam::Format::Bam);
-    convert(&cram, bam::Format::Cram);
+    write_cram(&sam, &cram, &[("chr1", &chr1), ("chr2", &chr2)]);
+    bam::index::build(&cram, None, bam::index::Type::Bai, 1).unwrap();
     Fixture {
         _directory: directory,
         bam,
         cram,
         reference,
     }
+}
+
+fn write_cram(sam: &Path, cram: &Path, sequences: &[(&str, &[u8])]) {
+    use noodles::{cram as ncram, fasta, sam as nsam};
+    use nsam::alignment::io::Write as _;
+    let mut reader = nsam::io::reader::Builder::default()
+        .build_from_path(sam)
+        .unwrap();
+    let header = reader.read_header().unwrap();
+    let repository = fasta::Repository::new(
+        sequences
+            .iter()
+            .map(|(name, bases)| {
+                fasta::Record::new(
+                    fasta::record::Definition::new(*name, None),
+                    fasta::record::Sequence::from(bases.to_vec()),
+                )
+            })
+            .collect::<Vec<_>>(),
+    );
+    let mut writer = ncram::io::writer::Builder::default()
+        .set_reference_sequence_repository(repository)
+        .build_from_writer(std::fs::File::create(cram).unwrap());
+    writer.write_header(&header).unwrap();
+    for record in reader.record_bufs(&header) {
+        writer
+            .write_alignment_record(&header, &record.unwrap())
+            .unwrap();
+    }
+    writer.try_finish(&header).unwrap();
 }
 
 struct Outcome {
