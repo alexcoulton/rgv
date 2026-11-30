@@ -1,7 +1,11 @@
 # ADR 0010: remote server (`rgv-serve`) for data on another machine
 
-Status: accepted, 30 November 2026. Phase 1 is implemented: `crates/rgv-remote-protocol`,
-`crates/rgv-remote-server`, `crates/rgv-remote-client`, `apps/rgv-serve` and `benchmarks/served`.
+Status: accepted, 30 November 2026. Phase 1 is implemented (`crates/rgv-remote-protocol`,
+`crates/rgv-remote-server`, `crates/rgv-remote-client`, `apps/rgv-serve`, `benchmarks/served`)
+and verified end to end against a Rocky Linux 8.7 cluster login node from macOS. Phase 2 is
+implemented: **File → Connect to server…** (`apps/rgv-desktop/src/ui/server_browser.rs`),
+askpass prompts (`apps/rgv-desktop/src/askpass.rs`), recent servers in settings,
+`--browse-server`, and connection chips in the status bar.
 
 ## Context
 

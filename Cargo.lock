@@ -4104,6 +4104,8 @@ dependencies = [
  "rgv-layout",
  "rgv-model",
  "rgv-remote-client",
+ "rgv-remote-protocol",
+ "rgv-remote-server",
  "rgv-render",
  "rgv-session",
  "serde",

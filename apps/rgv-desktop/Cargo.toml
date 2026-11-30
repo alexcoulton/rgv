@@ -30,6 +30,7 @@ rgv-hts = { version = "0.1.0", path = "../../crates/rgv-hts" }
 rgv-layout = { version = "0.1.0", path = "../../crates/rgv-layout" }
 rgv-model = { version = "0.1.0", path = "../../crates/rgv-model" }
 rgv-remote-client = { version = "0.1.0", path = "../../crates/rgv-remote-client" }
+rgv-remote-protocol = { version = "0.1.0", path = "../../crates/rgv-remote-protocol" }
 rgv-render = { version = "0.1.0", path = "../../crates/rgv-render" }
 rgv-session = { version = "0.1.0", path = "../../crates/rgv-session" }
 serde.workspace = true
@@ -42,6 +43,9 @@ tracing-subscriber.workspace = true
 uuid.workspace = true
 wgpu.workspace = true
 winit.workspace = true
+
+[dev-dependencies]
+rgv-remote-server = { version = "0.1.0", path = "../../crates/rgv-remote-server" }
 
 # The system pointer's location, to tell a covered window from a pointer that left it. Already
 # in the build through winit.

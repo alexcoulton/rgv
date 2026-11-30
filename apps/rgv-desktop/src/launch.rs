@@ -29,6 +29,10 @@ pub(super) struct LaunchOptions {
     /// Initial one-based locus, for example chr1:900001-920000.
     #[arg(long)]
     pub(super) locus: Option<String>,
+    /// Opens File > Connect to server… and connects to SERVER (user@host, or an alias from
+    /// ~/.ssh/config), ready to browse its files.
+    #[arg(long, value_name = "SERVER")]
+    pub(super) browse_server: Option<String>,
     /// Display name for the reference assembly loaded from the alignment header.
     #[arg(long, default_value = "BAM header")]
     pub(super) genome_name: String,

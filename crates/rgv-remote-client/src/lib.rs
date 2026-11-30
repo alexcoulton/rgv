@@ -19,7 +19,9 @@ pub use alignment::ServedAlignmentSource;
 pub use connection::{ConnectError, Connection, ConnectionStats, Stream};
 pub use location::{LocationError, ServedLocation, Target};
 pub use reference::ServedReference;
-pub use transport::{Connector, Link, ProcessConnector, ServerCommand, SshConnector};
+pub use transport::{
+    ASKPASS_MARKER, Connector, Link, ProcessConnector, ServerCommand, SshConnector,
+};
 
 /// The connections of this process, one per server, opened on first use and reopened after
 /// they are lost.

@@ -228,6 +228,10 @@ pub(super) struct CommandDraft {
     pub(super) remote_source_open: bool,
     pub(super) remote_source_editor: RemoteSourceEditor,
     pub(super) remote_source_request: Option<RemoteSourceRequest>,
+    /// **File > Connect to server…** was chosen this frame.
+    pub(super) server_browser_requested: bool,
+    /// A server whose files were just opened, with its `rgv-serve` command, to remember.
+    pub(super) server_to_remember: Option<(String, String)>,
     pub(super) settings_open: bool,
     pub(super) project_issues_open: bool,
     pub(super) unresolved_session_sources: Vec<UnresolvedSessionSource>,

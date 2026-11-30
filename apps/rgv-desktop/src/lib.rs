@@ -18,6 +18,7 @@ use std::{
 
 mod action;
 mod app;
+mod askpass;
 mod automation;
 mod control_service;
 mod diagnostics;
@@ -152,15 +153,59 @@ pub(crate) fn wake_ui() {
     }
 }
 
+/// Answers `ssh`'s question and returns the exit code when `ssh` started RGV as its askpass
+/// program; `None` for a normal start.
+#[must_use]
+pub fn askpass_if_requested() -> Option<std::process::ExitCode> {
+    askpass::run_if_requested()
+}
+
+static SERVED_CLIENT: std::sync::OnceLock<Arc<rgv_remote_client::Client>> =
+    std::sync::OnceLock::new();
+
+/// The `rgv-serve` command chosen for each server in **Connect to server…**, by target.
+static SERVER_COMMANDS: std::sync::LazyLock<
+    std::sync::RwLock<std::collections::HashMap<String, String>>,
+> = std::sync::LazyLock::new(Default::default);
+
+/// The connections to servers of this process, once [`install_served_sources`] ran.
+pub(crate) fn served_client() -> Option<Arc<rgv_remote_client::Client>> {
+    SERVED_CLIENT.get().cloned()
+}
+
+/// Sets (or, with `None`, clears) the `rgv-serve` command used on `target`.
+pub(crate) fn set_server_command(target: &rgv_remote_client::Target, command: Option<String>) {
+    let mut commands = SERVER_COMMANDS
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    match command {
+        Some(command) => commands.insert(target.to_string(), command),
+        None => commands.remove(&target.to_string()),
+    };
+}
+
 /// Lets every part of RGV open `rgv+ssh://` locations: files on a server reached over the
-/// user's own `ssh`, read there by `rgv-serve` (ADR 0010). `RGV_SERVE_COMMAND` names the server
-/// program on the remote side (default `rgv-serve`) and `RGV_SSH` the local `ssh` program.
+/// user's own `ssh`, read there by `rgv-serve` (ADR 0010). The `rgv-serve` command on a server
+/// is the one chosen for it in **Connect to server…**, else `RGV_SERVE_COMMAND`, else
+/// `rgv-serve`; `RGV_SSH` names the local `ssh` program.
 fn install_served_sources() {
-    let client = rgv_remote_client::Client::new(
-        Arc::new(rgv_remote_client::SshConnector::from_environment()),
-        env!("CARGO_PKG_VERSION"),
-    );
+    let environment = rgv_remote_client::SshConnector::from_environment();
+    let default_command = environment.server_command;
+    let connector = rgv_remote_client::SshConnector {
+        askpass: askpass::program(),
+        program: environment.program,
+        server_command: Arc::new(move |target| {
+            SERVER_COMMANDS
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get(&target.to_string())
+                .cloned()
+                .unwrap_or_else(|| default_command(target))
+        }),
+    };
+    let client = rgv_remote_client::Client::new(Arc::new(connector), env!("CARGO_PKG_VERSION"));
     rgv_remote_client::install(&client);
+    let _ = SERVED_CLIENT.set(client);
 }
 
 pub fn run() -> Result<()> {
@@ -1430,6 +1475,8 @@ struct Viewer {
     pending_command: Option<UiCommand>,
     open_panel: Option<UiPanel>,
     remote_source_editor: RemoteSourceEditor,
+    /// **File > Connect to server…** (ADR 0010). Drawn from `&Viewer`, so behind a cell.
+    server_browser: std::cell::RefCell<ui::server_browser::ServerBrowser>,
     diagnostics_open: bool,
     diagnostics: Diagnostics,
     manual_diagnostic_trace_autostart_pending: bool,

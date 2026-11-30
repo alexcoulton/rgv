@@ -8,6 +8,36 @@ use crate::workspace::navigation::{
 };
 use crate::{LOCUS_EDITOR_ID, Viewer, ui};
 
+/// The process's connections to servers, newest last, for the status bar.
+fn server_chips() -> Vec<ui::status::ServerChip> {
+    let Some(client) = crate::served_client() else {
+        return Vec::new();
+    };
+    let mut chips = client
+        .connections()
+        .iter()
+        .map(|connection| {
+            let stats = connection.stats();
+            let detail = connection.welcome().map_or_else(String::new, |welcome| {
+                format!(
+                    "{} · rgv-serve {} · {} requests · {:.1} MB received",
+                    welcome.hostname,
+                    welcome.rgv_version,
+                    stats.requests,
+                    stats.received_bytes as f64 / 1e6
+                )
+            });
+            ui::status::ServerChip {
+                server: connection.target().to_string(),
+                connected: connection.is_alive(),
+                detail,
+            }
+        })
+        .collect::<Vec<_>>();
+    chips.sort_by(|left, right| left.server.cmp(&right.server));
+    chips
+}
+
 impl Viewer {
     pub(super) fn show_status_bar(ui: &mut egui::Ui, st: &mut ShellFrame) {
         let data_status = &st.snapshot.data_status;
@@ -18,14 +48,24 @@ impl Viewer {
                     st.commands.shell.error_count,
                     st.commands.shell.unseen_error_count,
                 );
-                let (status_response, badge_clicked) = ui::status_bar_with_badge(
-                    ui,
-                    st.layout.track_frames.len(),
-                    &st.snapshot.status_locus,
-                    &st.snapshot.data_status,
-                    st.snapshot.selection_summary.as_deref(),
-                    badge.as_deref(),
-                );
+                let chips = server_chips();
+                // Server connections on the right; the status fills the rest, from the left.
+                let (status_response, badge_clicked) = ui
+                    .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui::status::server_chips(ui, &chips);
+                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                            ui::status_bar_with_badge(
+                                ui,
+                                st.layout.track_frames.len(),
+                                &st.snapshot.status_locus,
+                                &st.snapshot.data_status,
+                                st.snapshot.selection_summary.as_deref(),
+                                badge.as_deref(),
+                            )
+                        })
+                        .inner
+                    })
+                    .inner;
                 if badge_clicked {
                     st.commands.shell.notifications_open = !st.commands.shell.notifications_open;
                 }

@@ -11,6 +11,11 @@ versions follow Semantic Versioning.
   index, and zoomed-out coverage is computed on the server (a whole-contig coverage view moved
   104 bytes instead of 12.8 MB in our benchmark). See "Data on a cluster or server" in the user
   guide and ADR 0010.
+- **File → Connect to server…** browses a server's files and opens a BAM or CRAM with its
+  reference in a few clicks. Passwords, one-time codes and new host keys are asked for in a
+  dialog (macOS; Linux with zenity, kdialog or ssh-askpass). Recent servers are remembered,
+  `--browse-server SERVER` opens the window connecting, and the status bar shows each server
+  connection.
 - The Linux release is built on Rocky Linux 8, so it runs on systems with glibc 2.28 or later
   (RHEL/Rocky/Alma 8 and newer), which covers most compute clusters. It also contains
   `rgv-serve`.

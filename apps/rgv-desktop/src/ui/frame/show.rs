@@ -146,6 +146,43 @@ impl Viewer {
         st.lists.metadata_track_rows = workspace_dialogs.metadata_track_rows;
     }
 
+    /// Draws **Connect to server…** and turns its Open into the same request the Open URL
+    /// dialog makes, with `rgv+ssh://` locations (ADR 0010).
+    fn show_server_browser(&self, context: &egui::Context, st: &mut ShellFrame) {
+        let mut browser = self.server_browser.borrow_mut();
+        if std::mem::take(&mut st.commands.server_browser_requested) {
+            browser.open_window();
+        }
+        let recent = self
+            .session
+            .settings
+            .recent_servers
+            .iter()
+            .map(|server| (server.server.clone(), server.server_command.clone()))
+            .collect::<Vec<_>>();
+        let Some(request) = browser.show(context, &recent) else {
+            return;
+        };
+        st.commands.server_to_remember = Some((request.server, request.server_command));
+        st.commands.remote_source_request = match (request.alignment, request.reference) {
+            (Some(alignment), reference) => Some(crate::RemoteSourceRequest {
+                kind: crate::RemoteSourceKind::Alignment,
+                source_url: alignment,
+                index_url: None,
+                reference_url: reference,
+                reference_index_url: None,
+            }),
+            (None, Some(reference)) => Some(crate::RemoteSourceRequest {
+                kind: crate::RemoteSourceKind::Reference,
+                source_url: reference,
+                index_url: None,
+                reference_url: None,
+                reference_index_url: None,
+            }),
+            (None, None) => None,
+        };
+    }
+
     /// Round-trips the command and settings state through the system dialogs.
     pub(super) fn show_system_dialogs(&self, ui: &mut egui::Ui, st: &mut ShellFrame) {
         let mut system_dialogs = ui::system_dialogs::SystemDialogDraft {
@@ -182,6 +219,7 @@ impl Viewer {
             dismiss_recovery: st.commands.dismiss_recovery,
         };
         ui::system_dialogs::show_system_dialogs(self, ui, &mut system_dialogs);
+        self.show_server_browser(ui.ctx(), st);
         st.commands.exit_confirmation_open = system_dialogs.exit_confirmation_open;
         st.commands.user_exit_requested |= system_dialogs.exit_requested;
         st.commands.command_palette_open = system_dialogs.command_palette_open;

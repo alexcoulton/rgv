@@ -64,6 +64,15 @@ pub enum TrackPipeline {
     Tiles,
 }
 
+/// A server opened with **File → Connect to server…**: what was typed for it and the
+/// `rgv-serve` command to run there (empty for the default, `rgv-serve`).
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RecentServer {
+    pub server: String,
+    pub server_command: String,
+}
+
 /// User-controlled desktop preferences. Diagnostics are disabled unless the
 /// user explicitly opts in.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -74,6 +83,8 @@ pub struct DesktopSettings {
     pub recent_alignments: Vec<TrackSource>,
     pub recent_sessions: Vec<String>,
     pub recent_loci: Vec<String>,
+    /// Servers connected to with **File → Connect to server…**, most recent first (ADR 0010).
+    pub recent_servers: Vec<RecentServer>,
     pub cache_budget_mib: usize,
     /// Whether alignment caches are bounded by eviction or by strict reserve-before-build.
     pub alignment_memory_policy: AlignmentMemoryPolicy,
@@ -108,6 +119,7 @@ impl Default for DesktopSettings {
             recent_alignments: Vec::new(),
             recent_sessions: Vec::new(),
             recent_loci: Vec::new(),
+            recent_servers: Vec::new(),
             cache_budget_mib: DEFAULT_CACHE_BUDGET_MIB,
             alignment_memory_policy: AlignmentMemoryPolicy::default(),
             read_browsing_buffer_percent: DEFAULT_READ_BROWSING_BUFFER_PERCENT,
@@ -211,7 +223,25 @@ impl DesktopSettings {
         remember_string(&mut self.recent_loci, locus.as_ref());
     }
 
+    /// Remembers a server and the `rgv-serve` command used on it.
+    pub fn remember_server(&mut self, server: &str, server_command: &str) {
+        let server = server.trim();
+        if server.is_empty() {
+            return;
+        }
+        self.recent_servers.retain(|item| item.server != server);
+        self.recent_servers.insert(
+            0,
+            RecentServer {
+                server: server.to_owned(),
+                server_command: server_command.trim().to_owned(),
+            },
+        );
+        self.recent_servers.truncate(RECENT_ITEM_LIMIT);
+    }
+
     pub fn clear_recent(&mut self) {
+        self.recent_servers.clear();
         self.recent_alignments.clear();
         self.recent_sessions.clear();
         self.recent_loci.clear();

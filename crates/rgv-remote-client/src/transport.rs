@@ -10,6 +10,10 @@ use std::{
 
 use crate::location::Target;
 
+/// Set in the environment of the askpass program `ssh` runs, so RGV recognises that it was
+/// started to ask the user something rather than to open a window.
+pub const ASKPASS_MARKER: &str = "RGV_SSH_ASKPASS";
+
 /// Bytes of the transport's diagnostics (`ssh`'s stderr) kept for error messages.
 const DIAGNOSTIC_BYTES: usize = 4096;
 
@@ -41,6 +45,10 @@ pub type ServerCommand = Arc<dyn Fn(&Target) -> String + Send + Sync>;
 pub struct SshConnector {
     pub program: String,
     pub server_command: ServerCommand,
+    /// A program `ssh` runs to ask the user for a password, a one-time code or whether to
+    /// trust a new host key (`SSH_ASKPASS`, forced). `None` allows only logins that need no
+    /// answer (keys, agent, Kerberos): `ssh` then runs in batch mode.
+    pub askpass: Option<std::path::PathBuf>,
 }
 
 impl SshConnector {
@@ -54,23 +62,26 @@ impl SshConnector {
         Self {
             program: std::env::var("RGV_SSH").unwrap_or_else(|_| "ssh".to_owned()),
             server_command: Arc::new(move |_| command.clone()),
+            askpass: None,
         }
     }
 
     /// The arguments given to `ssh` for `target`.
     #[must_use]
     pub fn arguments(&self, target: &Target) -> Vec<String> {
-        let mut arguments = vec![
-            "-T".to_owned(),
-            // Phase 1: authentication must not prompt (keys, agent, Kerberos, a shared master
-            // connection). A prompt would wait on a terminal RGV does not have.
-            "-o".to_owned(),
-            "BatchMode=yes".to_owned(),
+        let mut arguments = vec!["-T".to_owned()];
+        if self.askpass.is_none() {
+            // Without an askpass program a prompt would wait on a terminal RGV does not have:
+            // only logins that need no answer are allowed.
+            arguments.push("-o".to_owned());
+            arguments.push("BatchMode=yes".to_owned());
+        }
+        arguments.extend([
             "-o".to_owned(),
             "ServerAliveInterval=15".to_owned(),
             "-o".to_owned(),
             "ServerAliveCountMax=4".to_owned(),
-        ];
+        ]);
         if let Some(port) = target.port {
             arguments.push("-p".to_owned());
             arguments.push(port.to_string());
@@ -89,6 +100,17 @@ impl Connector for SshConnector {
     fn connect(&self, target: &Target) -> io::Result<Link> {
         let mut command = Command::new(&self.program);
         command.args(self.arguments(target));
+        if let Some(askpass) = &self.askpass {
+            // OpenSSH 8.4 and later use the program even without DISPLAY when told to;
+            // older versions need DISPLAY set.
+            command
+                .env("SSH_ASKPASS", askpass)
+                .env("SSH_ASKPASS_REQUIRE", "force")
+                .env(ASKPASS_MARKER, "1");
+            if std::env::var_os("DISPLAY").is_none() {
+                command.env("DISPLAY", ":0");
+            }
+        }
         spawn(command)
     }
 }
@@ -151,6 +173,7 @@ mod tests {
         let connector = SshConnector {
             program: "ssh".to_owned(),
             server_command: Arc::new(|_| "/opt/rgv/bin/rgv-serve".to_owned()),
+            askpass: None,
         };
         let target = Target {
             user: Some("me".to_owned()),
@@ -170,6 +193,14 @@ mod tests {
                 "--",
                 "/opt/rgv/bin/rgv-serve --stdio"
             ]
+        );
+        // With a program to ask the user, ssh may prompt.
+        let mut connector = connector;
+        connector.askpass = Some("/Applications/RGV.app/Contents/MacOS/rgv-desktop".into());
+        assert!(
+            !connector
+                .arguments(&target)
+                .contains(&"BatchMode=yes".to_owned())
         );
     }
 }

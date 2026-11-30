@@ -280,14 +280,12 @@ async fn create_gpu_context(
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_with_display_handle_from_env(
         Box::new(Arc::clone(window)),
     ));
-    let surface = instance
-        .create_surface(Arc::clone(window))
-        .context(
-            "failed to create a GPU surface for this window. RGV needs Vulkan, Metal, \
+    let surface = instance.create_surface(Arc::clone(window)).context(
+        "failed to create a GPU surface for this window. RGV needs Vulkan, Metal, \
              Direct3D 12 or OpenGL. Without a GPU, a software renderer such as Mesa's llvmpipe \
              is enough: install your distribution's Mesa drivers (mesa-dri-drivers on \
              RHEL/Rocky, libgl1-mesa-dri on Debian/Ubuntu) or, on a cluster, load a Mesa module",
-        )?;
+    )?;
 
     let mut failures = Vec::new();
     let candidates = gpu_adapter_candidates(&instance, &surface, &mut failures).await;
@@ -1074,6 +1072,11 @@ impl Viewer {
             pending_command: None,
             open_panel: initial_open_panel,
             remote_source_editor: RemoteSourceEditor::default(),
+            server_browser: std::cell::RefCell::new(
+                crate::ui::server_browser::ServerBrowser::connecting_on_start(
+                    options.browse_server.clone(),
+                ),
+            ),
             diagnostics_open: false,
             diagnostics: Diagnostics::new(
                 stress_health,

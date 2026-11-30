@@ -2,6 +2,7 @@
 pub enum UiCommand {
     OpenAlignment,
     OpenUrl,
+    ConnectToServer,
     AddTrack,
     OpenSession,
     SaveSession,
@@ -26,6 +27,10 @@ pub enum UiCommand {
 pub const SEARCHABLE_COMMANDS: &[(&str, UiCommand)] = &[
     ("Open BAM/CRAM", UiCommand::OpenAlignment),
     ("Open remote URL", UiCommand::OpenUrl),
+    (
+        "Connect to server (files on a cluster)",
+        UiCommand::ConnectToServer,
+    ),
     ("Add genomic track", UiCommand::AddTrack),
     ("Open RGV or IGV session", UiCommand::OpenSession),
     ("Save RGV session", UiCommand::SaveSession),

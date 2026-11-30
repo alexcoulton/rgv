@@ -811,6 +811,8 @@ impl Viewer {
             remote_source_open,
             remote_source_editor,
             remote_source_request,
+            server_browser_requested: false,
+            server_to_remember: None,
             settings_open,
             project_issues_open,
             unresolved_session_sources,

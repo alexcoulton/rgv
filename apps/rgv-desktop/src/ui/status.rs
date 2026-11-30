@@ -50,6 +50,38 @@ pub fn status_bar_with_badge(
     (response, badge_clicked)
 }
 
+/// One connection to a server, for the status bar (ADR 0010).
+pub struct ServerChip {
+    /// The server as RGV connects to it (`user@host`).
+    pub server: String,
+    pub connected: bool,
+    /// Shown on hover: the server's name, `rgv-serve` version and traffic so far.
+    pub detail: String,
+}
+
+/// The connections to servers, right-aligned: green when connected, red when lost. A lost
+/// connection is reopened by the next request that needs it.
+pub fn server_chips(ui: &mut Ui, chips: &[ServerChip]) {
+    for chip in chips {
+        let (color, state) = if chip.connected {
+            (Color32::from_rgb(40, 140, 60), "connected")
+        } else {
+            (
+                Color32::from_rgb(190, 50, 40),
+                "connection lost; reconnects when needed",
+            )
+        };
+        ui.label(RichText::new(&chip.server).color(crate::theme::adapt(Color32::from_gray(70))))
+            .on_hover_text(format!("{}: {state}\n{}", chip.server, chip.detail));
+        // Painted, not a glyph: the interface font has no filled circle.
+        let (rect, response) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
+        ui.painter()
+            .circle_filled(rect.center(), 4.0, crate::theme::adapt(color));
+        response.on_hover_text(state);
+        ui.separator();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

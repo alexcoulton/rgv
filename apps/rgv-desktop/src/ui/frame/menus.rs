@@ -101,6 +101,10 @@ impl Viewer {
             st.commands.remote_source_open = true;
             ui.close();
         }
+        if ui.button("Connect to server…").clicked() {
+            st.commands.server_browser_requested = true;
+            ui.close();
+        }
         if ui.button("Open session…").clicked() {
             st.commands.open_session_requested = true;
             ui.close();

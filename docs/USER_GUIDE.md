@@ -181,9 +181,23 @@ RGV-linux-x86_64/bin/rgv-serve --check /path/to/sample.bam
 20.04 and newer). It opens no network port and only reads files: RGV starts it through `ssh`
 when it connects, and it stops when RGV disconnects.
 
-**On your computer:** `ssh user@cluster` must work without typing a password, using a key,
-your `ssh-agent` or Kerberos. Hosts, users, ports and jump hosts set up in `~/.ssh/config` all
-apply. Then open files on the cluster with `rgv+ssh://` locations:
+**On your computer:** choose **File → Connect to server…** (or search for "Connect to server"
+with ⌘K / Ctrl+K). Type the server as you would give it to `ssh`, such as
+`me@cluster.example.org` or an alias from `~/.ssh/config`, and, unless `rgv-serve` is on your
+`PATH` there, its full path on the server. Press **Connect**. If `ssh` needs a password, a
+one-time code, or your confirmation of a new host key, RGV asks in a dialog (on macOS, and on
+Linux with zenity, kdialog or an OpenSSH askpass program installed; on Windows, set up a key).
+RGV then lists your home folder on the server. Browse to your data, click a BAM or CRAM for the
+reads and, optionally, a FASTA or 2bit for the reference, and press **Open**. RGV remembers the
+server and its `rgv-serve` path under **Recent servers**. `rgv-desktop --browse-server
+me@cluster.example.org` opens the window already connecting.
+
+While RGV is connected, the right end of the status bar names each server with a green dot;
+hover it for the server's name, `rgv-serve` version and the traffic so far. A red dot means the
+connection was lost; RGV reconnects by itself when it next needs the server.
+
+The same files can be opened from the command line with `rgv+ssh://` locations. There, `ssh`
+must log in without asking anything (a key, your `ssh-agent`, Kerberos):
 
 ```sh
 export RGV_SERVE_COMMAND=/path/on/cluster/RGV-linux-x86_64/bin/rgv-serve
