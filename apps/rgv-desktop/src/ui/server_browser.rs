@@ -30,6 +30,8 @@ enum WorkerResult {
     Listed {
         path: ServerPath,
         entries: Vec<DirectoryEntry>,
+        /// A file path given instead of a folder: its folder was listed, and this is the file.
+        chosen_file: Option<String>,
     },
     Failed(String),
 }
@@ -104,8 +106,10 @@ pub(crate) struct ServerBrowser {
     directory_input: String,
     entries: Vec<DirectoryEntry>,
     listing: bool,
-    alignment: Option<String>,
-    reference: Option<String>,
+    /// The reads and reference, as paths on the server: filled by clicking a file, or typed or
+    /// pasted. Empty when none is chosen.
+    alignment: String,
+    reference: String,
     tracks: Vec<String>,
     error: Option<String>,
     worker: Option<mpsc::Receiver<WorkerResult>>,
@@ -141,6 +145,21 @@ impl ServerBrowser {
         self.focus_server = true;
     }
 
+    /// Chooses `path` for what its name says it is: reads, reference or a track.
+    fn choose(&mut self, path: String) {
+        let name = path.rsplit('/').next().unwrap_or(&path).to_owned();
+        match openable(&name) {
+            Some(Openable::Reads) => self.alignment = path,
+            Some(Openable::Reference) => self.reference = path,
+            Some(Openable::Track) => {
+                if !self.tracks.contains(&path) {
+                    self.tracks.push(path);
+                }
+            }
+            None => self.error = Some(format!("RGV cannot open {name}")),
+        }
+    }
+
     /// Fills the form from a recent server.
     fn choose_recent(&mut self, server: &str, command: &str) {
         server.clone_into(&mut self.server);
@@ -170,8 +189,8 @@ impl ServerBrowser {
         crate::set_server_command(&target, (!command.is_empty()).then(|| command.to_owned()));
         self.error = None;
         self.entries.clear();
-        self.alignment = None;
-        self.reference = None;
+        self.alignment.clear();
+        self.reference.clear();
         self.tracks.clear();
         self.connection = Connection::Connecting;
         let (sender, receiver) = mpsc::channel();
@@ -223,9 +242,22 @@ impl ServerBrowser {
                 let connection = client
                     .connection(&target)
                     .map_err(|error| error.to_string())?;
-                let path = ServerPath::from(path.as_str());
-                match connection.call(&Request::ListDirectory(path.clone()), &|| true) {
-                    Ok(Response::Directory(entries)) => Ok(WorkerResult::Listed { path, entries }),
+                // A file rather than a folder (a pasted path): list its folder and choose it.
+                let (folder, chosen_file) = match connection
+                    .call(&Request::Stat(ServerPath::from(path.as_str())), &|| true)
+                {
+                    Ok(Response::Entry(entry)) if entry.kind == EntryKind::File => {
+                        (parent(&path), Some(path.clone()))
+                    }
+                    _ => (path.clone(), None),
+                };
+                let folder = ServerPath::from(folder.as_str());
+                match connection.call(&Request::ListDirectory(folder.clone()), &|| true) {
+                    Ok(Response::Directory(entries)) => Ok(WorkerResult::Listed {
+                        path: folder,
+                        entries,
+                        chosen_file,
+                    }),
                     Ok(other) => Err(format!("unexpected answer: {other:?}")),
                     Err(error) => Err(error.to_string()),
                 }
@@ -254,10 +286,17 @@ impl ServerBrowser {
                 let home = home.display().into_owned();
                 self.list(context, home);
             }
-            WorkerResult::Listed { path, entries } => {
+            WorkerResult::Listed {
+                path,
+                entries,
+                chosen_file,
+            } => {
                 self.directory = path.display().into_owned();
                 self.directory_input.clone_from(&self.directory);
                 self.entries = entries;
+                if let Some(file) = chosen_file {
+                    self.choose(file);
+                }
             }
             WorkerResult::Failed(error) => {
                 if matches!(self.connection, Connection::Connecting) {
@@ -272,6 +311,9 @@ impl ServerBrowser {
         let Connection::Connected { target, .. } = &self.connection else {
             return None;
         };
+        if !path.starts_with('/') {
+            return None;
+        }
         Some(format!("{}{target}{path}", rgv_core::SERVED_SCHEME))
     }
 
@@ -410,19 +452,19 @@ impl ServerBrowser {
                                         continue;
                                     }
                                     ui.horizontal(|ui| {
-                                        let chosen = self.alignment.as_deref() == Some(&path)
-                                            || self.reference.as_deref() == Some(&path)
+                                        let chosen = self.alignment == path
+                                            || self.reference == path
                                             || self.tracks.contains(&path);
                                         let text = format!("{name}   {}", human_size(entry.size));
                                         match kind {
                                             Some(Openable::Reads) => {
                                                 if ui.selectable_label(chosen, text).clicked() {
-                                                    self.alignment = Some(path.clone());
+                                                    self.alignment.clone_from(&path);
                                                 }
                                             }
                                             Some(Openable::Reference) => {
                                                 if ui.selectable_label(chosen, text).clicked() {
-                                                    self.reference = Some(path.clone());
+                                                    self.reference.clone_from(&path);
                                                 }
                                             }
                                             Some(Openable::Track) => {
@@ -450,20 +492,27 @@ impl ServerBrowser {
                 egui::Grid::new("server-browser-selection")
                     .num_columns(3)
                     .show(ui, |ui| {
-                        ui.label("Reads");
-                        ui.label(self.alignment.as_deref().unwrap_or("click a BAM or CRAM"));
-                        if self.alignment.is_some() && ui.small_button("Clear").clicked() {
-                            self.alignment = None;
+                        // Clicking a file fills these; a full path can also be typed or pasted.
+                        let label = ui.label("Reads");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.alignment)
+                                .hint_text("click a BAM or CRAM, or paste its path")
+                                .desired_width(460.0),
+                        )
+                        .labelled_by(label.id);
+                        if !self.alignment.is_empty() && ui.small_button("Clear").clicked() {
+                            self.alignment.clear();
                         }
                         ui.end_row();
-                        ui.label("Reference");
-                        ui.label(
-                            self.reference
-                                .as_deref()
-                                .unwrap_or("optional: click a FASTA or 2bit"),
-                        );
-                        if self.reference.is_some() && ui.small_button("Clear").clicked() {
-                            self.reference = None;
+                        let label = ui.label("Reference");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.reference)
+                                .hint_text("optional: click a FASTA or 2bit, or paste its path")
+                                .desired_width(460.0),
+                        )
+                        .labelled_by(label.id);
+                        if !self.reference.is_empty() && ui.small_button("Clear").clicked() {
+                            self.reference.clear();
                         }
                         ui.end_row();
                         ui.label("Tracks");
@@ -480,20 +529,15 @@ impl ServerBrowser {
                         }
                         ui.end_row();
                     });
-                let ready =
-                    self.alignment.is_some() || self.reference.is_some() || !self.tracks.is_empty();
+                let ready = !self.alignment.trim().is_empty()
+                    || !self.reference.trim().is_empty()
+                    || !self.tracks.is_empty();
                 if ui.add_enabled(ready, egui::Button::new("Open")).clicked() {
                     request = Some(ServerOpenRequest {
                         server: self.server.trim().to_owned(),
                         server_command: self.server_command.trim().to_owned(),
-                        alignment: self
-                            .alignment
-                            .as_deref()
-                            .and_then(|path| self.location(path)),
-                        reference: self
-                            .reference
-                            .as_deref()
-                            .and_then(|path| self.location(path)),
+                        alignment: self.location(self.alignment.trim()),
+                        reference: self.location(self.reference.trim()),
                         tracks: self
                             .tracks
                             .iter()
@@ -652,14 +696,33 @@ mod tests {
             ]
         );
 
-        browser.alignment = Some(join(&folder, "sample.bam"));
-        browser.reference = Some(join(&folder, "genome.fa"));
+        browser.alignment = join(&folder, "sample.bam");
+        browser.reference = join(&folder, "genome.fa");
         assert_eq!(
-            browser
-                .location(browser.alignment.as_deref().unwrap())
-                .as_deref(),
+            browser.location(&browser.alignment).as_deref(),
             Some(format!("rgv+ssh://me@test-host{folder}/sample.bam").as_str())
         );
+
+        // A file's path in the folder box opens its folder and chooses the file.
+        browser.reference.clear();
+        browser.list(&context, join(&folder, "genome.fa"));
+        while browser.worker.is_some() {
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            frame(&context, &mut browser, Vec::new());
+        }
+        assert_eq!(browser.directory, folder);
+        assert_eq!(browser.reference, join(&folder, "genome.fa"));
+
+        // A path pasted into the Reference field is used as it is.
+        browser.reference.clear();
+        let pasted = join(&folder, "genome.fa");
+        browser.reference.push_str(&pasted);
+        assert_eq!(
+            browser.location(&browser.reference).as_deref(),
+            Some(format!("rgv+ssh://me@test-host{pasted}").as_str())
+        );
+        assert!(browser.location("relative/genome.fa").is_none());
     }
 
     #[test]
