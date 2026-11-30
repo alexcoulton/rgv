@@ -9,7 +9,18 @@ yanked = "deny"
 # reports no vulnerability and lists no patched version. It is reached only
 # through bigtools 0.5.8 (BigWig/BigBed reading in rgv-hts), which has no
 # release without it. Revisit when bigtools drops or replaces bincode.
-ignore = ["RUSTSEC-2025-0058", "RUSTSEC-2026-0192", "RUSTSEC-2025-0141"]
+# zvariant, zvariant_derive and zbus_names (RUSTSEC-2026-0370, -0371, -0372) are unmaintained
+# only in the sense that zbus 6 absorbed them; no vulnerability is reported. They are reached only
+# through egui-winit's Linux screen-reader support (accesskit_unix, atspi, zbus 5). Revisit when
+# egui moves to zbus 6.
+ignore = [
+    "RUSTSEC-2025-0058",
+    "RUSTSEC-2026-0192",
+    "RUSTSEC-2025-0141",
+    "RUSTSEC-2026-0370",
+    "RUSTSEC-2026-0371",
+    "RUSTSEC-2026-0372",
+]
 
 [licenses]
 version = 2

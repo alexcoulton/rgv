@@ -5,6 +5,11 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Security updates for dependencies:** rustls 0.23.46 and rustls-webpki 0.103.17 (TLS
+  certificate checks and handshake handling, used for HTTPS files and hosted genomes),
+  webpki-root-certs 1.0.12 (distrusted intermediates), url 2.5.9 (a crash on nested `blob:` URLs),
+  libz-sys 1.1.33 (a heap overflow), tokio 1.54.1, and rmcp 3.12 (unbounded buffering in the MCP
+  bridge's HTTP transport). Two yanked crates (async-executor, clipboard-win) are replaced.
 - **Licence:** RGV is now free for non-commercial use under the PolyForm Noncommercial License
   1.0.0 (`LICENSE`); commercial use needs a separate licence. Releases up to and including 0.1.5
   remain available under MIT or Apache 2.0.
