@@ -168,6 +168,11 @@ and drawing stay local and instant; only the reads, coverage and bases for what 
 at cross the network. That is far faster than forwarding RGV's window with `ssh -X`, and it
 needs no graphics on the cluster.
 
+Every read RGV prepares beyond the visible area also crosses the network, so files on a server
+have their own **Read browsing buffer for files on a server** in Settings: half a view on each
+side by default, against one view for local files. Raise it for more pre-loaded panning room,
+lower it for a slow connection.
+
 **Once, on the cluster:** download the Linux `.tar.gz` from the releases page, unpack it, and
 check that `rgv-serve` can read one of your files. It must be the same RGV version as the one on
 your computer.
