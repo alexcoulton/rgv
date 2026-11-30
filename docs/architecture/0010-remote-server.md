@@ -492,7 +492,7 @@ Targets:
 
 ### First measurements (phase 1)
 
-`cargo run --release -p rgv-served-bench` reads `benchmark-data/mixed.bam` (two 3 Mb contigs,
+`cargo run --release -p rgv-served-bench` reads `benchmarks/data/mixed.bam` (two 3 Mb contigs,
 282,017 reads) from local disk, by HTTP ranges, and served, at the same round-trip time. Each
 scenario opens the file afresh, so no scenario reads another's cached bytes. Bandwidth is not
 throttled; bytes are counted. Apple M4, 30 November 2026, 30 ms round trip:

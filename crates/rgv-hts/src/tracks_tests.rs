@@ -185,11 +185,11 @@ impl RemoteVariantFixture {
         let objects = HashMap::from([
             (
                 "/variants.bcf".to_owned(),
-                include_bytes!("../../../benchmark-data/demo-tracks/variants.bcf").to_vec(),
+                include_bytes!("../../../benchmarks/data/demo-tracks/variants.bcf").to_vec(),
             ),
             (
                 "/variants.bcf.csi".to_owned(),
-                include_bytes!("../../../benchmark-data/demo-tracks/variants.bcf.csi").to_vec(),
+                include_bytes!("../../../benchmarks/data/demo-tracks/variants.bcf.csi").to_vec(),
             ),
         ]);
         let stop = Arc::new(AtomicBool::new(false));

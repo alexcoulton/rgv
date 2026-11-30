@@ -30,7 +30,8 @@ SEARCH_SCHEMA_VERSION = "rgv_gene_names_v1"
 IGV_DATA_ROOT = "https://raw.githubusercontent.com/igvteam/igv-data/main/genomes/json"
 DEFAULT_OUTPUT = (
     Path(__file__).resolve().parents[2]
-    / "benchmark-data"
+    / "benchmarks"
+    / "data"
     / "large-public-alignments"
     / "landmarks"
     / "igv"

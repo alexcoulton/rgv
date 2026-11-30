@@ -3931,7 +3931,7 @@ mod tests {
         completion_gate: Option<Arc<AtomicBool>>,
         ledger: AllocationLedger,
     ) -> TestCoordinatorFixture {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/variants.bam");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/variants.bam");
         let source = LocalAlignmentSource::open(path, &AlignmentOpenOptions::default()).unwrap();
         let contig = ContigId::new(0);
         let contig_length = source.reference_dictionary().get(contig).unwrap().length();
@@ -4348,7 +4348,7 @@ mod tests {
     #[test]
     #[allow(clippy::too_many_lines)]
     fn a_reference_slice_reaches_the_alignment_worker_straight_from_the_reference_engine() {
-        let fasta = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/variants.fa");
+        let fasta = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/variants.fa");
         let reference = crate::ReferenceEngine::spawn(4);
         reference.try_open(fasta).unwrap();
         let receive_reference = |what: &str| {
@@ -5640,7 +5640,7 @@ mod tests {
 
     #[test]
     fn local_bam_bootstrap_opens_on_the_worker_and_reports_scene_authority() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/variants.bam");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/variants.bam");
         let engine = AlignmentSceneEngine::spawn_local_bam(LocalAlignmentSceneEngineConfig {
             path,
             open_options: AlignmentOpenOptions::default(),

@@ -50,7 +50,7 @@ target/release/rgv-desktop \
   --control-root "$PWD"
 ```
 
-Copy `validation/interaction-stress/attach.example.json` to an untracked local file if its paths,
+Copy `benchmarks/validation/interaction-stress/attach.example.json` to an untracked local file if its paths,
 port, or fixture declaration need changing. `control_root` is the only tree in which control
 commands and stress artifacts may read or write. `expected_application_instance_id` can be added
 to pin an attach document to one launch. A scenario with a `requirements.fixture` value runs only
@@ -61,7 +61,7 @@ Verify identity, health, and the one-window assumption before doing any mutation
 
 ```sh
 target/release/rgv-interaction-stress probe \
-  --attach validation/interaction-stress/attach.example.json
+  --attach benchmarks/validation/interaction-stress/attach.example.json
 ```
 
 Attach rejects a mismatched control-schema version or a build that does not advertise the
@@ -77,19 +77,19 @@ event to the journal.
 
 ```sh
 target/release/rgv-interaction-stress record \
-  --attach validation/interaction-stress/attach.example.json \
-  --output validation/interaction-stress/recordings/manual.jsonl
+  --attach benchmarks/validation/interaction-stress/attach.example.json \
+  --output benchmarks/validation/interaction-stress/recordings/manual.jsonl
 
 target/release/rgv-interaction-stress convert \
-  validation/interaction-stress/recordings/manual.jsonl \
-  --output validation/interaction-stress/scenarios/manual.json
+  benchmarks/validation/interaction-stress/recordings/manual.jsonl \
+  --output benchmarks/validation/interaction-stress/scenarios/manual.json
 
 target/release/rgv-interaction-stress validate \
-  validation/interaction-stress/scenarios/manual.json
+  benchmarks/validation/interaction-stress/scenarios/manual.json
 
 target/release/rgv-interaction-stress replay \
-  validation/interaction-stress/scenarios/manual.json \
-  --attach validation/interaction-stress/attach.example.json
+  benchmarks/validation/interaction-stress/scenarios/manual.json \
+  --attach benchmarks/validation/interaction-stress/attach.example.json
 ```
 
 Recording is opt-in. By default, ordinary text-producing key presses are marked unsupported and
@@ -120,16 +120,16 @@ seed alone—is the replay authority.
 
 ```sh
 target/release/rgv-interaction-stress generate \
-  --attach validation/interaction-stress/attach.example.json \
+  --attach benchmarks/validation/interaction-stress/attach.example.json \
   --seed 184467 --actions 40 --profile smoke
 
 target/release/rgv-interaction-stress generate \
-  --attach validation/interaction-stress/attach.example.json \
+  --attach benchmarks/validation/interaction-stress/attach.example.json \
   --seed 9021001 --actions 500 --profile aggressive \
   --maximum-no-wait-actions 8
 
 target/release/rgv-interaction-stress mutate \
-  validation/interaction-stress/scenarios/round-trip-smoke.json \
+  benchmarks/validation/interaction-stress/scenarios/round-trip-smoke.json \
   --output /tmp/round-trip-mutated.json --seed 41 --intensity 6
 ```
 
@@ -149,12 +149,12 @@ Run the generic scenario before a data-specific consumer:
 
 ```sh
 target/release/rgv-interaction-stress replay \
-  validation/interaction-stress/scenarios/round-trip-smoke.json \
-  --attach validation/interaction-stress/attach.example.json
+  benchmarks/validation/interaction-stress/scenarios/round-trip-smoke.json \
+  --attach benchmarks/validation/interaction-stress/attach.example.json
 
 target/release/rgv-interaction-stress replay \
-  validation/interaction-stress/scenarios/generated-overlap-smoke.json \
-  --attach validation/interaction-stress/attach.example.json
+  benchmarks/validation/interaction-stress/scenarios/generated-overlap-smoke.json \
+  --attach benchmarks/validation/interaction-stress/attach.example.json
 ```
 
 For the first carry-over consumer, launch the local 9.3 GiB RNA alignment with a high enough
@@ -162,8 +162,8 @@ complete-read limit and keep `fixture: "ENCFF686MTA-rna-grch38"` in the attach d
 
 ```sh
 target/release/rgv-desktop \
-  --bam benchmark-data/large-public-alignments/ENCFF686MTA.bam \
-  --reference benchmark-data/large-public-alignments/reference/GRCh38_V29_UCSC_names_ERCC_phiX.fa \
+  --bam benchmarks/data/large-public-alignments/ENCFF686MTA.bam \
+  --reference benchmarks/data/large-public-alignments/reference/GRCh38_V29_UCSC_names_ERCC_phiX.fa \
   --locus chr3:52400000-52411500 \
   --genome-name GRCh38-ENCODE-RNA \
   --max-alignments 10000000 \
@@ -172,12 +172,12 @@ target/release/rgv-desktop \
   --control-root "$PWD"
 
 target/release/rgv-interaction-stress replay \
-  validation/interaction-stress/scenarios/bap1-to-actb-consumer.json \
-  --attach validation/interaction-stress/attach.example.json
+  benchmarks/validation/interaction-stress/scenarios/bap1-to-actb-consumer.json \
+  --attach benchmarks/validation/interaction-stress/attach.example.json
 
 target/release/rgv-interaction-stress replay \
-  validation/interaction-stress/scenarios/large-bam-navigation-throughput.json \
-  --attach validation/interaction-stress/attach.example.json
+  benchmarks/validation/interaction-stress/scenarios/large-bam-navigation-throughput.json \
+  --attach benchmarks/validation/interaction-stress/attach.example.json
 ```
 
 The throughput scenario opens three loci, overlaps two rounds of cross-chromosome navigation,
@@ -190,7 +190,7 @@ the native delivery path itself. A `native_event_shape_mismatch` from that scena
 recorded native path lost a reversal; inspect the driver response and `app-input-events.jsonl`
 before attributing the failure to RGV's navigation pipeline. The measured 2026-09-04 run and
 analysis are in
-[`validation/interaction-stress/LARGE_BAM_NAVIGATION_FINDINGS_2026-09-04.md`](../validation/interaction-stress/LARGE_BAM_NAVIGATION_FINDINGS_2026-09-04.md).
+[`benchmarks/validation/interaction-stress/LARGE_BAM_NAVIGATION_FINDINGS_2026-09-04.md`](../benchmarks/validation/interaction-stress/LARGE_BAM_NAVIGATION_FINDINGS_2026-09-04.md).
 
 These consumers use the generic schema, native driver, watchdog, and artifacts. Cache policy and
 the meaning of a cache-specific failure remain owned by the cache-liveness plans.
@@ -228,8 +228,8 @@ target/release/rgv-interaction-stress reduce scenario.expanded.json \
   --output reduction/minimized.json \
   --failure-class pipeline-stall \
   --step-id generated-00017-00000 \
-  --attach validation/interaction-stress/attach.example.json \
-  --artifacts validation/interaction-stress/runs/reduction-trials \
+  --attach benchmarks/validation/interaction-stress/attach.example.json \
+  --artifacts benchmarks/validation/interaction-stress/runs/reduction-trials \
   --attempts 5 --minimum-reproductions 3
 ```
 

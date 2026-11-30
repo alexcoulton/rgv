@@ -62,7 +62,7 @@ written by the curation script under `landmarks/` — in this order:
 4. the per-user data folder: `~/Library/Application Support/RGV/landmarks` on macOS,
    `%APPDATA%\RGV\landmarks` on Windows, `$XDG_DATA_HOME/rgv/landmarks` (or
    `~/.local/share/rgv/landmarks`) elsewhere;
-5. `benchmark-data/large-public-alignments/landmarks/igv` and `resources/landmarks` relative to the
+5. `benchmarks/data/large-public-alignments/landmarks/igv` and `resources/landmarks` relative to the
    working directory, then `landmarks`, `resources/landmarks` and `../Resources/landmarks` beside
    the executable.
 
@@ -110,7 +110,7 @@ To inspect the implemented track families without locating separate example file
 checked-in project from the repository root:
 
 ```sh
-target/release/rgv-desktop --session benchmark-data/demo-tracks/rgv-demo-project.json
+target/release/rgv-desktop --session benchmarks/data/demo-tracks/rgv-demo-project.json
 ```
 
 This workspace contains the synthetic variant alignment/reference truth and 19 auxiliary examples
@@ -126,7 +126,7 @@ open:
 
 ```sh
 target/release/rgv-desktop \
-  --session benchmark-data/demo-tracks/rgv-alignment-review-project.json
+  --session benchmarks/data/demo-tracks/rgv-alignment-review-project.json
 ```
 
 Use the Review queue in that project to reach the two additional deep-coverage and structural-pair
@@ -1499,7 +1499,7 @@ every annotation track answered), and draws what settled:
 
 ```sh
 cargo run --release -p rgv-snapshot -- \
-  --track benchmark-data/mixed.bam \
+  --track benchmarks/data/mixed.bam \
   --track features.bed --track variants.vcf \
   --locus chr1:900001-920000 \
   --width 1200 --height 800 --out view.png
@@ -1617,8 +1617,8 @@ rgv-desktop --maf somatic.maf --locus chr17:7565098-7590856
 rgv-desktop --bedgraph signal.bedgraph --bedpe loops.bedpe --locus chr1:1000001-1100000
 rgv-desktop --bam https://example.org/reads.bam \
   --remote-index-url https://indexes.example.org/reads.custom.bai
-rgv-desktop --batch validation/automation-smoke.json \
-  --automation-report benchmark-results/automation-smoke-report.json
+rgv-desktop --batch benchmarks/validation/automation-smoke.json \
+  --automation-report benchmarks/results/automation-smoke-report.json
 rgv-desktop --control-port 60151 --control-secret-file rgv-control.secret \
   --control-root /path/to/review-workspace
 ```

@@ -615,7 +615,7 @@ pub(super) fn landmark_root_candidates(
     }
     candidates.extend(
         [
-            PathBuf::from("benchmark-data/large-public-alignments/landmarks/igv"),
+            PathBuf::from("benchmarks/data/large-public-alignments/landmarks/igv"),
             PathBuf::from("resources/landmarks"),
         ]
         .into_iter()
@@ -1132,7 +1132,7 @@ mod tests {
         assert_eq!(all[2].path, PathBuf::from("/user/landmarks"));
         assert_eq!(
             all[3].path,
-            PathBuf::from("benchmark-data/large-public-alignments/landmarks/igv")
+            PathBuf::from("benchmarks/data/large-public-alignments/landmarks/igv")
         );
         let bundled_beside_the_executable = all[all.len() - 2..]
             .iter()

@@ -9,7 +9,7 @@ use serde::Deserialize;
 struct Arguments {
     rgv_report: PathBuf,
     igv_samples: PathBuf,
-    #[arg(long, default_value = "benchmark-results/RGV_VS_IGV.md")]
+    #[arg(long, default_value = "benchmarks/results/RGV_VS_IGV.md")]
     output: PathBuf,
     /// Fail unless RGV's interaction p50 and p95 are both lower than IGV's.
     #[arg(long)]

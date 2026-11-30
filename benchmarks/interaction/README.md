@@ -19,13 +19,13 @@ Run the deep benchmark locus with:
 
 ```bash
 cargo run --release -p rgv-interaction-bench -- \
-  benchmark-data/mixed.bam \
+  benchmarks/data/mixed.bam \
   --locus chr1:900001-920000 \
   --iterations 10 \
   --maximum-median-ms 16.7 \
   --maximum-p95-ms 16.7 \
   --maximum-first-useful-ms 250 \
-  --output benchmark-results/interaction-latest.json
+  --output benchmarks/results/interaction-latest.json
 ```
 
 For a prepared dense locus, add `--require-contained-camera-only`. The run then fails if any

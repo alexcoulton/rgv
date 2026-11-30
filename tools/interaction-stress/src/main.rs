@@ -41,7 +41,7 @@ enum CliCommand {
     Probe {
         #[arg(long)]
         attach: PathBuf,
-        #[arg(long, default_value = "validation/interaction-stress/runs")]
+        #[arg(long, default_value = "benchmarks/validation/interaction-stress/runs")]
         artifacts: PathBuf,
     },
     /// Stream manual native input received by RGV into a JSONL recording.
@@ -119,7 +119,7 @@ enum CliCommand {
         attach: Option<PathBuf>,
         #[arg(
             long,
-            default_value = "validation/interaction-stress/runs/reduction-trials"
+            default_value = "benchmarks/validation/interaction-stress/runs/reduction-trials"
         )]
         artifacts: PathBuf,
         #[arg(
@@ -138,7 +138,7 @@ enum CliCommand {
 struct ReplayArgs {
     #[arg(long)]
     attach: PathBuf,
-    #[arg(long, default_value = "validation/interaction-stress/runs")]
+    #[arg(long, default_value = "benchmarks/validation/interaction-stress/runs")]
     artifacts: PathBuf,
     #[arg(
         long,

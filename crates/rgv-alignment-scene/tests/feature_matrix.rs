@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 #[test]
 fn feature_matrix_is_machine_readable_unique_and_covers_product_consumers() {
-    let raw = include_str!("../../../validation/alignment-scene-feature-matrix.json");
+    let raw = include_str!("../../../benchmarks/validation/alignment-scene-feature-matrix.json");
     let document: serde_json::Value = serde_json::from_str(raw).unwrap();
     assert_eq!(document["schema_version"], 1);
     assert_eq!(

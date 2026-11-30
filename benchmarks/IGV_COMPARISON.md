@@ -2,11 +2,11 @@
 
 ## Status: the matched comparison has not been run
 
-**There is no RGV-versus-IGV result.** No IGV samples (`benchmark-results/igv-raw.json`) and no
-compiled report (`benchmark-results/RGV_VS_IGV.md`) exist in this repository, and
-`benchmark-results/PHASE9_QUALIFICATION_STATUS.md` records "Matched IGV comparison" as "Not run".
+**There is no RGV-versus-IGV result.** No IGV samples (`benchmarks/results/igv-raw.json`) and no
+compiled report (`benchmarks/results/RGV_VS_IGV.md`) exist in this repository, and
+`benchmarks/results/PHASE9_QUALIFICATION_STATUS.md` records "Matched IGV comparison" as "Not run".
 Nothing in this repository supports a claim that RGV is faster or slower than IGV. (Status as of
-the 2026-11-20 review, finding OPS-4 in `audits/COMPREHENSIVE_REVIEW_2026-11-20.md`.)
+the 2026-11-20 review, finding OPS-4 in `docs/internal/audits/COMPREHENSIVE_REVIEW_2026-11-20.md`.)
 
 ### Why the method described below is not like-for-like
 
@@ -17,7 +17,7 @@ The protocol in the rest of this document, as written, measures different things
 | What is timed | `rgv-interaction-bench`: the headless data-to-display-list path. After one uncached query (`first_useful_ms`), every repeated interaction is required to hit the decoded cache. | External wall clock from `goto` to a completed snapshot in the real desktop application. |
 | Window and GPU | No native window, no GPU upload, no presentation. | Full application: load, layout, paint, and image encoding to disk. |
 | Cache state | Warm by construction for the p50/p95 figures. | Whatever IGV does per navigation, including any re-query. |
-| Data | The committed gate uses `benchmark-data/mixed.bam`, a synthetic ~20 MB BAM written by `rgv-alignment-bench generate`. | The same file, if the protocol is followed. |
+| Data | The committed gate uses `benchmarks/data/mixed.bam`, a synthetic ~20 MB BAM written by `rgv-alignment-bench generate`. | The same file, if the protocol is followed. |
 
 A cached, headless display-list time compared with a through-the-window goto-to-snapshot time
 will favour the headless side regardless of which browser is actually faster. The
@@ -58,7 +58,7 @@ for frame time, cache hits, primitive count, and GPU upload bytes. The committed
 
 ```sh
 cargo run --release -p rgv-interaction-bench -- \
-  benchmark-data/mixed.bam \
+  benchmarks/data/mixed.bam \
   --locus chr1:900001-920000 \
   --iterations 10 \
   --maximum-median-ms 16.7 \
@@ -87,9 +87,9 @@ After collecting the raw IGV samples in the versioned template, compile and enfo
 
 ```sh
 cargo run --release -p rgv-igv-comparison -- \
-  benchmark-results/interaction-latest.json \
-  benchmark-results/igv-raw.json \
-  --output benchmark-results/RGV_VS_IGV.md \
+  benchmarks/results/interaction-latest.json \
+  benchmarks/results/igv-raw.json \
+  --output benchmarks/results/RGV_VS_IGV.md \
   --require-rgv-faster \
   --require-complete-telemetry
 ```

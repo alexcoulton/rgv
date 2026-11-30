@@ -2,7 +2,7 @@
 //! move: no query is dispatched until the gesture settles, and then exactly one, whose camera is
 //! the settled viewport. Leaving the prepared interval needs a dispatch.
 //!
-//! Driven through the headless presenter over `benchmark-data/mixed.bam`; skips when that local
+//! Driven through the headless presenter over `benchmarks/data/mixed.bam`; skips when that local
 //! benchmark file is absent, like the other tests that read it.
 
 use rgv_core::{PanelId, Viewport};
@@ -18,7 +18,7 @@ use std::time::Duration;
 const PANEL: PanelId = PanelId::new(1);
 
 fn mixed_bam() -> Option<PathBuf> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/mixed.bam");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/mixed.bam");
     if path.exists() {
         Some(path)
     } else {

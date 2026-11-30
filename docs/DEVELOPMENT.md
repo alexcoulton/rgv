@@ -132,19 +132,19 @@ platform qualification have passed.
 After building the release executable, open the deterministic manual-test project directly:
 
 ```sh
-target/release/rgv-desktop --session benchmark-data/demo-tracks/rgv-demo-project.json
+target/release/rgv-desktop --session benchmarks/data/demo-tracks/rgv-demo-project.json
 ```
 
 The project combines the checked-in variant BAM and FASTA with 19 annotation, variant,
 quantitative, interaction, copy-number, mutation, and indexed track examples at
 `chrVariants:8501-16000`. Its checksum manifest is
-`benchmark-data/demo-tracks/manifest.json`.
+`benchmarks/data/demo-tracks/manifest.json`.
 
 Open the companion alignment project separately:
 
 ```sh
 target/release/rgv-desktop \
-  --session benchmark-data/demo-tracks/rgv-alignment-review-project.json
+  --session benchmarks/data/demo-tracks/rgv-alignment-review-project.json
 ```
 
 Its four panels cover paired reads, RNA junctions, long/supplementary/modified/specialist reads,
@@ -156,7 +156,7 @@ readers with:
 cargo run --release -p rgv-validation-runner --bin rgv-demo-corpus
 ```
 
-See [the manual qualification guide](../validation/MANUAL_QUALIFICATION.md) for the short starting
+See [the manual qualification guide](../benchmarks/validation/MANUAL_QUALIFICATION.md) for the short starting
 sequence and the later representative-data checklist.
 
 ## Alignment benchmark
@@ -166,7 +166,7 @@ cargo run --release -p rgv-alignment-bench -- generate
 cargo run --release -p rgv-alignment-bench -- run --iterations 5
 ```
 
-The deterministic BAM, indexes, variant truth, and reference under `benchmark-data/` are checked in
+The deterministic BAM, indexes, variant truth, and reference under `benchmarks/data/` are checked in
 so tests and the manual-review projects work immediately. Regenerate them with the commands above
 when changing the declared truth corpus.
 
@@ -175,8 +175,8 @@ For visual testing of alignment events, generate the compact variant truth set:
 ```sh
 cargo run --release -p rgv-alignment-bench -- generate-variants
 target/release/rgv-desktop \
-  --bam benchmark-data/variants.bam \
-  --reference benchmark-data/variants.fa \
+  --bam benchmarks/data/variants.bam \
+  --reference benchmarks/data/variants.fa \
   --locus chrVariants:9941-10080
 ```
 
@@ -198,12 +198,12 @@ construction as one pipeline:
 
 ```sh
 cargo run --release -p rgv-interaction-bench -- \
-  benchmark-data/mixed.bam \
+  benchmarks/data/mixed.bam \
   --locus chr1:900001-920000 \
   --iterations 10 \
   --maximum-p95-ms 16.7 \
   --maximum-first-useful-ms 250 \
-  --output benchmark-results/interaction-latest.json
+  --output benchmarks/results/interaction-latest.json
 ```
 
 The deterministic WAN range gate injects latency and one transient failure while enforcing exact
@@ -211,7 +211,7 @@ request and response-byte budgets:
 
 ```sh
 cargo run --release -p rgv-remote-range-bench -- \
-  --output benchmark-results/remote-range-latest.json
+  --output benchmarks/results/remote-range-latest.json
 ```
 
 ## Quality gates
@@ -222,7 +222,7 @@ cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 cargo test --workspace --all-targets --locked
 ```
 
-The toolchain is pinned in `rust-toolchain.toml`; `./test.rgv.sh` runs the formatting, Clippy and
+The toolchain is pinned in `rust-toolchain.toml`; `tools/scripts/test.rgv.sh` runs the formatting, Clippy and
 test steps in one go. `.github/workflows/ci.yml` builds and tests on macOS, Linux and Windows, and
 runs formatting and Clippy separately. The test suite passes on all three platforms; the
 formatting and Clippy jobs do not yet pass, because of existing formatting differences and
@@ -241,10 +241,10 @@ How release packages are built and published is in [RELEASING.md](RELEASING.md).
 - [Format support matrix](FORMAT_SUPPORT.md)
 - [Session compatibility policy](SESSION_COMPATIBILITY.md)
 - [Portable genome configuration](GENOME_CONFIGURATION.md) and [landmark bundles](LANDMARK_BUNDLES.md)
-- [Validation guide](VALIDATION.md), the [manual fixture index](../validation/manual-suite/README.md)
-  and its [testing procedure](../validation/manual-suite/TEST_INSTRUCTIONS.md)
+- [Validation guide](VALIDATION.md), the [manual fixture index](../benchmarks/validation/manual-suite/README.md)
+  and its [testing procedure](../benchmarks/validation/manual-suite/TEST_INSTRUCTIONS.md)
 - [Controlling RGV from an MCP agent](MCP.md)
 - [Interaction-stress testing](INTERACTION_STRESS.md)
 - [Architecture decisions](architecture/)
-- Historical review material in [`audits/`](../audits/) and resolved defect write-ups in
-  [`issues/`](../issues/)
+- Historical review material in [`docs/internal/audits/`](internal/audits/) and resolved defect write-ups in
+  [`docs/internal/issues/`](internal/issues/)

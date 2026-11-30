@@ -98,7 +98,7 @@ technology matrix, local and WAN budgets, and RGV-better-than-IGV p50/p95 before
 combined report artifact.
 
 The latest current-host unsigned staging evidence is recorded in
-[`benchmark-results/PACKAGE_QUALIFICATION.md`](../benchmark-results/PACKAGE_QUALIFICATION.md). It
+[`benchmarks/results/PACKAGE_QUALIFICATION.md`](../benchmarks/results/PACKAGE_QUALIFICATION.md). It
 proves that the executable inside the staged arm64 macOS app completes deterministic automation;
 it deliberately does not stand in for signing, notarization, clean installation, or actual Windows
 and Linux package execution.

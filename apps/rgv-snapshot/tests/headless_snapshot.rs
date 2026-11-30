@@ -1,8 +1,8 @@
-//! End to end with no window and no GPU device: a session over `benchmark-data/mixed.bam` and
+//! End to end with no window and no GPU device: a session over `benchmarks/data/mixed.bam` and
 //! small BED and VCF fixtures settles through the headless presenter, presents reads, coverage
 //! and feature names, and the `rgv-snapshot` binary writes a PNG and an SVG of it.
 //!
-//! `benchmark-data/mixed.bam` is a local benchmark file; like the other tests that read it, these
+//! `benchmarks/data/mixed.bam` is a local benchmark file; like the other tests that read it, these
 //! skip when it is absent.
 
 use rgv_core::{GenomicInterval, PanelId};
@@ -21,7 +21,7 @@ fn manifest_path(relative: &str) -> PathBuf {
 }
 
 fn mixed_bam() -> Option<PathBuf> {
-    let path = manifest_path("../../benchmark-data/mixed.bam");
+    let path = manifest_path("../../benchmarks/data/mixed.bam");
     if path.exists() {
         Some(path)
     } else {

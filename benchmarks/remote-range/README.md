@@ -9,7 +9,7 @@ warm query to add no requests.
 
 ```sh
 cargo run --release -p rgv-remote-range-bench -- \
-  --output benchmark-results/remote-range-latest.json
+  --output benchmarks/results/remote-range-latest.json
 ```
 
 The JSON separates the range-only wall time from the total run and records retries, cache hits,

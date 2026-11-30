@@ -49,7 +49,7 @@ fn function_source<'a>(source: &'a str, function: &str) -> &'a str {
 
 #[test]
 fn unified_alignment_scene_is_the_exclusive_production_authority() {
-    let raw = include_str!("../../../validation/alignment-scene-source-inventory.json");
+    let raw = include_str!("../../../benchmarks/validation/alignment-scene-source-inventory.json");
     let document: serde_json::Value = serde_json::from_str(raw).unwrap();
     assert_eq!(document["schema_version"], 3);
     assert_eq!(

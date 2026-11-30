@@ -30,7 +30,7 @@ jobs:
             asan_options: ""
           # Leak detection is disabled for this target ONLY. LeakSanitizer
           # reports a leak inside htslib's open path on the first input
-          # (audit OPS-3, audits/COMPREHENSIVE_REVIEW_2026-11-20.md), which
+          # (audit OPS-3, docs/internal/audits/COMPREHENSIVE_REVIEW_2026-11-20.md), which
           # aborted the whole job before any other target ran. Every other
           # target keeps leak detection. Remove this once the open-path leak
           # is fixed or the local open no longer goes through htslib.

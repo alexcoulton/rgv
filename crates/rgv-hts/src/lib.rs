@@ -266,7 +266,7 @@ mod fuzzing_smoke_tests {
     #[test]
     fn mutated_tabix_indexes_are_parsed_or_refused() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../benchmark-data/manual-suite/data/variants/cohort.vcf.gz.tbi");
+            .join("../../benchmarks/data/manual-suite/data/variants/cohort.vcf.gz.tbi");
         let Ok(stored) = std::fs::read(path) else {
             return;
         };
@@ -616,7 +616,7 @@ mod fuzzing_smoke_tests {
         const SEED: u64 = 0x2545_F491_4F6C_DD1D;
         let mut seeds = vec![synthetic_tabix_index()];
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../benchmark-data/manual-suite/data/variants/cohort.vcf.gz.tbi");
+            .join("../../benchmarks/data/manual-suite/data/variants/cohort.vcf.gz.tbi");
         if let Ok(stored) = std::fs::read(path) {
             let mut inflated = Vec::new();
             flate2::read::MultiGzDecoder::new(stored.as_slice())

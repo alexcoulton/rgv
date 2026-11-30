@@ -15,7 +15,7 @@ const STAMP: AlignmentSourceStamp = AlignmentSourceStamp::new([7; 16], [1; 16]);
 const REWRITTEN: AlignmentSourceStamp = AlignmentSourceStamp::new([7; 16], [2; 16]);
 
 fn mixed() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/mixed.bam")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/mixed.bam")
 }
 
 fn ledger() -> AllocationLedger {

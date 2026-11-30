@@ -161,7 +161,7 @@ pub struct ReplayConfiguration {
 impl Default for ReplayConfiguration {
     fn default() -> Self {
         Self {
-            artifact_parent: PathBuf::from("validation/interaction-stress/runs"),
+            artifact_parent: PathBuf::from("benchmarks/validation/interaction-stress/runs"),
             driver_path: PathBuf::from(
                 "tools/interaction-stress/macos-driver/.build/release/rgv-macos-input-driver",
             ),

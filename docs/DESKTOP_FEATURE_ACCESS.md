@@ -10,11 +10,11 @@ Status date: 23 August 2026
 > **Genomes**), remote text annotations through **File → Open URL**, and the read context menu.
 > For current behaviour use [`USER_GUIDE.md`](USER_GUIDE.md) and
 > [`FORMAT_SUPPORT.md`](FORMAT_SUPPORT.md); for known discrepancies see
-> `audits/COMPREHENSIVE_REVIEW_2026-11-20.md` (DOC-8).
+> `docs/internal/audits/COMPREHENSIVE_REVIEW_2026-11-20.md` (DOC-8).
 
-This audit checks that the major workflows in `plans/RGV_IGV_PARITY_ROADMAP.md` are reachable from the
+This audit checks that the major workflows in `docs/internal/plans/RGV_IGV_PARITY_ROADMAP.md` are reachable from the
 native desktop application. It is intentionally about product access and wiring, not broad manual
-acceptance or performance tuning. `plans/RGV_BETA_EXECUTION_PLAN.md` defines the current execution order.
+acceptance or performance tuning. `docs/internal/plans/RGV_BETA_EXECUTION_PLAN.md` defines the current execution order.
 
 ## Loading and workspace construction
 

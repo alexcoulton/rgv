@@ -1493,7 +1493,7 @@ mod tests {
     #[test]
     fn vcf_tiles_carry_a_compact_genotype_matrix_and_summarise_when_dense() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../benchmark-data/manual-suite/data/variants/cohort.vcf.gz");
+            .join("../../benchmarks/data/manual-suite/data/variants/cohort.vcf.gz");
         let mut source = open(&path, TrackSpecKind::VcfOrBcf);
         // Level 2, tile 3 is [12288, 16384): seven of the fixture's eight variants.
         let mut request = TrackTileRequest::new(
@@ -1866,7 +1866,7 @@ mod tests {
     #[test]
     fn a_dense_bigbed_tile_is_summarised_from_the_files_zoom_level() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../benchmark-data/demo-tracks/features.bigBed");
+            .join("../../benchmarks/data/demo-tracks/features.bigBed");
         if !path.exists() {
             return;
         }

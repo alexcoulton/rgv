@@ -1474,7 +1474,7 @@ mod tests {
     fn fixture_backend(
         complete_read_limit: usize,
     ) -> (PositionedAlignmentBackend, GenomicInterval) {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/variants.bam");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/variants.bam");
         let source = LocalAlignmentSource::open(path, &AlignmentOpenOptions::default()).unwrap();
         let backend = PositionedAlignmentBackend::new(
             source,
@@ -1541,7 +1541,7 @@ mod tests {
     #[test]
     fn production_backend_admits_exact_local_cram_evidence() {
         let root =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/manual-suite/data");
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/manual-suite/data");
         let cram = root.join("alignments/reference-dependent.cram");
         let reference = root.join("references/manual.fa");
         if !cram.exists() || !reference.exists() {
@@ -1707,7 +1707,7 @@ mod tests {
 
     #[test]
     fn production_scene_population_and_summaries_match_a_fresh_indexed_query() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/variants.bam");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/variants.bam");
         let target = GenomicInterval::new(ContigId::new(0), 9_999, 10_001).unwrap();
         let options = QueryOptions {
             detail: QueryDetail::Full,
@@ -1970,7 +1970,7 @@ mod tests {
 
     /// An actor over the multi-megabyte benchmark BAM whose decoder reads are logged.
     fn mixed_actor() -> (ResumeActor, DecodeLog) {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/mixed.bam");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/mixed.bam");
         let source =
             rgv_hts::ProductionAlignmentSource::open(&path, &AlignmentOpenOptions::default())
                 .unwrap();
@@ -2433,7 +2433,7 @@ mod tests {
 
     #[test]
     fn held_receipts_stay_within_their_byte_limit_and_the_oldest_go_first() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/mixed.bam");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/mixed.bam");
         let mut source =
             rgv_hts::ProductionAlignmentSource::open(&path, &AlignmentOpenOptions::default())
                 .unwrap();

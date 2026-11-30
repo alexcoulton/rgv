@@ -1978,7 +1978,7 @@ mod tests {
 
     #[test]
     fn query_can_be_cancelled_before_io() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/mixed.bam");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/mixed.bam");
         if !path.exists() {
             return;
         }
@@ -1999,7 +1999,7 @@ mod tests {
     fn cancellation_after_refusal_never_exposes_provisional_reads_or_complete_aggregates() {
         use std::sync::atomic::{AtomicUsize, Ordering};
 
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/variants.bam");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/variants.bam");
         if !path.exists() {
             return;
         }
@@ -2065,7 +2065,7 @@ mod tests {
 
     #[test]
     fn contained_projection_matches_an_independent_indexed_query() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/variants.bam");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/variants.bam");
         if !path.exists() {
             return;
         }
@@ -2096,7 +2096,7 @@ mod tests {
 
     #[test]
     fn local_bam_positions_are_stable_across_independent_query_boundaries() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/variants.bam");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/variants.bam");
         if !path.exists() {
             return;
         }
@@ -2328,7 +2328,7 @@ mod tests {
 
     #[test]
     fn resident_summary_index_matches_an_independent_regional_query() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/variants.bam");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/variants.bam");
         if !path.exists() {
             return;
         }
@@ -2371,7 +2371,7 @@ mod tests {
 
     #[test]
     fn contained_projection_refuses_reads_over_the_target_limit() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/variants.bam");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/variants.bam");
         if !path.exists() {
             return;
         }
@@ -2445,7 +2445,7 @@ mod tests {
 
     #[test]
     fn benchmark_corpus_preserves_complex_records() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/mixed.bam");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/mixed.bam");
         if !path.exists() {
             return;
         }
@@ -2491,7 +2491,7 @@ mod tests {
 
     #[test]
     fn pair_summary_remains_complete_when_individual_reads_are_refused() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/mixed.bam");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/mixed.bam");
         if !path.exists() {
             return;
         }
@@ -2532,7 +2532,7 @@ mod tests {
 
     #[test]
     fn structural_pair_fixture_exposes_every_declared_evidence_pattern() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/mixed.bam");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/mixed.bam");
         if !path.exists() {
             return;
         }
@@ -2610,7 +2610,7 @@ mod tests {
 
     #[test]
     fn overlapping_mate_policy_collapses_the_right_end_before_read_admission() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/mixed.bam");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/mixed.bam");
         if !path.exists() {
             return;
         }
@@ -2649,7 +2649,7 @@ mod tests {
 
     #[test]
     fn modification_summary_remains_complete_when_individual_reads_are_refused() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/mixed.bam");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/mixed.bam");
         if !path.exists() {
             return;
         }
@@ -2683,7 +2683,7 @@ mod tests {
 
     #[test]
     fn junction_summary_remains_complete_when_individual_reads_are_refused() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/mixed.bam");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/mixed.bam");
         if !path.exists() {
             return;
         }
@@ -2788,7 +2788,7 @@ mod tests {
 
     #[test]
     fn variant_truth_pileup_is_exact_when_individual_reads_are_refused() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/variants.bam");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/variants.bam");
         if !path.exists() {
             return;
         }
@@ -2840,7 +2840,7 @@ mod tests {
 
     #[test]
     fn complete_read_limit_is_all_or_nothing_at_the_exact_boundary() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/variants.bam");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/variants.bam");
         if !path.exists() {
             return;
         }
@@ -2886,7 +2886,7 @@ mod tests {
 
     #[test]
     fn minimum_base_quality_filters_alleles_without_changing_depth() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/variants.bam");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/variants.bam");
         if !path.exists() {
             return;
         }
@@ -2916,7 +2916,7 @@ mod tests {
     /// which applies to aligned bases only.
     #[test]
     fn insertion_anchor_counts_follow_read_filters_but_not_base_quality() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/variants.bam");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/variants.bam");
         if !path.exists() {
             return;
         }
@@ -2976,7 +2976,7 @@ mod tests {
 
     #[test]
     fn indexed_open_rejects_a_bam_without_its_index() {
-        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/mixed.bam");
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/mixed.bam");
         if !source.exists() {
             return;
         }
@@ -2988,7 +2988,7 @@ mod tests {
 
     #[test]
     fn indexed_open_accepts_an_explicit_csi_for_local_bam() {
-        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/mixed.bam");
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/mixed.bam");
         if !source.exists() {
             return;
         }
@@ -3016,7 +3016,7 @@ mod tests {
 
     #[test]
     fn indexed_open_rejects_a_corrupt_bam_index() {
-        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/mixed.bam");
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/mixed.bam");
         if !source.exists() {
             return;
         }
@@ -3030,7 +3030,7 @@ mod tests {
 
     #[test]
     fn indexed_open_rejects_an_index_claiming_other_references_without_asking_htslib() {
-        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/mixed.bam");
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/mixed.bam");
         let source_index = PathBuf::from(format!("{}.bai", source.display()));
         if !source.exists() || !source_index.exists() {
             return;
@@ -3090,7 +3090,7 @@ mod tests {
 
     #[test]
     fn indexed_open_rejects_a_truncated_bam_even_with_an_index() {
-        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/mixed.bam");
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/mixed.bam");
         let source_index = PathBuf::from(format!("{}.bai", source.display()));
         if !source.exists() || !source_index.exists() {
             return;

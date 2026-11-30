@@ -69,7 +69,7 @@ aliases, and loaded default tracks. A partial reference is labelled as a subset;
 contig names alone never cause RGV to claim an assembly. The Genomes menu and MCP workspace output
 separately report reference readiness, reference contig count, cytobands, aliases, and gene tracks.
 
-The real ONT parity bundle is [`validation/ont-grch38-subset.rgvgenome`](../validation/ont-grch38-subset.rgvgenome).
+The real ONT parity bundle is [`benchmarks/validation/ont-grch38-subset.rgvgenome`](../benchmarks/validation/ont-grch38-subset.rgvgenome).
 It intentionally identifies a three-contig GRCh38 reference subset and records exact provenance for
 its UCSC cytoband and MANE assets.
 

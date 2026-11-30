@@ -33,7 +33,7 @@ struct Arguments {
     maximum_requests: u64,
     #[arg(long, default_value_t = 3 * 256 * 1024 + 1)]
     maximum_response_bytes: u64,
-    #[arg(long, default_value = "benchmark-data/mixed.bam")]
+    #[arg(long, default_value = "benchmarks/data/mixed.bam")]
     bam: PathBuf,
     #[arg(long, default_value_t = 12)]
     maximum_alignment_requests: u64,

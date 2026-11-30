@@ -46,20 +46,20 @@ bundle. `hg38` search rows also carry the MANE symbol (when RefSeq has since ren
 ## Build or refresh the local catalogue
 
 ```sh
-scripts/build-landmark-bundles.sh
+tools/scripts/build-landmark-bundles.sh
 ```
 
 Build only selected assemblies with repeatable `--build` arguments:
 
 ```sh
-scripts/build-landmark-bundles.sh --build hg19 --build mm39
+tools/scripts/build-landmark-bundles.sh --build hg19 --build mm39
 ```
 
 Re-curate from the source files already downloaded, without any network access (a missing source
 is an error, never a download):
 
 ```sh
-scripts/build-landmark-bundles.sh --offline --build hg38
+tools/scripts/build-landmark-bundles.sh --offline --build hg38
 ```
 
 Add `--output-root DIR` to work on a catalogue stored elsewhere (the folder holding `catalog.json`).
@@ -73,7 +73,7 @@ Validate every installed file, representative/search identity pair, search cover
 track, and cytoband record without performing any network requests:
 
 ```sh
-scripts/build-landmark-bundles.sh --validate-existing
+tools/scripts/build-landmark-bundles.sh --validate-existing
 ```
 
 The validation report lists primary contigs without cytobands or `acen` records so missing
@@ -82,7 +82,7 @@ centromere structure is explicit rather than inferred.
 Outputs are written to:
 
 ```text
-benchmark-data/large-public-alignments/landmarks/igv/
+benchmarks/data/large-public-alignments/landmarks/igv/
 ├── catalog.json
 ├── hg38/
 ├── hg19/
@@ -97,12 +97,12 @@ existing resources; downloads are written to temporary files and atomically rena
 
 The earlier GENCODE v29 bundle matching the local RNA-seq FASTA remains under
 `landmarks/grch38-gencode-v29`. It is a dataset-specific bundle, separate from the IGV-compatible
-catalogue above; it is used through `genomes/grch38-gencode-v29.rgvgenome`, not through the
+catalogue above; it is used through `resources/genomes/grch38-gencode-v29.rgvgenome`, not through the
 catalogue.
 
 ## Using a catalogue stored elsewhere
 
-The viewer does not need the repository's `benchmark-data` folder. It uses the first of these
+The viewer does not need the repository's `benchmarks/data` folder. It uses the first of these
 locations that holds `catalog.json` (a folder whose `igv/` subfolder holds it, such as the
 `landmarks/` folder above, is accepted too):
 
@@ -115,7 +115,7 @@ locations that holds `catalog.json` (a folder whose `igv/` subfolder holds it, s
    `%APPDATA%\RGV\landmarks` (Windows), `$XDG_DATA_HOME/rgv/landmarks` or
    `~/.local/share/rgv/landmarks` (elsewhere) — copy or link the built catalogue there to make it
    the default for every launch;
-5. the development and packaged locations: `benchmark-data/large-public-alignments/landmarks/igv`
+5. the development and packaged locations: `benchmarks/data/large-public-alignments/landmarks/igv`
    and `resources/landmarks` relative to the working directory, then `landmarks`,
    `resources/landmarks`, `../Resources/landmarks` (inside the macOS app) and
    `../share/rgv/landmarks` (a Linux install or AppImage) beside the executable.

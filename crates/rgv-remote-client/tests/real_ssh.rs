@@ -44,8 +44,8 @@ fn files_open_and_answer_through_real_ssh() {
         .join("../..")
         .canonicalize()
         .unwrap();
-    let bam = repository.join("benchmark-data/variants.bam");
-    let fasta = repository.join("benchmark-data/variants.fa");
+    let bam = repository.join("benchmarks/data/variants.bam");
+    let fasta = repository.join("benchmarks/data/variants.fa");
     let location = |path: &Path| {
         ServedLocation::parse(&format!("rgv+ssh://{target}{}", path.display())).unwrap()
     };

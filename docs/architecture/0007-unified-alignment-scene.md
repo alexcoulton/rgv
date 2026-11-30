@@ -49,4 +49,4 @@ and CompleteHorizon path are then deleted; no production fallback can restore th
   renderer gate; automated GUI control is not used as visual approval.
 
 The detailed phases, gates, stop conditions, and deletion map are maintained in
-`plans/UNIFIED_ALIGNMENT_SCENE_IMPLEMENTATION_PLAN.md`.
+`docs/internal/plans/UNIFIED_ALIGNMENT_SCENE_IMPLEMENTATION_PLAN.md`.

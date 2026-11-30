@@ -1510,7 +1510,7 @@ fn schema_four_serializes_only_normalized_presentation_fields() {
 #[test]
 fn version_two_migrates_to_one_active_version_three_panel() {
     let document = SessionDocument::from_json(include_str!(
-        "../../../validation/four-track-session-v2.json"
+        "../../../benchmarks/validation/four-track-session-v2.json"
     ))
     .unwrap();
 
@@ -1524,7 +1524,7 @@ fn version_two_migrates_to_one_active_version_three_panel() {
 #[test]
 fn version_three_migration_qualifies_equal_group_ids_by_channel() {
     let mut legacy = serde_json::from_str::<serde_json::Value>(include_str!(
-        "../../../validation/multi-panel-four-track-session-v3.json"
+        "../../../benchmarks/validation/multi-panel-four-track-session-v3.json"
     ))
     .unwrap();
     for track in legacy["alignment_tracks"]
@@ -1706,7 +1706,7 @@ fn new_alignment_filters_use_igv_parity_defaults() {
 #[test]
 fn version_one_migration_avoids_auxiliary_track_id_collisions() {
     let document =
-        SessionDocument::from_json(include_str!("../../../validation/session-v1.json")).unwrap();
+        SessionDocument::from_json(include_str!("../../../benchmarks/validation/session-v1.json")).unwrap();
     assert_eq!(document.alignment_tracks[0].id, TrackId::new(2));
     assert_eq!(document.alignment_tracks[0].maximum_alignments, 1234);
     assert_eq!(
@@ -1971,7 +1971,7 @@ fn session_rejects_more_alignment_engines_than_the_workspace_limit() {
 #[test]
 fn four_track_failure_isolation_fixture_is_a_valid_v2_session() {
     let document = SessionDocument::from_json(include_str!(
-        "../../../validation/four-track-session-v2.json"
+        "../../../benchmarks/validation/four-track-session-v2.json"
     ))
     .unwrap();
 
@@ -1990,7 +1990,7 @@ fn four_track_failure_isolation_fixture_is_a_valid_v2_session() {
 #[test]
 fn multi_panel_four_track_fixture_is_a_valid_v3_session() {
     let document = SessionDocument::from_json(include_str!(
-        "../../../validation/multi-panel-four-track-session-v3.json"
+        "../../../benchmarks/validation/multi-panel-four-track-session-v3.json"
     ))
     .unwrap();
 
@@ -2135,7 +2135,7 @@ fn igv_import_applies_supported_track_state_and_reports_every_semantic_category(
 #[test]
 fn future_session_versions_are_rejected() {
     let error =
-        SessionDocument::from_json(include_str!("../../../validation/future-session-v99.json"))
+        SessionDocument::from_json(include_str!("../../../benchmarks/validation/future-session-v99.json"))
             .unwrap_err();
     assert!(matches!(
         error,
@@ -2229,7 +2229,7 @@ fn sessions_record_their_writer_and_explain_newer_revisions() {
 #[test]
 fn legacy_groups_with_separated_members_are_made_contiguous() {
     let mut legacy = serde_json::from_str::<serde_json::Value>(include_str!(
-        "../../../validation/multi-panel-four-track-session-v3.json"
+        "../../../benchmarks/validation/multi-panel-four-track-session-v3.json"
     ))
     .unwrap();
     // Tracks 0 and 2 share a group in both panes; 3 and 1 share another (reads only).

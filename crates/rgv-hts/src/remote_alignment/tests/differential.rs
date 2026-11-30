@@ -969,7 +969,7 @@ fn a_truncated_local_bam_is_an_error_not_a_short_result() {
 
 fn corpus_path(name: &str) -> Option<PathBuf> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../benchmark-data")
+        .join("../../benchmarks/data")
         .join(name);
     path.exists().then_some(path)
 }
@@ -1022,7 +1022,7 @@ fn htslib_and_noodles_agree_on_the_benchmark_corpora() {
         ),
     ] {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../benchmark-data")
+            .join("../../benchmarks/data")
             .join(name);
         if !path.exists() {
             continue;

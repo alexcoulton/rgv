@@ -13,11 +13,11 @@ fixtures cover short, long, paired, spliced, supplementary, and deep alignment p
 all major event classes.
 
 The 21 August 2026 GUI-redesign audit passed 123 locked workspace tests, strict Clippy with all
-targets and features, and a release desktop build. On `benchmark-data/mixed.bam`, the regional
+targets and features, and a release desktop build. On `benchmarks/data/mixed.bam`, the regional
 interaction run measured 1.115 ms median total, 1.217 ms p95 total, and 43.975 ms to first useful
 frame. The 5 kb read-detail run measured 0.529 ms median total, 0.595 ms p95 total, and 35.647 ms to
-first useful frame. Reports are archived as `benchmark-results/gui-redesign-regional.json` and
-`benchmark-results/gui-redesign-reads.json`.
+first useful frame. Reports are archived as `benchmarks/results/gui-redesign-regional.json` and
+`benchmarks/results/gui-redesign-reads.json`.
 
 The allele-aware pileup and semantic-event candidate passed 157 workspace tests, strict Clippy across all targets and
 features, and a release desktop build. On the same 20 kb mixed-BAM regional workload, first useful
@@ -47,10 +47,10 @@ in two series and measured 17.907 ms to first useful layout, 0.241 ms median cac
 4.026 ms p95. At `chr1:2100001-2301100`, the RNA workload aggregated all 10,000 generated
 junctions before display sampling, rendered a deterministic 4,096-junction subset, and measured
 32.276 ms first useful, 2.691 ms median, and 3.724 ms p95. The retained reports are
-`benchmark-results/interaction-modifications-active.json`,
-`benchmark-results/interaction-paired-active.json`,
-`benchmark-results/interaction-junctions-active.json`, and
-`benchmark-results/validation-synthetic-latest.json`. Resident-memory samples were unavailable in
+`benchmarks/results/interaction-modifications-active.json`,
+`benchmarks/results/interaction-paired-active.json`,
+`benchmarks/results/interaction-junctions-active.json`, and
+`benchmarks/results/validation-synthetic-latest.json`. Resident-memory samples were unavailable in
 the sandbox and must be captured during native release qualification.
 
 Useful commands:
@@ -66,7 +66,7 @@ cargo fuzz run alignment_file
 cargo fuzz run normalized_record
 cargo run --release -p rgv-alignment-bench -- run --iterations 5
 cargo run --release -p rgv-interaction-bench -- \
-  benchmark-data/mixed.bam --maximum-median-ms 16.7 --maximum-p95-ms 16.7 \
+  benchmarks/data/mixed.bam --maximum-median-ms 16.7 --maximum-p95-ms 16.7 \
   --maximum-layout-ms 16.7 --maximum-first-useful-ms 250
 ```
 
@@ -85,15 +85,15 @@ cancellation, validators, short bodies, corrupt/truncated data, mismatched refer
 eviction, and reopen recovery. The gate passed 398 workspace tests, strict Clippy, the release
 desktop build, synthetic validation, and the refreshed simulated-WAN report. Its exact scope,
 results, fixes, and remaining real-data limitations are recorded in
-[`benchmark-results/BACKEND_QUALIFICATION.md`](../benchmark-results/BACKEND_QUALIFICATION.md).
+[`benchmarks/results/BACKEND_QUALIFICATION.md`](../benchmarks/results/BACKEND_QUALIFICATION.md).
 
 The post-feature headless performance matrix is also recorded. It covers 1x1, 1x2, 4x2, and 8x2
 short-read projections plus the user's real ONT demo locus, with raw cached, vertical-density, and
 selected-to-top samples, RSS, record, primitive, and modification counts. See
-[`benchmark-results/MULTI_TRACK_SCALING.md`](../benchmark-results/MULTI_TRACK_SCALING.md). A targeted
+[`benchmarks/results/MULTI_TRACK_SCALING.md`](../benchmarks/results/MULTI_TRACK_SCALING.md). A targeted
 post-freeze packaged Metal presentation pass is now retained separately; ordinary packaged
 interaction, export timing, soak, and matched IGV measurements remain Phase 9 gates.
 
 The executable corpus manifest and release matrix are documented in
-[`validation/README.md`](../validation/README.md). A release record is incomplete unless the real
+[`benchmarks/validation/README.md`](../benchmarks/validation/README.md). A release record is incomplete unless the real
 corpus runner passes with `--require-complete-matrix` and its manifest plus JSON report are archived.

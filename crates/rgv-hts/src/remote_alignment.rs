@@ -2826,7 +2826,7 @@ mod tests {
 
     #[test]
     fn remote_bam_positioned_stream_matches_the_one_shot_query() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/mixed.bam");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/mixed.bam");
         let index_path = Path::new(&format!("{}.bai", path.display())).to_path_buf();
         if !path.exists() || !index_path.exists() {
             return;
@@ -2875,7 +2875,7 @@ mod tests {
 
     #[test]
     fn remote_bam_positioned_stream_refuses_dense_targets_without_retaining_records() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/mixed.bam");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/mixed.bam");
         let index_path = Path::new(&format!("{}.bai", path.display())).to_path_buf();
         if !path.exists() || !index_path.exists() {
             return;
@@ -2911,7 +2911,7 @@ mod tests {
     #[test]
     fn reference_compressed_cram_without_a_reference_fails_with_an_actionable_error() {
         let cram = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../benchmark-data/manual-suite/data/alignments/reference-dependent.cram");
+            .join("../../benchmarks/data/manual-suite/data/alignments/reference-dependent.cram");
         if !cram.exists() {
             return;
         }
@@ -2933,7 +2933,7 @@ mod tests {
 
     #[test]
     fn cram_slices_decode_against_their_own_reference_span_and_match_htslib() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/manual-suite");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/manual-suite");
         let cram = root.join("data/alignments/reference-dependent.cram");
         let reference = root.join("data/references/manual.fa");
         if !cram.exists() || !reference.exists() {
@@ -3217,7 +3217,7 @@ mod tests {
 
     #[test]
     fn local_cram_positioned_stream_matches_the_one_shot_query() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/manual-suite");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/manual-suite");
         let cram = root.join("data/alignments/reference-dependent.cram");
         let reference = root.join("data/references/manual.fa");
         if !cram.exists() || !reference.exists() {
@@ -3458,7 +3458,7 @@ mod tests {
 
     #[test]
     fn remote_bam_query_stops_fetching_once_cancelled_mid_stream() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/mixed.bam");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/mixed.bam");
         let index_path = Path::new(&format!("{}.bai", path.display())).to_path_buf();
         if !path.exists() || !index_path.exists() {
             return;
@@ -3562,7 +3562,7 @@ mod tests {
 
     #[test]
     fn remote_bam_uses_custom_index_and_preserves_complex_records() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/mixed.bam");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/mixed.bam");
         let index_path = Path::new(&format!("{}.bai", path.display())).to_path_buf();
         if !path.exists() || !index_path.exists() {
             return;
@@ -3691,7 +3691,7 @@ mod tests {
 
     #[test]
     fn remote_bam_qualifies_all_conventional_and_custom_bai_csi_names() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/mixed.bam");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/mixed.bam");
         let bai_path = Path::new(&format!("{}.bai", path.display())).to_path_buf();
         if !path.exists() || !bai_path.exists() {
             return;
@@ -3748,7 +3748,7 @@ mod tests {
 
     #[test]
     fn corrupt_remote_bam_index_fails_explicitly_without_opening_a_source() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/mixed.bam");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/mixed.bam");
         if !path.exists() {
             return;
         }

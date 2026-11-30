@@ -494,7 +494,7 @@ mod tests {
 
     #[test]
     fn an_indexed_bgzf_file_is_queried_through_its_index_and_any_other_from_memory() {
-        let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data");
+        let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data");
         for name in [
             "manual-suite/data/variants/cohort.vcf.gz",
             "manual-suite/data/variants/cohort.bcf",

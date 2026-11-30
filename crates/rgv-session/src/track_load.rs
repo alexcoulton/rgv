@@ -405,7 +405,7 @@ mod tests {
         let mut session = session();
         let path = Path::new(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../benchmark-data/manual-suite/imports/regions.bed"
+            "/../../benchmarks/data/manual-suite/imports/regions.bed"
         ));
         let id = session.allocate_track_id();
         let mut config = TrackConfig::new(

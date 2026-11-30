@@ -211,7 +211,7 @@ mod tests {
     #[test]
     fn bundled_bai_produces_whole_contig_navigation_density() {
         let alignment =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/mixed.bam");
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/mixed.bam");
         if !alignment.exists() {
             return;
         }
@@ -259,7 +259,7 @@ mod tests {
     #[test]
     fn window_reuse_gives_the_same_density_as_one_query_per_bin() {
         let index_path =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/mixed.bam.bai");
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/mixed.bam.bai");
         if !index_path.exists() {
             return;
         }

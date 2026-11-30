@@ -36,7 +36,7 @@ is therefore:
 The canonical worktree owns the large local fixtures at:
 
 ```text
-benchmark-data/large-public-alignments/
+benchmarks/data/large-public-alignments/
 ```
 
 That directory is ignored by Git. Linked worktrees receive a symlink to the
@@ -49,7 +49,7 @@ Create a branch and sibling worktree in the usual way:
 ```bash
 git worktree add ../rgv-agent-inspector -b agent/inspector
 cd ../rgv-agent-inspector
-source scripts/agent-worktree-env.sh inspector
+source tools/scripts/agent-worktree-env.sh inspector
 ```
 
 The activation prints the resolved configuration and exports:
@@ -105,7 +105,7 @@ not point launch services at their disposable targets.
 After an agent has stopped all Cargo processes, remove its disposable target:
 
 ```bash
-scripts/cleanup-agent-target.sh inspector
+tools/scripts/cleanup-agent-target.sh inspector
 ```
 
 This runs `cargo clean` against the exact per-agent target directory. It does

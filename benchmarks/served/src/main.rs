@@ -36,7 +36,7 @@ use tiny_http::{Header, Response, Server, StatusCode};
 #[derive(Parser)]
 #[command(about = "Served vs HTTP range vs local reading of one BAM")]
 struct Arguments {
-    #[arg(long, default_value = "benchmark-data/mixed.bam")]
+    #[arg(long, default_value = "benchmarks/data/mixed.bam")]
     bam: PathBuf,
     /// Round-trip times to simulate, in milliseconds.
     #[arg(long, value_delimiter = ',', default_value = "2,30,100")]

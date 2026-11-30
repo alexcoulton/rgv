@@ -85,13 +85,13 @@ bound on bytes actually received by the client.
 cargo run --release -p rgv-alignment-bench -- generate
 cargo run --release -p rgv-alignment-bench -- \
   run --iterations 5 --remote-latency-ms 2 \
-  --output benchmark-results/latest.json
+  --output benchmarks/results/latest.json
 ```
 
 The remote workload binds a loopback TCP port. In a restricted execution environment, permission
 to use loopback networking may be required.
 
-Raw samples and digests are retained in `benchmark-results/latest.json`. Medians are reported
+Raw samples and digests are retained in `benchmarks/results/latest.json`. Medians are reported
 because first-pass scheduling and filesystem noise can create outliers even after the correctness
 warm-up.
 
@@ -99,8 +99,8 @@ warm-up.
 
 ```sh
 cargo run --release -p rgv-alignment-bench -- \
-  compare-backends benchmark-data/mixed.bam --iterations 15 \
-  --output benchmark-results/backend-compare.json
+  compare-backends benchmarks/data/mixed.bam --iterations 15 \
+  --output benchmarks/results/backend-compare.json
 ```
 
 `compare-backends` measures only the two production decoders, `rust-htslib` and `noodles`, on a

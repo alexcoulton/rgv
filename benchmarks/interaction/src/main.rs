@@ -36,7 +36,7 @@ const EVENT_TIMEOUT: Duration = Duration::from_secs(120);
 #[derive(Debug, Parser)]
 #[command(about = "Headless end-to-end unified alignment-scene interaction benchmark")]
 struct Arguments {
-    #[arg(default_value = "benchmark-data/mixed.bam")]
+    #[arg(default_value = "benchmarks/data/mixed.bam")]
     input: PathBuf,
     #[arg(long, default_value = "chr1:900001-920000")]
     locus: String,

@@ -62,5 +62,5 @@ The complete list of what RGV supports today. For a short introduction, see the
 - Persistent recent files/loci, configurable cache preferences, keyboard command search, and
   diagnostics that remain disabled unless explicitly enabled.
 
-The execution roadmap is in [plans/RGV_IGV_PARITY_ROADMAP.md](../plans/RGV_IGV_PARITY_ROADMAP.md);
-the complete planning index is [plans/README.md](../plans/README.md).
+The execution roadmap is in [docs/internal/plans/RGV_IGV_PARITY_ROADMAP.md](internal/plans/RGV_IGV_PARITY_ROADMAP.md);
+the complete planning index is [docs/internal/plans/README.md](internal/plans/README.md).

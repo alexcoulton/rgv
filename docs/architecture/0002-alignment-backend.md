@@ -23,7 +23,7 @@ in the tree: a local `.bam` can be opened through `noodles` on request
 
 The repository benchmark shows the best tested local performance from multithreaded `rust-htslib`, full digest parity across the benchmark corpus, and substantially different remote request/byte tradeoffs between HTSlib and the custom `noodles` implementation.
 
-See [`../../benchmark-results/RESULTS.md`](../../benchmark-results/RESULTS.md).
+See [`../../benchmarks/results/RESULTS.md`](../../benchmarks/results/RESULTS.md).
 
 ## Backend convergence (HTS-15, 21 November 2026)
 
@@ -53,7 +53,7 @@ Known remaining differences, all pinned by that suite or noted here:
 
 ### Measurement
 
-`cargo run --release -p rgv-alignment-bench -- compare-backends benchmark-data/mixed.bam
+`cargo run --release -p rgv-alignment-bench -- compare-backends benchmarks/data/mixed.bam
 --iterations 15` (`benchmarks/alignment-io/src/backend_compare.rs`). Local file, warm page cache,
 both libraries inflating with libdeflate. "Layout" touches flags, placement, name and CIGAR;
 "full" additionally materialises every base, quality and auxiliary value, which is what
@@ -190,7 +190,7 @@ Behaviour that differs by front end, in addition to the list above:
 
 #### Measurement of RGV's own path
 
-`cargo run --release -p rgv-alignment-bench -- compare-backends benchmark-data/mixed.bam
+`cargo run --release -p rgv-alignment-bench -- compare-backends benchmarks/data/mixed.bam
 --iterations 15`, production section: `ProductionAlignmentSource` opened once per backend on the
 local file (open excluded), then the same regional request 15 times, as a one-shot `query` and as
 a positioned `stream` drained to completion. This is the real path: index lookup, BGZF, record
@@ -238,7 +238,7 @@ corpus.
    with spliced reads, an ONT BAM with `MM`/`ML` and supplementary alignments, a PacBio HiFi BAM,
    a BAM indexed with CSI on a contig longer than 512 Mb, and a BAM not written by `HTSlib` (its
    records span BGZF blocks). The corpus has to be available to CI or to a documented local run;
-   `benchmark-data/large-public-alignments` holds none today.
+   `benchmarks/data/large-public-alignments` holds none today.
 2. **Every header `HTSlib` accepts opens.** No file of that corpus fails to open through
    `noodles` because of header strictness, or the front end is changed to take reference names
    and lengths from the binary header and the metadata from the raw header text.

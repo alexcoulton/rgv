@@ -559,7 +559,7 @@ fn a_resumed_cram_stream_equals_a_fresh_stream_minus_the_skipped_slices() {
 /// chunk edges fall inside reads of very different lengths.
 #[test]
 fn resumed_streams_equal_fresh_streams_on_the_benchmark_corpus() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/mixed.bam");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/mixed.bam");
     if !path.exists() {
         return;
     }

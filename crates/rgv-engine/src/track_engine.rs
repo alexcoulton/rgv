@@ -2853,7 +2853,7 @@ mod tests {
         let fixture = |name: &str| {
             std::fs::read(
                 std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("../../benchmark-data/manual-suite/data/variants")
+                    .join("../../benchmarks/data/manual-suite/data/variants")
                     .join(name),
             )
             .unwrap()

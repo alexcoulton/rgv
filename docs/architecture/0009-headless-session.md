@@ -152,7 +152,7 @@ renderer is its first consumer.
 5. A headless `rgv-snapshot` binary and an end-to-end headless test that renders an image.
    Done: `apps/rgv-snapshot` (see `docs/USER_GUIDE.md`, "Headless snapshots") and
    `apps/rgv-snapshot/tests/headless_snapshot.rs`, which settles a session over
-   `benchmark-data/mixed.bam` and small BED/VCF fixtures with no window or device, asserts on
+   `benchmarks/data/mixed.bam` and small BED/VCF fixtures with no window or device, asserts on
    the presentation (committed complete scene, depth at two positions, feature and variant
    names, read rectangles in the reads pane) and runs the binary to write a PNG and an SVG.
    Rendering lives in the binary crate so `rgv-session` stays free of `wgpu`.

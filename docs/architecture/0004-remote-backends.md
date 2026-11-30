@@ -26,7 +26,7 @@ seekable reader that the pure-Rust `bigtools` library can consume.
   `LocalCramAlignmentSource`, which uses the `noodles` indexed CRAM reader and the same positioned
   container/slice decoder as remote CRAM. Only local BAM (and any other local non-CRAM path) goes
   through `rust-htslib`. RGV therefore ships two production alignment decoders; converging on one
-  is tracked as HTS-15 / OPS-10 in `audits/COMPREHENSIVE_REVIEW_2026-11-20.md` and discussed, with
+  is tracked as HTS-15 / OPS-10 in `docs/internal/audits/COMPREHENSIVE_REVIEW_2026-11-20.md` and discussed, with
   measurements, in ADR 0002 ("Backend convergence").
 - **Amended 21 November 2026.** The doc comment on `ProductionAlignmentSource` now states the
   routing above. "Both formats share normalized alignment, pileup, ... code" is now true of both

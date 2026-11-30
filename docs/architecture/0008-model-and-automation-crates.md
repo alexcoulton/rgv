@@ -25,7 +25,7 @@ rgv-core                      domain: coordinates, session, settings, landmarks
 │   ├── rgv-alignment-scene
 │   └── rgv-render            (also rgv-layout, rgv-alignment-scene)
 ├── rgv-automation            automation protocol, interaction stress documents
-│   └── rgv-control-client, rgv-desktop, rgv-mcp, tools/interaction-stress, validation/runner
+│   └── rgv-control-client, rgv-desktop, rgv-mcp, tools/interaction-stress, benchmarks/validation/runner
 └── rgv-engine                rgv-hts + rgv-alignment-scene
 ```
 

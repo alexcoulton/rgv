@@ -510,7 +510,7 @@ previous run:
 
 ```sh
 target/release/rgv-desktop \
-  --session benchmark-data/manual-suite/projects/mf-01-alignment-core.rgv.json \
+  --session benchmarks/data/manual-suite/projects/mf-01-alignment-core.rgv.json \
   --control-port 60151 \
   --control-secret-file /path/to/rgv-control.secret \
   --control-root /path/to/review-workspace
@@ -519,7 +519,7 @@ target/release/rgv-desktop \
 Then exercise the actual stdio protocol and rendered window with:
 
 ```sh
-python3 validation/rgv_mcp_qualification.py \
+python3 benchmarks/validation/rgv_mcp_qualification.py \
   --mcp-binary target/release/rgv-mcp \
   --control-url http://127.0.0.1:60151 \
   --secret-file /path/to/rgv-control.secret \
@@ -540,7 +540,7 @@ For the adaptive workspace-layout gate, run the focused harness against a fresh 
 whose control root is the repository root:
 
 ```sh
-python3 validation/adaptive_layout_mcp_qualification.py \
+python3 benchmarks/validation/adaptive_layout_mcp_qualification.py \
   --mcp-binary target/release/rgv-mcp \
   --control-url http://127.0.0.1:60159 \
   --secret-file /tmp/rgv-adaptive-layout.secret \
@@ -551,4 +551,4 @@ It checks one- and two-panel shells; collapsed, minimum, default, maximum, and c
 Properties states; mixed cytoband availability; a narrow 150%-scale window; retained per-panel
 scroll/density/track-height state; committed export bounds; and resize-query coalescing. It writes
 structured geometry plus native and logical PNG evidence under
-`validation/adaptive-layout-evidence/`.
+`benchmarks/validation/adaptive-layout-evidence/`.

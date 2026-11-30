@@ -47,7 +47,7 @@ fn no_payload() -> PayloadContract {
 }
 
 fn test_coordinator_with_ledger(ledger: AllocationLedger) -> (TestCoordinator, AlignmentCamera) {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/variants.bam");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/variants.bam");
     let source = LocalAlignmentSource::open(path, &AlignmentOpenOptions::default()).unwrap();
     let contig = ContigId::new(0);
     let contig_length = source.reference_dictionary().get(contig).unwrap().length();
@@ -162,7 +162,7 @@ fn wide_coordinator_with_ledger(
     crate::local_bam_source::test_support::DecodeLog,
 ) {
     const CAMERA_BASES: u64 = 20_000;
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/mixed.bam");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/mixed.bam");
     let source =
         rgv_hts::ProductionAlignmentSource::open(&path, &AlignmentOpenOptions::default()).unwrap();
     let contig = ContigId::new(1);

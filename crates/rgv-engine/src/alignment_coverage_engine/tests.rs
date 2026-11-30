@@ -16,11 +16,11 @@ const OWNER: SourceOwnerId = SourceOwnerId::new(7);
 const MIXED_CONTIG_LENGTH: u64 = 3_000_000;
 
 fn mixed() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/mixed.bam")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/mixed.bam")
 }
 
 fn variants() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-data/variants.bam")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/data/variants.bam")
 }
 
 fn ledger() -> AllocationLedger {
