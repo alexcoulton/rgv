@@ -332,6 +332,27 @@ pub enum AlignmentTrackLifecycle {
     Failed(String),
 }
 
+impl AlignmentTrackLifecycle {
+    /// Records that the track's engine has gone. A worker stops after reporting why (a file
+    /// that cannot be opened, a server that refuses the connection), and every later request
+    /// then finds its mailbox disconnected. That later symptom must not replace the reason
+    /// already recorded: users saw "the engine actor is disconnected" instead of, say,
+    /// "Permission denied".
+    pub fn fail_disconnected(&mut self) {
+        if !matches!(self, Self::Failed(_)) {
+            *self = Self::Failed(rgv_engine::EngineQueueError::Disconnected.to_string());
+        }
+    }
+
+    /// Why the track failed, when it has.
+    pub fn failure(&self) -> Option<&str> {
+        match self {
+            Self::Failed(message) => Some(message),
+            Self::Opening | Self::Ready => None,
+        }
+    }
+}
+
 /// Whether the exact retained/transient obstruction reported by a ledger error is still present.
 /// The progress epoch is deliberately not sufficient: unrelated pins, allocations, or another
 /// policy lane can change that epoch without making this request admissible.
@@ -2060,4 +2081,23 @@ pub fn parse_modification_code(value: &str) -> Option<ModificationCode> {
     }
     let bytes = value.as_bytes();
     (bytes.len() == 1 && bytes[0].is_ascii_alphabetic()).then(|| ModificationCode::Letter(bytes[0]))
+}
+
+#[cfg(test)]
+mod lifecycle_tests {
+    use super::AlignmentTrackLifecycle;
+
+    #[test]
+    fn a_disconnected_engine_keeps_the_reason_the_track_failed() {
+        let mut lifecycle = AlignmentTrackLifecycle::Failed("Permission denied".to_owned());
+        lifecycle.fail_disconnected();
+        assert_eq!(lifecycle.failure(), Some("Permission denied"));
+
+        let mut lifecycle = AlignmentTrackLifecycle::Ready;
+        lifecycle.fail_disconnected();
+        assert_eq!(
+            lifecycle.failure(),
+            Some("the engine actor is disconnected")
+        );
+    }
 }

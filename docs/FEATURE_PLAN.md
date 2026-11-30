@@ -34,7 +34,9 @@ long-read BAMs.
 - **Done when:** a zoom-in on the WGS CRAM over the real link starts drawing within about a
   second, measured with `benchmarks/served` and by hand.
 
-### 1b. Find and fix the over-wide scene after zooming in (4.2)
+### 1b. Find and fix the over-wide scene after zooming in (4.2) — resolved, not a bug
+
+The prepared spans matched the saved read browsing buffer of 400% exactly. No code change.
 
 - **Reproduce:** with automation, go to a 1 Mb view, then a 20 kb view, and read
   `scene_prepared_start/end` from `describe_workspace`. Repeat across widths and contigs.

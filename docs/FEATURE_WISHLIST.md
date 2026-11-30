@@ -90,7 +90,7 @@ right-click entry, and the diagram is constrained to the Properties panel's widt
 These came out of testing `rgv-serve` (ADR 0010) with a 52 GB whole-genome CRAM and long-read
 BAMs on the cluster.
 
-### 4.1 Zooming in should not wait for reads nobody needs any more — planned
+### 4.1 Zooming in should not wait for reads nobody needs any more — done
 
 When the user zooms in, RGV abandons loading the wider area. But the server may already have
 sent, or queued, up to 16 MB of reads for it, and those must still arrive before the reads for
@@ -100,13 +100,14 @@ the new area. That is several seconds on a slow link.
 - The server's head start should be much smaller (1–2 MB): enough to keep the link busy, small
   enough that a cancel wastes a fraction of a second.
 
-### 4.2 Reads loaded for too wide an area after zooming in — planned (bug)
+### 4.2 Reads loaded for too wide an area after zooming in — not a bug
 
-The default margin loads one view-width of reads on each side (three times the view). Right
-after zooming in from a much wider view, RGV has twice loaded nine times the view instead.
-That is three times the waiting and memory.
+The default margin loads one view-width of reads on each side (three times the view). The
+nine-times spans seen while testing came from a saved setting: the read browsing buffer was
+400%, four view-widths on each side, and the prepared spans matched it exactly. Over a network
+that setting costs three times the bytes of the default, which is what 4.5 addresses.
 
-### 4.3 Say why a file could not be opened — planned (bug)
+### 4.3 Say why a file could not be opened — done
 
 When a file fails to open (no permission, wrong path, server version mismatch), its reader
 stops, and the track shows "the engine actor is disconnected" on every later request instead

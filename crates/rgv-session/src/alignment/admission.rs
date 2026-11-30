@@ -208,8 +208,9 @@ impl<P: Panel> Session<P> {
                         .scene_optional_work_paused = paused;
                 }
                 Some(Err(EngineQueueError::Disconnected)) => {
-                    self.alignment_tracks[track_index].lifecycle =
-                        AlignmentTrackLifecycle::Failed(EngineQueueError::Disconnected.to_string());
+                    self.alignment_tracks[track_index]
+                        .lifecycle
+                        .fail_disconnected();
                 }
                 Some(Err(EngineQueueError::Full)) | None => {}
             }

@@ -259,7 +259,10 @@ impl HeadlessHost {
             Err(EngineQueueError::Disconnected) => {
                 panel.pending_queries.tracks = false;
                 panel.track_request_interval = None;
-                session.report_error(EngineQueueError::Disconnected.to_string());
+                session.report_error(format!(
+                    "Annotation track reader stopped ({}); the log has the cause",
+                    EngineQueueError::Disconnected
+                ));
             }
         }
     }

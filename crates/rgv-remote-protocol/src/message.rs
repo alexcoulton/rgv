@@ -131,13 +131,14 @@ pub struct Credit {
 }
 
 impl Credit {
-    /// Initial grant of a stream: 16 MiB, in at most 1024 items. Bytes are what bound memory;
-    /// the item count only stops a stream of tiny items from running unboundedly ahead. The
-    /// window must hold a whole round trip of items, or the stream stalls once per window: with
-    /// 8 items, a 50 kb full-detail stream took four round trips instead of one.
+    /// Initial grant of a stream: 2 MiB, in at most 256 items. The window must hold a round
+    /// trip of items or the stream stalls once per window (with 8 items, a 50 kb stream took
+    /// four round trips instead of one). It must also stay small, because a stream cancelled
+    /// by a zoom-in may already have filled it: 16 MiB meant about five seconds of unwanted
+    /// reads on a 3 MB/s link before the new view's reads arrived.
     pub const INITIAL: Self = Self {
-        items: 1024,
-        bytes: 16 * 1024 * 1024,
+        items: 256,
+        bytes: 2 * 1024 * 1024,
     };
 }
 

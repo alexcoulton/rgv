@@ -731,13 +731,10 @@ pub fn poll_alignment_events<H: PresentationHost>(host: &mut H) {
                         }
                     }
                     Some(Err(EngineQueueError::Disconnected)) | None => {
-                        session.alignment_tracks[track_index]
-                            .projection_mut(panel_id)
-                            .settle_failed("alignment source mailbox disconnected");
-                        session.alignment_tracks[track_index].lifecycle =
-                            AlignmentTrackLifecycle::Failed(
-                                EngineQueueError::Disconnected.to_string(),
-                            );
+                        let track = &mut session.alignment_tracks[track_index];
+                        track.lifecycle.fail_disconnected();
+                        let reason = track.lifecycle.failure().unwrap_or_default().to_owned();
+                        track.projection_mut(panel_id).settle_failed(reason);
                     }
                     Some(Err(EngineQueueError::Full)) => {
                         // The retry API is replaceable and currently cannot report Full, but

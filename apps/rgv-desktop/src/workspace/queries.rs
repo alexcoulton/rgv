@@ -646,7 +646,10 @@ impl Viewer {
                     .panels
                     .panel_mut(panel_id)
                     .track_request_interval = None;
-                self.report_error(EngineQueueError::Disconnected.to_string());
+                self.report_error(format!(
+                    "Annotation track reader stopped ({}); the log has the cause",
+                    EngineQueueError::Disconnected
+                ));
             }
         }
     }
@@ -773,12 +776,11 @@ impl Viewer {
                 }
             }
             if matches!(result, Some(Err(EngineQueueError::Disconnected)) | None) {
-                self.session.alignment_tracks[track_index]
-                    .projection_mut(panel_id)
-                    .settle_failed("alignment source mailbox disconnected during pressure retry");
-                self.session.alignment_tracks[track_index].lifecycle =
-                    AlignmentTrackLifecycle::Failed(EngineQueueError::Disconnected.to_string());
-                self.session.alignment_tracks[track_index].scene_budget_retry = None;
+                let track = &mut self.session.alignment_tracks[track_index];
+                track.lifecycle.fail_disconnected();
+                let reason = track.lifecycle.failure().unwrap_or_default().to_owned();
+                track.projection_mut(panel_id).settle_failed(reason);
+                track.scene_budget_retry = None;
             }
         }
     }
@@ -857,8 +859,9 @@ impl Viewer {
                 retry.in_flight = matches!(result, Some(Ok(())));
             }
             if matches!(result, Some(Err(EngineQueueError::Disconnected)) | None) {
-                self.session.alignment_tracks[track_index].lifecycle =
-                    AlignmentTrackLifecycle::Failed(EngineQueueError::Disconnected.to_string());
+                self.session.alignment_tracks[track_index]
+                    .lifecycle
+                    .fail_disconnected();
             }
         }
     }

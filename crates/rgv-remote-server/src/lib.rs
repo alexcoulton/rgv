@@ -125,6 +125,7 @@ struct Connection {
     files: Mutex<HashMap<u64, Arc<OpenFile>>>,
     next_handle: AtomicU64,
     in_flight: Mutex<HashMap<u64, Arc<InFlight>>>,
+    cancelled: Arc<Mutex<Cancelled>>,
     receipts: Mutex<ReceiptStore>,
     /// Multi-channel archives (TDF) already open, shared by the tracks showing their channels.
     track_cache: Mutex<TrackOpenCache>,
@@ -181,9 +182,11 @@ pub fn serve(
     config: ServerConfig,
 ) -> io::Result<()> {
     let (sender, receiver) = mpsc::channel::<Frame>();
+    let cancelled = Arc::new(Mutex::new(Cancelled::default()));
+    let writer_cancelled = Arc::clone(&cancelled);
     let writer = thread::Builder::new()
         .name("rgv-serve-writer".into())
-        .spawn(move || write_frames(output, &receiver))?;
+        .spawn(move || write_frames(output, &receiver, &writer_cancelled))?;
     let (jobs, job_receiver) = mpsc::channel::<Box<dyn FnOnce() + Send>>();
     let job_receiver = Arc::new(Mutex::new(job_receiver));
     let workers = (0..config.threads.max(1))
@@ -208,6 +211,7 @@ pub fn serve(
         files: Mutex::new(HashMap::new()),
         next_handle: AtomicU64::new(1),
         in_flight: Mutex::new(HashMap::new()),
+        cancelled,
         receipts: Mutex::new(ReceiptStore::default()),
         track_cache: Mutex::new(TrackOpenCache::default()),
         greeted: AtomicBool::new(false),
@@ -229,20 +233,54 @@ pub fn serve(
     result
 }
 
-fn write_frames(output: impl Write, frames: &mpsc::Receiver<Frame>) {
+/// Requests the client has cancelled. Their frames still queued for sending are dropped, so a
+/// cancelled stream's read-ahead never delays what the client asked for next (a zoom-in waited
+/// behind up to 16 MB of reads it no longer wanted). An id is forgotten when its final frame
+/// is dropped; the set is also bounded, for ids cancelled after their answer had gone.
+#[derive(Default)]
+struct Cancelled {
+    ids: std::collections::HashSet<u64>,
+}
+
+const MAXIMUM_REMEMBERED_CANCELLATIONS: usize = 4096;
+
+impl Cancelled {
+    fn insert(&mut self, id: u64) {
+        if self.ids.len() >= MAXIMUM_REMEMBERED_CANCELLATIONS {
+            self.ids.clear();
+        }
+        self.ids.insert(id);
+    }
+
+    /// Whether `frame` belongs to a cancelled request and should not be sent.
+    fn drops(&mut self, frame: &Frame) -> bool {
+        if !self.ids.contains(&frame.request_id) {
+            return false;
+        }
+        if frame.is_final {
+            self.ids.remove(&frame.request_id);
+        }
+        true
+    }
+}
+
+fn write_frames(output: impl Write, frames: &mpsc::Receiver<Frame>, cancelled: &Mutex<Cancelled>) {
     // One compressed stream for the whole connection (`CompressedLink`), so each frame is
     // compressed with the context of those before it.
     let Ok(output) = CompressedLink::writer(output) else {
         return;
     };
     let mut output = io::BufWriter::new(output);
+    let write = |output: &mut io::BufWriter<_>, frame: &Frame| {
+        lock(cancelled).drops(frame) || write_frame_uncompressed(output, frame).is_ok()
+    };
     while let Ok(frame) = frames.recv() {
-        if write_frame_uncompressed(&mut output, &frame).is_err() {
+        if !write(&mut output, &frame) {
             return;
         }
         // Flush once the queue is momentarily empty, so bursts go out together.
         while let Ok(frame) = frames.try_recv() {
-            if write_frame_uncompressed(&mut output, &frame).is_err() {
+            if !write(&mut output, &frame) {
                 return;
             }
         }
@@ -311,6 +349,7 @@ fn read_requests(
                 }
             }
             FrameKind::Cancel => {
+                lock(&connection.cancelled).insert(frame.request_id);
                 if let Some(in_flight) = lock(&connection.in_flight).get(&frame.request_id) {
                     in_flight.cancel();
                 }
@@ -727,5 +766,65 @@ impl Connection {
             }
             in_flight.spend(size);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rgv_remote_protocol::read_frame;
+
+    /// Writes `frames` through the connection writer with `cancelled_ids` already cancelled, and
+    /// returns the request ids of the frames that reached the wire.
+    fn written(frames: Vec<Frame>, cancelled_ids: &[u64]) -> Vec<(u64, bool)> {
+        let cancelled = Mutex::new(Cancelled::default());
+        for id in cancelled_ids {
+            lock(&cancelled).insert(*id);
+        }
+        let (sender, receiver) = mpsc::channel();
+        for frame in frames {
+            sender.send(frame).unwrap();
+        }
+        drop(sender);
+        let mut wire = Vec::new();
+        write_frames(&mut wire, &receiver, &cancelled);
+        let mut reader = CompressedLink::reader(wire.as_slice()).unwrap();
+        let mut seen = Vec::new();
+        while let Ok(Some(frame)) = read_frame(&mut reader) {
+            seen.push((frame.request_id, frame.is_final));
+        }
+        seen
+    }
+
+    fn item(id: u64, is_final: bool) -> Frame {
+        let mut frame = Frame::new(FrameKind::StreamItem, id, vec![0; 64]);
+        frame.is_final = is_final;
+        frame
+    }
+
+    #[test]
+    fn queued_frames_of_a_cancelled_request_are_not_sent() {
+        let frames = vec![
+            item(1, false),
+            item(2, false),
+            item(1, false),
+            item(2, false),
+            item(1, true),
+            item(2, true),
+        ];
+        assert_eq!(
+            written(frames, &[1]),
+            vec![(2, false), (2, false), (2, true)]
+        );
+    }
+
+    #[test]
+    fn a_cancelled_request_is_forgotten_after_its_final_frame() {
+        let mut cancelled = Cancelled::default();
+        cancelled.insert(7);
+        assert!(cancelled.drops(&item(7, false)));
+        assert!(cancelled.drops(&item(7, true)));
+        assert!(cancelled.ids.is_empty());
+        assert!(!cancelled.drops(&item(8, true)));
     }
 }

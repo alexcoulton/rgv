@@ -227,8 +227,9 @@ impl<P: Panel> Session<P> {
                     // This lane is terminal and will no longer participate in the panel's
                     // reference settlement. Do not leave the otherwise-successful panel
                     // retrying an engine which has already disconnected.
-                    self.alignment_tracks[track_index].lifecycle =
-                        AlignmentTrackLifecycle::Failed(EngineQueueError::Disconnected.to_string());
+                    self.alignment_tracks[track_index]
+                        .lifecycle
+                        .fail_disconnected();
                 }
             }
         }
@@ -400,7 +401,10 @@ impl<P: Panel> Session<P> {
                     .state_mut()
                     .pending_queries
                     .reference = false;
-                self.report_error(EngineQueueError::Disconnected.to_string());
+                self.report_error(format!(
+                    "Reference reader stopped ({}); the log has the cause",
+                    EngineQueueError::Disconnected
+                ));
                 true
             }
         }

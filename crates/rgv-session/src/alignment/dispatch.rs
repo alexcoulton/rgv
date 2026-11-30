@@ -795,13 +795,12 @@ fn dispatch_queued_alignment_query<H: PresentationHost>(host: &mut H, panel_id: 
             Some(EngineQueueError::Full) => {}
             Some(EngineQueueError::Disconnected) => {
                 let track = &mut session.alignment_tracks[track_index];
-                let projection = track.projection_mut(panel_id);
-                projection.navigation.transition(
-                    AlignmentNavigationPhase::Failed,
-                    "alignment source mailbox disconnected",
-                );
-                track.lifecycle =
-                    AlignmentTrackLifecycle::Failed(EngineQueueError::Disconnected.to_string());
+                track.lifecycle.fail_disconnected();
+                let reason = track.lifecycle.failure().unwrap_or_default().to_owned();
+                track
+                    .projection_mut(panel_id)
+                    .navigation
+                    .transition(AlignmentNavigationPhase::Failed, reason);
             }
         }
     }
