@@ -461,4 +461,6 @@ fn a_cram_is_searched_by_name_without_its_reference() {
             (Some("chr2"), 200, "supplementary".to_owned()),
         ]
     );
+    // Without the reference, tags are not re-read (that could fetch reference sequence).
+    assert!(outcome.hits.iter().all(|hit| hit.supplementary.is_none()));
 }

@@ -5,6 +5,12 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+## 0.1.5 — 2026-11-30
+
+The first release for **data on a cluster**: RGV on your computer reads BAMs, CRAMs and tracks on
+a Linux server through `rgv-serve`, included in the Linux `.tar.gz`. See "Data on a cluster or HPC
+server" in the README and the user guide.
+
 - **Files on a cluster or server.** RGV opens `rgv+ssh://user@host/path` locations: a small
   companion program, `rgv-serve`, reads the files on the server and sends back only what the view
   needs, over your own `ssh`. Menus and drawing stay local, a file opens without downloading its

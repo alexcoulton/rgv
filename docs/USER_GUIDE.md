@@ -192,6 +192,11 @@ with ⌘K / Ctrl+K). Type the server as you would give it to `ssh`, such as
 `PATH` there, its full path on the server. Press **Connect**. If `ssh` needs a password, a
 one-time code, or your confirmation of a new host key, RGV asks in a dialog (on macOS, and on
 Linux with zenity, kdialog or an OpenSSH askpass program installed; on Windows, set up a key).
+This covers a password when your key is refused, provided the server allows password logins;
+many clusters accept only keys or Kerberos, and then no dialog can help. RGV asks again only when
+it reconnects (after sleep or a dropped network); to be asked once per session instead, let
+`ssh` share one login, with `ControlMaster auto`, `ControlPath ~/.ssh/cm-%r@%h:%p` and
+`ControlPersist 4h` for the cluster in `~/.ssh/config`.
 RGV then lists your home folder on the server. Browse to your data, click a BAM or CRAM for the
 reads and, optionally, a FASTA or 2bit for the reference and any annotation tracks (genes,
 variants, signal, peaks and the other formats RGV reads), and press **Open**. Tracks are read on
@@ -203,8 +208,9 @@ While RGV is connected, the right end of the status bar names each server with a
 hover it for the server's name, `rgv-serve` version and the traffic so far. A red dot means the
 connection was lost; RGV reconnects by itself when it next needs the server.
 
-The same files can be opened from the command line with `rgv+ssh://` locations. There, `ssh`
-must log in without asking anything (a key, your `ssh-agent`, Kerberos):
+The same files can be opened from the command line with `rgv+ssh://` locations. Passwords,
+codes and host keys are asked for in the same dialog as from the server browser (on Windows,
+`ssh` must log in without asking: a key or your `ssh-agent`):
 
 ```sh
 export RGV_SERVE_COMMAND=/path/on/cluster/RGV-linux-x86_64/bin/rgv-serve
@@ -221,6 +227,91 @@ where `host` may be an alias from `~/.ssh/config`; paths are taken literally, sp
 Saved sessions keep these locations and reconnect when they are opened again. If the connection
 drops, RGV reconnects and repeats what was in flight; a file that changed on the cluster in the
 meantime is reloaded.
+
+Everything else works on files on a server as on local ones, including **Find read by name**,
+which searches on the server so only the matches cross the network (see **Finding a read by
+name**).
+
+#### How it works
+
+RGV starts `rgv-serve` itself, by running `ssh -T <server> <rgv-serve command> --stdio`, and
+talks to it over that `ssh` session's input and output. One `rgv-serve` runs per RGV window and
+server, as your own user, for as long as RGV is connected. RGV sends small requests ("the reads
+of chr7:5,526,400-5,530,600", "coverage of this 4 Mb tile", "find this read name") and
+`rgv-serve` answers with computed results, compressed: reads are sent without the tags RGV does
+not draw (a selected read's full tags are fetched when you click it), whole-chromosome coverage
+is computed on the cluster, and searches return only their hits. Leaving an area cancels its
+remaining requests on the server. Files are read where they are, with their indexes beside them
+as usual; nothing is copied to your computer, and nothing is written on the cluster except a
+FASTA's missing `.fai` index.
+
+#### Updating
+
+RGV and `rgv-serve` must be exactly the same version. When you update RGV on your computer,
+download the Linux `.tar.gz` of the new version on the cluster too, and point RGV at it: enter its
+path in **rgv-serve on the server** in **File → Connect to server…**, or change
+`RGV_SERVE_COMMAND`. Versions can live side by side, for example in `~/rgv/0.1.5/`, so keeping
+the old one costs nothing. If the versions differ, connecting fails with a message naming both
+(see **Troubleshooting** below).
+
+#### On a shared login node
+
+`rgv-serve` runs wherever `ssh` lands, normally a login node shared with other people. It is
+built to be light there:
+
+- It uses at most four worker threads by default (fewer on a smaller machine). Add `--threads N`
+  to the **rgv-serve on the server** field (`/path/to/rgv-serve --threads 2`) to use fewer, or
+  more on a machine you have to yourself. Four were as fast as eight or sixteen on a busy login
+  node in our tests.
+- Browsing costs little: a view's reads and coverage, a fraction of a second of CPU each.
+- Two things do real work, and only when you ask for them. **Exact coverage of a wide region**
+  decodes every read there: a chromosome of a 52 GB whole-genome CRAM took about 17 s on four
+  threads. **A whole-file read search** reads the whole file: 70 s for that CRAM. Both stop as
+  soon as you move away or press **Cancel**.
+- Memory was about 350 MB with a whole-genome CRAM, its reference and a gene track open.
+- Reads loaded beyond the view (for smooth panning) also cross the network, so files on a server
+  have their own, smaller **Read browsing buffer for files on a server** in Settings: half a view
+  on each side by default. Lower it on a slow connection.
+
+Running `rgv-serve` on a compute node (through Slurm) is not supported yet.
+
+#### For HPC administrators
+
+- **What runs:** `rgv-serve --stdio`, started by the user's own `ssh` login, as that user, with
+  that user's file permissions. One process per RGV window and server; it exits when the `ssh`
+  session ends.
+- **Network:** none of its own. It opens no port and makes no outgoing connection; all traffic is
+  the user's `ssh` session. CRAM files are decoded with the reference the user chooses; read
+  search decodes no bases, so it never fetches reference sequence from the internet.
+- **Files:** read-only. It opens the files the user chooses (and their indexes and references)
+  and lists directories for the file browser. It keeps no cache, configuration or log files. The
+  one write: a FASTA reference without its `.fai` index gets one beside it, as `samtools faidx`
+  would make, when the user may write there.
+- **Resources:** up to four worker threads by default, plus one per file being searched or
+  computed in parallel; about 350 MB of memory with a whole-genome CRAM open.
+- **Installation:** a single executable in the user's own space; no administrator rights, no
+  services, no modules required.
+
+#### Troubleshooting
+
+When a file on a server cannot be opened, the track says why; the red error badge at the left of
+the status bar lists every error in full.
+
+| What you see | What it means | What to do |
+|---|---|---|
+| `this server runs RGV 0.1.4 (protocol 3), the client RGV 0.1.5 (protocol 4); install rgv-serve 0.1.5 on the server` | `rgv-serve` and RGV are different versions. | Download the Linux `.tar.gz` of the version named and point RGV at its `rgv-serve`. |
+| `version 'GLIBC_2.34' not found` (or another number) when running `rgv-serve` | The cluster's system is older than that `rgv-serve` needs. Releases before 0.1.5 needed a recent Linux. | Use 0.1.5 or later (needs glibc 2.28: RHEL/Rocky/Alma 8+). CentOS 7 is not supported. |
+| `… closed the connection before rgv-serve answered`, followed by `ssh`'s own message | `ssh` could not log in, or `rgv-serve` is not where RGV was told (`command not found`, `No such file or directory`). | Check the path. In a terminal, `ssh <server> /path/to/rgv-serve --version` should print the version. `Permission denied (publickey)` means the server accepts only keys and yours was refused. |
+| `… did not answer within 120 seconds` | The login is stuck: the network, or a question RGV could not show (on Windows, or on Linux without zenity, kdialog or `ssh-askpass`). | Check that `ssh <server>` works in a terminal; on Windows, set up a key or `ssh-agent`. |
+| `Permission denied` on a file | Your account cannot read the file, its index, or a folder on the way to it. | On the cluster, `namei -l /path/to/file.bam` shows the permissions of every folder on the way; ask the file's owner or group for access. |
+| A CRAM fails to open, mentioning its reference | The reference given is not the one the CRAM was made with, or is missing. | Open the CRAM with the FASTA it was aligned to (with its `.fai`), from the same server. |
+| A red dot in the status bar | The connection dropped (network, laptop asleep, `ssh` timeout). | Nothing: RGV reconnects when it next needs the server. If it keeps failing, see above. |
+| The first view of a large file is slow | Opening reads the index; a CRAM's first view also loads reference sequence. | Normal; later views of the same file are faster. |
+
+To see exactly what `rgv-serve` sees, run it by hand on the cluster:
+`rgv-serve --check /path/to/sample.bam` opens the file and prints its contigs and read groups, and
+`rgv-serve --check /path/to/sample.cram --reference genome.fa --find-read READ_NAME` times a
+whole-file search.
 
 ## Navigation and inspection
 
@@ -276,7 +367,8 @@ panel and selects the read once it loads; **New panel** opens it beside the curr
 
 For files on a server (see **Data on a cluster or server**), the search runs on the server and
 only the matches cross the network. A CRAM can be searched without its reference, because only
-names and positions are decoded.
+names and positions are decoded; its hits then cannot list the other parts of a split read,
+which needs the reference to read their tags.
 
 ### Split reads: split screen and diagram
 

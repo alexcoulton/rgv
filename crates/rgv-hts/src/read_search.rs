@@ -396,7 +396,10 @@ fn search_in_chunks(
                     continue;
                 }
                 let mut hit = hit_from(&record, &contig_name, !cram);
-                if cram && !hit.is_unmapped() {
+                // Tags of a CRAM hit are re-read only with the CRAM's reference: without one,
+                // htslib would fetch reference sequence from the internet (EBI) to rebuild MD
+                // and NM. Names and positions alone need no reference.
+                if cram && !hit.is_unmapped() && source.reference_path.is_some() {
                     if tag_reader.is_none() {
                         tag_reader = open_with_fields(source, true).ok();
                     }

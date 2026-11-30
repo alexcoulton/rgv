@@ -59,7 +59,7 @@ struct Arguments {
     #[arg(long, value_name = "CONTIG")]
     coverage_contig: Option<String>,
     /// The rgv-serve version to expect on the server.
-    #[arg(long, default_value = "0.1.4")]
+    #[arg(long, default_value = "0.1.5")]
     served_version: String,
 }
 

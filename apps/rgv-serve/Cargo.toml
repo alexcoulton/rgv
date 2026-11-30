@@ -1,7 +1,7 @@
 [package]
 name = "rgv-serve"
 # Must equal rgv-desktop's version: the client refuses a server of any other version.
-version = "0.1.4"
+version = "0.1.5"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
