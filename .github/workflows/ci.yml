@@ -78,3 +78,32 @@ jobs:
         run: |
           cargo run --locked --release -p rgv-alignment-bench -- generate
           cargo run --locked --release -p rgv-remote-range-bench -- --latency-ms 5
+
+  # rgv-serve through the real ssh program (ADR 0010, "Testing"): the runner starts its own
+  # sshd, trusts its own key and host key, and the client opens this repository's fixtures on
+  # "the server" at the same absolute path.
+  served-over-ssh:
+    name: rgv-serve over real ssh
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned Rust toolchain
+        shell: bash
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Install Linux native dependencies and sshd
+        run: sudo apt-get update && sudo apt-get install --yes libfontconfig1-dev libxkbcommon-dev libwayland-dev openssh-server
+      - name: Start sshd for the runner's own key
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/id_ed25519
+          cat ~/.ssh/id_ed25519.pub >> ~/.ssh/authorized_keys
+          chmod 600 ~/.ssh/authorized_keys
+          sudo systemctl start ssh || sudo service ssh start
+          ssh-keyscan -H localhost >> ~/.ssh/known_hosts
+          ssh -o BatchMode=yes localhost true
+      - run: cargo build --locked -p rgv-serve
+      - name: Open files through ssh
+        run: |
+          RGV_TEST_SSH_TARGET="$(whoami)@localhost" \
+          RGV_TEST_SERVE_COMMAND="$PWD/target/debug/rgv-serve" \
+          cargo test --locked -p rgv-remote-client --test real_ssh -- --nocapture
