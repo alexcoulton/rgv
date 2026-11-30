@@ -50,7 +50,8 @@ fn files_open_and_answer_through_real_ssh() {
         ServedLocation::parse(&format!("rgv+ssh://{target}{}", path.display())).unwrap()
     };
 
-    let client = rgv_remote_client::Client::new(Arc::new(connector(command.clone())), serve_version());
+    let client =
+        rgv_remote_client::Client::new(Arc::new(connector(command.clone())), serve_version());
     let mut served = ServedAlignmentSource::open(
         Arc::clone(&client),
         &location(&bam),

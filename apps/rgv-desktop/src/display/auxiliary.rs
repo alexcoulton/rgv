@@ -630,7 +630,11 @@ mod label_width_tests {
                 .size()
                 .x
         });
-        assert!((widths[0] - painted).abs() < 0.01, "{} vs {painted}", widths[0]);
+        assert!(
+            (widths[0] - painted).abs() < 0.01,
+            "{} vs {painted}",
+            widths[0]
+        );
         let _ = context.end_pass();
     }
 }

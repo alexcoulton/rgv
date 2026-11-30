@@ -198,7 +198,10 @@ fn substitution_counts_are_the_coverage_lane_alleles() {
         },
         &facts,
     );
-    assert_eq!(lines[0].text, "Substitution A>C · chr3:16 · base quality 35");
+    assert_eq!(
+        lines[0].text,
+        "Substitution A>C · chr3:16 · base quality 35"
+    );
     assert_eq!(
         lines[1].text,
         "This change: 2 of 4 reads here (50%) · ref A 2"

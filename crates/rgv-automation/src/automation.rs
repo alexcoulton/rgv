@@ -4774,9 +4774,10 @@ mod tests {
 
     #[test]
     fn checked_in_desktop_smoke_batch_matches_the_public_schema() {
-        let batch =
-            AutomationBatch::from_json(include_str!("../../../benchmarks/validation/automation-smoke.json"))
-                .unwrap();
+        let batch = AutomationBatch::from_json(include_str!(
+            "../../../benchmarks/validation/automation-smoke.json"
+        ))
+        .unwrap();
         assert_eq!(batch.commands.len(), 19);
         assert!(matches!(
             batch.commands.last(),

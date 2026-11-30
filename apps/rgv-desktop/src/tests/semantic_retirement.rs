@@ -22,7 +22,10 @@ fn bounded_policy_retires_a_presented_scene_whose_cpu_allocations_live_on_the_sc
     let gpu = alignment_gpu_ledger_for(&scene, TOTAL);
     let snapshot = alignment_scene_snapshot_on(&scene);
     let scene_charged = scene.progress().unwrap().charged;
-    assert!(scene_charged > 0, "the fixture charges its CPU scene to the scene ledger");
+    assert!(
+        scene_charged > 0,
+        "the fixture charges its CPU scene to the scene ledger"
+    );
     assert_eq!(gpu.progress().unwrap().charged, 0);
 
     // The defect: the scene's leases are foreign to the private GPU ledger.
@@ -49,14 +52,16 @@ fn bounded_policy_retires_a_presented_scene_whose_cpu_allocations_live_on_the_sc
 
 #[test]
 fn complete_policy_still_credits_the_semantic_bytes_to_the_shared_ledger() {
-    let scene =
-        AllocationLedger::with_policy(AlignmentMemoryPolicy::Complete, TOTAL, TOTAL, TOTAL);
+    let scene = AllocationLedger::with_policy(AlignmentMemoryPolicy::Complete, TOTAL, TOTAL, TOTAL);
     let gpu = alignment_gpu_ledger_for(&scene, TOTAL);
     let snapshot = alignment_scene_snapshot_on(&scene);
 
     let (claim, stats) = plan_alignment_semantic_retirement(&gpu, &scene, false, [&snapshot])
         .expect("semantic retirement plans under the complete policy");
-    assert!(!claim.is_empty(), "one ledger: the old epoch's bytes are credited");
+    assert!(
+        !claim.is_empty(),
+        "one ledger: the old epoch's bytes are credited"
+    );
     assert_eq!(claim.len(), stats.claimed_allocations);
     gpu.combine_retirement_claim_sets([&claim])
         .expect("the shared ledger accepts the semantic component");

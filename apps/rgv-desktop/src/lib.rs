@@ -1483,7 +1483,8 @@ struct Viewer {
     /// view**.
     panels_before_split: Option<inspection::chimeric_split::PanelsBeforeSplit>,
     /// **Show supplementary alignments diagram…**.
-    supplementary_diagram: std::cell::RefCell<ui::supplementary_diagram::SupplementaryDiagramWindow>,
+    supplementary_diagram:
+        std::cell::RefCell<ui::supplementary_diagram::SupplementaryDiagramWindow>,
     diagnostics_open: bool,
     diagnostics: Diagnostics,
     manual_diagnostic_trace_autostart_pending: bool,

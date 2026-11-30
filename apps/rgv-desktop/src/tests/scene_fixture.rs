@@ -267,7 +267,9 @@ pub(super) fn alignment_scene_snapshot() -> Arc<AlignmentSceneSnapshot> {
 }
 
 /// The same scene, with every CPU allocation charged to `ledger`.
-pub(crate) fn alignment_scene_snapshot_on(ledger: &AllocationLedger) -> Arc<AlignmentSceneSnapshot> {
+pub(crate) fn alignment_scene_snapshot_on(
+    ledger: &AllocationLedger,
+) -> Arc<AlignmentSceneSnapshot> {
     let ledger = ledger.clone();
     let (evidence, summaries) = exact_authority(&ledger);
     let interval = summaries.prepared_interval();

@@ -3629,8 +3629,7 @@ mod tests {
                 // Leftwards under stable stacking: the incumbent holds `right` and `left`
                 // arrives against the incumbent row's first read.
                 if layout.stacking == ReadStackingMode::Stable {
-                    let middle_interval =
-                        GenomicInterval::new(ContigId::new(0), 20, 80).unwrap();
+                    let middle_interval = GenomicInterval::new(ContigId::new(0), 20, 80).unwrap();
                     let middle = evidence_root(&ledger, Arc::clone(&chunk), middle_interval, 12);
                     let incumbent = AlignmentRowAtlas::build(
                         revision(22),

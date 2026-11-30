@@ -15,10 +15,10 @@ use crate::{
 };
 use rgv_alignment_scene::{
     AlignmentDerivedLaneOptions, AlignmentInteractionState, AlignmentPanelSceneFrame,
-    AlignmentPanelSceneStore, AllocationBundleActual, AllocationBundleError, AllocationBundleSlot,
-    AllocationBundleSpec, AllocationLedger, AllocationRetirementClaimSet,
-    AllocationRetirementToken, AlignmentSceneSnapshot, AlignmentSemanticRetirementStats,
-    CpuSummaryCamera, build_alignment_semantic_retirement_claim_set,
+    AlignmentPanelSceneStore, AlignmentSceneSnapshot, AlignmentSemanticRetirementStats,
+    AllocationBundleActual, AllocationBundleError, AllocationBundleSlot, AllocationBundleSpec,
+    AllocationLedger, AllocationRetirementClaimSet, AllocationRetirementToken, CpuSummaryCamera,
+    build_alignment_semantic_retirement_claim_set,
 };
 use rgv_core::PanelId;
 use rgv_engine::AlignmentIndividualReadCapability;
@@ -900,7 +900,10 @@ pub(crate) fn plan_alignment_semantic_retirement<'a>(
     gpu_ledger_is_private: bool,
     snapshots: impl IntoIterator<Item = &'a Arc<AlignmentSceneSnapshot>>,
 ) -> std::result::Result<
-    (AllocationRetirementClaimSet, AlignmentSemanticRetirementStats),
+    (
+        AllocationRetirementClaimSet,
+        AlignmentSemanticRetirementStats,
+    ),
     AllocationBundleError,
 > {
     if gpu_ledger_is_private {

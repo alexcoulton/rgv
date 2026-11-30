@@ -87,7 +87,11 @@ impl Viewer {
                 Some(MAX_REFERENCE_QUERY_BASES),
             );
             let sequence_drawn = reference_sequence_is_drawn(
-                self.session.panels.panel(panel_id).viewport.bases_per_pixel(),
+                self.session
+                    .panels
+                    .panel(panel_id)
+                    .viewport
+                    .bases_per_pixel(),
             );
             if reference_expanded {
                 visible_context_lanes.insert(
@@ -419,7 +423,9 @@ mod reference_zoom_tests {
     #[test]
     fn retained_reference_is_drawn_only_while_sequence_is_fetched_for_display() {
         assert!(reference_sequence_is_drawn(0.01));
-        assert!(reference_sequence_is_drawn(MAXIMUM_BASE_MARK_BASES_PER_PIXEL));
+        assert!(reference_sequence_is_drawn(
+            MAXIMUM_BASE_MARK_BASES_PER_PIXEL
+        ));
         // The screenshot's 133 kb view: a retained 11 kb slice must not be drawn there.
         assert!(!reference_sequence_is_drawn(96.159));
         assert!(!reference_sequence_is_drawn(

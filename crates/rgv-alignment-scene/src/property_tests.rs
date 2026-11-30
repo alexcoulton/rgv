@@ -3439,8 +3439,9 @@ fn indexed_hover_equals_the_unindexed_hover() {
                             x,
                             y,
                         );
-                        let expected =
-                            crate::hover::hover_unindexed(scene, track, camera, covered, rows, x, y);
+                        let expected = crate::hover::hover_unindexed(
+                            scene, track, camera, covered, rows, x, y,
+                        );
                         assert_eq!(
                             actual.target, expected.target,
                             "{context}: {camera:?} at ({x}, {y})"
@@ -3461,7 +3462,10 @@ fn indexed_hover_equals_the_unindexed_hover() {
          {examined_new} (indexed) vs {examined_old} (whole row)"
     );
     // Vacuous unless the pointer lands on reads and on events often enough.
-    assert!(hits * 20 > probes, "only {hits} of {probes} probes hit a read");
+    assert!(
+        hits * 20 > probes,
+        "only {hits} of {probes} probes hit a read"
+    );
     assert!(events > 0, "no probe hit an event");
     assert!(examined_new < examined_old);
 }

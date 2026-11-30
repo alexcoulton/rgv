@@ -41,13 +41,13 @@ pub use automation::{
     MINIMUM_AUTOMATION_SETTLE_TIMEOUT_MILLIS, check_automation_remote_url,
     check_session_sources_within,
 };
-pub use automation::{AutomationReadSearchScope, AutomationSplitOrder};
 pub use automation::{
     AutomationFeature, AutomationFeatureQueryResult, AutomationGeneHit,
     AutomationGeneNavigationResult, MAXIMUM_AUTOMATION_FEATURE_OFFSET,
     MAXIMUM_AUTOMATION_FEATURE_QUERY_SPAN, MAXIMUM_AUTOMATION_FEATURE_RESULTS,
     MAXIMUM_AUTOMATION_GENE_FLANK_BASES, MAXIMUM_AUTOMATION_GENE_QUERY_BYTES,
 };
+pub use automation::{AutomationReadSearchScope, AutomationSplitOrder};
 pub use automation::{
     MAXIMUM_AUTOMATION_SNAPSHOT_SCALE, MINIMUM_AUTOMATION_SNAPSHOT_SCALE, default_snapshot_scale,
 };

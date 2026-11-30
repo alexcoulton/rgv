@@ -463,7 +463,10 @@ mod tests {
         // Contig edges shift the window instead of leaving the contig.
         let left = GenomicInterval::new(contig, 0, 1).unwrap();
         assert_eq!(left.widened_to_minimum_view(10_000).start(), 0);
-        assert_eq!(left.widened_to_minimum_view(10_000).end(), MIN_VISIBLE_BASES);
+        assert_eq!(
+            left.widened_to_minimum_view(10_000).end(),
+            MIN_VISIBLE_BASES
+        );
         let right = GenomicInterval::new(contig, 9_999, 10_000).unwrap();
         let widened = right.widened_to_minimum_view(10_000);
         assert_eq!(

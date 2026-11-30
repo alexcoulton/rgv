@@ -551,7 +551,9 @@ impl ServerBrowser {
     }
 }
 
-#[cfg(test)]
+// Unix only: these browse this machine's temporary folders as a server's, whose paths must be
+// absolute POSIX paths (`rgv-serve` runs on Linux).
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 

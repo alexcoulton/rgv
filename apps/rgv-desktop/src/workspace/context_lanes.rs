@@ -1078,7 +1078,15 @@ mod tests {
 
         // Zoomed out: no draft at all would retain the sequence...
         let zoomed_out = viewport(0, 400_000, 1_000.0);
-        scene.reconcile(2, zoomed_out, &visible, Vec::new(), &BTreeSet::new(), &BTreeSet::new(), &[]);
+        scene.reconcile(
+            2,
+            zoomed_out,
+            &visible,
+            Vec::new(),
+            &BTreeSet::new(),
+            &BTreeSet::new(),
+            &[],
+        );
         assert!(scene.candidates.is_empty());
         assert!(
             !scene.lanes[&key]
@@ -1099,7 +1107,15 @@ mod tests {
             frame_top: 40.0,
             display: DisplayList::default(),
         };
-        scene.reconcile(2, zoomed_out, &visible, vec![empty], &BTreeSet::new(), &BTreeSet::new(), &[]);
+        scene.reconcile(
+            2,
+            zoomed_out,
+            &visible,
+            vec![empty],
+            &BTreeSet::new(),
+            &BTreeSet::new(),
+            &[],
+        );
         commit_candidates(&mut scene, &[key]);
         let lease = scene.lanes[&key].lease.as_ref().unwrap();
         assert!(lease.display.rectangles.is_empty() && lease.display.texts.is_empty());

@@ -4,13 +4,12 @@
 mod alignment_settings;
 pub(crate) mod apply;
 mod preferences;
-mod track_load;
-mod track_settings;
 #[cfg(test)]
 mod tests;
+mod track_load;
+mod track_settings;
 
 pub(crate) use rgv_session::action::{
     Action, ActionOutcome, AlignmentTrackLabel, Effect, Preferences, ReferencePresentation,
-    SelectionExtent,
-    TrackLoad, TrackLoadKind, TrackRestore, ViewportCommit, history, translate,
+    SelectionExtent, TrackLoad, TrackLoadKind, TrackRestore, ViewportCommit, history, translate,
 };

@@ -420,7 +420,9 @@ mod tests {
 
     #[test]
     fn portable_paths_reject_absolute_and_parent_components() {
-        assert!(ensure_portable_relative_path(Path::new("benchmarks/validation/file.json")).is_ok());
+        assert!(
+            ensure_portable_relative_path(Path::new("benchmarks/validation/file.json")).is_ok()
+        );
         assert!(ensure_portable_relative_path(Path::new("../outside.json")).is_err());
         assert!(ensure_portable_relative_path(Path::new("/absolute.json")).is_err());
     }

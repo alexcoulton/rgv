@@ -19,7 +19,9 @@ pub(crate) fn qualify_generation(root: &Path) -> Result<()> {
         suite: root.join(format!(
             "benchmarks/data/manual-suite-qualification-{suffix}"
         )),
-        validation: root.join(format!("benchmarks/validation/manual-suite-qualification-{suffix}")),
+        validation: root.join(format!(
+            "benchmarks/validation/manual-suite-qualification-{suffix}"
+        )),
     };
     ensure!(
         !output.suite.exists() && !output.validation.exists(),

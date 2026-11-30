@@ -10,6 +10,6 @@ pub(crate) mod navigation;
 pub(crate) mod read;
 pub(crate) mod read_hover_facts;
 pub(crate) mod rna;
-pub(crate) mod served_details;
 pub(crate) mod selection;
+pub(crate) mod served_details;
 pub(crate) mod variant;

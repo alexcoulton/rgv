@@ -371,8 +371,9 @@ fn pending_selection_is_bound_to_scene(
     scene_revision: rgv_alignment_scene::SceneRevision,
 ) -> bool {
     !pending.reveal_when_resolved
-        && current_hit
-            .is_some_and(|hit| hit.track == pending.track_id && hit.scene_revision == scene_revision)
+        && current_hit.is_some_and(|hit| {
+            hit.track == pending.track_id && hit.scene_revision == scene_revision
+        })
 }
 
 #[cfg(test)]

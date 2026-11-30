@@ -2941,7 +2941,11 @@ fn panel_text_stays_inside_its_own_panel() {
     };
     let composite = composite_panel_display_lists(&workspace, &columns);
     assert_eq!(
-        composite.texts.iter().map(|text| text.x).collect::<Vec<_>>(),
+        composite
+            .texts
+            .iter()
+            .map(|text| text.x)
+            .collect::<Vec<_>>(),
         vec![190.0, 205.0, 395.0]
     );
 }

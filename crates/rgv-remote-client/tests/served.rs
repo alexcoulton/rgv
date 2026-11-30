@@ -3,6 +3,10 @@
 //! A real `rgv-remote-server` runs in this process behind OS pipes, so everything between the
 //! engine-facing source and the server's own local source is exercised: framing, compression,
 //! postcard, multiplexing, stream credit, receipts and cancellation.
+//!
+//! Unix only: a served location names an absolute POSIX path on the server (`rgv-serve` runs on
+//! Linux), and the in-process server here serves this machine's temporary files by their paths.
+#![cfg(unix)]
 
 use std::{
     io,
@@ -714,8 +718,16 @@ mod parallel_coverage {
             record::{Cigar, CigarString},
         };
         let mut header = Header::new();
-        header.push_record(HeaderRecord::new(b"HD").push_tag(b"VN", "1.6").push_tag(b"SO", "coordinate"));
-        header.push_record(HeaderRecord::new(b"SQ").push_tag(b"SN", "chrW").push_tag(b"LN", WIDE_CONTIG));
+        header.push_record(
+            HeaderRecord::new(b"HD")
+                .push_tag(b"VN", "1.6")
+                .push_tag(b"SO", "coordinate"),
+        );
+        header.push_record(
+            HeaderRecord::new(b"SQ")
+                .push_tag(b"SN", "chrW")
+                .push_tag(b"LN", WIDE_CONTIG),
+        );
         let mut writer = Writer::from_path(path, &header, Format::Bam).unwrap();
         let bases = b"ACGT".repeat(25);
         let qualities = vec![30_u8; 100];
@@ -725,7 +737,11 @@ mod parallel_coverage {
             let mut record = Record::new();
             record.set(
                 format!("w{index}").as_bytes(),
-                Some(&CigarString(vec![Cigar::Match(60), Cigar::Del(5), Cigar::Match(40)])),
+                Some(&CigarString(vec![
+                    Cigar::Match(60),
+                    Cigar::Del(5),
+                    Cigar::Match(40),
+                ])),
                 &bases,
                 &qualities,
             );
@@ -765,7 +781,10 @@ mod parallel_coverage {
         let parameters = CoveragePyramidParameters::DEFAULT;
         let never: Arc<dyn Fn() -> bool + Send + Sync> = Arc::new(|| true);
         let length = WIDE_CONTIG as u64;
-        for (threads, level) in [2, 16].into_iter().flat_map(|threads| [3, 4, 5].map(|level| (threads, level))) {
+        for (threads, level) in [2, 16]
+            .into_iter()
+            .flat_map(|threads| [3, 4, 5].map(|level| (threads, level)))
+        {
             let client = Client::new(Arc::new(Threads(threads)), VERSION);
             let location = ServedLocation::parse(&served(&path)).unwrap();
             let mut served = ProductionAlignmentSource::Served(Box::new(
@@ -785,9 +804,18 @@ mod parallel_coverage {
                 panic!("level {level} was cancelled");
             };
             assert!(!expected.tiles.is_empty());
-            assert_eq!(actual.tiles, expected.tiles, "level {level} on {threads} threads");
-            assert_eq!(actual.overlap_collapse_complete, expected.overlap_collapse_complete);
-            assert_eq!(actual.mate_overlap_not_collapsed, expected.mate_overlap_not_collapsed);
+            assert_eq!(
+                actual.tiles, expected.tiles,
+                "level {level} on {threads} threads"
+            );
+            assert_eq!(
+                actual.overlap_collapse_complete,
+                expected.overlap_collapse_complete
+            );
+            assert_eq!(
+                actual.mate_overlap_not_collapsed,
+                expected.mate_overlap_not_collapsed
+            );
             assert!(actual.records_eligible >= expected.records_eligible);
         }
     }

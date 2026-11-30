@@ -83,7 +83,12 @@ fn main() -> Result<()> {
             arguments.served_version.clone(),
         );
         if let Some(contig) = &arguments.coverage_contig {
-            return anatomy::coverage(&client, location, arguments.served_reference.as_deref(), contig);
+            return anatomy::coverage(
+                &client,
+                location,
+                arguments.served_reference.as_deref(),
+                contig,
+            );
         }
         if let (Some(locus), Some(reference)) = (&arguments.anatomy, &arguments.served_reference) {
             let (contig, range) = locus.rsplit_once(':').context("contig:start-end")?;
@@ -110,10 +115,11 @@ fn main() -> Result<()> {
         let rows = run_scenarios("ssh", 0, &open, arguments.contig)?;
         print_table(&rows);
         let connection = client.connection(&location.target)?;
-        if let Ok(rgv_remote_protocol::message::Response::ServerStats(stats)) = connection.call(
-            &rgv_remote_protocol::message::Request::ServerStats,
-            &|| true,
-        ) {
+        if let Ok(rgv_remote_protocol::message::Response::ServerStats(stats)) = connection
+            .call(&rgv_remote_protocol::message::Request::ServerStats, &|| {
+                true
+            })
+        {
             println!(
                 "\nserver sent {} payload bytes before compression; client received {} on the wire",
                 stats.payload_bytes,

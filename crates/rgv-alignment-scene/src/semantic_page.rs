@@ -8032,7 +8032,13 @@ mod tests {
         );
         // 24 bases starting six bases after the clipped read ends: the same row (spacing 3),
         // and on top of where its eleven ghost bases would be.
-        let neighbour = record(b"neighbour", 146, 170, &[(CigarOpKind::Match, 24)], &[b'A'; 24]);
+        let neighbour = record(
+            b"neighbour",
+            146,
+            170,
+            &[(CigarOpKind::Match, 24)],
+            &[b'A'; 24],
+        );
         let style = crate::AlignmentStyleContract::default();
         let alone = scene_for_records(&ledger, &[clipped.clone()], GeometryLod::Base, style);
         let packed = scene_for_records(&ledger, &[clipped, neighbour], GeometryLod::Base, style);
@@ -8054,10 +8060,17 @@ mod tests {
         let drawn_ghosts = clip_camera(100, 160, 720.0);
         let labels = event_labels(&alone, drawn_ghosts, AlignmentLabelKind::ClipLength);
         assert_eq!(labels.len(), 1, "{labels:?}");
-        assert!((labels[0].x - pane_x(drawn_ghosts, 151)).abs() < 1.0e-9, "{:?}", labels[0]);
+        assert!(
+            (labels[0].x - pane_x(drawn_ghosts, 151)).abs() < 1.0e-9,
+            "{:?}",
+            labels[0]
+        );
         // ...which is on the neighbouring read, so there the count is dropped.
         let labels = event_labels(&packed, drawn_ghosts, AlignmentLabelKind::ClipLength);
-        assert!(labels.is_empty(), "a clip count was drawn on another read: {labels:?}");
+        assert!(
+            labels.is_empty(),
+            "a clip count was drawn on another read: {labels:?}"
+        );
     }
 
     /// Event lengths only appear where they have room. Span events (deletions, skips) need the
@@ -8239,10 +8252,16 @@ mod tests {
         );
         let boundary = pane_x(detailed, 110);
         let (text, left, width, row, y, height) = &labels[0];
-        assert!((left - (boundary + 4.0 + 1.0)).abs() < 1.0e-9, "{text}: {left}");
+        assert!(
+            (left - (boundary + 4.0 + 1.0)).abs() < 1.0e-9,
+            "{text}: {left}"
+        );
         assert!((width - (3.0 * 11.0 * 0.56 + 4.0)).abs() < 1.0e-9, "{text}");
         // Exactly over its read: the row's top plus the 1.5-point margin, 11 points tall.
-        assert!((y - (f64::from(*row) * 14.0 + 1.5)).abs() < 1.0e-9, "{text}");
+        assert!(
+            (y - (f64::from(*row) * 14.0 + 1.5)).abs() < 1.0e-9,
+            "{text}"
+        );
         assert!((height - 11.0).abs() < 1.0e-9, "{text}");
         // 112 points per base: no short insertion is labelled however far one zooms in.
         assert_eq!(texts(&scene, clip_camera(105, 115, 1_120.0)), ["+12"]);
@@ -8265,7 +8284,10 @@ mod tests {
             ..crate::AlignmentStyleContract::default()
         };
         let every = scene_for_records(&ledger, &records, GeometryLod::Base, every_style);
-        assert_eq!(texts(&every, clip_camera(0, 200, 800.0)), ["+1", "+12", "+3"]);
+        assert_eq!(
+            texts(&every, clip_camera(0, 200, 800.0)),
+            ["+1", "+12", "+3"]
+        );
         assert_eq!(texts(&every, detailed), ["+1", "+12", "+3"]);
 
         // An insertion hidden by the minimum indel size has no I-beam, so no chip either.
@@ -8412,10 +8434,19 @@ mod tests {
         let placed = chips(&[twice], camera);
         assert_eq!(placed.len(), 2, "{placed:?}");
         assert!(placed.iter().all(|chip| chip.0 == "+1"), "{placed:?}");
-        let mut extents = placed.iter().map(|chip| (chip.1, chip.2)).collect::<Vec<_>>();
+        let mut extents = placed
+            .iter()
+            .map(|chip| (chip.1, chip.2))
+            .collect::<Vec<_>>();
         extents.sort_by(|left, right| left.0.total_cmp(&right.0));
-        assert!((extents[0].1 - (pane_x(camera, 105) - 4.5)).abs() < 1.0e-9, "{extents:?}");
-        assert!((extents[1].0 - (pane_x(camera, 106) + 4.5)).abs() < 1.0e-9, "{extents:?}");
+        assert!(
+            (extents[0].1 - (pane_x(camera, 105) - 4.5)).abs() < 1.0e-9,
+            "{extents:?}"
+        );
+        assert!(
+            (extents[1].0 - (pane_x(camera, 106) + 4.5)).abs() < 1.0e-9,
+            "{extents:?}"
+        );
 
         // Other reads of the row, at 2.1 points per base (`+12` is 10.7 bases wide): a read
         // after the short one rules out after, one before it rules out before.
@@ -8431,12 +8462,27 @@ mod tests {
             ],
             &[b'A'; 14],
         );
-        let preceding = record(b"preceding", 100, 107, &[(CigarOpKind::Match, 7)], &[b'A'; 7]);
-        let following = record(b"following", 115, 130, &[(CigarOpKind::Match, 15)], &[b'A'; 15]);
+        let preceding = record(
+            b"preceding",
+            100,
+            107,
+            &[(CigarOpKind::Match, 7)],
+            &[b'A'; 7],
+        );
+        let following = record(
+            b"following",
+            115,
+            130,
+            &[(CigarOpKind::Match, 15)],
+            &[b'A'; 15],
+        );
         let short_boundary = pane_x(coarse, 111);
         let placed = chips(&[short.clone(), following.clone()], coarse);
         assert_eq!(placed.len(), 1, "{placed:?}");
-        assert!((placed[0].2 - (short_boundary - 4.5)).abs() < 1.0e-9, "{placed:?}");
+        assert!(
+            (placed[0].2 - (short_boundary - 4.5)).abs() < 1.0e-9,
+            "{placed:?}"
+        );
         assert!(chips(&[preceding, short, following], coarse).is_empty());
 
         // Every base lettered: every cell beside the I-beam is a base cell, so there is no chip
@@ -8501,7 +8547,11 @@ mod tests {
             )
         };
         let indexed = probe(crate::hover_captured_scene);
-        assert_eq!(indexed.target, probe(crate::hover::hover_unindexed).target, "{x}, {y}");
+        assert_eq!(
+            indexed.target,
+            probe(crate::hover::hover_unindexed).target,
+            "{x}, {y}"
+        );
         indexed.target.map(|target| target.hit.component)
     }
 
@@ -8567,7 +8617,10 @@ mod tests {
         assert!(insertion(at(boundary + 2.8, middle)));
         assert!(insertion(at(boundary - 2.8, middle)));
         let beside = at(boundary + 3.2, middle);
-        assert!(beside.is_some_and(|component| !crate::is_hover_event(component)), "{beside:?}");
+        assert!(
+            beside.is_some_and(|component| !crate::is_hover_event(component)),
+            "{beside:?}"
+        );
         // The highlight follows the I-beam's bar and serifs, a point clear of them.
         let target = crate::hover_captured_scene(
             &scene,
@@ -8583,14 +8636,18 @@ mod tests {
         let mark = target.project(camera).unwrap();
         let outline = crate::hover_outline(&mark, camera, 1.0);
         assert_eq!(outline.len(), 12, "{outline:?}");
-        let (left, right) = outline
-            .iter()
-            .fold((f64::MAX, f64::MIN), |(l, r), [x, _]| (l.min(*x), r.max(*x)));
-        assert!((left - (boundary - 5.0)).abs() < 1.0e-9 && (right - (boundary + 5.0)).abs() < 1.0e-9);
+        let (left, right) = outline.iter().fold((f64::MAX, f64::MIN), |(l, r), [x, _]| {
+            (l.min(*x), r.max(*x))
+        });
+        assert!(
+            (left - (boundary - 5.0)).abs() < 1.0e-9 && (right - (boundary + 5.0)).abs() < 1.0e-9
+        );
         // The inner corner beside the three-point bar, under the 1.65-point top serif.
         assert!(
-            outline.iter().any(|[x, y]| (x - (boundary + 2.5)).abs() < 1.0e-9
-                && (y - (1.5 + 1.65 + 1.0)).abs() < 1.0e-9),
+            outline
+                .iter()
+                .any(|[x, y]| (x - (boundary + 2.5)).abs() < 1.0e-9
+                    && (y - (1.5 + 1.65 + 1.0)).abs() < 1.0e-9),
             "{outline:?}"
         );
         // The deletion's gap, above its line as well as on it.
@@ -8614,7 +8671,10 @@ mod tests {
             "{ghost:?}"
         );
         let body = at(pane_x(camera, 163) + 10.0, middle);
-        assert!(body.is_some_and(|component| !crate::is_hover_event(component)), "{body:?}");
+        assert!(
+            body.is_some_and(|component| !crate::is_hover_event(component)),
+            "{body:?}"
+        );
         // Between rows, and beyond the read, nothing.
         assert_eq!(at(pane_x(camera, 163), 13.5), None);
         assert_eq!(at(pane_x(camera, 175), middle), None);
@@ -8704,7 +8764,10 @@ mod tests {
         )
         .unwrap()
         .map(|hit| hit.component);
-        assert!(hit.is_some_and(|component| !crate::is_hover_event(component)), "{hit:?}");
+        assert!(
+            hit.is_some_and(|component| !crate::is_hover_event(component)),
+            "{hit:?}"
+        );
     }
 
     /// On an ONT-like page (one 200 kb read of substitutions: some 200,000 primitives in one

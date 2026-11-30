@@ -58,6 +58,6 @@ pub use track_world_layout::{
     MAXIMUM_WORLD_LABEL_CHARACTERS, PlacedTrackLabel, TrackLabelView, TrackSceneHit,
     TrackScenePoint, TrackSceneProbe, TrackSceneRowPosition, WORLD_FEATURE_ROW_PADDING_POINTS,
     WorldRowItem, cluster_closure_extent, hit_test_track_scene, hit_test_track_scene_at,
-    lay_out_bin_tile, lay_out_feature_tile, lay_out_interaction_tile,
-    lay_out_variant_tile, pack_seam_stable_rows, place_track_labels, world_feature_row_padding,
+    lay_out_bin_tile, lay_out_feature_tile, lay_out_interaction_tile, lay_out_variant_tile,
+    pack_seam_stable_rows, place_track_labels, world_feature_row_padding,
 };

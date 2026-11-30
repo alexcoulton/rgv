@@ -1,5 +1,6 @@
 pub(crate) mod alignment_settings;
 mod diagnostics;
+pub(crate) mod find_read;
 mod frame;
 pub(crate) mod gestures;
 pub(crate) mod icons;
@@ -11,10 +12,9 @@ mod navigation;
 pub(crate) mod presented_text;
 pub(crate) mod read_hover;
 pub(crate) mod server_browser;
-pub(crate) mod find_read;
-pub(crate) mod supplementary_diagram;
 pub(crate) mod shell;
 mod status;
+pub(crate) mod supplementary_diagram;
 pub(crate) mod system_dialogs;
 pub(crate) mod track_settings;
 mod tracks;

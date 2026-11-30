@@ -1705,8 +1705,10 @@ fn new_alignment_filters_use_igv_parity_defaults() {
 
 #[test]
 fn version_one_migration_avoids_auxiliary_track_id_collisions() {
-    let document =
-        SessionDocument::from_json(include_str!("../../../benchmarks/validation/session-v1.json")).unwrap();
+    let document = SessionDocument::from_json(include_str!(
+        "../../../benchmarks/validation/session-v1.json"
+    ))
+    .unwrap();
     assert_eq!(document.alignment_tracks[0].id, TrackId::new(2));
     assert_eq!(document.alignment_tracks[0].maximum_alignments, 1234);
     assert_eq!(
@@ -2134,9 +2136,10 @@ fn igv_import_applies_supported_track_state_and_reports_every_semantic_category(
 
 #[test]
 fn future_session_versions_are_rejected() {
-    let error =
-        SessionDocument::from_json(include_str!("../../../benchmarks/validation/future-session-v99.json"))
-            .unwrap_err();
+    let error = SessionDocument::from_json(include_str!(
+        "../../../benchmarks/validation/future-session-v99.json"
+    ))
+    .unwrap_err();
     assert!(matches!(
         error,
         SessionError::WrittenByNewerVersion {

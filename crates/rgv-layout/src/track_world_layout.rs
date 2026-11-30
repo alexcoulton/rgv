@@ -21,8 +21,8 @@ use rgv_model::{
     BinSemantics, FeatureRowAxis, GenotypeCall, Strand, TRACK_SCENE_FLAG_BIN_MEAN,
     TRACK_SCENE_FLAG_POINT, TRACK_SCENE_NO_RECORD, TileVariantKind, TrackColor, TrackColorToken,
     TrackRecordId, TrackRendererId, TrackSceneInstance, TrackSceneLabel, TrackSceneRecord,
-    TrackSceneShape, TrackSceneVertical, TrackTile, TrackTileError, TrackTileKey,
-    TrackTilePayload, TrackTileScene,
+    TrackSceneShape, TrackSceneVertical, TrackTile, TrackTileError, TrackTileKey, TrackTilePayload,
+    TrackTileScene,
 };
 
 /// Points kept free between two features packed on one row.
@@ -92,7 +92,9 @@ pub fn cluster_closure_extent(
 }
 
 fn wrong_payload(expected: &TrackRendererId) -> TrackTileError {
-    TrackTileError::Source(format!("the {expected} layout was given another payload kind"))
+    TrackTileError::Source(format!(
+        "the {expected} layout was given another payload kind"
+    ))
 }
 
 fn row_u16(row: u32) -> u16 {
@@ -167,7 +169,9 @@ pub fn lay_out_feature_tile(tile: &TrackTile) -> Result<TrackTileScene, TrackTil
             row,
             name: feature.name.clone(),
         });
-        let color = feature.color.unwrap_or_else(|| strand_color(feature.strand));
+        let color = feature
+            .color
+            .unwrap_or_else(|| strand_color(feature.strand));
         let instance = |start, end, shape, vertical, flags, y, color| {
             TrackSceneInstance::new(
                 tile.key,
@@ -258,7 +262,11 @@ pub fn lay_out_feature_tile(tile: &TrackTile) -> Result<TrackTileScene, TrackTil
                     shape,
                     TrackSceneVertical::Row,
                     0,
-                    if block.thick { (0.0, 1.0) } else { (0.25, 0.75) },
+                    if block.thick {
+                        (0.0, 1.0)
+                    } else {
+                        (0.25, 0.75)
+                    },
                     color,
                 ));
             }
@@ -624,7 +632,10 @@ pub fn hit_test_track_scene_at(
             inside.then(|| TrackSceneHit {
                 instance: index,
                 record_index,
-                id: scene.records.get(record_index as usize).map(|record| record.id),
+                id: scene
+                    .records
+                    .get(record_index as usize)
+                    .map(|record| record.id),
             })
         })
 }
@@ -689,10 +700,8 @@ pub fn place_track_labels<'scene>(
             continue;
         }
         let half = width * 0.5;
-        let center = ((left + right) * 0.5).clamp(
-            half + 2.0,
-            (view.width_points - half - 2.0).max(half + 2.0),
-        );
+        let center = ((left + right) * 0.5)
+            .clamp(half + 2.0, (view.width_points - half - 2.0).max(half + 2.0));
         if row_right_edge.0 != row {
             row_right_edge = (row, f64::NEG_INFINITY);
         }
@@ -766,7 +775,11 @@ mod tests {
         let mut position = 0_u64;
         (0..count)
             .map(|index| {
-                position += if next(6) == 0 { 2_000 + next(4_000) } else { next(300) };
+                position += if next(6) == 0 {
+                    2_000 + next(4_000)
+                } else {
+                    next(300)
+                };
                 (position, position + 50 + next(1_500), id(index as u64))
             })
             .collect()
@@ -828,7 +841,10 @@ mod tests {
                 let rows = rows_seen_by_tile(&all, key, padding);
                 // Every tile agrees with one global packing of the whole contig...
                 for (identity, row) in &rows {
-                    assert_eq!(global[identity.0 as usize], *row, "seed {seed} tile {key:?}");
+                    assert_eq!(
+                        global[identity.0 as usize], *row,
+                        "seed {seed} tile {key:?}"
+                    );
                 }
                 // ...and so with its neighbour, for every feature crossing the seam.
                 if let Some(previous) = &previous {
@@ -841,7 +857,10 @@ mod tests {
                 }
                 previous = Some(rows);
             }
-            assert!(seam_features > 20, "seed {seed}: only {seam_features} seam features");
+            assert!(
+                seam_features > 20,
+                "seed {seed}: only {seam_features} seam features"
+            );
         }
     }
 
@@ -861,9 +880,21 @@ mod tests {
         let key = TrackTileKey { level: 0, index: 2 };
         let mut transcript = feature(1, 1_900, 2_600, Some(3));
         transcript.blocks = vec![
-            TileFeatureBlock { start: 1_900, end: 2_000, thick: false },
-            TileFeatureBlock { start: 2_100, end: 2_200, thick: true },
-            TileFeatureBlock { start: 2_500, end: 2_600, thick: true },
+            TileFeatureBlock {
+                start: 1_900,
+                end: 2_000,
+                thick: false,
+            },
+            TileFeatureBlock {
+                start: 2_100,
+                end: 2_200,
+                thick: true,
+            },
+            TileFeatureBlock {
+                start: 2_500,
+                end: 2_600,
+                thick: true,
+            },
         ];
         let plain = feature(2, 2_300, 2_400, Some(0));
         let scene = lay_out_feature_tile(&tile(
@@ -888,15 +919,26 @@ mod tests {
         assert_eq!((blocks[0].y0, blocks[0].y1), (0.0, 1.0));
         assert_eq!(blocks[1].shape(), Some(TrackSceneShape::ArrowRight));
         assert_eq!(blocks[1].row(), 3);
-        assert_eq!(scene.instances[3].shape(), Some(TrackSceneShape::ArrowRight));
+        assert_eq!(
+            scene.instances[3].shape(),
+            Some(TrackSceneShape::ArrowRight)
+        );
         assert_eq!(scene.instances.len(), 4);
     }
 
     #[test]
     fn bins_merge_equal_runs_and_keep_values_in_data_space() {
         let key = TrackTileKey { level: 1, index: 0 };
-        let flat = TileBin { minimum: 2.0, mean: 2.0, maximum: 2.0 };
-        let peak = TileBin { minimum: 0.5, mean: 3.0, maximum: 40.0 };
+        let flat = TileBin {
+            minimum: 2.0,
+            mean: 2.0,
+            maximum: 2.0,
+        };
+        let peak = TileBin {
+            minimum: 0.5,
+            mean: 3.0,
+            maximum: 40.0,
+        };
         let scene = lay_out_bin_tile(&tile(
             key,
             TrackTilePayload::Bins(BinTile {
@@ -915,11 +957,18 @@ mod tests {
         let envelope = scene.instances[1];
         assert_eq!((envelope.start, envelope.length), (8, 2));
         assert_eq!((envelope.y0, envelope.y1), (0.5, 40.0));
-        assert_eq!(envelope.color(), TrackColor::Token(TrackColorToken::BIN_ENVELOPE));
+        assert_eq!(
+            envelope.color(),
+            TrackColor::Token(TrackColorToken::BIN_ENVELOPE)
+        );
         assert_eq!(scene.instances[2].record_index(), Some(4));
         let hit = hit_test_track_scene(
             &scene,
-            TrackScenePoint { position: 9.0, row: 0.0, lane_fraction: 0.5 },
+            TrackScenePoint {
+                position: 9.0,
+                row: 0.0,
+                lane_fraction: 0.5,
+            },
             0.0,
         )
         .unwrap();
@@ -969,7 +1018,11 @@ mod tests {
         // A cell is hit by row and position and reports the variant's identity.
         let hit = hit_test_track_scene(
             &scene,
-            TrackScenePoint { position: 100.5, row: 2.5, lane_fraction: 0.6 },
+            TrackScenePoint {
+                position: 100.5,
+                row: 2.5,
+                lane_fraction: 0.6,
+            },
             0.0,
         )
         .unwrap();
@@ -977,7 +1030,11 @@ mod tests {
         assert!(
             hit_test_track_scene(
                 &scene,
-                TrackScenePoint { position: 200.5, row: 2.5, lane_fraction: 0.6 },
+                TrackScenePoint {
+                    position: 200.5,
+                    row: 2.5,
+                    lane_fraction: 0.6
+                },
                 0.0,
             )
             .is_none()
@@ -1010,8 +1067,14 @@ mod tests {
             row: 0.0,
             lane_fraction: f64::from(arc.y0),
         };
-        assert_eq!(hit_test_track_scene(&scene, apex, 0.5).unwrap().id, Some(id(9)));
-        let below_apex = TrackScenePoint { lane_fraction: 0.8, ..apex };
+        assert_eq!(
+            hit_test_track_scene(&scene, apex, 0.5).unwrap().id,
+            Some(id(9))
+        );
+        let below_apex = TrackScenePoint {
+            lane_fraction: 0.8,
+            ..apex
+        };
         assert!(hit_test_track_scene(&scene, below_apex, 0.5).is_none());
     }
 
@@ -1026,12 +1089,31 @@ mod tests {
             }),
         ))
         .unwrap();
-        let at = |position, row| TrackScenePoint { position, row, lane_fraction: 0.0 };
-        assert_eq!(hit_test_track_scene(&scene, at(100.5, 0.5), 0.0).unwrap().id, Some(id(5)));
+        let at = |position, row| TrackScenePoint {
+            position,
+            row,
+            lane_fraction: 0.0,
+        };
+        assert_eq!(
+            hit_test_track_scene(&scene, at(100.5, 0.5), 0.0)
+                .unwrap()
+                .id,
+            Some(id(5))
+        );
         // 40 bases per point: the one-base feature is drawn one point (40 bases) wide.
         assert!(hit_test_track_scene(&scene, at(115.0, 0.5), 0.0).is_none());
-        assert_eq!(hit_test_track_scene(&scene, at(115.0, 0.5), 20.0).unwrap().id, Some(id(5)));
-        assert_eq!(hit_test_track_scene(&scene, at(250.0, 1.2), 0.0).unwrap().id, Some(id(6)));
+        assert_eq!(
+            hit_test_track_scene(&scene, at(115.0, 0.5), 20.0)
+                .unwrap()
+                .id,
+            Some(id(5))
+        );
+        assert_eq!(
+            hit_test_track_scene(&scene, at(250.0, 1.2), 0.0)
+                .unwrap()
+                .id,
+            Some(id(6))
+        );
         assert!(hit_test_track_scene(&scene, at(250.0, 2.2), 0.0).is_none());
     }
 
@@ -1052,8 +1134,16 @@ mod tests {
             .map(|row| {
                 let mut stacked = feature(u64::from(row), 100, 600, Some(row));
                 stacked.blocks = vec![
-                    TileFeatureBlock { start: 100, end: 200, thick: true },
-                    TileFeatureBlock { start: 500, end: 600, thick: false },
+                    TileFeatureBlock {
+                        start: 100,
+                        end: 200,
+                        thick: true,
+                    },
+                    TileFeatureBlock {
+                        start: 500,
+                        end: 600,
+                        thick: false,
+                    },
                 ];
                 stacked
             })
@@ -1088,7 +1178,12 @@ mod tests {
             let shown = (20 - hidden) as usize;
             assert_eq!(scene.instances.len(), shown * 3);
             assert_eq!(scene.labels.len(), shown);
-            assert!(scene.instances.iter().all(|instance| u32::from(instance.row()) < cap));
+            assert!(
+                scene
+                    .instances
+                    .iter()
+                    .all(|instance| u32::from(instance.row()) < cap)
+            );
             assert!(scene.labels.iter().all(|label| label.row < cap));
             // Every surviving instance still names its own record, and a hidden record is
             // no longer hit where it used to be drawn.
@@ -1098,14 +1193,20 @@ mod tests {
             }
             let probe = |row| TrackSceneProbe {
                 position: 150.0,
-                row: Some(TrackSceneRowPosition { row, content_fraction: 0.5 }),
+                row: Some(TrackSceneRowPosition {
+                    row,
+                    content_fraction: 0.5,
+                }),
                 lane_fraction: 0.5,
             };
             assert_eq!(
                 hit_test_track_scene_at(&scene, probe(19), 0.0).is_some(),
                 cap > 19
             );
-            assert_eq!(hit_test_track_scene_at(&scene, probe(0), 0.0).unwrap().id, Some(id(0)));
+            assert_eq!(
+                hit_test_track_scene_at(&scene, probe(0), 0.0).unwrap().id,
+                Some(id(0))
+            );
         }
 
         // No cap: zero and `u32::MAX` leave the scene exactly as laid out.
@@ -1149,8 +1250,16 @@ mod tests {
         let key = TrackTileKey { level: 0, index: 0 };
         let mut structured = feature(7, 100, 400, Some(1));
         structured.blocks = vec![
-            TileFeatureBlock { start: 100, end: 150, thick: false },
-            TileFeatureBlock { start: 300, end: 400, thick: true },
+            TileFeatureBlock {
+                start: 100,
+                end: 150,
+                thick: false,
+            },
+            TileFeatureBlock {
+                start: 300,
+                end: 400,
+                thick: true,
+            },
         ];
         let scene = lay_out_feature_tile(&tile(
             key,
@@ -1162,7 +1271,10 @@ mod tests {
         .unwrap();
         let probe = |position, row: Option<(u32, f64)>| TrackSceneProbe {
             position,
-            row: row.map(|(row, content_fraction)| TrackSceneRowPosition { row, content_fraction }),
+            row: row.map(|(row, content_fraction)| TrackSceneRowPosition {
+                row,
+                content_fraction,
+            }),
             lane_fraction: 0.5,
         };
         let hit = |position, row| hit_test_track_scene_at(&scene, probe(position, row), 0.0);
@@ -1180,7 +1292,11 @@ mod tests {
         // Another row is another row.
         assert!(hit(250.0, Some((2, 0.5))).is_none());
         // The legacy entry point is the same test with `row = index + content fraction`.
-        let legacy = TrackScenePoint { position: 250.0, row: 1.5, lane_fraction: 0.5 };
+        let legacy = TrackScenePoint {
+            position: 250.0,
+            row: 1.5,
+            lane_fraction: 0.5,
+        };
         assert_eq!(
             hit_test_track_scene(&scene, legacy, 0.0),
             hit(250.0, Some((1, 0.5)))
@@ -1195,24 +1311,44 @@ mod tests {
         let scene_for = |index, features: Vec<TileFeature>| {
             lay_out_feature_tile(&tile(
                 TrackTileKey { level: 0, index },
-                TrackTilePayload::Features(FeatureTile { features, rows: FeatureRowAxis::Packed }),
+                TrackTilePayload::Features(FeatureTile {
+                    features,
+                    rows: FeatureRowAxis::Packed,
+                }),
             ))
             .unwrap()
         };
         let left = scene_for(0, vec![spanning.clone()]);
         let right = scene_for(1, vec![spanning, neighbour, tiny]);
         let measure = |text: &str| text.len() as f32 * 6.0;
-        let view = TrackLabelView { start: 800.0, points_per_base: 1.0, width_points: 1_000.0 };
+        let view = TrackLabelView {
+            start: 800.0,
+            points_per_base: 1.0,
+            width_points: 1_000.0,
+        };
         let placed = place_track_labels([&left, &right], view, &measure, 100);
         // The spanning feature once, its neighbour, and not the one-point feature.
         assert_eq!(
-            placed.iter().map(|label| (label.id, label.center)).collect::<Vec<_>>(),
+            placed
+                .iter()
+                .map(|label| (label.id, label.center))
+                .collect::<Vec<_>>(),
             vec![(id(1), 250.0), (id(2), 505.0)]
         );
         // Tile order is irrelevant.
-        assert_eq!(placed, place_track_labels([&right, &left], view, &measure, 100));
+        assert_eq!(
+            placed,
+            place_track_labels([&right, &left], view, &measure, 100)
+        );
         // Zoomed out, the neighbour's label would collide and is dropped; no layout re-ran.
-        let far = TrackLabelView { start: 800.0, points_per_base: 0.05, width_points: 1_000.0 };
-        assert_eq!(place_track_labels([&left, &right], far, &measure, 100).len(), 1);
+        let far = TrackLabelView {
+            start: 800.0,
+            points_per_base: 0.05,
+            width_points: 1_000.0,
+        };
+        assert_eq!(
+            place_track_labels([&left, &right], far, &measure, 100).len(),
+            1
+        );
     }
 }
