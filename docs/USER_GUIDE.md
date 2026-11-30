@@ -260,7 +260,8 @@ how far to look:
   the file. A megabase takes a fraction of a second.
 - **Whole file** reads every read, unmapped ones included, on several threads, with progress, an
   estimate of the time left and a **Cancel** button. A 10 GB RNA-seq BAM took 24 s on an 8-core
-  laptop. With **Stop at the first match** (the default) it stops at the first alignment it
+  laptop; a 52 GB whole-genome CRAM (923 million reads) took 70 s on four threads of a cluster
+  login node, and one of its chromosomes about a second. With **Stop at the first match** (the default) it stops at the first alignment it
   finds; the read's other alignments are listed from that one.
 
 The results list each alignment's position, strand, kind (primary, supplementary, secondary,
@@ -271,6 +272,27 @@ panel and selects the read once it loads; **New panel** opens it beside the curr
 For files on a server (see **Data on a cluster or server**), the search runs on the server and
 only the matches cross the network. A CRAM can be searched without its reference, because only
 names and positions are decoded.
+
+### Split reads: split screen and diagram
+
+Right-click a read whose alignment is split across the genome (it has an `SA` tag) for two views
+of its parts:
+
+- **View chimeric alignments in split screen** replaces the panels with one per part, in the
+  order the parts occur along the read. Each panel is padded around its part, its header says
+  which part it is (`2/5 · chr13 · read 43,278–44,780 +`: part 2 of 5, on chr13, read bases
+  43,278 to 44,780, forward strand), and the read is selected in each panel once its reads load.
+  If the window cannot fit every part as a readable panel, the menu entry says so up front
+  ("first 4 of 12 parts fit"); widen the window to see more. **Back to previous view (leave
+  split screen)**, in the same menu and in the **View** menu, restores the panels you had.
+- **Show supplementary alignments diagram…** opens a resizable window drawing the read along its
+  own length, each part coloured, with every part's contig, position, strand, mapping quality,
+  read bases and clipped ends. A **Genome order** tab lists the same parts along the genome with
+  arrows for strand. Hover a part for details, click it to go there, or right-click it to open it
+  in a new panel.
+
+Automation can do the same with `view_chimeric_split` (with `order` `read` or `genome`) and
+`leave_chimeric_split`.
 
 Open the reference track settings to display the reverse strand and enable any combination of the
 three forward and three reverse translation frames. Translation uses absolute genomic phase and an

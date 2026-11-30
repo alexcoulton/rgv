@@ -12,6 +12,7 @@ pub(crate) mod presented_text;
 pub(crate) mod read_hover;
 pub(crate) mod server_browser;
 pub(crate) mod find_read;
+pub(crate) mod supplementary_diagram;
 pub(crate) mod shell;
 mod status;
 pub(crate) mod system_dialogs;

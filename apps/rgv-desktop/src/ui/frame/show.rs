@@ -194,6 +194,10 @@ impl Viewer {
         if let Some(request) = window.show(context, &find) {
             st.commands.find_read_request = Some(request);
         }
+        drop(window);
+        if let Some(request) = self.supplementary_diagram.borrow_mut().show(context) {
+            st.commands.diagram_request = Some(request);
+        }
     }
 
     /// Round-trips the command and settings state through the system dialogs.

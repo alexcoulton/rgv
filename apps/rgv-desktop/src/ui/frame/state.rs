@@ -238,6 +238,12 @@ pub(super) struct CommandDraft {
     pub(super) find_read_requested: bool,
     /// What the Find read window asked for this frame.
     pub(super) find_read_request: Option<crate::ui::find_read::FindReadRequest>,
+    /// A part of a split read chosen in the supplementary alignments diagram.
+    pub(super) diagram_request: Option<crate::ui::supplementary_diagram::DiagramRequest>,
+    /// **View > Back to previous view** (leave the chimeric split screen) was chosen.
+    pub(super) leave_split_requested: bool,
+    /// The chimeric split screen is open.
+    pub(super) split_screen_active: bool,
     pub(super) settings_open: bool,
     pub(super) project_issues_open: bool,
     pub(super) unresolved_session_sources: Vec<UnresolvedSessionSource>,

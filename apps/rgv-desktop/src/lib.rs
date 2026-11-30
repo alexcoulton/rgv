@@ -1479,6 +1479,11 @@ struct Viewer {
     server_browser: std::cell::RefCell<ui::server_browser::ServerBrowser>,
     /// **Find read…** and its background search.
     find_read: std::cell::RefCell<ui::find_read::FindReadWindow>,
+    /// The panels before **View chimeric alignments in split screen**, for **Back to previous
+    /// view**.
+    panels_before_split: Option<inspection::chimeric_split::PanelsBeforeSplit>,
+    /// **Show supplementary alignments diagram…**.
+    supplementary_diagram: std::cell::RefCell<ui::supplementary_diagram::SupplementaryDiagramWindow>,
     diagnostics_open: bool,
     diagnostics: Diagnostics,
     manual_diagnostic_trace_autostart_pending: bool,

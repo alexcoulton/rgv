@@ -1079,6 +1079,8 @@ impl Viewer {
                 ),
             ),
             find_read: std::cell::RefCell::default(),
+            panels_before_split: None,
+            supplementary_diagram: std::cell::RefCell::default(),
             diagnostics_open: false,
             diagnostics: Diagnostics::new(
                 stress_health,

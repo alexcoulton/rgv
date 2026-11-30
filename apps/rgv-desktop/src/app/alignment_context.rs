@@ -45,6 +45,12 @@ pub(crate) struct AlignmentContextMenuView {
     pub(crate) read_name: Option<String>,
     pub(crate) mate_available: bool,
     pub(crate) supplementary_segments_available: bool,
+    /// Alignments of the read's split chain, the read's own included.
+    pub(crate) supplementary_parts: usize,
+    /// The chimeric split screen is open, so **Back to previous view** applies.
+    pub(crate) split_screen_active: bool,
+    /// How many panels fit side by side in the window.
+    pub(crate) split_capacity: usize,
     pub(crate) sequence_available: bool,
     pub(crate) eligible_records: Option<usize>,
     pub(crate) matching_records: Option<usize>,
@@ -90,6 +96,9 @@ pub(crate) enum AlignmentContextAction {
     GoToMate,
     OpenMateInNewPanel,
     OpenSupplementarySegments,
+    ViewChimericSplit,
+    ShowSupplementaryDiagram,
+    LeaveChimericSplit,
     SetColor(AlignmentColorMode),
     SetGroup(AlignmentGroupMode),
     SetSort(AlignmentSortMode),
@@ -169,6 +178,9 @@ impl AlignmentContextAction {
             | Self::GoToMate
             | Self::OpenMateInNewPanel
             | Self::OpenSupplementarySegments
+            | Self::ViewChimericSplit
+            | Self::ShowSupplementaryDiagram
+            | Self::LeaveChimericSplit
             | Self::OpenTrackSettings
             | Self::ToggleShowAllJunctions
             | Self::ShowTranscriptJunctions
@@ -646,6 +658,53 @@ impl Viewer {
                     action_reason = Some("no_read_at_target");
                 }
             }
+            AlignmentContextAction::ViewChimericSplit => {
+                if self.select_alignment_context_read(target) {
+                    match self
+                        .view_chimeric_split(crate::inspection::chimeric_split::SplitOrder::Read)
+                    {
+                        Ok((opened, total)) => {
+                            self.session.data_status = if opened < total {
+                                format!(
+                                    "Split screen: the first {opened} of {total} parts, in read order"
+                                )
+                            } else {
+                                format!("Split screen: {total} parts, in read order")
+                            };
+                        }
+                        Err(error) => {
+                            self.report_error(error.to_string());
+                            action_outcome = "failed";
+                            action_reason = Some("split_screen_failed");
+                        }
+                    }
+                } else {
+                    action_outcome = "no_op";
+                    action_reason = Some("no_read_at_target");
+                }
+            }
+            AlignmentContextAction::ShowSupplementaryDiagram => {
+                if self.select_alignment_context_read(target) {
+                    if let Some(chain) = self.session.panels.active().selected_chain.clone() {
+                        self.supplementary_diagram
+                            .borrow_mut()
+                            .open(target.track_id, chain);
+                    } else {
+                        action_outcome = "no_op";
+                        action_reason = Some("no_supplementary_chain");
+                    }
+                } else {
+                    action_outcome = "no_op";
+                    action_reason = Some("no_read_at_target");
+                }
+            }
+            AlignmentContextAction::LeaveChimericSplit => {
+                if let Err(error) = self.leave_chimeric_split() {
+                    self.report_error(error.to_string());
+                    action_outcome = "failed";
+                    action_reason = Some("split_screen_not_open");
+                }
+            }
             AlignmentContextAction::OpenTrackSettings => {
                 self.open_panel = Some(UiPanel::TrackSettings(TrackFrameKey::Alignment(
                     target.track_id,
@@ -819,6 +878,9 @@ impl Viewer {
                     | AlignmentContextAction::GoToMate
                     | AlignmentContextAction::OpenMateInNewPanel
                     | AlignmentContextAction::OpenSupplementarySegments
+                    | AlignmentContextAction::ViewChimericSplit
+                    | AlignmentContextAction::ShowSupplementaryDiagram
+                    | AlignmentContextAction::LeaveChimericSplit
                     | AlignmentContextAction::OpenTrackSettings
                     | AlignmentContextAction::ToggleShowAllJunctions
                     | AlignmentContextAction::ShowTranscriptJunctions
@@ -1269,6 +1331,42 @@ pub(crate) fn show_alignment_context_menu(
                     menu.target,
                     AlignmentContextAction::OpenSupplementarySegments,
                 ));
+                return;
+            }
+            if ui
+                .add_enabled(
+                    view.supplementary_segments_available,
+                    egui::Button::new(crate::Viewer::chimeric_split_label(
+                        view.supplementary_parts,
+                        view.split_capacity,
+                    )),
+                )
+                .on_disabled_hover_text("This read is not split across several alignments")
+                .clicked()
+            {
+                *action = Some((menu.target, AlignmentContextAction::ViewChimericSplit));
+                return;
+            }
+            if ui
+                .add_enabled(
+                    view.supplementary_segments_available,
+                    egui::Button::new("Show supplementary alignments diagram…"),
+                )
+                .on_disabled_hover_text("This read is not split across several alignments")
+                .clicked()
+            {
+                *action = Some((
+                    menu.target,
+                    AlignmentContextAction::ShowSupplementaryDiagram,
+                ));
+                return;
+            }
+            if view.split_screen_active
+                && ui
+                    .button("Back to previous view (leave split screen)")
+                    .clicked()
+            {
+                *action = Some((menu.target, AlignmentContextAction::LeaveChimericSplit));
                 return;
             }
             ui.separator();

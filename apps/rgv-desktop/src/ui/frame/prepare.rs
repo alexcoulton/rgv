@@ -816,6 +816,9 @@ impl Viewer {
             server_tracks_to_load: Vec::new(),
             find_read_requested: false,
             find_read_request: None,
+            diagram_request: None,
+            leave_split_requested: false,
+            split_screen_active: self.split_screen_active(),
             settings_open,
             project_issues_open,
             unresolved_session_sources,
@@ -1073,15 +1076,19 @@ impl Viewer {
             .iter()
             .enumerate()
             .map(|(index, panel)| {
+                let locus = format!(
+                    "{}:{}-{}",
+                    panel.contig_name,
+                    panel.viewport.interval().start().saturating_add(1),
+                    panel.viewport.interval().end()
+                );
                 (
                     index,
                     panel.id,
-                    format!(
-                        "{}:{}-{}",
-                        panel.contig_name,
-                        panel.viewport.interval().start().saturating_add(1),
-                        panel.viewport.interval().end()
-                    ),
+                    panel
+                        .caption
+                        .as_ref()
+                        .map_or_else(|| locus.clone(), |caption| format!("{caption} · {locus}")),
                 )
             })
             .collect::<Vec<_>>();
@@ -1320,10 +1327,13 @@ impl Viewer {
                     && record.mate_contig.is_some()
                     && record.mate_start.is_some()
             });
-            let supplementary_segments_available = record.as_ref().is_some_and(|record| {
-                selected_supplementary_chain(record, &self.session.panels.active().contig_name)
-                    .is_some_and(|chain| chain.segments.len() > 1)
-            });
+            let supplementary_parts = record
+                .as_ref()
+                .and_then(|record| {
+                    selected_supplementary_chain(record, &self.session.panels.active().contig_name)
+                })
+                .map_or(0, |chain| chain.segments.len());
+            let supplementary_segments_available = supplementary_parts > 1;
             let sequence_available = record
                 .as_ref()
                 .is_some_and(|record| matches!(&record.sequence, SequenceData::Present { .. }));
@@ -1343,6 +1353,9 @@ impl Viewer {
                 read_name,
                 mate_available,
                 supplementary_segments_available,
+                supplementary_parts,
+                split_screen_active: self.split_screen_active(),
+                split_capacity: self.panels_that_fit(),
                 sequence_available,
                 eligible_records: view_filter.map(|filter| filter.eligible_records()),
                 matching_records: view_filter.map(|filter| filter.matching_records()),

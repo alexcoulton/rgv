@@ -41,7 +41,7 @@ pub use automation::{
     MINIMUM_AUTOMATION_SETTLE_TIMEOUT_MILLIS, check_automation_remote_url,
     check_session_sources_within,
 };
-pub use automation::AutomationReadSearchScope;
+pub use automation::{AutomationReadSearchScope, AutomationSplitOrder};
 pub use automation::{
     AutomationFeature, AutomationFeatureQueryResult, AutomationGeneHit,
     AutomationGeneNavigationResult, MAXIMUM_AUTOMATION_FEATURE_OFFSET,

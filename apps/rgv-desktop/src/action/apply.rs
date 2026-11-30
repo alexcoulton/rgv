@@ -245,6 +245,12 @@ impl Viewer {
             inverse,
             coalesce,
         } = reduction;
+        if replaces_panels {
+            // Before the effects: moving the first panel queries every panel's scene, which
+            // reads each panel's column from the layout. Without this, going from one panel
+            // to several crashed ("committed workspace layout contains every locus panel").
+            self.synchronize_panel_widths();
+        }
         for effect in effects {
             self.run_panel_effect(effect);
         }

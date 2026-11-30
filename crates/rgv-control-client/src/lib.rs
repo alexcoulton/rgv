@@ -211,6 +211,8 @@ const fn command_mutates_viewer(command: &AutomationCommand) -> bool {
         | AutomationCommand::SelectAlignment { .. }
         | AutomationCommand::NavigateRelatedAlignment { .. }
         | AutomationCommand::GoToFoundRead { .. }
+        | AutomationCommand::ViewChimericSplit { .. }
+        | AutomationCommand::LeaveChimericSplit
         | AutomationCommand::NavigateReviewItem { .. }
         | AutomationCommand::NavigateHistory { .. }
         | AutomationCommand::GotoGene { .. }

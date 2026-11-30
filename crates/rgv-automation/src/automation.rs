@@ -470,6 +470,15 @@ pub enum AutomationCommand {
         #[serde(default)]
         destination: AutomationNavigationDestination,
     },
+    /// Replace the panels with one per part of the selected split read, as the read menu's
+    /// **View chimeric alignments in split screen** does (at most 16 panels).
+    ViewChimericSplit {
+        /// Order of the panels (default `read`: the order the parts occur along the read).
+        #[serde(default)]
+        order: AutomationSplitOrder,
+    },
+    /// Restore the panels shown before `view_chimeric_split`.
+    LeaveChimericSplit,
     /// Navigate the active panel to a review item's locus.
     NavigateReviewItem {
         /// Which review item to open.
@@ -635,6 +644,8 @@ impl AutomationCommand {
             Self::DescribeRelatedAlignments => "describe_related_alignments",
             Self::NavigateRelatedAlignment { .. } => "navigate_related_alignment",
             Self::FindReads { .. } => "find_reads",
+            Self::ViewChimericSplit { .. } => "view_chimeric_split",
+            Self::LeaveChimericSplit => "leave_chimeric_split",
             Self::GoToFoundRead { .. } => "go_to_found_read",
             Self::NavigateReviewItem { .. } => "navigate_review_item",
             Self::NavigateHistory { .. } => "navigate_history",
@@ -665,6 +676,8 @@ impl AutomationCommand {
             | Self::DescribeRelatedAlignments
             | Self::NewWorkspace
             | Self::GoToFoundRead { .. }
+            | Self::ViewChimericSplit { .. }
+            | Self::LeaveChimericSplit
             | Self::Exit => Ok(()),
             Self::FindReads {
                 names,
@@ -1835,6 +1848,18 @@ pub enum AutomationAlignmentRelationship {
     /// One segment of the selected read's supplementary (split-read) chain, chosen by
     /// `segment_index`.
     SupplementarySegment,
+}
+
+/// How `view_chimeric_split` orders its panels.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum AutomationSplitOrder {
+    /// The order the parts occur along the read, as it was sequenced.
+    #[default]
+    Read,
+    /// Genome order: contig, then position.
+    Genome,
 }
 
 /// Where `find_reads` looks.

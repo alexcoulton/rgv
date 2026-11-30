@@ -34,6 +34,13 @@ versions follow Semantic Versioning.
   `rgv-serve --check FILE --find-read NAME` times a search on a server.
 - Zooming in on a file on a server no longer waits behind reads for the wider area it left:
   `rgv-serve` drops a cancelled request's queued reads, and runs at most 2 MB ahead of RGV.
+- **Split reads**: the read context menu has **View chimeric alignments in split screen** (one
+  panel per part of the read, in read order, captioned, with **Back to previous view**) and
+  **Show supplementary alignments diagram…** (the read drawn along its length, parts coloured by
+  where they align, plus a genome-order view; click a part to go there).
+- Going to several loci at once (for example `chr1:1-100 chr2:1-100` in the Locus box, or
+  automation `goto` with several loci) no longer crashes RGV when it adds panels while reads are
+  shown.
 - When a reads track cannot be opened (no permission, a missing file, a server version
   mismatch), the track keeps showing why instead of "the engine actor is disconnected".
 

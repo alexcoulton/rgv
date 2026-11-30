@@ -545,6 +545,21 @@ impl Viewer {
         if let Some(request) = st.commands.find_read_request.take() {
             self.handle_find_read_request(request);
         }
+        if let Some(request) = st.commands.diagram_request.take()
+            && let Err(error) = self.go_to_chain_segment(
+                request.track,
+                &request.chain,
+                request.segment,
+                request.new_panel,
+            )
+        {
+            self.report_error(error.to_string());
+        }
+        if std::mem::take(&mut st.commands.leave_split_requested)
+            && let Err(error) = self.leave_chimeric_split()
+        {
+            self.report_error(error.to_string());
+        }
         if let Some((server, command)) = st.commands.server_to_remember.take() {
             self.session.settings.remember_server(&server, &command);
             self.persist_settings();

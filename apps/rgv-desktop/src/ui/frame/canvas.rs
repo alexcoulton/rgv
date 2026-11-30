@@ -100,6 +100,36 @@ impl Viewer {
                     st.layout.overview_interaction = interaction;
                     st.layout.overview_panel_id = *id;
                 }
+                if let Some(caption) = self
+                    .session
+                    .panels
+                    .get(*id)
+                    .and_then(|panel| panel.caption.as_deref())
+                {
+                    // The panel's purpose (chimeric split screen), in place of the contig name
+                    // after "Panel N", which it repeats.
+                    let painter = ui.painter().with_clip_rect(panel_layout.header);
+                    let font = egui::FontId::proportional(12.0);
+                    let row = egui::Rect::from_min_size(
+                        panel_layout.header.left_top() + egui::vec2(44.0, 0.0),
+                        egui::vec2(
+                            (panel_layout.header.width() - 44.0).max(0.0),
+                            font.size + 6.0,
+                        ),
+                    );
+                    painter.rect_filled(
+                        row,
+                        0.0,
+                        crate::theme::adapt(egui::Color32::from_gray(250)),
+                    );
+                    painter.text(
+                        row.left_center() + egui::vec2(4.0, 0.0),
+                        egui::Align2::LEFT_CENTER,
+                        caption,
+                        font,
+                        ui.visuals().strong_text_color(),
+                    );
+                }
                 if index > 0 {
                     ui.painter().line_segment(
                         [

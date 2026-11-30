@@ -1,4 +1,5 @@
 pub(crate) mod auxiliary;
+pub(crate) mod chimeric_split;
 pub(crate) mod coverage_insertions;
 pub(crate) mod document;
 pub(crate) mod find_read;

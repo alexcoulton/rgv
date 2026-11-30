@@ -825,6 +825,45 @@ impl Viewer {
                     Err(error) => automation_failure(AutomationErrorCode::InvalidState, error),
                 }
             }
+            AutomationCommand::ViewChimericSplit { order } => {
+                let order = match order {
+                    rgv_automation::AutomationSplitOrder::Read => {
+                        crate::inspection::chimeric_split::SplitOrder::Read
+                    }
+                    rgv_automation::AutomationSplitOrder::Genome => {
+                        crate::inspection::chimeric_split::SplitOrder::Genome
+                    }
+                };
+                match self.view_chimeric_split(order) {
+                    Ok((opened, total)) => AutomationExecution::Complete {
+                        message: format!("Split screen of {opened} of {total} parts"),
+                        data: serde_json::json!({
+                            "panels": opened,
+                            "parts": total,
+                            "loci": self.session.panels.iter().map(|panel| {
+                                let interval = panel.viewport.interval();
+                                format!("{}:{}-{}", panel.contig_name, interval.start() + 1, interval.end())
+                            }).collect::<Vec<_>>(),
+                            "captions": self.session.panels.iter().map(|panel| panel.caption.clone()).collect::<Vec<_>>(),
+                        }),
+                    },
+                    Err(error) => {
+                        automation_failure(AutomationErrorCode::RelatedAlignmentUnavailable, error)
+                    }
+                }
+            }
+            AutomationCommand::LeaveChimericSplit => match self.leave_chimeric_split() {
+                Ok(()) => AutomationExecution::Complete {
+                    message: "Restored the panels shown before the split".to_owned(),
+                    data: serde_json::json!({
+                        "loci": self.session.panels.iter().map(|panel| {
+                            let interval = panel.viewport.interval();
+                            format!("{}:{}-{}", panel.contig_name, interval.start() + 1, interval.end())
+                        }).collect::<Vec<_>>(),
+                    }),
+                },
+                Err(error) => automation_failure(AutomationErrorCode::InvalidState, error),
+            },
             AutomationCommand::NavigateReviewItem { action } => {
                 match self.apply_automation_review_navigation(&action) {
                     Ok(data) => AutomationExecution::Complete {

@@ -38,7 +38,7 @@ colleague's message, a Nanopore run report), often without a position.
 name is found instantly. It can be gigabytes for a whole genome, so it must be opt-in and stored
 where the user chooses.
 
-## 2. View chimeric alignments in split screen — partial
+## 2. View chimeric alignments in split screen — done
 
 **What (as in IGV):** right-click a split (chimeric) read and choose **View chimeric alignments in
 split screen**. The view becomes one panel per part of the read, side by side, each centred on
@@ -62,7 +62,7 @@ fit under the 16-panel limit, reporting "Opened N of M". There is no IGV-style s
 - More segments than fit: say so up front and let the user choose, rather than silently opening
   the first few.
 
-## 3. Supplementary alignments diagram — partial
+## 3. Supplementary alignments diagram — done
 
 **What (as in IGV):** right-click a split read and choose **Show diagram of supplementary
 alignments**. A diagram shows the whole read as a bar along its own length, coloured by which
@@ -99,6 +99,9 @@ the new area. That is several seconds on a slow link.
 - The server should drop queued reads for a cancelled request instead of sending them.
 - The server's head start should be much smaller (1–2 MB): enough to keep the link busy, small
   enough that a cancel wastes a fraction of a second.
+
+Done: on the cluster CRAM, zooming in to 1 kb while a 20 kb view's reads were still streaming
+settled in 0.3–0.4 s.
 
 ### 4.2 Reads loaded for too wide an area after zooming in — not a bug
 

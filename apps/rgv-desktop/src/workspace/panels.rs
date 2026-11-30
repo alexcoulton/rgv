@@ -432,6 +432,9 @@ pub(crate) struct ViewPanelController {
     /// remain projections used by alignment settings and evidence code.
     pub(crate) selected_presentation_nodes: Vec<PresentationNodeId>,
     pub(crate) presentation_selection_anchor: Option<PresentationNodeId>,
+    /// What the panel shows, when a feature opened it for a purpose (a part of a split read in
+    /// the chimeric split screen). Drawn in the panel's header; not saved in sessions.
+    pub(crate) caption: Option<String>,
 }
 
 pub(crate) fn composite_panel_display_lists(panels: &PanelWorkspace) -> DisplayList {
@@ -613,6 +616,7 @@ impl Panel for ViewPanelController {
             selected_track: None,
             selected_presentation_nodes: Vec::new(),
             presentation_selection_anchor: None,
+            caption: None,
         }
     }
 }
