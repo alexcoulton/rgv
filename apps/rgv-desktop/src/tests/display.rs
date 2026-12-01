@@ -2794,3 +2794,13 @@ fn a_track_without_the_views_contig_says_so_by_name() {
     assert_eq!(label, "Not in this file");
     assert_eq!(detail, "the file has no contig matching chr9");
 }
+
+#[test]
+fn the_centre_line_is_one_point_wide_at_the_middle_of_the_panel() {
+    let line = crate::display::center_line_rectangle(100.0, 901.0, 40.0, 600.0);
+    assert_eq!((line.x, line.width), (500.0, 1.0));
+    assert_eq!((line.y, line.height), (40.0, 600.0));
+    // Translucent, so reads under it stay legible, and never a hit target.
+    assert!(line.color.alpha < 1.0);
+    assert_eq!(line.object_id, 0);
+}

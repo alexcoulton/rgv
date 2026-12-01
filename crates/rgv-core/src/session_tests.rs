@@ -3737,3 +3737,20 @@ fn mapping_quality_fades_reads_by_igvs_quantities() {
         serde_json::from_value(serde_json::to_value(&filters).unwrap()).unwrap();
     assert_eq!(restored.mapping_quality_display, high);
 }
+
+#[test]
+fn the_read_centre_line_is_on_for_new_tracks_and_off_for_old_sessions() {
+    let filters = SessionFilters::default();
+    assert!(filters.show_read_center_line);
+    assert!(!SessionFilters::legacy().show_read_center_line);
+    let mut value = serde_json::to_value(&filters).unwrap();
+    value
+        .as_object_mut()
+        .unwrap()
+        .remove("show_read_center_line");
+    let old: SessionFilters = serde_json::from_value(value).unwrap();
+    assert!(!old.show_read_center_line);
+    let kept: SessionFilters =
+        serde_json::from_value(serde_json::to_value(&filters).unwrap()).unwrap();
+    assert!(kept.show_read_center_line);
+}

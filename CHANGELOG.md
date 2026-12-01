@@ -5,6 +5,9 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Centre line.** New alignment tracks draw a guide line down the centre of the panel, the
+  position `S` sorts by. Toggle it from the read context menu (Display), the track settings
+  window, or automation (`show_read_center_line`). Existing sessions load without it.
 - **Read choices for every alignment track at once.** With more than one alignment track, the
   read context menu has "Apply to all alignment tracks": colour, display and arrangement
   choices then go to every track (filters and highlights stay with the track clicked). `S`

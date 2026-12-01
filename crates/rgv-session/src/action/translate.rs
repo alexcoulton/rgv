@@ -299,6 +299,7 @@ pub enum AlignmentOption {
     ShowJunctions(bool),
     ShowJunctionLabels(bool),
     ShowCoverageCenterLine(bool),
+    ShowReadCenterLine(bool),
     ViewAsPairs(bool),
     QualityWeightedAlleles(bool),
     ShadeReadBasesByQuality(bool),
@@ -351,6 +352,7 @@ pub fn alignment_option_actions<P: Panel>(
             AlignmentOption::ShowCoverageCenterLine(value) => {
                 filters.show_coverage_center_line = value;
             }
+            AlignmentOption::ShowReadCenterLine(value) => filters.show_read_center_line = value,
             AlignmentOption::ViewAsPairs(value) => filters.view_as_pairs = value,
             AlignmentOption::QualityWeightedAlleles(value) => {
                 filters.quality_weighted_alleles = value;

@@ -371,7 +371,8 @@ unless noted.
 
 ### [~] C1 — Review toggles (**M**) *(was T3.1)*
 - **Status.** Done: fading by mapping quality (MAPQ-0 flag, and shading between low/high
-  thresholds, independent of colour mode). The opacity is part of the read style, so toggling
+  thresholds, independent of colour mode), and the centre line (drawn down the whole panel, not only
+  over the read stack). The opacity is part of the read style, so toggling
   rebuilds read pages but does not re-query or re-stack. The rest of this list is open.
 - Quick consensus mode, shading by MAPQ with low/high thresholds independent of colour mode,
   MAPQ-0 and unmapped-mate flags, one alignment per row, centre line over the read stack,

@@ -1891,6 +1891,7 @@ pub fn copy_compatible_alignment_appearance(target: &mut SessionFilters, source:
     target.coverage_scale_maximum = source.coverage_scale_maximum;
     target.coverage_scale_transform = source.coverage_scale_transform;
     target.show_coverage_center_line = source.show_coverage_center_line;
+    target.show_read_center_line = source.show_read_center_line;
     target.alignment_density = source.alignment_density;
     target.inspector_activation = source.inspector_activation;
     target.read_base_display_mode = source.read_base_display_mode;

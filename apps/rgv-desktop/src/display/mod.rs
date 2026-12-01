@@ -944,6 +944,7 @@ impl Viewer {
         self.sashimi_interaction_diagnostics
             .latest_hover_overlay_count = usize::from(valid_hover.is_some());
         self.add_region_overlays(panel_id, &mut display);
+        self.add_center_line_overlay(panel_id, &mut display);
         let generic_display = display.clone();
         let mut contextual_display = DisplayList::default();
         self.session
@@ -1177,6 +1178,27 @@ impl Viewer {
 
     pub(crate) fn alignment_track_name(&self) -> String {
         self.primary_alignment_name().to_owned()
+    }
+
+    /// The guide line down the centre of a panel, drawn when any alignment track asks for it.
+    /// It marks the position `S` sorts by and the one the locus box reports.
+    pub(crate) fn add_center_line_overlay(&self, panel_id: PanelId, display: &mut DisplayList) {
+        if !self
+            .session
+            .alignment_tracks
+            .iter()
+            .any(|track| track.config.filters.show_read_center_line)
+        {
+            return;
+        }
+        let panel = self.panel_rect(panel_id);
+        let canvas = self.canvas_geometry().viewport;
+        display.rectangles.push(center_line_rectangle(
+            panel.left(),
+            panel.right(),
+            canvas.top(),
+            canvas.height(),
+        ));
     }
 
     pub(crate) fn add_region_overlays(&self, panel_id: PanelId, display: &mut DisplayList) {
@@ -1800,5 +1822,18 @@ fn mix_rectangle_slab_key(hash: &mut u64, rectangle: RectPrimitive) {
             *hash ^= u64::from(byte);
             *hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
         }
+    }
+}
+
+/// One point wide, centred between the panel's edges, quiet enough to read through.
+pub(crate) fn center_line_rectangle(left: f32, right: f32, top: f32, height: f32) -> RectPrimitive {
+    RectPrimitive {
+        x: ((left + right) / 2.0 - 0.5).floor(),
+        y: top,
+        width: 1.0,
+        height,
+        color: Rgba::new(0.35, 0.35, 0.38, 0.5),
+        object_id: 0,
+        shape: Default::default(),
     }
 }

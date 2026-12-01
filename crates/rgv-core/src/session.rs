@@ -1108,6 +1108,10 @@ pub struct SessionFilters {
     pub coverage_scale_transform: CoverageScaleTransform,
     #[serde(default = "default_true")]
     pub show_coverage_center_line: bool,
+    /// Draw a guide line down the centre of the panel, over the reads. Sessions saved before
+    /// the setting existed load without it.
+    #[serde(default)]
+    pub show_read_center_line: bool,
     #[serde(default = "default_alignment_density")]
     pub alignment_density: f32,
     #[serde(default)]
@@ -1212,6 +1216,7 @@ impl Default for SessionFilters {
             coverage_scale_maximum: None,
             coverage_scale_transform: CoverageScaleTransform::Linear,
             show_coverage_center_line: true,
+            show_read_center_line: true,
             alignment_density: default_alignment_density(),
             inspector_activation: InspectorActivation::default(),
             read_base_display_mode: ReadBaseDisplayMode::default(),
@@ -1247,6 +1252,7 @@ impl SessionFilters {
         Self {
             alignment_view_filter: AlignmentPredicateExpression::default(),
             mapping_quality_display: MappingQualityDisplay::legacy(),
+            show_read_center_line: false,
             ..Self::default()
         }
     }

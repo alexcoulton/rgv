@@ -89,6 +89,7 @@ fn drafted_alignment_settings(
         .then_some(align.coverage_scale_maximum.max(1));
     filters.coverage_scale_transform = align.coverage_scale_transform;
     filters.show_coverage_center_line = align.show_coverage_center_line;
+    filters.show_read_center_line = align.show_read_center_line;
     filters.alignment_density = align
         .alignment_density
         .clamp(MIN_VERTICAL_DENSITY, MAX_VERTICAL_DENSITY);

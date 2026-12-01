@@ -113,6 +113,7 @@ pub(crate) enum AlignmentContextAction {
     SetBaseDisplay(ReadBaseDisplayMode),
     ToggleBaseQualityShading,
     ToggleZeroMappingQualityFlag,
+    ToggleReadCenterLine,
     SetMappingQualityShading(rgv_core::MappingQualityShading),
     /// Send colour, display and arrangement choices to every alignment track, or only to the
     /// one clicked.
@@ -180,6 +181,9 @@ pub(crate) fn copy_context_choice(
         AlignmentContextAction::SetMappingQualityShading(_) => {
             to.mapping_quality_display.shading = from.mapping_quality_display.shading;
         }
+        AlignmentContextAction::ToggleReadCenterLine => {
+            to.show_read_center_line = from.show_read_center_line;
+        }
         AlignmentContextAction::SetGroup(_) => {
             to.alignment_group_mode = from.alignment_group_mode;
             to.alignment_sort_anchor = from.alignment_sort_anchor;
@@ -217,6 +221,7 @@ impl AlignmentContextAction {
             | Self::SetBaseDisplay(_)
             | Self::ToggleBaseQualityShading
             | Self::ToggleZeroMappingQualityFlag
+            | Self::ToggleReadCenterLine
             | Self::SetMappingQualityShading(_) => AlignmentContextEffect::Appearance,
             Self::SetGroup(_)
             | Self::SetSort(_)
@@ -923,6 +928,9 @@ impl Viewer {
                     }
                     AlignmentContextAction::SetMappingQualityShading(shading) => {
                         filters.mapping_quality_display.shading = shading;
+                    }
+                    AlignmentContextAction::ToggleReadCenterLine => {
+                        filters.show_read_center_line = !filters.show_read_center_line;
                     }
                     AlignmentContextAction::AddFilter(predicate) => {
                         add_quick_alignment_filter(
@@ -1684,6 +1692,14 @@ pub(crate) fn show_alignment_context_menu(
                 "Shade bases by quality",
                 view.filters.shade_read_bases_by_quality,
                 AlignmentContextAction::ToggleBaseQualityShading,
+                action,
+                menu.target,
+            );
+            context_check(
+                ui,
+                "Centre line",
+                view.filters.show_read_center_line,
+                AlignmentContextAction::ToggleReadCenterLine,
                 action,
                 menu.target,
             );
