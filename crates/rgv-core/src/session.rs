@@ -1187,6 +1187,13 @@ pub struct SessionFilters {
     pub mapping_quality_display: MappingQualityDisplay,
     #[serde(default = "default_one")]
     pub minimum_indel_size: u32,
+    /// Clips shorter than this many bases are not marked on the read (no cut edge, soft-clipped
+    /// bases or length label). 1 marks every clip.
+    #[serde(default = "default_one")]
+    pub minimum_clip_size: u32,
+    /// Draw the soft-clipped bases themselves, faintly, beyond the cut edge at base-level zoom.
+    #[serde(default = "default_true")]
+    pub show_soft_clipped_bases: bool,
     #[serde(default = "default_one")]
     pub minimum_event_label_size: u32,
     #[serde(default = "default_true")]
@@ -1287,6 +1294,8 @@ impl Default for SessionFilters {
             base_quality_shading: BaseQualityShading::default(),
             mapping_quality_display: MappingQualityDisplay::default(),
             minimum_indel_size: 1,
+            minimum_clip_size: 1,
+            show_soft_clipped_bases: true,
             minimum_event_label_size: 10,
             show_modified_bases: true,
             show_modification_frequency: true,
@@ -3609,6 +3618,7 @@ fn validate_filters(filters: &SessionFilters) -> Result<(), SessionError> {
         return Err(SessionError::InvalidAlleleFraction);
     }
     if filters.minimum_indel_size == 0
+        || filters.minimum_clip_size == 0
         || filters.minimum_event_label_size == 0
         || filters.minimum_junction_depth == 0
     {

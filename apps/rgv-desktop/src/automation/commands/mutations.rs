@@ -108,6 +108,12 @@ pub(crate) fn workspace_alignment_option(
                 _ => anyhow::bail!("{key} must be linear or square_root"),
             })
         }
+        "minimum_clip_size" => {
+            AlignmentOption::MinimumClipSize(automation_u32(automation_u64(value, key)?, key)?)
+        }
+        "show_soft_clipped_bases" => {
+            AlignmentOption::ShowSoftClippedBases(automation_bool(value, key)?)
+        }
         "minimum_indel_size" => {
             AlignmentOption::MinimumIndelSize(automation_u32(automation_u64(value, key)?, key)?)
         }

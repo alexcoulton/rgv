@@ -1636,6 +1636,8 @@ pub fn alignment_scene_build_contract(
                 mapping_quality_display: filters.mapping_quality_display,
                 flag_unmapped_mate: filters.flag_unmapped_mate,
                 minimum_indel_size: filters.minimum_indel_size,
+                minimum_clip_size: filters.minimum_clip_size.max(1),
+                show_soft_clip_bases: filters.show_soft_clipped_bases,
                 minimum_event_label_size: filters.minimum_event_label_size,
                 read_labels: AlignmentReadLabelMode::Hidden,
                 show_direction_terminals: true,
@@ -1904,6 +1906,8 @@ pub fn copy_compatible_alignment_appearance(target: &mut SessionFilters, source:
     target.base_quality_shading = source.base_quality_shading;
     target.mapping_quality_display = source.mapping_quality_display;
     target.minimum_indel_size = source.minimum_indel_size;
+    target.minimum_clip_size = source.minimum_clip_size;
+    target.show_soft_clipped_bases = source.show_soft_clipped_bases;
     target.minimum_event_label_size = source.minimum_event_label_size;
     target.show_modified_bases = source.show_modified_bases;
     target.show_modification_frequency = source.show_modification_frequency;

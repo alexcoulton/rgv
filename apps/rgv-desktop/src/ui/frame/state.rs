@@ -119,6 +119,8 @@ pub(super) struct AlignmentSettingsFrame {
     pub(super) base_quality_shading: rgv_core::BaseQualityShading,
     pub(super) mapping_quality_display: rgv_core::MappingQualityDisplay,
     pub(super) minimum_indel_size: u32,
+    pub(super) minimum_clip_size: u32,
+    pub(super) show_soft_clipped_bases: bool,
     pub(super) minimum_event_label_size: u32,
     pub(super) show_modified_bases: bool,
     pub(super) show_modification_frequency: bool,

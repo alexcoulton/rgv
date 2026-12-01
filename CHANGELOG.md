@@ -5,6 +5,9 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Clip display.** Clips shorter than a chosen size can be left unmarked ("Mark clips ≥" in
+  the track settings window; `minimum_clip_size`), and the faint soft-clipped bases drawn at
+  base-level zoom can be switched off (read context menu → Display; `show_soft_clipped_bases`).
 - **One alignment per row.** Every read (or pair, when viewed as pairs) can be given a row of
   its own instead of sharing rows end to end: read context menu → Arrange reads, the track
   settings window, or automation (`one_alignment_per_row`).

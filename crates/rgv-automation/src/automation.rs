@@ -309,6 +309,7 @@ pub enum AutomationCommand {
         /// `minimum_mapping_quality`, `include_secondary`, `include_supplementary`,
         /// `minimum_base_quality`, `minimum_allele_fraction`, `vertical_density`,
         /// `coverage_scale_maximum`, `coverage_scale_transform`, `minimum_indel_size`,
+        /// `minimum_clip_size`, `show_soft_clipped_bases`,
         /// `minimum_event_label_size`. Track keys: `visible`, `collapsed`, `height`, `name`,
         /// `sample_key`. Panel keys: `vertical_scroll_points`, `annotation_scroll_points`. An
         /// unknown key fails with `invalid_command`.

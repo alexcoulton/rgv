@@ -322,6 +322,8 @@ pub enum AlignmentOption {
     CoverageScaleMaximum(Option<u32>),
     CoverageScaleTransform(CoverageScaleTransform),
     MinimumIndelSize(u32),
+    MinimumClipSize(u32),
+    ShowSoftClippedBases(bool),
     MinimumEventLabelSize(u32),
 }
 
@@ -419,6 +421,13 @@ pub fn alignment_option_actions<P: Panel>(
             AlignmentOption::MinimumIndelSize(minimum) => {
                 anyhow::ensure!(minimum > 0, "minimum_indel_size must be positive");
                 filters.minimum_indel_size = minimum;
+            }
+            AlignmentOption::MinimumClipSize(minimum) => {
+                anyhow::ensure!(minimum > 0, "minimum_clip_size must be positive");
+                filters.minimum_clip_size = minimum;
+            }
+            AlignmentOption::ShowSoftClippedBases(value) => {
+                filters.show_soft_clipped_bases = value;
             }
             AlignmentOption::MinimumEventLabelSize(minimum) => {
                 anyhow::ensure!(minimum > 0, "minimum_event_label_size must be positive");

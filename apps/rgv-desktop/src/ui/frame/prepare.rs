@@ -273,6 +273,8 @@ impl Viewer {
         let base_quality_shading = settings_filters.base_quality_shading;
         let mapping_quality_display = settings_filters.mapping_quality_display;
         let minimum_indel_size = settings_filters.minimum_indel_size;
+        let minimum_clip_size = settings_filters.minimum_clip_size;
+        let show_soft_clipped_bases = settings_filters.show_soft_clipped_bases;
         let minimum_event_label_size = settings_filters.minimum_event_label_size;
         let show_modified_bases = settings_filters.show_modified_bases;
         let show_modification_frequency = settings_filters.show_modification_frequency;
@@ -417,6 +419,8 @@ impl Viewer {
             base_quality_shading,
             mapping_quality_display,
             minimum_indel_size,
+            minimum_clip_size,
+            show_soft_clipped_bases,
             minimum_event_label_size,
             show_modified_bases,
             show_modification_frequency,

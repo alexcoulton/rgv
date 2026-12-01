@@ -116,6 +116,7 @@ pub(crate) enum AlignmentContextAction {
     ToggleZeroMappingQualityFlag,
     ToggleReadCenterLine,
     ToggleUnmappedMateFlag,
+    ToggleSoftClippedBases,
     SetMappingQualityShading(rgv_core::MappingQualityShading),
     /// Send colour, display and arrangement choices to every alignment track, or only to the
     /// one clicked.
@@ -189,6 +190,9 @@ pub(crate) fn copy_context_choice(
         AlignmentContextAction::ToggleUnmappedMateFlag => {
             to.flag_unmapped_mate = from.flag_unmapped_mate;
         }
+        AlignmentContextAction::ToggleSoftClippedBases => {
+            to.show_soft_clipped_bases = from.show_soft_clipped_bases;
+        }
         AlignmentContextAction::SetGroup(_) => {
             to.alignment_group_mode = from.alignment_group_mode;
             to.alignment_sort_anchor = from.alignment_sort_anchor;
@@ -232,6 +236,7 @@ impl AlignmentContextAction {
             | Self::ToggleZeroMappingQualityFlag
             | Self::ToggleReadCenterLine
             | Self::ToggleUnmappedMateFlag
+            | Self::ToggleSoftClippedBases
             | Self::SetMappingQualityShading(_) => AlignmentContextEffect::Appearance,
             Self::SetGroup(_)
             | Self::SetSort(_)
@@ -949,6 +954,9 @@ impl Viewer {
                     }
                     AlignmentContextAction::ToggleUnmappedMateFlag => {
                         filters.flag_unmapped_mate = !filters.flag_unmapped_mate;
+                    }
+                    AlignmentContextAction::ToggleSoftClippedBases => {
+                        filters.show_soft_clipped_bases = !filters.show_soft_clipped_bases;
                     }
                     AlignmentContextAction::AddFilter(predicate) => {
                         add_quick_alignment_filter(
@@ -1718,6 +1726,14 @@ pub(crate) fn show_alignment_context_menu(
                 "Shade bases by quality",
                 view.filters.shade_read_bases_by_quality,
                 AlignmentContextAction::ToggleBaseQualityShading,
+                action,
+                menu.target,
+            );
+            context_check(
+                ui,
+                "Show soft-clipped bases",
+                view.filters.show_soft_clipped_bases,
+                AlignmentContextAction::ToggleSoftClippedBases,
                 action,
                 menu.target,
             );

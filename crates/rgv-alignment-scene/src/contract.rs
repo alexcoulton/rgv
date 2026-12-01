@@ -553,6 +553,10 @@ pub struct AlignmentStyleContract {
     /// Outline reads whose mate is unmapped.
     pub flag_unmapped_mate: bool,
     pub minimum_indel_size: u32,
+    /// Clips shorter than this are not marked: no cut edge, soft-clipped bases or length label.
+    pub minimum_clip_size: u32,
+    /// Draw soft-clipped bases beyond the cut edge at base-level detail.
+    pub show_soft_clip_bases: bool,
     pub minimum_event_label_size: u32,
     pub read_labels: AlignmentReadLabelMode,
     pub show_direction_terminals: bool,
@@ -577,6 +581,8 @@ impl Default for AlignmentStyleContract {
             mapping_quality_display: rgv_core::MappingQualityDisplay::legacy(),
             flag_unmapped_mate: false,
             minimum_indel_size: 1,
+            minimum_clip_size: 1,
+            show_soft_clip_bases: true,
             minimum_event_label_size: 1,
             read_labels: AlignmentReadLabelMode::Hidden,
             show_direction_terminals: true,
@@ -661,6 +667,8 @@ impl AlignmentStyleContract {
         ]);
         hash.write(&self.minimum_indel_size.to_le_bytes());
         hash.write(&self.minimum_event_label_size.to_le_bytes());
+        hash.write(&self.minimum_clip_size.to_le_bytes());
+        hash.write(&[u8::from(self.show_soft_clip_bases)]);
         hash.write(&[
             u8::from(self.mapping_quality_display.flag_zero),
             match self.mapping_quality_display.shading {

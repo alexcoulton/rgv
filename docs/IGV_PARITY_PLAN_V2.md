@@ -375,7 +375,9 @@ unless noted.
   outline is square at the arrow end and is the read's own colour, where IGV's is grey), the unmapped-mate
   outline (RGV's unmapped-mate orange, where IGV's is red), and base-quality shading with
   adjustable thresholds (the existing toggle drew nothing before; base letters are not shaded,
-  only their cells), and one alignment per row. IGV's "connected chromosome name" label belongs to split reads, not
+  only their cells), one alignment per row, and the clip-size threshold with a soft-clipped
+  bases toggle (RGV keeps its own defaults: every clip marked and its bases shown faintly,
+  where IGV hides both). Open: quick consensus mode. IGV's "connected chromosome name" label belongs to split reads, not
   mates, and moves to C5, and the centre line (drawn down the whole panel, not only
   over the read stack). The opacity is part of the read style, so toggling
   rebuilds read pages but does not re-query or re-stack. The rest of this list is open.

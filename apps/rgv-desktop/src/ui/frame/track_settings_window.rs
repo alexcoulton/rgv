@@ -761,6 +761,19 @@ impl Viewer {
             );
         });
         ui.horizontal(|ui| {
+            ui.label("Mark clips ≥");
+            ui.add(
+                egui::Slider::new(&mut st.align.minimum_clip_size, 1..=10_000)
+                    .logarithmic(true)
+                    .suffix(" bp"),
+            );
+        });
+        ui.checkbox(
+            &mut st.align.show_soft_clipped_bases,
+            "Show soft-clipped bases",
+        )
+        .on_hover_text("Drawn faintly beyond the cut edge when zoomed in to bases.");
+        ui.horizontal(|ui| {
             ui.label("Label events ≥");
             ui.add(
                 egui::Slider::new(&mut st.align.minimum_event_label_size, 1..=10_000)

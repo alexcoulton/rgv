@@ -2629,6 +2629,7 @@ fn emit_record_primitives(
     // Soft-clipped bases are drawn as faint ghost cells beyond the cut edge only at base-level
     // detail, when read bases are shown at all and the record carries its sequence.
     let clip_ghosts_drawn = lod == GeometryLod::Base
+        && style_contract.show_soft_clip_bases
         && style_contract.base_display != ReadBaseDisplayMode::Hidden
         && matches!(sequence, Some(SequenceView::Present { .. }));
 
@@ -2897,8 +2898,11 @@ fn emit_record_primitives(
                         length: operation.len,
                     }
                 };
+                // A clip shorter than the threshold is not marked at all.
+                let marked = operation.len >= style_contract.minimum_clip_size;
                 let ghosts = !hard && clip_ghosts_drawn;
                 if emit_geometry
+                    && marked
                     && (hard
                         || visible_read_range(read_position, operation.len, hidden_sbx_tail)
                             .is_some())
@@ -2936,7 +2940,8 @@ fn emit_record_primitives(
                         )?;
                     }
                 }
-                if emit_labels && operation.len >= style_contract.minimum_event_label_size {
+                if emit_labels && marked && operation.len >= style_contract.minimum_event_label_size
+                {
                     let text = if hard {
                         format!("{}H", operation.len)
                     } else {
@@ -5465,6 +5470,89 @@ mod tests {
             ..all_bases
         });
         assert!(solid.iter().all(|cell| cell.2 == 255));
+    }
+
+    /// A clip below the size threshold is not marked at all, and soft-clipped bases can be hidden
+    /// while the cut edge stays.
+    #[test]
+    fn short_clips_and_soft_clipped_bases_can_be_left_out() {
+        let ledger = AllocationLedger::new(8 << 20, 0);
+        // The "events" read: a 2-base soft clip at its start and a 1-base hard clip at its end.
+        let (evidence, atlas) = evidence_and_atlas(&ledger);
+        let clips = |style: crate::AlignmentStyleContract, family| {
+            let page = page_with_style(
+                &ledger,
+                &evidence,
+                &atlas,
+                0,
+                GeometryLod::Base,
+                None,
+                style,
+                family,
+            );
+            let count = |wanted: fn(&AlignmentComponent) -> bool| {
+                page.primitives()
+                    .iter()
+                    .filter(|primitive| wanted(&primitive.component))
+                    .count()
+            };
+            (
+                count(|component| matches!(component, AlignmentComponent::SoftClip { .. })),
+                count(|component| matches!(component, AlignmentComponent::HardClip { .. })),
+                count(|component| matches!(component, AlignmentComponent::ClipGhostBase { .. })),
+            )
+        };
+        let geometry = AlignmentPageFamily::ReadGeometry;
+        let default = crate::AlignmentStyleContract::default();
+        // Both edges, and the two soft-clipped bases.
+        assert_eq!(clips(default, geometry), (1, 1, 2));
+        // Bases hidden: the edges remain.
+        assert_eq!(
+            clips(
+                crate::AlignmentStyleContract {
+                    show_soft_clip_bases: false,
+                    ..default
+                },
+                geometry
+            ),
+            (1, 1, 0)
+        );
+        // From two bases: the one-base hard clip is no longer marked.
+        assert_eq!(
+            clips(
+                crate::AlignmentStyleContract {
+                    minimum_clip_size: 2,
+                    ..default
+                },
+                geometry
+            ),
+            (1, 0, 2)
+        );
+        // From three: neither clip is marked, in geometry or in labels.
+        let three = crate::AlignmentStyleContract {
+            minimum_clip_size: 3,
+            ..default
+        };
+        assert_eq!(clips(three, geometry), (0, 0, 0));
+        let label_count = |style| {
+            page_with_style(
+                &ledger,
+                &evidence,
+                &atlas,
+                0,
+                GeometryLod::Base,
+                None,
+                style,
+                AlignmentPageFamily::Labels,
+            )
+            .primitives()
+            .iter()
+            .filter(|primitive| matches!(primitive.geometry, AlignmentGeometryToken::ClipEdge(_)))
+            .count()
+        };
+        assert!(label_count(default) > label_count(three));
+        assert_eq!(label_count(three), 0);
+        assert_ne!(default.fingerprint(), three.fingerprint());
     }
 
     #[test]

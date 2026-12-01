@@ -101,6 +101,8 @@ fn drafted_alignment_settings(
     filters.base_quality_shading = align.base_quality_shading;
     filters.mapping_quality_display = align.mapping_quality_display;
     filters.minimum_indel_size = align.minimum_indel_size;
+    filters.minimum_clip_size = align.minimum_clip_size.max(1);
+    filters.show_soft_clipped_bases = align.show_soft_clipped_bases;
     filters.minimum_event_label_size = align.minimum_event_label_size;
     filters.show_modified_bases = align.show_modified_bases;
     filters.show_modification_frequency = align.show_modification_frequency;
