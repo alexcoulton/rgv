@@ -1588,6 +1588,10 @@ pub struct SessionAlignmentTrack {
     pub filters: SessionFilters,
     #[serde(default = "default_maximum_alignments")]
     pub maximum_alignments: usize,
+    /// Names of the reads marked on this track (see the desktop's marked reads), in name
+    /// order. Absent in older sessions and when nothing is marked.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub marked_reads: Vec<String>,
 }
 
 /// The independent presentation channel in which a source track appears.
@@ -2556,6 +2560,7 @@ impl SessionAlignmentTrack {
             read_group_height: None,
             filters: SessionFilters::default(),
             maximum_alignments: default_maximum_alignments(),
+            marked_reads: Vec::new(),
         }
     }
 }

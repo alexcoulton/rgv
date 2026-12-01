@@ -75,6 +75,32 @@ impl MarkedReads {
         count
     }
 
+    /// Takes the marks a track's saved settings hold, when they differ from what is held here:
+    /// after a session is opened, or the track's settings are replaced.
+    pub(crate) fn adopt(&mut self, track_id: TrackId, saved: &[String]) {
+        let same = self.count(track_id) == saved.len()
+            && self
+                .names
+                .get(&track_id)
+                .into_iter()
+                .flatten()
+                .map(Vec::as_slice)
+                .eq(saved.iter().map(String::as_bytes));
+        if !same {
+            self.set(track_id, saved.iter().map(|name| name.as_bytes().to_vec()));
+        }
+    }
+
+    /// The marks of `track_id` as saved with its settings: names in order.
+    pub(crate) fn saved(&self, track_id: TrackId) -> Vec<String> {
+        self.names
+            .get(&track_id)
+            .into_iter()
+            .flatten()
+            .map(|name| String::from_utf8_lossy(name).into_owned())
+            .collect()
+    }
+
     /// Marks `name` if it is not marked, and unmarks it if it is. Returns whether it is now
     /// marked.
     pub(crate) fn toggle(&mut self, track_id: TrackId, name: &[u8]) -> bool {
@@ -143,6 +169,16 @@ impl Viewer {
         panel_id: PanelId,
         track_id: TrackId,
     ) -> Arc<[AlignmentHandle]> {
+        // The track's settings hold the marks, so a session that is opened brings its own.
+        if let Some(track) = self
+            .session
+            .alignment_tracks
+            .iter()
+            .find(|track| track.config.id == track_id)
+        {
+            self.marked_reads
+                .adopt(track_id, &track.config.marked_reads);
+        }
         if self.marked_reads.count(track_id) == 0 {
             return Arc::from([]);
         }
@@ -187,6 +223,21 @@ impl Viewer {
         handles
     }
 
+    /// Writes the marks of `track_id` into its settings, where a session saves them.
+    fn store_marked_reads(&mut self, track_id: TrackId) {
+        let saved = self.marked_reads.saved(track_id);
+        if let Some(track) = self
+            .session
+            .alignment_tracks
+            .iter_mut()
+            .find(|track| track.config.id == track_id)
+            && track.config.marked_reads != saved
+        {
+            track.config.marked_reads = saved;
+            self.bump_workspace_revision();
+        }
+    }
+
     fn marked_reads_changed(&mut self) {
         let panel_ids = self
             .session
@@ -204,6 +255,7 @@ impl Viewer {
     /// Replaces the marked reads of `track_id` with `names`.
     pub(crate) fn set_marked_reads(&mut self, track_id: TrackId, names: Vec<Vec<u8>>) {
         let count = self.marked_reads.set(track_id, names);
+        self.store_marked_reads(track_id);
         self.session.data_status = match count {
             0 => "No reads are marked".to_owned(),
             1 => "1 read name is marked".to_owned(),
@@ -215,6 +267,7 @@ impl Viewer {
     /// Marks or unmarks one read name.
     pub(crate) fn toggle_marked_read(&mut self, track_id: TrackId, name: &[u8]) {
         let marked = self.marked_reads.toggle(track_id, name);
+        self.store_marked_reads(track_id);
         self.session.data_status = format!(
             "{} {} ({} marked)",
             if marked { "Marked" } else { "Unmarked" },
@@ -254,6 +307,7 @@ impl Viewer {
             names.len() < MAXIMUM_MARKED_READS
         })?;
         let count = self.marked_reads.set(track_id, names);
+        self.store_marked_reads(track_id);
         self.session.data_status = format!(
             "{count} read name{} marked with {} at {}",
             if count == 1 { "" } else { "s" },
@@ -282,6 +336,19 @@ mod tests {
             marks.names(track).collect::<Vec<_>>(),
             [&b"a"[..], b"c", b"d"]
         );
+        // What a session saves, and what it restores.
+        assert_eq!(marks.saved(track), ["a", "c", "d"]);
+        let mut restored = MarkedReads::default();
+        restored.adopt(track, &marks.saved(track));
+        assert!(restored.contains(track, b"c"));
+        let revision = restored.revision;
+        restored.adopt(track, &marks.saved(track));
+        assert_eq!(
+            restored.revision, revision,
+            "unchanged marks are not replaced"
+        );
+        restored.adopt(track, &[]);
+        assert_eq!(restored.count(track), 0);
         assert_eq!(marks.set(track, Vec::new()), 0);
         assert_eq!(marks.count(track), 0);
     }
