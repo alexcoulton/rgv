@@ -648,6 +648,27 @@ impl Viewer {
                 }])?;
                 self.rebuild_all_panel_displays();
             }
+            // Holds the pointer at a place in the window, so hover can be seen and captured.
+            AutomationOptionScope::Workspace if key == "pointer" => {
+                self.automation_pointer = if value.is_null() {
+                    None
+                } else {
+                    let coordinate = |name: &str| {
+                        value
+                            .get(name)
+                            .and_then(serde_json::Value::as_f64)
+                            .filter(|coordinate| coordinate.is_finite() && *coordinate >= 0.0)
+                            .ok_or_else(|| {
+                                anyhow::anyhow!(
+                                    "{key} is {{\"x\", \"y\"}} in window points or null"
+                                )
+                            })
+                    };
+                    Some(egui::pos2(coordinate("x")? as f32, coordinate("y")? as f32))
+                };
+                self.window.request_redraw();
+                return Ok(());
+            }
             // The sample table, as tab-separated text; null removes it.
             AutomationOptionScope::Workspace if key == "sample_metadata" => {
                 self.session.sample_metadata = if value.is_null() {

@@ -1,0 +1,585 @@
+//! Hover over an annotation lane: the same highlight and tooltip as a hovered read.
+//!
+//! A feature, a GWAS point, a quantitative bar, a copy-number segment, a mutation or an
+//! interaction under the pointer is ringed by [`crate::ui::read_hover::highlight_shapes`] and,
+//! once the pointer rests, named by a tooltip card, on the timing of
+//! [`crate::ui::read_hover::HoverAnimator`]: the fades, the delay and the warm-up are the
+//! reads' own. (Variant markers and genotype cells have their own target with a sample row;
+//! see `paint_variant_hover`.)
+//!
+//! The ring follows what the lane draws. The hovered record's primitives are taken from the
+//! lane's own layout, by the object identity the layout gives them, so the ring fits a spliced
+//! transcript, a scaled GWAS point or a nested arc without a second description of any of
+//! them. An arc is ringed along its curve.
+
+use std::time::Instant;
+
+use rgv_engine::TrackSnapshotData;
+use rgv_layout::{RectPrimitive, RectShape};
+use rgv_session::selection::{
+    CopyNumberSelection, FeatureSelection, GwasSelection, InteractionSelection, MutationSelection,
+    QuantitativeSelection,
+};
+
+use crate::Viewer;
+use crate::ui::TrackFrameKey;
+use crate::ui::read_hover::{TooltipCard, TooltipLine};
+
+/// What the pointer is over in an annotation lane.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum AnnotationHoverTarget {
+    Feature(FeatureSelection),
+    Gwas(GwasSelection),
+    Quantitative(QuantitativeSelection),
+    CopyNumber(CopyNumberSelection),
+    Mutation(MutationSelection),
+    Interaction(InteractionSelection),
+}
+
+impl AnnotationHoverTarget {
+    const fn track_id(self) -> rgv_core::TrackId {
+        match self {
+            Self::Feature(selection) => selection.track_id,
+            Self::Gwas(selection) => selection.track_id,
+            Self::Quantitative(selection) => selection.track_id,
+            Self::CopyNumber(selection) => selection.track_id,
+            Self::Mutation(selection) => selection.track_id,
+            Self::Interaction(selection) => selection.track_id,
+        }
+    }
+
+    /// The index of the record within its lane's snapshot.
+    const fn record_index(self) -> usize {
+        match self {
+            Self::Feature(selection) => selection.record_index,
+            Self::Gwas(selection) => selection.record_index,
+            Self::Quantitative(selection) => selection.record_index,
+            Self::CopyNumber(selection) => selection.segment_index,
+            Self::Mutation(selection) => selection.record_index,
+            Self::Interaction(selection) => selection.record_index,
+        }
+    }
+}
+
+/// The shape a highlight rings, in screen points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum HoverOutline {
+    Rect(egui::Rect),
+    /// An arc within `rect`: its feet on the bottom edge and its apex at the top, or hanging
+    /// from the top edge when `down`.
+    Arc {
+        rect: egui::Rect,
+        down: bool,
+    },
+}
+
+/// Points along each side of an arc's outline.
+const ARC_OUTLINE_STEPS: usize = 28;
+
+/// The stroke the rectangle shader gives an arc of this height (`rectangle_shapes.wgsl`).
+fn arc_stroke(height: f32) -> f32 {
+    height.mul_add(0.075, 1.0).clamp(1.25, 4.5)
+}
+
+impl HoverOutline {
+    fn bounds(self) -> egui::Rect {
+        match self {
+            Self::Rect(rect) | Self::Arc { rect, .. } => rect,
+        }
+    }
+
+    /// The closed outline `gap` points clear of the shape.
+    pub(crate) fn outline_at(self, gap: f64) -> Vec<[f64; 2]> {
+        let gap = gap as f32;
+        match self {
+            Self::Rect(rect) => {
+                let rect = rect.expand(gap);
+                [
+                    rect.left_top(),
+                    rect.right_top(),
+                    rect.right_bottom(),
+                    rect.left_bottom(),
+                ]
+                .map(|corner| [f64::from(corner.x), f64::from(corner.y)])
+                .to_vec()
+            }
+            Self::Arc { rect, down } => {
+                // The curve the shader draws: a parabola through the middle of the stroke.
+                let stroke = arc_stroke(rect.height());
+                let inner = (rect.height() - stroke).max(0.0);
+                let reach = stroke * 0.5 + gap;
+                let curve = |fraction: f32| {
+                    let parabola = 4.0 * (fraction - 0.5) * (fraction - 0.5);
+                    if down {
+                        rect.bottom() - stroke * 0.5 - inner * parabola
+                    } else {
+                        rect.top() + stroke * 0.5 + inner * parabola
+                    }
+                };
+                let side = |offset: f32| {
+                    (0..=ARC_OUTLINE_STEPS).map(move |step| {
+                        let fraction = step as f32 / ARC_OUTLINE_STEPS as f32;
+                        // The outline widens by the gap at the feet as well.
+                        let x = rect.left() - gap + (rect.width() + 2.0 * gap) * fraction;
+                        [f64::from(x), f64::from(curve(fraction) + offset)]
+                    })
+                };
+                side(-reach)
+                    .chain(side(reach).collect::<Vec<_>>().into_iter().rev())
+                    .collect()
+            }
+        }
+    }
+}
+
+/// The outline of the primitives a lane draws for one record: along its arc when it has one,
+/// else the box around them all.
+pub(crate) fn outline_of(primitives: &[RectPrimitive]) -> Option<(egui::Rect, Option<bool>)> {
+    let rect_of = |primitive: &RectPrimitive| {
+        egui::Rect::from_min_size(
+            egui::pos2(primitive.x, primitive.y),
+            egui::vec2(primitive.width, primitive.height),
+        )
+    };
+    if let Some(arc) = primitives.iter().find(|primitive| {
+        matches!(
+            primitive.shape,
+            RectShape::JunctionArcUp | RectShape::JunctionArcDown
+        )
+    }) {
+        return Some((rect_of(arc), Some(arc.shape == RectShape::JunctionArcDown)));
+    }
+    primitives
+        .iter()
+        .map(rect_of)
+        .reduce(egui::Rect::union)
+        .map(|rect| (rect, None))
+}
+
+fn line(text: String) -> TooltipLine {
+    TooltipLine {
+        text,
+        monospace: false,
+    }
+}
+
+/// A count with thousands separators.
+fn grouped(value: u64) -> String {
+    let digits = value.to_string();
+    let mut grouped = String::with_capacity(digits.len() + digits.len() / 3);
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            grouped.push(',');
+        }
+        grouped.push(digit);
+    }
+    grouped
+}
+
+/// A zero-based half-open interval as a one-based locus.
+fn locus(contig: &str, start: u64, end: u64) -> String {
+    if end <= start + 1 {
+        format!("{contig}:{}", grouped(start + 1))
+    } else {
+        format!("{contig}:{}-{}", grouped(start + 1), grouped(end))
+    }
+}
+
+impl Viewer {
+    /// The annotation record under the pointer, when the pointer is somewhere that can have
+    /// one. Only the lane under the pointer is asked.
+    fn hovered_annotation_target(
+        &self,
+        ui: &egui::Ui,
+        genomic: egui::Rect,
+    ) -> Option<(AnnotationHoverTarget, egui::Pos2)> {
+        use rgv_core::TrackKind as Kind;
+        if self.dragging || !self.cursor_over_unobstructed_genomic_canvas() {
+            return None;
+        }
+        let pointer = ui
+            .ctx()
+            .input(|input| input.pointer.hover_pos())
+            .filter(|pointer| genomic.contains(*pointer))?;
+        let (frame, _) = self.visible_track_frame_at_screen_y(pointer.y, |frame| {
+            matches!(
+                frame.kind,
+                Kind::Feature
+                    | Kind::GeneModel
+                    | Kind::Gwas
+                    | Kind::Quantitative
+                    | Kind::CopyNumber
+                    | Kind::Mutation
+                    | Kind::Interaction
+            )
+        })?;
+        let target = match frame.kind {
+            Kind::Feature | Kind::GeneModel => {
+                AnnotationHoverTarget::Feature(self.feature_at_cursor()?)
+            }
+            Kind::Gwas => AnnotationHoverTarget::Gwas(self.gwas_at_cursor()?),
+            Kind::Quantitative => {
+                AnnotationHoverTarget::Quantitative(self.quantitative_at_cursor()?)
+            }
+            Kind::CopyNumber => AnnotationHoverTarget::CopyNumber(self.copy_number_at_cursor()?),
+            Kind::Mutation => AnnotationHoverTarget::Mutation(self.mutation_at_cursor()?),
+            Kind::Interaction => AnnotationHoverTarget::Interaction(self.interaction_at_cursor()?),
+            _ => return None,
+        };
+        Some((target, pointer))
+    }
+
+    /// Where the lane draws `target`, on screen. `None` when it is not presented, or scrolled
+    /// or panned out of its lane.
+    fn annotation_target_outline(&self, target: &AnnotationHoverTarget) -> Option<HoverOutline> {
+        let panel = self.session.panels.active();
+        let (display, base, frame_key) = match target {
+            AnnotationHoverTarget::Feature(selection) => {
+                let frame = panel
+                    .pane_layout
+                    .annotation
+                    .items
+                    .iter()
+                    .map(|item| &item.frame)
+                    .find(|frame| frame.key == TrackFrameKey::Auxiliary(selection.track_id))?;
+                let (display, object_ids) =
+                    self.feature_lane_display(selection.track_id, frame.top, frame.bottom)?;
+                (display, object_ids.base(), frame.key)
+            }
+            _ => self.auxiliary_lane_hover_display(target.track_id())?,
+        };
+        let item = panel
+            .pane_layout
+            .annotation
+            .items
+            .iter()
+            .find(|item| item.frame.key == frame_key)?;
+        let primitives = match target {
+            // A quantitative lane names its windows, not its records: the window drawn over
+            // the hovered base is the target.
+            AnnotationHoverTarget::Quantitative(selection) => {
+                let x = panel.viewport.pixel_at_genomic(selection.position) as f32;
+                display
+                    .rectangles
+                    .iter()
+                    .filter(|primitive| {
+                        primitive.object_id != rgv_layout::NO_OBJECT_ID
+                            && primitive.x <= x + 0.5
+                            && x - 0.5 < primitive.x + primitive.width
+                    })
+                    .copied()
+                    .collect::<Vec<_>>()
+            }
+            _ => {
+                let id = rgv_layout::offset_object_id(base, target.record_index());
+                display
+                    .rectangles
+                    .iter()
+                    .filter(|primitive| primitive.object_id == id)
+                    .copied()
+                    .collect::<Vec<_>>()
+            }
+        };
+        let (rect, arc) = outline_of(&primitives)?;
+        // Lane coordinates are the panel's content: to the screen by the panel's left edge
+        // and the annotation scroll.
+        let rect = rect.translate(egui::vec2(
+            self.active_panel_rect().left(),
+            -self.session.panels.annotation_scroll_points,
+        ));
+        // A point or a one-pixel bar still gets a ring that can be seen.
+        let rect = if rect.width() < 3.0 {
+            egui::Rect::from_center_size(rect.center(), egui::vec2(3.0, rect.height()))
+        } else {
+            rect
+        };
+        rect.intersects(item.row_rect).then_some(match arc {
+            Some(down) => HoverOutline::Arc { rect, down },
+            None => HoverOutline::Rect(rect),
+        })
+    }
+
+    /// The tooltip of `target`: what it is, where it lies, and its value.
+    #[allow(clippy::too_many_lines)]
+    fn annotation_tooltip_lines(&self, target: &AnnotationHoverTarget) -> Vec<TooltipLine> {
+        let panel = self.session.panels.active();
+        let contig = panel.contig_name.as_str();
+        let Some(data) = panel
+            .track_snapshots
+            .iter()
+            .find(|snapshot| snapshot.id == target.track_id())
+            .map(|snapshot| &snapshot.data)
+        else {
+            return Vec::new();
+        };
+        let track_name = self
+            .session
+            .tracks
+            .tracks()
+            .iter()
+            .find(|track| track.id == target.track_id())
+            .map_or("", |track| track.name.as_str());
+        let mut lines = Vec::new();
+        match (target, data) {
+            (AnnotationHoverTarget::Feature(selection), TrackSnapshotData::Features(records)) => {
+                let Some(record) = records.get(selection.record_index) else {
+                    return lines;
+                };
+                let name = record
+                    .display_label()
+                    .or(record.name.as_deref())
+                    .unwrap_or("Feature");
+                let strand = match record.strand {
+                    rgv_hts::Strand::Forward => "+ strand",
+                    rgv_hts::Strand::Reverse => "- strand",
+                    rgv_hts::Strand::Unstranded => "unstranded",
+                };
+                lines.push(line(format!(
+                    "{name} · {} · {strand}",
+                    record.feature_type.as_deref().unwrap_or("feature")
+                )));
+                lines.push(line(format!(
+                    "{} ({} bp)",
+                    locus(&record.contig, record.start, record.end),
+                    grouped(record.end.saturating_sub(record.start))
+                )));
+                if record.blocks.len() > 1 {
+                    lines.push(line(format!("{} exons", record.blocks.len())));
+                }
+                if let Some(score) = record.score {
+                    lines.push(line(format!("Score {score}")));
+                }
+            }
+            (AnnotationHoverTarget::Gwas(selection), TrackSnapshotData::Gwas(query)) => {
+                let Some(record) = query.records.get(selection.record_index) else {
+                    return lines;
+                };
+                lines.push(line(format!(
+                    "{} · {}",
+                    record.identifier,
+                    locus(&record.contig, record.position, record.position + 1)
+                )));
+                lines.push(line(format!("p = {:.3e}", record.p_value)));
+                lines.push(line(if record.minus_log10_p.is_finite() {
+                    format!("-log10(p) {:.2}", record.minus_log10_p)
+                } else {
+                    "-log10(p) beyond the scale (p is zero)".to_owned()
+                }));
+            }
+            (
+                AnnotationHoverTarget::Quantitative(selection),
+                TrackSnapshotData::Quantitative(query),
+            ) => {
+                let Some(record) = query.records.get(selection.record_index) else {
+                    return lines;
+                };
+                lines.push(line(format!("{track_name} · {}", record.value)));
+                lines.push(line(locus(contig, record.start, record.end)));
+            }
+            (
+                AnnotationHoverTarget::CopyNumber(selection),
+                TrackSnapshotData::CopyNumber(query),
+            ) => {
+                let Some(segment) = query.segments.get(selection.segment_index) else {
+                    return lines;
+                };
+                let sample = query
+                    .samples
+                    .get(segment.sample_index)
+                    .map_or("sample", String::as_str);
+                lines.push(line(format!("{sample} · {}", segment.value)));
+                lines.push(line(format!(
+                    "{} ({} bp)",
+                    locus(contig, segment.start, segment.end),
+                    grouped(segment.end.saturating_sub(segment.start))
+                )));
+                if let Some(markers) = segment.marker_count {
+                    lines.push(line(format!("{} markers", grouped(markers))));
+                }
+            }
+            (AnnotationHoverTarget::Mutation(selection), TrackSnapshotData::Mutations(query)) => {
+                let Some(record) = query.records.get(selection.record_index) else {
+                    return lines;
+                };
+                let sample = query
+                    .samples
+                    .get(record.sample_index)
+                    .map_or("sample", String::as_str);
+                let class = if record.classification.is_empty() {
+                    "mutation"
+                } else {
+                    record.classification.as_str()
+                };
+                lines.push(line(if record.gene.is_empty() {
+                    format!("{class} · {sample}")
+                } else {
+                    format!("{} · {class} · {sample}", record.gene)
+                }));
+                lines.push(line(locus(contig, record.start, record.end)));
+                let alternate = if record.tumor_allele_two.is_empty() {
+                    record.tumor_allele_one.as_str()
+                } else {
+                    record.tumor_allele_two.as_str()
+                };
+                if !record.reference.is_empty() || !alternate.is_empty() {
+                    lines.push(TooltipLine {
+                        text: format!("{}>{alternate}", record.reference),
+                        monospace: true,
+                    });
+                }
+            }
+            (
+                AnnotationHoverTarget::Interaction(selection),
+                TrackSnapshotData::Interactions(query),
+            ) => {
+                let Some(record) = query.records.get(selection.record_index) else {
+                    return lines;
+                };
+                let end = |endpoint: &rgv_hts::InteractionEndpoint| {
+                    locus(&endpoint.contig, endpoint.start, endpoint.end)
+                };
+                lines.push(line(match (&record.name, record.score) {
+                    (Some(name), Some(score)) => format!("{name} · score {score}"),
+                    (Some(name), None) => name.clone(),
+                    (None, Some(score)) => format!("Interaction · score {score}"),
+                    (None, None) => "Interaction".to_owned(),
+                }));
+                lines.push(line(end(&record.source)));
+                lines.push(line(end(&record.target)));
+            }
+            _ => {}
+        }
+        if !lines.is_empty() {
+            lines.push(line(crate::ui::read_hover::CLICK_HINT.to_owned()));
+        }
+        lines
+    }
+
+    /// Rings the annotation record under the pointer and, once the pointer has rested, shows
+    /// its tooltip: the highlight, fades and delays of a hovered read, from the same animator.
+    pub(super) fn paint_annotation_hover(&self, ui: &egui::Ui, genomic: egui::Rect) {
+        let now = Instant::now();
+        let reduced_motion = self.session.settings.reduced_motion;
+        let hovered = self.hovered_annotation_target(ui, genomic);
+        let mut animator = self.annotation_hover.borrow_mut();
+        if self.dragging {
+            // A gesture ends every highlight at once, as it does for reads.
+            animator.suspend();
+        } else {
+            animator.set(now, hovered.map(|(target, _)| target), None, reduced_motion);
+        }
+        if let Some(delay) = animator.next_repaint(now, reduced_motion) {
+            ui.ctx().request_repaint_after(delay);
+        }
+        let highlights = animator.highlights(now, reduced_motion);
+        let mut outlines = self.annotation_hover_outlines.borrow_mut();
+        // The hovered target follows the view; one fading out stays where it was last drawn.
+        if let Some((target, _)) = hovered {
+            outlines.retain(|(known, _)| *known != target);
+            if let Some(outline) = self.annotation_target_outline(&target) {
+                outlines.push((target, outline));
+            }
+        }
+        outlines.retain(|(known, _)| highlights.iter().any(|(target, _)| target == known));
+        let color = crate::ui::read_hover::palette_color32(
+            crate::theme::active()
+                .palette()
+                .color(rgv_render::palette::PaletteToken::INTERACTION_HOVERED),
+        );
+        for (target, alpha) in &highlights {
+            let Some((_, outline)) = outlines.iter().find(|(known, _)| known == target) else {
+                continue;
+            };
+            let clip = genomic.intersect(outline.bounds().expand(12.0));
+            for shape in crate::ui::read_hover::highlight_shapes(
+                |gap| outline.outline_at(gap),
+                *alpha,
+                clip,
+                color,
+            ) {
+                ui.painter()
+                    .with_clip_rect(shape.clip_rect)
+                    .add(shape.shape);
+            }
+        }
+        let Some((target, pointer)) = animator
+            .tooltip(now)
+            .zip(hovered)
+            .filter(|(shown, (hovered, _))| shown == hovered)
+            .map(|(_, hovered)| hovered)
+        else {
+            return;
+        };
+        let lines = self.annotation_tooltip_lines(&target);
+        if let Some(card) = TooltipCard::new(&lines) {
+            super::read_hover_overlay::paint_tooltip_card(ui.ctx(), pointer, &card, color);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn primitive(x: f32, y: f32, width: f32, height: f32, shape: RectShape) -> RectPrimitive {
+        RectPrimitive {
+            x,
+            y,
+            width,
+            height,
+            color: rgv_layout::Rgba::new(0.0, 0.0, 0.0, 1.0),
+            object_id: 7,
+            shape,
+        }
+    }
+
+    #[test]
+    fn a_record_is_ringed_around_all_it_draws_and_an_arc_along_its_curve() {
+        // A transcript: a connector and two exons. The ring holds them all.
+        let transcript = [
+            primitive(10.0, 24.0, 90.0, 2.0, RectShape::Rectangle),
+            primitive(10.0, 20.0, 20.0, 10.0, RectShape::Rectangle),
+            primitive(80.0, 20.0, 20.0, 10.0, RectShape::Rectangle),
+        ];
+        let (rect, arc) = outline_of(&transcript).unwrap();
+        assert_eq!(
+            rect,
+            egui::Rect::from_min_max(egui::pos2(10.0, 20.0), egui::pos2(100.0, 30.0))
+        );
+        assert_eq!(arc, None);
+        assert!(outline_of(&[]).is_none());
+
+        // An interaction: its endpoint blocks and its arc. The ring follows the arc.
+        let interaction = [
+            primitive(0.0, 95.0, 6.0, 6.0, RectShape::Rectangle),
+            primitive(0.0, 40.0, 100.0, 60.0, RectShape::JunctionArcUp),
+        ];
+        let (rect, arc) = outline_of(&interaction).unwrap();
+        assert_eq!(arc, Some(false));
+        let outline = HoverOutline::Arc { rect, down: false }.outline_at(2.0);
+        assert_eq!(outline.len(), 2 * (ARC_OUTLINE_STEPS + 1));
+        // The outer side is highest over the middle and comes down to the feet.
+        let outer = &outline[..=ARC_OUTLINE_STEPS];
+        let apex = outer[ARC_OUTLINE_STEPS / 2][1];
+        assert!(apex < outer[0][1] && apex < outer[ARC_OUTLINE_STEPS][1]);
+        assert!((apex - (40.0 - 2.0)).abs() < 0.01);
+        // The feet reach the gap beyond the arc on either side.
+        assert!((outer[0][0] + 2.0).abs() < 0.01);
+        assert!((outer[ARC_OUTLINE_STEPS][0] - 102.0).abs() < 0.01);
+        // The inner side runs back under it, one stroke and two gaps below.
+        let inner_apex = outline[ARC_OUTLINE_STEPS + 1 + ARC_OUTLINE_STEPS / 2][1];
+        assert!((inner_apex - apex - f64::from(arc_stroke(60.0) + 4.0)).abs() < 0.01);
+
+        // Hanging down, the apex is at the bottom.
+        let down = HoverOutline::Arc { rect, down: true }.outline_at(0.0);
+        assert!(down[ARC_OUTLINE_STEPS / 2][1] > down[0][1]);
+    }
+
+    #[test]
+    fn loci_are_written_one_based_with_separators() {
+        assert_eq!(locus("chr1", 999, 1_000), "chr1:1,000");
+        assert_eq!(locus("chr1", 999, 2_500_000), "chr1:1,000-2,500,000");
+        assert_eq!(grouped(1_234_567), "1,234,567");
+        assert_eq!(grouped(12), "12");
+    }
+}

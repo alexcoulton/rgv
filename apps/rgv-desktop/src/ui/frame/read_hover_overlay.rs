@@ -383,7 +383,7 @@ impl Viewer {
 /// with a colour swatch of the hovered element before its heading, a quieter subtitle, a
 /// hairline above the body and a small footer hint.
 #[allow(clippy::too_many_lines)]
-fn paint_tooltip_card(
+pub(super) fn paint_tooltip_card(
     ctx: &egui::Context,
     anchor: egui::Pos2,
     card: &TooltipCard,

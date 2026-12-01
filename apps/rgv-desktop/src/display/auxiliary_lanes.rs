@@ -411,6 +411,90 @@ impl Viewer {
             })
     }
 
+    /// What the lane of track `track_id` draws in the active panel, in panel content
+    /// coordinates, with the object identity of its first record and the key of the frame it
+    /// is drawn in: the layout the lane was drawn with, over the view on screen. A hovered
+    /// record is ringed from it.
+    pub(crate) fn auxiliary_lane_hover_display(
+        &self,
+        track_id: TrackId,
+    ) -> Option<(DisplayList, u32, TrackFrameKey)> {
+        let panel = self.session.panels.active();
+        let panel_id = panel.id;
+        let effective_auxiliary_configs = self.effective_auxiliary_presentation_configs();
+        let member = effective_auxiliary_configs
+            .iter()
+            .find(|track| track.id == track_id)?;
+        // A quantitative overlay group is drawn in the frame of its first member.
+        let anchor = member
+            .quantitative
+            .overlay_group
+            .filter(|_| member.kind == TrackKind::Quantitative)
+            .and_then(|group| {
+                effective_auxiliary_configs.iter().find(|track| {
+                    track.kind == TrackKind::Quantitative
+                        && track.quantitative.overlay_group == Some(group)
+                        && panel
+                            .pane_layout
+                            .annotation
+                            .items
+                            .iter()
+                            .any(|item| item.frame.key == TrackFrameKey::Auxiliary(track.id))
+                })
+            })
+            .unwrap_or(member);
+        let frame = panel
+            .pane_layout
+            .annotation
+            .items
+            .iter()
+            .map(|item| &item.frame)
+            .find(|frame| frame.key == TrackFrameKey::Auxiliary(anchor.id))?;
+        let data = panel
+            .track_snapshots
+            .iter()
+            .find(|snapshot| snapshot.id == track_id)
+            .map(|snapshot| &snapshot.data)?;
+        let viewport = panel.viewport;
+        let interval = viewport.interval();
+        let annotation_clip_bottom = panel
+            .scroll_display_cache
+            .as_ref()
+            .map_or(self.canvas_geometry().viewport.bottom(), |cache| {
+                cache.annotation_clip_bottom
+            });
+        let options = TrackLayoutOptions {
+            top: frame.top,
+            height: frame.bottom - frame.top,
+            selected_record: self.selected_auxiliary_record(panel_id, track_id),
+            ..TrackLayoutOptions::default()
+        }
+        .with_feature_settings(&member.feature, interval.len());
+        // The lane takes its identities from a fresh allocator, so they start at its first.
+        let base = ObjectIdAllocator::new().allocate(1)?.base();
+        let mut object_ids = ObjectIdAllocator::new();
+        let mut subtracks = Vec::new();
+        let display = self.layout_auxiliary_member(
+            panel_id,
+            AuxiliaryMemberLane {
+                member,
+                data,
+                source_viewport: viewport,
+                options,
+                top: frame.top,
+                bottom: frame.bottom,
+                annotation_clip_bottom,
+                effective_auxiliary_configs: &effective_auxiliary_configs,
+                effective_copy_number_settings: &anchor.copy_number,
+                effective_mutation_settings: &anchor.mutation,
+                visible_interval: (interval.start(), interval.end()),
+            },
+            &mut subtracks,
+            &mut object_ids,
+        );
+        Some((display, base, frame.key))
+    }
+
     /// Lays out one visible member of an auxiliary lane from its snapshot
     /// and appends any per-row subtracks the layout exposes.
     #[allow(clippy::too_many_lines)]

@@ -1431,6 +1431,23 @@ struct Viewer {
     /// painting, from the pointer the frame is drawn for.
     variant_hover:
         std::cell::RefCell<ui::read_hover::HoverAnimator<rgv_session::selection::VariantSelection>>,
+    /// The hovered record of any other annotation lane (a feature, a GWAS point, a
+    /// quantitative bar, a copy-number segment, a mutation, an interaction), animated like a
+    /// hovered read.
+    annotation_hover: std::cell::RefCell<
+        ui::read_hover::HoverAnimator<ui::frame::annotation_hover::AnnotationHoverTarget>,
+    >,
+    /// Where each highlighted annotation target was last drawn, so one fading out keeps its
+    /// place.
+    annotation_hover_outlines: std::cell::RefCell<
+        Vec<(
+            ui::frame::annotation_hover::AnnotationHoverTarget,
+            ui::frame::annotation_hover::HoverOutline,
+        )>,
+    >,
+    /// A pointer position set through automation, in window points: every frame is drawn as
+    /// if the pointer rested there, so hover can be exercised and captured without the mouse.
+    automation_pointer: Option<egui::Pos2>,
     /// Where each highlighted variant target was last drawn, so one fading out keeps its place.
     variant_hover_rects:
         std::cell::RefCell<Vec<(rgv_session::selection::VariantSelection, egui::Rect)>>,

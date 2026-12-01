@@ -30,6 +30,7 @@ mod canvas;
 mod commit;
 #[cfg(test)]
 pub(crate) use commit::remote_source_loads;
+pub(crate) mod annotation_hover;
 mod menus;
 mod prepare;
 mod read_hover_overlay;

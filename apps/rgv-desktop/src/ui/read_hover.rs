@@ -248,7 +248,7 @@ impl TooltipLine {
 }
 
 /// The closing hint of a read's tooltip, which a card shows as its footer.
-const CLICK_HINT: &str = "Click for details";
+pub(crate) const CLICK_HINT: &str = "Click for details";
 
 /// The copy shortcut as this platform names it.
 pub(crate) const COPY_SHORTCUT: &str = if cfg!(target_os = "macos") {

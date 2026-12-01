@@ -318,20 +318,29 @@ impl Viewer {
         self.mark_display_dirty("explicit display invalidation");
     }
 
-    pub(crate) fn feature_at_cursor(&self) -> Option<FeatureSelection> {
-        let scale = self.window.scale_factor();
-        let x = (self.cursor.x / scale) as f32;
-        let y = (self.cursor.y / scale) as f32;
-        let panel_rect = self.active_panel_rect();
-        if x < panel_rect.left() || x >= panel_rect.right() {
-            return None;
-        }
-        let (frame, content_y) = self.visible_track_frame_at_screen_y(y, |frame| {
-            matches!(frame.kind, TrackKind::Feature | TrackKind::GeneModel)
-        })?;
-        let TrackFrameKey::Auxiliary(track_id) = frame.key else {
-            return None;
-        };
+    /// The features of track `track_id` in the active panel.
+    fn feature_lane_records(&self, track_id: TrackId) -> Option<&[rgv_hts::FeatureRecord]> {
+        self.session
+            .panels
+            .active()
+            .track_snapshots
+            .iter()
+            .find(|snapshot| snapshot.id == track_id)
+            .and_then(|snapshot| match &snapshot.data {
+                TrackSnapshotData::Features(records) => Some(records.as_slice()),
+                _ => None,
+            })
+    }
+
+    /// What a feature lane draws in the active panel, with the object identities of its
+    /// records: the layout the lane was drawn with, for its frame from `top` to `bottom`. A
+    /// click is tested against it and a hovered feature is ringed from it.
+    pub(crate) fn feature_lane_display(
+        &self,
+        track_id: TrackId,
+        top: f32,
+        bottom: f32,
+    ) -> Option<(rgv_layout::DisplayList, rgv_layout::ObjectIdRange)> {
         let track = self
             .session
             .tracks
@@ -362,7 +371,7 @@ impl Viewer {
                 | TrackSnapshotData::Gwas(_) => None,
             })?;
         let layout_maximum_rows = if is_pinned_gene {
-            pinned_gene_layout_maximum_rows(frame.bottom - frame.top)
+            pinned_gene_layout_maximum_rows(bottom - top)
         } else {
             TrackLayoutOptions::default().maximum_rows
         };
@@ -380,8 +389,8 @@ impl Viewer {
             records,
             self.session.panels.active().viewport,
             TrackLayoutOptions {
-                top: frame.top,
-                height: frame.bottom - frame.top,
+                top,
+                height: bottom - top,
                 maximum_rows: layout_maximum_rows,
                 object_id_base: object_ids.base(),
                 first_feature_row: self
@@ -404,6 +413,25 @@ impl Viewer {
             ),
         )
         .0;
+        Some((display, object_ids))
+    }
+
+    pub(crate) fn feature_at_cursor(&self) -> Option<FeatureSelection> {
+        let scale = self.window.scale_factor();
+        let x = (self.cursor.x / scale) as f32;
+        let y = (self.cursor.y / scale) as f32;
+        let panel_rect = self.active_panel_rect();
+        if x < panel_rect.left() || x >= panel_rect.right() {
+            return None;
+        }
+        let (frame, content_y) = self.visible_track_frame_at_screen_y(y, |frame| {
+            matches!(frame.kind, TrackKind::Feature | TrackKind::GeneModel)
+        })?;
+        let TrackFrameKey::Auxiliary(track_id) = frame.key else {
+            return None;
+        };
+        let (display, object_ids) = self.feature_lane_display(track_id, frame.top, frame.bottom)?;
+        let records = self.feature_lane_records(track_id)?;
         feature_record_index_at_display_point(
             &display,
             records,

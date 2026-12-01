@@ -5,6 +5,17 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Hover on every annotation lane, as on reads.** A feature, a GWAS point, a quantitative bar,
+  a copy-number segment, a mutation or an interaction under the pointer is now ringed with the
+  same highlight a hovered read gets (a ring that grows out as it fades in, with a soft halo)
+  and, once the pointer rests, named by the same tooltip card: what it is, where it lies, and
+  its value. Before, only reads and variant cells had it. The ring follows what the lane draws:
+  it holds a whole spliced transcript, sizes to a scaled GWAS point, and runs along an
+  interaction's arc. Timing, reduced-motion behaviour and the copy shortcut are the reads' own.
+- **A spliced feature is one target.** Pointing or clicking between the exons of a feature now
+  lands on that feature; before, only its drawn blocks and the thin connector did.
+- Automation: the workspace key `pointer` holds the pointer at a place in the window so hover
+  highlights and tooltips can be captured.
 - **GWAS track options.** New GWAS tracks take the top of their scale from the loaded
   associations (the largest -log10 p, rounded up) so no point is cut off or squashed; a fixed
   maximum is still available, and tracks in saved projects keep theirs. Points can grow with

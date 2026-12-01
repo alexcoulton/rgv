@@ -1,7 +1,7 @@
 pub(crate) mod alignment_settings;
 mod diagnostics;
 pub(crate) mod find_read;
-mod frame;
+pub(crate) mod frame;
 #[cfg(test)]
 pub(crate) use frame::remote_source_loads;
 pub(crate) mod gestures;

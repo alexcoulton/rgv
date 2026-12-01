@@ -623,23 +623,62 @@ pub(crate) fn feature_record_index_at_display_point(
     y: f32,
     object_ids: ObjectIdRange,
 ) -> Option<usize> {
-    display
-        .rectangles
-        .iter()
-        .filter_map(|rectangle| {
-            if x < rectangle.x
-                || x >= rectangle.x + rectangle.width
-                || y < rectangle.y
-                || y >= rectangle.y + rectangle.height
-            {
-                return None;
-            }
-            let record_index = object_ids.record_index(rectangle.object_id)?;
-            let record = records.get(record_index)?;
-            Some((record.end.saturating_sub(record.start), record_index))
-        })
-        .min()
-        .map(|(_, record_index)| record_index)
+    let contains = |left: f32, top: f32, right: f32, bottom: f32| {
+        x >= left && x < right && y >= top && y < bottom
+    };
+    let shortest = |candidates: &mut dyn Iterator<Item = usize>| {
+        candidates
+            .filter_map(|record_index| {
+                let record = records.get(record_index)?;
+                Some((record.end.saturating_sub(record.start), record_index))
+            })
+            .min()
+            .map(|(_, record_index)| record_index)
+    };
+    // What is drawn under the point, first.
+    let drawn = shortest(&mut display.rectangles.iter().filter_map(|rectangle| {
+        contains(
+            rectangle.x,
+            rectangle.y,
+            rectangle.x + rectangle.width,
+            rectangle.y + rectangle.height,
+        )
+        .then(|| object_ids.record_index(rectangle.object_id))
+        .flatten()
+    }));
+    if drawn.is_some() {
+        return drawn;
+    }
+    // Else the feature whose whole drawn extent holds the point: between the exons of a
+    // spliced feature the pointer is still on that feature, though only a thin connector is
+    // drawn there.
+    let mut extents = std::collections::BTreeMap::<usize, (f32, f32, f32, f32)>::new();
+    for rectangle in &display.rectangles {
+        let Some(record_index) = object_ids.record_index(rectangle.object_id) else {
+            continue;
+        };
+        let (right, bottom) = (
+            rectangle.x + rectangle.width,
+            rectangle.y + rectangle.height,
+        );
+        extents
+            .entry(record_index)
+            .and_modify(|extent| {
+                *extent = (
+                    extent.0.min(rectangle.x),
+                    extent.1.min(rectangle.y),
+                    extent.2.max(right),
+                    extent.3.max(bottom),
+                );
+            })
+            .or_insert((rectangle.x, rectangle.y, right, bottom));
+    }
+    shortest(
+        &mut extents
+            .into_iter()
+            .filter(|(_, (left, top, right, bottom))| contains(*left, *top, *right, *bottom))
+            .map(|(record_index, _)| record_index),
+    )
 }
 
 pub(crate) fn quantitative_record_index_at_position(
@@ -845,5 +884,52 @@ mod feature_row_tests {
             ..FeatureRowScroll::default()
         };
         assert!(feature_rows_note(all).is_none());
+    }
+}
+
+#[cfg(test)]
+mod feature_pick_tests {
+    use super::*;
+
+    #[test]
+    fn a_spliced_feature_is_picked_between_its_exons_and_a_drawn_one_wins() {
+        let record = |start: u64, end: u64| rgv_hts::FeatureRecord {
+            contig: "chr1".to_owned(),
+            start,
+            end,
+            name: None,
+            feature_type: None,
+            score: None,
+            strand: rgv_hts::Strand::Forward,
+            blocks: Vec::new(),
+            coding_interval: None,
+            peak: None,
+            attributes: Vec::new(),
+        };
+        let records = [record(0, 1_000), record(400, 500)];
+        let object_ids = ObjectIdAllocator::new().allocate(2).unwrap();
+        let rectangle = |index: usize, x: f32, width: f32| rgv_layout::RectPrimitive {
+            x,
+            y: 10.0,
+            width,
+            height: 8.0,
+            color: rgv_layout::Rgba::new(0.0, 0.0, 0.0, 1.0),
+            object_id: object_ids.object_id(index).unwrap(),
+            shape: rgv_layout::RectShape::Rectangle,
+        };
+        let mut display = DisplayList::default();
+        // Record 0: two exons with an intron between them, nothing drawn in the gap here.
+        display.rectangles.push(rectangle(0, 0.0, 20.0));
+        display.rectangles.push(rectangle(0, 80.0, 20.0));
+        let pick = |display: &DisplayList, x: f32, y: f32| {
+            feature_record_index_at_display_point(display, &records, x, y, object_ids)
+        };
+        assert_eq!(pick(&display, 10.0, 12.0), Some(0));
+        assert_eq!(pick(&display, 50.0, 12.0), Some(0));
+        assert_eq!(pick(&display, 50.0, 30.0), None);
+        assert_eq!(pick(&display, 120.0, 12.0), None);
+        // A feature drawn in the gap is what the pointer is on.
+        display.rectangles.push(rectangle(1, 45.0, 10.0));
+        assert_eq!(pick(&display, 50.0, 12.0), Some(1));
     }
 }

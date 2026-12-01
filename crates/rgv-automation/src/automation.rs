@@ -310,6 +310,8 @@ pub enum AutomationCommand {
         /// context-menu action on the selected read, e.g. `toggle_marked_read`,
         /// `mark_reads_with_base_here`, `hide_read_group`, `only_read_group`, `clear_filters`,
         /// `copy_consensus`, `apply_preset`, `save_preset`, `set_default_preset`),
+        /// `pointer` (`{"x", "y"}` in window points: holds the pointer there so hover
+        /// highlights and tooltips can be captured; null releases it),
         /// `sample_metadata` (the sample table as tab-separated text, first column the sample
         /// name; null removes it),
         /// `copy_feature_sequence` (`genomic`, `spliced`, `coding`, `exon` for the clicked

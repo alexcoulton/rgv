@@ -55,7 +55,16 @@ impl Viewer {
             phase_started.elapsed(),
         );
         self.alignment_frame_work.close_reuse_window();
-        let raw_input = self.egui_state.take_egui_input(&self.window);
+        let mut raw_input = self.egui_state.take_egui_input(&self.window);
+        if let Some(pointer) = self.automation_pointer {
+            // A pointer held in place by automation: the frame sees it there.
+            raw_input.events.push(egui::Event::PointerMoved(pointer));
+            let scale = self.window.scale_factor();
+            self.cursor = winit::dpi::PhysicalPosition::new(
+                f64::from(pointer.x) * scale,
+                f64::from(pointer.y) * scale,
+            );
+        }
         let phase_started = Instant::now();
         let (full_output, repaint_delay) = self.render_shell_frame(raw_input);
         self.diagnostics
