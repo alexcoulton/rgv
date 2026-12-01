@@ -4308,6 +4308,10 @@ const fn shape_for(geometry: AlignmentGeometryToken) -> AlignmentGpuShape {
     }
 }
 
+const fn inline([red, green, blue]: [u8; 3]) -> PaletteColor {
+    PaletteColor::Inline([red, green, blue, u8::MAX])
+}
+
 fn color_for(primitive: AlignmentSemanticPrimitive) -> PaletteColor {
     semantic_alignment_color(primitive.component, primitive.style)
 }
@@ -4344,6 +4348,23 @@ pub fn semantic_alignment_color(
             rgv_alignment_scene::BisulfiteObservationToken::Protected => T::BISULFITE_PROTECTED,
             rgv_alignment_scene::BisulfiteObservationToken::Converted => T::BISULFITE_CONVERTED,
         },
+        // IGV's greys for an SBX insertion whose evidence is discordant, when that is on: the
+        // overlay's marker, and the read page's own insertion marker over it.
+        AlignmentComponent::SbxInsertion {
+            grey: true,
+            state: rgv_alignment_scene::SbxInsertionToken::PartlyDiscordant,
+            ..
+        } => return inline(rgv_alignment_scene::SBX_DISCORDANT_INSERTION),
+        AlignmentComponent::SbxInsertion {
+            grey: true,
+            state: rgv_alignment_scene::SbxInsertionToken::FullyDiscordant,
+            ..
+        } => return inline(rgv_alignment_scene::SBX_FULLY_DISCORDANT_INSERTION),
+        AlignmentComponent::Insertion { .. }
+            if matches!(style.body, AlignmentBodyColorToken::EventOverride(_)) =>
+        {
+            return opaque_style_color(style);
+        }
         AlignmentComponent::Insertion { .. }
         | AlignmentComponent::Padding { .. }
         | AlignmentComponent::UltimaIndel { .. }
@@ -4388,7 +4409,8 @@ fn opaque_style_color(style: AlignmentStyleToken) -> PaletteColor {
         // record look active.
         AlignmentBodyColorToken::Neutral => T::READ_NEUTRAL,
         // The read's own colour, the same under every theme.
-        AlignmentBodyColorToken::Rgb([red, green, blue]) => {
+        AlignmentBodyColorToken::Rgb([red, green, blue])
+        | AlignmentBodyColorToken::EventOverride([red, green, blue]) => {
             return PaletteColor::Inline([red, green, blue, u8::MAX]);
         }
         AlignmentBodyColorToken::Strand { reverse: false } => T::STRAND_FORWARD,

@@ -183,9 +183,15 @@ impl ExactAlleleSummaryTile {
                     return Err(ExactAlleleSummaryError::MissingSequenceCapability);
                 }
             };
-            if qualities_required && !bases.is_empty() && qualities.len() != bases.len() {
-                return Err(ExactAlleleSummaryError::MissingQualityCapability);
-            }
+            // A read stored without qualities (`*` in SAM, 0xFF in BAM) is not an error: each of
+            // its bases passes the quality threshold and counts at the standard weight, as a
+            // base with a missing quality does and as IGV counts it. Failing here made a whole
+            // region unloadable because of one such read.
+            let qualities = if qualities.len() == bases.len() {
+                qualities
+            } else {
+                &[]
+            };
             let flags = record.flags();
             let reverse = flags.is_reverse();
             let bisulfite_reverse = bisulfite_strand_is_reverse(flags);
@@ -571,6 +577,44 @@ mod tests {
 
     fn tile() -> CanonicalGenomicTile {
         CanonicalGenomicTile::new(ContigId::new(0), 0, NonZeroU64::new(100).unwrap())
+    }
+
+    /// One read stored without qualities used to fail the whole tile with
+    /// `MissingQualityCapability`, so the region could not be shown at all.
+    #[test]
+    fn a_read_without_qualities_is_counted_beside_reads_that_have_them() {
+        let ledger = AllocationLedger::new(2 << 20, 0);
+        let mut without = record(b"without", 10, b"ACGT", &[], 0, None);
+        without.sequence = SequenceData::Present {
+            bases: b"ACGT".to_vec(),
+            qualities: None,
+        };
+        let root = evidence(
+            &[
+                record(b"with", 10, b"ACGT", &[30, 10, 40, 40], 0, None),
+                without,
+            ],
+            &ledger,
+        );
+        let summary = ExactAlleleSummaryTile::build(
+            &root,
+            tile(),
+            100,
+            AlleleSummaryContract::new(
+                OverlappingMatePolicy::CountBoth,
+                20,
+                AlleleSummaryDetail::QualityWeighted,
+            ),
+            &ledger,
+            ReservationKind::Normal,
+            3,
+        )
+        .unwrap();
+        // Both reads at position 10; at 11 only the read without qualities, whose bases all
+        // pass the threshold (the other read's C has quality 10).
+        assert_eq!(summary.site_at(10).unwrap().alleles.a, 2);
+        assert_eq!(summary.site_at(11).unwrap().alleles.c, 1);
+        assert_eq!(summary.site_at(12).unwrap().alleles.g, 2);
     }
 
     #[test]

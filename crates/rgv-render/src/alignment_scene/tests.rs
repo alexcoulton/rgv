@@ -3589,7 +3589,8 @@ pub(crate) fn legacy_semantic_alignment_color(
         match style.body {
             AlignmentBodyColorToken::Neutral => [0.73, 0.73, 0.73, 1.0],
             // Newer than the legacy colours: a read's own colour is drawn as given.
-            AlignmentBodyColorToken::Rgb([red, green, blue]) => [
+            AlignmentBodyColorToken::Rgb([red, green, blue])
+            | AlignmentBodyColorToken::EventOverride([red, green, blue]) => [
                 f32::from(red) / 255.0,
                 f32::from(green) / 255.0,
                 f32::from(blue) / 255.0,
@@ -3673,6 +3674,17 @@ pub(crate) fn legacy_semantic_alignment_color(
             rgv_alignment_scene::BisulfiteObservationToken::Protected => [0.86, 0.46, 0.12, 1.0],
             rgv_alignment_scene::BisulfiteObservationToken::Converted => [0.18, 0.62, 0.78, 1.0],
         },
+        // IGV's greys (140 and 180) for discordant SBX insertions when that option is on.
+        AlignmentComponent::SbxInsertion {
+            grey: true,
+            state: rgv_alignment_scene::SbxInsertionToken::PartlyDiscordant,
+            ..
+        } => [140.0 / 255.0, 140.0 / 255.0, 140.0 / 255.0, 1.0],
+        AlignmentComponent::SbxInsertion {
+            grey: true,
+            state: rgv_alignment_scene::SbxInsertionToken::FullyDiscordant,
+            ..
+        } => [180.0 / 255.0, 180.0 / 255.0, 180.0 / 255.0, 1.0],
         AlignmentComponent::Insertion { .. }
         | AlignmentComponent::Padding { .. }
         | AlignmentComponent::UltimaIndel { .. }
@@ -3878,6 +3890,21 @@ fn light_palette_reproduces_every_legacy_baked_colour() {
             read_index: 0,
             tag: *b"ip",
             value: 3,
+        },
+        AlignmentComponent::SbxInsertion {
+            cigar_index: 0,
+            state: rgv_alignment_scene::SbxInsertionToken::PartlyDiscordant,
+            grey: true,
+        },
+        AlignmentComponent::SbxInsertion {
+            cigar_index: 0,
+            state: rgv_alignment_scene::SbxInsertionToken::FullyDiscordant,
+            grey: true,
+        },
+        AlignmentComponent::SbxInsertion {
+            cigar_index: 0,
+            state: rgv_alignment_scene::SbxInsertionToken::Concordant,
+            grey: true,
         },
         AlignmentComponent::MolecularAnnotation {
             kind: rgv_alignment_scene::MolecularAnnotationKind::Nucleosome,

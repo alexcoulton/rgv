@@ -349,11 +349,7 @@ fn projected_horizontal_exact(
 }
 
 fn transformed_depth_fraction(depth: u32, maximum: u32, transform: CoverageScaleTransform) -> f64 {
-    let fraction = (f64::from(depth) / f64::from(maximum.max(1))).min(1.0);
-    match transform {
-        CoverageScaleTransform::Linear => fraction,
-        CoverageScaleTransform::SquareRoot => fraction.sqrt(),
-    }
+    transform.fraction(f64::from(depth), f64::from(maximum.max(1)))
 }
 
 #[derive(Clone, Debug)]
@@ -5127,10 +5123,7 @@ fn summary_uniform(
             scale_maximum.max(1) as f32
         },
         minimum_alternate_fraction,
-        transform: match transform {
-            CoverageScaleTransform::Linear => 0,
-            CoverageScaleTransform::SquareRoot => 1,
-        },
+        transform: transform.shader_code(),
         quality_weighted: u32::from(quality_weighted),
         family: match family {
             SummaryPageFamily::Depth => 0,

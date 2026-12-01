@@ -3024,6 +3024,7 @@ fn sbx_display_options_round_trip_and_reject_reversed_thresholds() {
         simplex_tail_mode: SbxSimplexTailMode::Hide,
         discordant_quality_maximum: 12,
         simplex_tail_quality_maximum: 32,
+        grey_discordant_insertions: false,
     });
 
     let json = document.to_json().unwrap();

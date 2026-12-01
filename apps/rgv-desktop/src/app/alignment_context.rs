@@ -141,6 +141,11 @@ pub(crate) enum AlignmentContextAction {
     CopyConsensus {
         matrix: bool,
     },
+    /// Filter by the read group of the read under the pointer: keep only it, or hide it. Hiding
+    /// several groups in turn builds an exclusion list.
+    FilterReadGroup {
+        only: bool,
+    },
     /// Mark or unmark the read under the pointer.
     ToggleMarkedRead,
     /// Mark every read carrying the base this read has at the clicked position.
@@ -371,6 +376,7 @@ impl AlignmentContextAction {
             | Self::SetLinking(_)
             | Self::ResetArrangement => AlignmentContextEffect::Arrangement,
             Self::AddFilter(_)
+            | Self::FilterReadGroup { .. }
             | Self::RemoveFilter(_)
             | Self::AddHighlight(_)
             | Self::RemoveHighlight(_)
@@ -1137,6 +1143,34 @@ impl Viewer {
                     .get(target.panel_id)
                     .map(|panel| panel.contig_name.clone())
                     .unwrap_or_default();
+                let clicked_read_group =
+                    matches!(action, AlignmentContextAction::FilterReadGroup { .. })
+                        .then(|| {
+                            let record =
+                                self.alignment_scene_record_for_hit(target.panel_id, target.hit?)?;
+                            record.auxiliary_fields.iter().find_map(|field| {
+                                match (&field.tag, &field.value) {
+                                    (b"RG", rgv_hts::AuxValue::String(group)) => {
+                                        Some(group.clone())
+                                    }
+                                    _ => None,
+                                }
+                            })
+                        })
+                        .flatten();
+                if matches!(action, AlignmentContextAction::FilterReadGroup { .. })
+                    && clicked_read_group.is_none()
+                {
+                    "That read has no read group (RG) loaded"
+                        .clone_into(&mut self.session.data_status);
+                    self.record_alignment_context_action_result(
+                        target,
+                        action,
+                        "no_op",
+                        Some("no_read_group"),
+                    );
+                    return;
+                }
                 let Some(track) = self
                     .session
                     .alignment_tracks
@@ -1223,6 +1257,14 @@ impl Viewer {
                     AlignmentContextAction::ToggleQuickConsensus => {
                         filters.quick_consensus = !filters.quick_consensus;
                     }
+                    AlignmentContextAction::FilterReadGroup { only } => {
+                        if let Some(group) = &clicked_read_group {
+                            let predicate = read_group_predicate(group, only);
+                            if !filters.alignment_view_filter.all.contains(&predicate) {
+                                filters.alignment_view_filter.all.push(predicate);
+                            }
+                        }
+                    }
                     AlignmentContextAction::AddFilter(predicate) => {
                         add_quick_alignment_filter(
                             filters,
@@ -1300,6 +1342,7 @@ impl Viewer {
                 if matches!(
                     action,
                     AlignmentContextAction::AddFilter(_)
+                        | AlignmentContextAction::FilterReadGroup { .. }
                         | AlignmentContextAction::RemoveFilter(_)
                         | AlignmentContextAction::ClearFilters
                 ) && let Ok((editor, active)) = filter_state_from_session(filters)
@@ -1433,6 +1476,19 @@ fn add_quick_alignment_filter(
     let predicate = quick_alignment_predicate(predicate, contig, position);
     if !filters.alignment_view_filter.all.contains(&predicate) {
         filters.alignment_view_filter.all.push(predicate);
+    }
+}
+
+/// The view predicate that keeps only the read group `group`, or hides it.
+pub(crate) fn read_group_predicate(group: &str, only: bool) -> AlignmentViewPredicate {
+    AlignmentViewPredicate::Auxiliary {
+        tag: *b"RG",
+        comparison: if only {
+            rgv_core::AlignmentAuxComparison::Equal
+        } else {
+            rgv_core::AlignmentAuxComparison::NotEqual
+        },
+        value: Some(rgv_core::AlignmentAuxFilterValue::String(group.to_owned())),
     }
 }
 
@@ -2252,6 +2308,22 @@ pub(crate) fn show_alignment_context_menu(
             ui.separator();
             for (label, predicate) in quick_predicate_menu_entries() {
                 context_predicate_button(ui, label, predicate, false, view, action, menu.target);
+            }
+            if view.read_name.is_some() {
+                context_button(
+                    ui,
+                    "Hide this read's read group",
+                    AlignmentContextAction::FilterReadGroup { only: false },
+                    action,
+                    menu.target,
+                );
+                context_button(
+                    ui,
+                    "Only this read's read group",
+                    AlignmentContextAction::FilterReadGroup { only: true },
+                    action,
+                    menu.target,
+                );
             }
             ui.separator();
             for (label, predicate) in [

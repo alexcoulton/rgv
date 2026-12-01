@@ -655,6 +655,10 @@ pub(crate) fn alignment_style_controls(
                 ));
                 ui.end_row();
             });
+        ui.checkbox(
+            &mut options.grey_discordant_insertions,
+            "Draw insertions with discordant evidence grey",
+        );
         ui.small(format!(
             "Tail detection examines contiguous read ends with Q≤{}; insertion evidence also examines inserted, adjacent, and containing-homopolymer bases at Q≤{}.",
             options.simplex_tail_quality_maximum,

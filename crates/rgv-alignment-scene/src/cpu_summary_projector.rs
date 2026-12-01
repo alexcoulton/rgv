@@ -987,11 +987,7 @@ fn push_allele_segment(
 }
 
 fn transformed_depth_fraction(depth: u32, maximum: u32, transform: CoverageScaleTransform) -> f64 {
-    let fraction = (f64::from(depth) / f64::from(maximum.max(1))).min(1.0);
-    match transform {
-        CoverageScaleTransform::Linear => fraction,
-        CoverageScaleTransform::SquareRoot => fraction.sqrt(),
-    }
+    transform.fraction(f64::from(depth), f64::from(maximum.max(1)))
 }
 
 fn local_depth(

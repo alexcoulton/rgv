@@ -821,6 +821,7 @@ fn write_color_mode(hash: &mut StableHasher, mode: AlignmentColorMode) {
             },
             options.discordant_quality_maximum,
             options.simplex_tail_quality_maximum,
+            u8::from(options.grey_discordant_insertions),
         ]),
         AlignmentColorMode::Tag(tag) => {
             hash.write(&[14]);

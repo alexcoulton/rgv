@@ -383,6 +383,10 @@ pub struct SbxDisplayOptions {
     /// counts as simplex tail (default 30).
     #[serde(default = "default_sbx_simplex_tail_quality_maximum")]
     pub simplex_tail_quality_maximum: u8,
+    /// Draw insertions with discordant evidence grey instead of the insertion colour: mid grey
+    /// where part of the evidence is discordant, light grey where all of it is (default off).
+    #[serde(default)]
+    pub grey_discordant_insertions: bool,
 }
 
 impl Default for SbxDisplayOptions {
@@ -391,6 +395,7 @@ impl Default for SbxDisplayOptions {
             simplex_tail_mode: SbxSimplexTailMode::Highlight,
             discordant_quality_maximum: default_sbx_discordant_quality_maximum(),
             simplex_tail_quality_maximum: default_sbx_simplex_tail_quality_maximum(),
+            grey_discordant_insertions: false,
         }
     }
 }
@@ -1477,6 +1482,33 @@ pub enum CoverageScaleTransform {
     /// Bar height proportional to the square root of depth, which makes low coverage easier to
     /// see.
     SquareRoot,
+    /// Bar height proportional to the logarithm of depth plus one, for coverage spanning
+    /// orders of magnitude (as IGV's log scale).
+    Logarithmic,
+}
+
+impl CoverageScaleTransform {
+    /// The share of the lane's height a bar of `depth` takes when `maximum` fills it.
+    #[must_use]
+    pub fn fraction(self, depth: f64, maximum: f64) -> f64 {
+        let maximum = maximum.max(1.0);
+        let fraction = (depth / maximum).clamp(0.0, 1.0);
+        match self {
+            Self::Linear => fraction,
+            Self::SquareRoot => fraction.sqrt(),
+            Self::Logarithmic => (depth.clamp(0.0, maximum).ln_1p() / maximum.ln_1p()).min(1.0),
+        }
+    }
+
+    /// The code the summary shaders take.
+    #[must_use]
+    pub const fn shader_code(self) -> u32 {
+        match self {
+            Self::Linear => 0,
+            Self::SquareRoot => 1,
+            Self::Logarithmic => 2,
+        }
+    }
 }
 
 const fn legacy_coverage_scale_transform() -> CoverageScaleTransform {

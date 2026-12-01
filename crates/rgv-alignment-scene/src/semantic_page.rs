@@ -299,6 +299,8 @@ pub enum AlignmentComponent {
     SbxInsertion {
         cigar_index: u32,
         state: SbxInsertionToken,
+        /// Drawn grey when its evidence is discordant (the SBX grey-insertion option).
+        grey: bool,
     },
     SbxTailBase {
         read_index: u32,
@@ -725,6 +727,9 @@ pub enum AlignmentBodyColorToken {
     Neutral,
     /// An exact colour the read carries itself (its `YC` tag).
     Rgb([u8; 3]),
+    /// An exact colour for the one event drawn with this style, in place of the event's usual
+    /// colour: a discordant SBX insertion drawn grey.
+    EventOverride([u8; 3]),
     Strand {
         reverse: bool,
     },
@@ -742,6 +747,10 @@ pub enum AlignmentBodyColorToken {
         reverse: bool,
     },
 }
+
+/// The greys of an SBX insertion with partly and with fully discordant evidence (IGV's).
+pub const SBX_DISCORDANT_INSERTION: [u8; 3] = [140, 140, 140];
+pub const SBX_FULLY_DISCORDANT_INSERTION: [u8; 3] = [180, 180, 180];
 
 /// Page-local semantic primitive. Coordinates are integer offsets from the genomic tile and row
 /// block, never absolute chromosome `f32` values or pane pixels.
@@ -2603,7 +2612,11 @@ fn prepare_sbx_overlays(
                             end: reference_position
                                 .min(record.end().saturating_sub(1))
                                 .saturating_add(1),
-                            component: AlignmentComponent::SbxInsertion { cigar_index, state },
+                            component: AlignmentComponent::SbxInsertion {
+                                cigar_index,
+                                state,
+                                grey: options.grey_discordant_insertions,
+                            },
                         });
                     }
                 }
@@ -3094,6 +3107,40 @@ fn emit_record_primitives(
                     && operation.len >= style_contract.minimum_indel_size
                     && visible_read_range(read_position, operation.len, hidden_sbx_tail).is_some()
                 {
+                    // SBX: an insertion whose evidence is discordant is drawn grey when asked.
+                    let insertion_style = match (style_contract.color_mode, sequence) {
+                        (
+                            AlignmentColorMode::Sbx(options),
+                            Some(SequenceView::Present {
+                                bases,
+                                qualities: Some(qualities),
+                            }),
+                        ) if options.grey_discordant_insertions => {
+                            match classify_sbx_insertion(
+                                record.flags(),
+                                bases,
+                                qualities,
+                                read_position as usize,
+                                operation.len as usize,
+                                options.discordant_quality_maximum,
+                            ) {
+                                Ok(SbxInsertionState::PartlyDiscordant) => AlignmentStyleToken {
+                                    body: AlignmentBodyColorToken::EventOverride(
+                                        SBX_DISCORDANT_INSERTION,
+                                    ),
+                                    ..operation_style
+                                },
+                                Ok(SbxInsertionState::FullyDiscordant) => AlignmentStyleToken {
+                                    body: AlignmentBodyColorToken::EventOverride(
+                                        SBX_FULLY_DISCORDANT_INSERTION,
+                                    ),
+                                    ..operation_style
+                                },
+                                _ => operation_style,
+                            }
+                        }
+                        _ => operation_style,
+                    };
                     push_point(
                         output,
                         handle,
@@ -3108,7 +3155,7 @@ fn emit_record_primitives(
                             read_start: read_position,
                             length: operation.len,
                         },
-                        operation_style,
+                        insertion_style,
                         draw_order,
                     );
                     draw_order = draw_order.saturating_add(1);

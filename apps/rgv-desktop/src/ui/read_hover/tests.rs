@@ -330,6 +330,7 @@ fn every_component() -> Vec<AlignmentComponent> {
         AlignmentComponent::SbxInsertion {
             cigar_index: 2,
             state: SbxInsertionToken::PartlyDiscordant,
+            grey: false,
         },
         AlignmentComponent::SbxTailBase { read_index: 2 },
         AlignmentComponent::SpecialistUnavailable {

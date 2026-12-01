@@ -60,9 +60,13 @@ fn project_x(page_offset: vec2<f32>) -> f32 {
 }
 
 fn depth_height(depth: f32) -> f32 {
-    var fraction = min(depth / max(frame.scale_maximum, 1.0), 1.0);
+    let maximum = max(frame.scale_maximum, 1.0);
+    var fraction = min(depth / maximum, 1.0);
     if frame.transform == 1u {
         fraction = sqrt(fraction);
+    } else if frame.transform == 2u {
+        // Logarithmic: `CoverageScaleTransform::fraction`.
+        fraction = min(log(1.0 + clamp(depth, 0.0, maximum)) / log(1.0 + maximum), 1.0);
     }
     return fraction * frame.clip_size.y;
 }

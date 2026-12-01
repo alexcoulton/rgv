@@ -2878,6 +2878,9 @@ pub struct AutomationAlignmentTrackSnapshot {
     /// Unified-scene navigation phase for this track in the active panel.
     #[serde(default)]
     pub scene_phase: String,
+    /// Why the scene is in that phase, as the viewer recorded it: for `failed`, the error.
+    #[serde(default)]
+    pub scene_phase_detail: Option<String>,
     /// Immutable scene revision rendered by the committed panel epoch.
     #[serde(default)]
     pub scene_revision: Option<String>,

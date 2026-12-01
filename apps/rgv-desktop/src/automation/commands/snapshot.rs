@@ -662,6 +662,9 @@ impl Viewer {
                                 format!("{:?}", projection.navigation.phase()).to_ascii_lowercase()
                             },
                         ),
+                        scene_phase_detail: projection
+                            .and_then(|projection| projection.navigation.detail())
+                            .map(str::to_owned),
                         scene_revision: presented_scene
                             .and_then(|presented| presented.lane.scene_revision())
                             .map(|revision| format!("{:?}", revision.fingerprint())),

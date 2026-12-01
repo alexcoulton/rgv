@@ -184,9 +184,9 @@ pub use semantic_page::{
     AlignmentOperation, AlignmentPageKey, AlignmentSemanticLabel, AlignmentSemanticPage,
     AlignmentSemanticPrimitive, AlignmentStyleToken, ArrowheadCellToken, BisulfiteObservationToken,
     CanonicalRowBlock, ClipEdgeToken, ClipGhostEnd, ModificationState, OutlineEdge,
-    SbxInsertionToken, SemanticPageError, SemanticPageHit, SpecialistMode,
-    SpecialistUnavailableReason, UltimaIndelToken, UltimaQualitySourceToken,
-    UltimaUnavailableToken,
+    SBX_DISCORDANT_INSERTION, SBX_FULLY_DISCORDANT_INSERTION, SbxInsertionToken, SemanticPageError,
+    SemanticPageHit, SpecialistMode, SpecialistUnavailableReason, UltimaIndelToken,
+    UltimaQualitySourceToken, UltimaUnavailableToken,
 };
 pub use store::{
     BoundedCacheTrim, EvidenceCandidate, EvidenceStore, EvidenceStoreError, ExactSummaryCandidate,

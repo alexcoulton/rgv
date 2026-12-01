@@ -2,7 +2,7 @@
 
 mod alignment_export;
 pub use alignment_export::{
-    AlignmentExportFormat, AlignmentRegionExport, AlignmentRegionExportError,
+    AlignmentExportFormat, AlignmentRegionExport, AlignmentRegionExportError, ExportCandidate,
     export_alignment_region,
 };
 mod backend_record;

@@ -506,13 +506,12 @@ impl AlignmentPresentationScene {
         Ok(())
     }
 
-    /// Visits read name, flags and start of every read of the filtered view, without
-    /// materializing sequence, quality or tag payload: what identifies a record in its source
-    /// file.
+    /// Visits every read of the filtered view as a record view, without materializing
+    /// sequence, quality or tag payload: enough to identify the record in its source file.
     pub fn for_each_placement(
         &self,
         interval: GenomicInterval,
-        mut visit: impl FnMut(&[u8], rgv_model::AlignmentFlags, u64),
+        mut visit: impl FnMut(rgv_model::AlignmentRecordView<'_>),
     ) -> Result<(), AlignmentExportError> {
         if !self.prepared_interval.contains_interval(interval) {
             return Err(AlignmentExportError::UnpreparedInterval(interval));
@@ -522,7 +521,7 @@ impl AlignmentPresentationScene {
             let record = selection
                 .record_view(index)
                 .ok_or(AlignmentExportError::InvalidEvidenceRecord)?;
-            visit(record.read_name(), record.flags(), record.start());
+            visit(record);
         }
         Ok(())
     }

@@ -5,6 +5,24 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Fixed: one read stored without base qualities made a whole region fail to load.** With
+  quality-weighted allele counting on (the default), a read whose qualities are absent (`*` in
+  SAM) stopped the coverage build with "Couldn't load reads here". Its bases are now counted at
+  the standard weight, as a base with a missing quality already was and as IGV counts them.
+- **Logarithmic coverage scale.** Coverage bars can be drawn on a log scale, so low coverage
+  stays visible beside very high coverage: track settings → Coverage transform, or automation
+  (`coverage_scale_transform`: `logarithmic`).
+- **Filter by read group from a read.** Read context menu → Filter reads → Hide this read's
+  read group, or Only this read's read group. Hiding several groups in turn builds an exclusion
+  list; each is listed with the track's other filters and can be removed there.
+- **SBX: grey discordant insertions.** In the SBX colour mode, insertions whose evidence is
+  partly or fully discordant can be drawn mid or light grey instead of the insertion colour
+  (IGV's option): track settings → SBX, or `grey_discordant_insertions` in the colour mode.
+- The filtered BAM/SAM region export identifies a BAM's records by their position in the file
+  where the view read that file directly, which tells apart records alike in name, flags and
+  position.
+- Automation: a track's state reports why its scene is in its phase (`scene_phase_detail`),
+  which for a failed load is the error.
 - **Fiber-seq.** The nucleosomes, methylation-sensitive patches (MSPs) and FIRE elements
   fibertools calls on a read (`Ma`/`Aq` tags, the upper-case `MA`/`AQ`, or the legacy
   `ns`/`nl`/`as`/`al`/`aq`) can be drawn over the reads: Colour by → Fiber-seq annotations.

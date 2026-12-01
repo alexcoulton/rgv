@@ -11,7 +11,7 @@ use anyhow::{Context as _, Result};
 use rgv_core::{GenomicInterval, PanelId, TrackId, TrackSource};
 use rgv_engine::AlignmentIndividualReadCapability;
 use rgv_hts::{AlignmentExportFormat, AlignmentRegionExport, AlleleSupport};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -38,6 +38,70 @@ pub(crate) fn consensus_base(alleles: AlleleSupport) -> u8 {
         .filter(|(_, count)| **count == best)
         .fold(0_usize, |set, (bit, _)| set | 1 << bit);
     IUPAC[tied]
+}
+
+/// The reads a filtered export writes.
+///
+/// A BAM record is identified by where it lies in the file, which is exact. Where that is not
+/// available (a SAM or CRAM, or a BAM the view read through an indexed copy), records are
+/// matched by name, flags, extent and mapping quality, counted: of several records alike in
+/// all of those, as many are written as the view kept, the first met in the file.
+#[derive(Default)]
+pub(crate) struct KeptReads {
+    bam_offsets: HashSet<u64>,
+    described: HashMap<(Vec<u8>, u16, u64, u64, u8), u32>,
+    /// Whether every kept read had a BAM position.
+    all_have_offsets: bool,
+    count: usize,
+}
+
+impl KeptReads {
+    fn insert(&mut self, record: rgv_model::AlignmentRecordView<'_>) {
+        let offset = match record.source_position() {
+            Some(rgv_model::AlignmentSourcePosition::BamVirtualOffset(offset)) => Some(offset),
+            _ => None,
+        };
+        self.all_have_offsets = (self.count == 0 || self.all_have_offsets) && offset.is_some();
+        self.count += 1;
+        if let Some(offset) = offset {
+            self.bam_offsets.insert(offset);
+        }
+        *self
+            .described
+            .entry((
+                record.read_name().to_vec(),
+                record.flags().bits(),
+                record.start(),
+                record.end(),
+                record.mapping_quality().unwrap_or(255),
+            ))
+            .or_default() += 1;
+    }
+
+    /// Whether `candidate` lies at the file position of a kept read.
+    fn has_offset(&self, candidate: rgv_hts::ExportCandidate<'_>) -> bool {
+        candidate
+            .bam_offset_after
+            .is_some_and(|offset| self.bam_offsets.contains(&offset))
+    }
+
+    /// Whether `candidate` matches the description of a kept read not yet written.
+    fn take(&mut self, candidate: rgv_hts::ExportCandidate<'_>) -> bool {
+        let key = (
+            candidate.read_name.to_vec(),
+            candidate.flags,
+            candidate.start,
+            candidate.end,
+            candidate.mapping_quality,
+        );
+        match self.described.get_mut(&key) {
+            Some(remaining) if *remaining > 0 => {
+                *remaining -= 1;
+                true
+            }
+            _ => false,
+        }
+    }
 }
 
 /// A job that writes one export file, run on a worker.
@@ -118,25 +182,33 @@ impl Viewer {
                 output: path,
                 ..request
             };
-            rgv_hts::export_alignment_region(&request, |name, flags, start| {
-                kept.as_ref().is_none_or(|kept| {
-                    // Borrowed lookup would need a second key type; names are short.
-                    kept.contains(&(name.to_vec(), flags, start))
-                })
-            })
-            .map(|_| ())
-            .map_err(|error| std::io::Error::other(error.to_string()))
+            let export = |keep: &mut dyn FnMut(rgv_hts::ExportCandidate<'_>) -> bool| {
+                rgv_hts::export_alignment_region(&request, keep)
+                    .map_err(|error| std::io::Error::other(error.to_string()))
+            };
+            let Some(mut kept) = kept else {
+                return export(&mut |_| true).map(|_| ());
+            };
+            // File positions are exact, but only mean something when the view read this very
+            // file (an unindexed BAM is read through an indexed copy). They did if they pick
+            // out exactly as many records as the view kept.
+            if kept.all_have_offsets
+                && export(&mut |candidate| kept.has_offset(candidate))? == kept.count as u64
+            {
+                return Ok(());
+            }
+            export(&mut |candidate| kept.take(candidate)).map(|_| ())
         }))
     }
 
-    /// Name, flags and start of every read the committed scene of `track_id` keeps in
-    /// `interval` after the view's filters.
+    /// The identity of every read the committed scene of `track_id` keeps in `interval` after
+    /// the view's filters.
     fn filtered_read_identities(
         &self,
         panel_id: PanelId,
         track_id: TrackId,
         interval: GenomicInterval,
-    ) -> Result<HashSet<(Vec<u8>, u16, u64)>> {
+    ) -> Result<KeptReads> {
         let presented = self
             .presented_alignment_lane(panel_id, track_id)
             .context("the reads have not finished loading")?;
@@ -160,12 +232,10 @@ impl Viewer {
             "the filters can only be applied where individual reads are shown: zoom in, or \
              export every read of the region"
         );
-        let mut kept = HashSet::new();
+        let mut kept = KeptReads::default();
         snapshot
             .reads()
-            .for_each_placement(interval, |name, flags, start| {
-                kept.insert((name.to_vec(), flags.bits(), start));
-            })?;
+            .for_each_placement(interval, |record| kept.insert(record))?;
         Ok(kept)
     }
 

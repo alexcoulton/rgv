@@ -62,13 +62,26 @@ pub enum AlignmentRegionExportError {
     Write { path: String, message: String },
 }
 
+/// What `keep` is told about a record of the source.
+#[derive(Clone, Copy, Debug)]
+pub struct ExportCandidate<'a> {
+    pub read_name: &'a [u8],
+    pub flags: u16,
+    /// Zero-based, half-open.
+    pub start: u64,
+    pub end: u64,
+    pub mapping_quality: u8,
+    /// For a BAM source, the BGZF virtual offset just after the record: its physical identity,
+    /// which tells apart records that are otherwise the same.
+    pub bam_offset_after: Option<u64>,
+}
+
 /// Writes every record of `request`'s region that `keep` accepts, in file order, under the
-/// source's own header. `keep` is given the read name, the SAM flags and the zero-based start.
-/// The output appears under its final name only when complete. Returns how many records were
-/// written.
+/// source's own header. The output appears under its final name only when complete. Returns
+/// how many records were written.
 pub fn export_alignment_region(
     request: &AlignmentRegionExport,
-    mut keep: impl FnMut(&[u8], u16, u64) -> bool,
+    mut keep: impl FnMut(ExportCandidate<'_>) -> bool,
 ) -> Result<u64, AlignmentRegionExportError> {
     let source = request.source.display().to_string();
     if crate::local::has_url_scheme(&source) {
@@ -84,6 +97,19 @@ pub fn export_alignment_region(
     };
     crate::htslib_guard::ensure_readable_file(&request.source)
         .map_err(|error| open_failed(error.to_string()))?;
+    // A BAM is BGZF (gzip magic) and not CRAM; only then does the reader have a BGZF offset.
+    let is_bam = {
+        use std::io::Read as _;
+        let mut magic = [0_u8; 2];
+        std::fs::File::open(&request.source)
+            .and_then(|mut file| file.read_exact(&mut magic))
+            .is_ok()
+            && magic == [0x1f, 0x8b]
+            && !request
+                .source
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("gz"))
+    };
 
     // An indexed source is read by region; anything else (a SAM, a BAM without an index) is
     // scanned, which is exact too and only slower.
@@ -149,7 +175,9 @@ pub fn export_alignment_region(
             i64::try_from(request.end).unwrap_or(i64::MAX),
         );
         let mut record = bam::Record::new();
-        let mut write = |record: &bam::Record| -> Result<(), AlignmentRegionExportError> {
+        let mut write = |record: &bam::Record,
+                         offset_after: Option<u64>|
+         -> Result<(), AlignmentRegionExportError> {
             let position = record.pos();
             // An unmapped read placed at its mate's position spans one base.
             let record_end = record.cigar().end_pos().max(position + 1);
@@ -159,7 +187,14 @@ pub fn export_alignment_region(
             let Ok(position) = u64::try_from(position) else {
                 return Ok(());
             };
-            if keep(record.qname(), record.flags(), position) {
+            if keep(ExportCandidate {
+                read_name: record.qname(),
+                flags: record.flags(),
+                start: position,
+                end: u64::try_from(record_end).unwrap_or(position),
+                mapping_quality: record.mapq(),
+                bam_offset_after: offset_after,
+            }) {
                 writer
                     .write(record)
                     .map_err(|error| write_failed(error.to_string()))?;
@@ -173,12 +208,14 @@ pub fn export_alignment_region(
                 .map_err(|error| read_failed(error.to_string()))?;
             while let Some(result) = reader.read(&mut record) {
                 result.map_err(|error| read_failed(error.to_string()))?;
-                write(&record)?;
+                let offset = is_bam.then(|| u64::try_from(reader.tell()).ok()).flatten();
+                write(&record, offset)?;
             }
         } else if let Some(reader) = &mut scanned {
             while let Some(result) = reader.read(&mut record) {
                 result.map_err(|error| read_failed(error.to_string()))?;
-                write(&record)?;
+                let offset = is_bam.then(|| u64::try_from(reader.tell()).ok()).flatten();
+                write(&record, offset)?;
             }
         }
     }
@@ -275,8 +312,7 @@ mod tests {
         for source in [&bam_path, &sam_path] {
             for output in ["out.bam", "out.sam"] {
                 let output = directory.path().join(output);
-                let written =
-                    export_alignment_region(&request(source, &output), |_, _, _| true).unwrap();
+                let written = export_alignment_region(&request(source, &output), |_| true).unwrap();
                 assert_eq!(written, 3, "{}", source.display());
                 assert_eq!(names(&output), ["spans_start", "inside", "duplicate"]);
                 // The header and every tag are the source's.
@@ -300,14 +336,41 @@ mod tests {
         write_source(&source, bam::Format::Sam);
         let output = directory.path().join("kept.sam");
         let mut seen = Vec::new();
-        let written = export_alignment_region(&request(&source, &output), |name, flags, start| {
-            seen.push((String::from_utf8(name.to_vec()).unwrap(), flags, start));
-            flags & 1024 == 0
+        let written = export_alignment_region(&request(&source, &output), |candidate| {
+            seen.push((
+                String::from_utf8(candidate.read_name.to_vec()).unwrap(),
+                candidate.flags,
+                candidate.start,
+                candidate.end,
+                candidate.bam_offset_after,
+            ));
+            candidate.flags & 1024 == 0
         })
         .unwrap();
         assert_eq!(written, 2);
         assert_eq!(names(&output), ["spans_start", "inside"]);
-        assert_eq!(seen[1], ("inside".to_owned(), 16, 600));
+        // A SAM has no BGZF offsets.
+        assert_eq!(seen[1], ("inside".to_owned(), 16, 600, 650, None));
+    }
+
+    #[test]
+    fn a_bam_source_reports_each_records_physical_position() {
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("source.bam");
+        write_source(&source, bam::Format::Bam);
+        bam::index::build(&source, None, bam::index::Type::Bai, 1).unwrap();
+        let output = directory.path().join("out.sam");
+        let mut offsets = Vec::new();
+        export_alignment_region(&request(&source, &output), |candidate| {
+            offsets.push(candidate.bam_offset_after.unwrap());
+            true
+        })
+        .unwrap();
+        assert_eq!(offsets.len(), 3);
+        assert!(
+            offsets.windows(2).all(|pair| pair[0] < pair[1]),
+            "{offsets:?}"
+        );
     }
 
     #[test]
@@ -319,12 +382,12 @@ mod tests {
         let mut bad = request(&source, &output);
         bad.contig = "chr9".to_owned();
         assert!(matches!(
-            export_alignment_region(&bad, |_, _, _| true),
+            export_alignment_region(&bad, |_| true),
             Err(AlignmentRegionExportError::UnknownContig(_))
         ));
         bad.source = PathBuf::from("https://example.org/a.bam");
         assert!(matches!(
-            export_alignment_region(&bad, |_, _, _| true),
+            export_alignment_region(&bad, |_| true),
             Err(AlignmentRegionExportError::NotLocal(_))
         ));
         assert!(!output.exists());

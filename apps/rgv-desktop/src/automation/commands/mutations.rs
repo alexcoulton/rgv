@@ -124,7 +124,8 @@ pub(crate) fn workspace_alignment_option(
             AlignmentOption::CoverageScaleTransform(match automation_name(value, key)?.as_str() {
                 "linear" => CoverageScaleTransform::Linear,
                 "square_root" => CoverageScaleTransform::SquareRoot,
-                _ => anyhow::bail!("{key} must be linear or square_root"),
+                "logarithmic" => CoverageScaleTransform::Logarithmic,
+                _ => anyhow::bail!("{key} must be linear, square_root or logarithmic"),
             })
         }
         "minimum_clip_size" => {

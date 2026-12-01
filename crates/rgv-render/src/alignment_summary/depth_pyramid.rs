@@ -139,14 +139,8 @@ pub fn project_alignment_depth_pyramid_bin(
     if right <= left {
         return Vec::new();
     }
-    let height = |depth: f64| {
-        let fraction = (depth / f64::from(scale_maximum.max(1))).min(1.0);
-        clip.height
-            * match transform {
-                CoverageScaleTransform::Linear => fraction,
-                CoverageScaleTransform::SquareRoot => fraction.sqrt(),
-            }
-    };
+    let height =
+        |depth: f64| clip.height * transform.fraction(depth, f64::from(scale_maximum.max(1)));
     let mut top_maximum = height(f64::from(instance.maximum));
     if instance.maximum > 0 {
         top_maximum = top_maximum.max(1.0);
@@ -642,10 +636,7 @@ impl AlignmentDepthPyramidGpuRenderer {
                         page_start_fraction,
                         covered_clip_x: [clip.x as f32, (clip.x + clip.width) as f32],
                         scale_maximum: request.scale_maximum.max(1) as f32,
-                        transform: match request.transform {
-                            CoverageScaleTransform::Linear => 0,
-                            CoverageScaleTransform::SquareRoot => 1,
-                        },
+                        transform: request.transform.shader_code(),
                         bin_bases: run.bin_bases as u32,
                         page_bases: (run.end - run.start) as u32,
                     });

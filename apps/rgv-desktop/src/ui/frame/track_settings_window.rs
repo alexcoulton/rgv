@@ -457,6 +457,7 @@ impl Viewer {
                 .selected_text(match st.align.coverage_scale_transform {
                     CoverageScaleTransform::Linear => "Linear",
                     CoverageScaleTransform::SquareRoot => "Square root",
+                    CoverageScaleTransform::Logarithmic => "Logarithmic",
                 })
                 .show_ui(ui, |ui| {
                     ui.selectable_value(
@@ -468,6 +469,11 @@ impl Viewer {
                         &mut st.align.coverage_scale_transform,
                         CoverageScaleTransform::SquareRoot,
                         "Square root",
+                    );
+                    ui.selectable_value(
+                        &mut st.align.coverage_scale_transform,
+                        CoverageScaleTransform::Logarithmic,
+                        "Logarithmic",
                     );
                 })
                 .response

@@ -276,6 +276,12 @@ impl AlignmentNavigationTransaction {
         self.desired_camera = Some(camera);
     }
 
+    /// Why the transaction is in its phase, as the last transition recorded it.
+    #[must_use]
+    pub fn detail(&self) -> Option<&str> {
+        self.detail.as_deref()
+    }
+
     pub fn transition(&mut self, next: AlignmentNavigationPhase, reason: impl Into<Arc<str>>) {
         let reason = reason.into();
         if self.phase == next {
