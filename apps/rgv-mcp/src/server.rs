@@ -2306,6 +2306,18 @@ pub enum ToolGroupMode {
     Base,
     /// Group by the insertion observed at `anchor_position`.
     Insertion,
+    /// Group by sample: the `SM` of the read's read group in the file header.
+    Sample,
+    /// Group by library: the `LB` of the read's read group in the file header.
+    Library,
+    /// Group by PacBio movie: the read name up to its first `/`.
+    Movie,
+    /// Group by PacBio ZMW: the read name up to its second `/`.
+    Zmw,
+    /// Group by mapping quality (MAPQ), one group per value.
+    MappingQuality,
+    /// Group into reads flagged as duplicates and the rest.
+    Duplicate,
     /// Group by the value of the SAM auxiliary tag named in the `tag` argument.
     Tag,
 }
@@ -2326,6 +2338,12 @@ impl ToolGroupMode {
             Self::MateContig => AlignmentGroupMode::MateContig,
             Self::ReadOrder => AlignmentGroupMode::ReadOrder,
             Self::FirstOfPairStrand => AlignmentGroupMode::FirstOfPairStrand,
+            Self::Sample => AlignmentGroupMode::Sample,
+            Self::Library => AlignmentGroupMode::Library,
+            Self::Movie => AlignmentGroupMode::Movie,
+            Self::Zmw => AlignmentGroupMode::Zmw,
+            Self::MappingQuality => AlignmentGroupMode::MappingQuality,
+            Self::Duplicate => AlignmentGroupMode::Duplicate,
             Self::Base => AlignmentGroupMode::Base,
             Self::Insertion => AlignmentGroupMode::Insertion,
             Self::Tag => {
@@ -2405,6 +2423,12 @@ pub enum ToolSortMode {
     ReadOrder,
     /// By the read base observed at `anchor_position`.
     Base,
+    /// By sample (the `SM` of the read's read group); reads without one last.
+    Sample,
+    /// By library (the `LB` of the read's read group); reads without one last.
+    Library,
+    /// Primary and secondary alignments before supplementary ones.
+    Supplementary,
     /// By the value of the SAM auxiliary tag named in the `tag` argument; reads without it last.
     Tag,
 }
@@ -2427,6 +2451,9 @@ impl ToolSortMode {
             Self::MateContig => AlignmentSortMode::MateContig,
             Self::PairStatus => AlignmentSortMode::PairStatus,
             Self::ReadOrder => AlignmentSortMode::ReadOrder,
+            Self::Sample => AlignmentSortMode::Sample,
+            Self::Library => AlignmentSortMode::Library,
+            Self::Supplementary => AlignmentSortMode::Supplementary,
             Self::Base => AlignmentSortMode::Base,
             Self::Tag => {
                 let tag = valid_tag(tag?)?;

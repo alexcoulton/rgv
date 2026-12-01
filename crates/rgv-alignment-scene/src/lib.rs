@@ -31,6 +31,7 @@ mod presentation_scene;
 mod presentation_store;
 #[cfg(test)]
 mod property_tests;
+mod read_key;
 mod resource;
 mod revision;
 mod row_atlas;
@@ -143,6 +144,7 @@ pub use presentation_store::{
     AlignmentSceneCandidate, PresentationCacheDemotion, PresentationCacheDiscard,
     PresentationStorePressure,
 };
+pub use read_key::ReadGroupLabels;
 pub use resource::{
     AlignmentCacheResidencyClass, AlignmentCacheResidencyInventory, AlignmentMemoryPolicy,
     AllocationBundleAccountingOperation, AllocationBundleActual, AllocationBundleCommit,

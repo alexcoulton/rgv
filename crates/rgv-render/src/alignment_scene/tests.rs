@@ -3587,6 +3587,13 @@ pub(crate) fn legacy_semantic_alignment_color(
     fn style_color(style: AlignmentStyleToken) -> [f32; 4] {
         match style.body {
             AlignmentBodyColorToken::Neutral => [0.73, 0.73, 0.73, 1.0],
+            // Newer than the legacy colours: a read's own colour is drawn as given.
+            AlignmentBodyColorToken::Rgb([red, green, blue]) => [
+                f32::from(red) / 255.0,
+                f32::from(green) / 255.0,
+                f32::from(blue) / 255.0,
+                1.0,
+            ],
             AlignmentBodyColorToken::Strand { reverse: false } => [0.30, 0.50, 0.78, 1.0],
             AlignmentBodyColorToken::Strand { reverse: true } => [0.78, 0.34, 0.38, 1.0],
             AlignmentBodyColorToken::MappingQuality(quality) => {

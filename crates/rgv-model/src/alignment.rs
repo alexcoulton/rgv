@@ -190,6 +190,10 @@ pub enum UltimaTagOrientation {
 pub struct AlignmentReadGroup {
     #[cfg_attr(feature = "wire", serde(with = "serde_bytes"))]
     pub id: Vec<u8>,
+    /// `SM`: the sample the read group was sequenced from.
+    pub sample: Option<String>,
+    /// `LB`: the library.
+    pub library: Option<String>,
     pub platform: Option<String>,
     pub maximum_homopolymer_length: Option<u16>,
     pub ultima_tag_orientation: Option<UltimaTagOrientation>,
@@ -284,6 +288,8 @@ pub fn alignment_header_metadata_from_sam(bytes: &[u8]) -> AlignmentHeaderMetada
             continue;
         }
         let mut id = None;
+        let mut sample = None;
+        let mut library = None;
         let mut platform = None;
         let mut maximum_homopolymer_length = None;
         let mut ultima_tag_orientation = None;
@@ -295,6 +301,12 @@ pub fn alignment_header_metadata_from_sam(bytes: &[u8]) -> AlignmentHeaderMetada
             match tag {
                 b"ID" if !value.is_empty() && value.len() <= MAX_ALIGNMENT_READ_GROUP_ID_BYTES => {
                     id = Some(value.to_vec());
+                }
+                b"SM" if !value.is_empty() && value.len() <= MAX_ALIGNMENT_READ_GROUP_ID_BYTES => {
+                    sample = std::str::from_utf8(value).ok().map(ToOwned::to_owned);
+                }
+                b"LB" if !value.is_empty() && value.len() <= MAX_ALIGNMENT_READ_GROUP_ID_BYTES => {
+                    library = std::str::from_utf8(value).ok().map(ToOwned::to_owned);
                 }
                 b"PL" if value.len() <= 64 => {
                     platform = std::str::from_utf8(value).ok().map(ToOwned::to_owned);
@@ -325,6 +337,8 @@ pub fn alignment_header_metadata_from_sam(bytes: &[u8]) -> AlignmentHeaderMetada
         if metadata.read_group(&id).is_none() {
             metadata.read_groups.push(AlignmentReadGroup {
                 id,
+                sample,
+                library,
                 platform,
                 maximum_homopolymer_length,
                 ultima_tag_orientation,

@@ -840,7 +840,11 @@ fn local_bam_worker(
     };
     let source_revision = backend.source_revision();
     let record_contract = backend.record_contract();
-    let store = EvidenceStore::new(source_revision, record_contract, worker_ledger);
+    // Sample and library are read off a record through its read group's header line.
+    let store = EvidenceStore::new(source_revision, record_contract, worker_ledger)
+        .with_read_groups(Arc::new(rgv_alignment_scene::ReadGroupLabels::from_header(
+            &header,
+        )));
     let actor = AlignmentSourceActor::new(
         backend,
         store,

@@ -202,6 +202,8 @@ fn query_stats_and_header_metadata_round_trip() {
             platform: Some("ULTIMA".to_owned()),
             maximum_homopolymer_length: Some(12),
             ultima_tag_orientation: Some(UltimaTagOrientation::Synthesis),
+            sample: None,
+            library: None,
         }],
         read_groups_omitted: 1,
         reference_sequences: vec![AlignmentReferenceSequence {

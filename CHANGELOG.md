@@ -5,6 +5,12 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **More ways to colour, group and sort reads.** Colour by sample, library, read order, read
+  name, PacBio movie or ZMW, split reads, or a read's own colour (`YC` tag). Group by sample,
+  library, movie, ZMW, mapping quality or duplicate flag. Sort by sample, library or
+  supplementary flag. Sample and library come from the read group's header line (`SM`, `LB`).
+  All are in the read context menu, the track settings window and automation, and IGV sessions
+  using them import.
 - **"Insert size" in menus.** The colour and sort modes and the bounds setting formerly
   labelled "Template length" now say "Insert size", the term IGV users look for. The read
   inspector still reports the SAM field as "Template length".

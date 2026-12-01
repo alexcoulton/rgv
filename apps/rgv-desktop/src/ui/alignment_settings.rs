@@ -306,6 +306,9 @@ pub(crate) fn alignment_style_controls(
                         AlignmentColorMode::FirstOfPairStrand,
                         "First-of-pair strand",
                     );
+                    for mode in NEW_READ_COLOR_MODES {
+                        ui.selectable_value(color_mode, mode, alignment_color_mode_label(mode));
+                    }
                     ui.separator();
                     for context in [
                         BisulfiteContext::Cg,
@@ -394,6 +397,9 @@ pub(crate) fn alignment_style_controls(
                         "Mate chromosome",
                     );
                     ui.selectable_value(group_mode, AlignmentGroupMode::ReadOrder, "Read order");
+                    for (label, mode) in NEW_READ_GROUP_MODES {
+                        ui.selectable_value(group_mode, mode, label);
+                    }
                     ui.selectable_value(
                         group_mode,
                         AlignmentGroupMode::FirstOfPairStrand,
@@ -466,6 +472,9 @@ pub(crate) fn alignment_style_controls(
                     );
                     ui.selectable_value(sort_mode, AlignmentSortMode::PairStatus, "Pair status");
                     ui.selectable_value(sort_mode, AlignmentSortMode::ReadOrder, "Read order");
+                    for (label, mode) in NEW_READ_SORT_MODES {
+                        ui.selectable_value(sort_mode, mode, label);
+                    }
                     ui.selectable_value(sort_mode, AlignmentSortMode::Base, "Base at centre");
                     let tag = parse_style_tag(style_tag).unwrap_or(*b"NM");
                     ui.selectable_value(sort_mode, AlignmentSortMode::Tag(tag), "Custom tag");
@@ -655,6 +664,35 @@ pub(crate) fn alignment_style_controls(
     }
 }
 
+/// The colour modes that read a label off the record, offered in every colour menu.
+pub(crate) const NEW_READ_COLOR_MODES: [AlignmentColorMode; 8] = [
+    AlignmentColorMode::Sample,
+    AlignmentColorMode::Library,
+    AlignmentColorMode::ReadOrder,
+    AlignmentColorMode::ReadName,
+    AlignmentColorMode::Movie,
+    AlignmentColorMode::Zmw,
+    AlignmentColorMode::Split,
+    AlignmentColorMode::RgbTag,
+];
+
+/// Likewise for grouping.
+pub(crate) const NEW_READ_GROUP_MODES: [(&str, AlignmentGroupMode); 6] = [
+    ("Sample", AlignmentGroupMode::Sample),
+    ("Library", AlignmentGroupMode::Library),
+    ("PacBio movie", AlignmentGroupMode::Movie),
+    ("PacBio ZMW", AlignmentGroupMode::Zmw),
+    ("Mapping quality", AlignmentGroupMode::MappingQuality),
+    ("Duplicate flag", AlignmentGroupMode::Duplicate),
+];
+
+/// Likewise for sorting.
+pub(crate) const NEW_READ_SORT_MODES: [(&str, AlignmentSortMode); 3] = [
+    ("Sample", AlignmentSortMode::Sample),
+    ("Library", AlignmentSortMode::Library),
+    ("Supplementary flag", AlignmentSortMode::Supplementary),
+];
+
 pub(crate) fn alignment_color_mode_label(mode: AlignmentColorMode) -> String {
     match mode {
         AlignmentColorMode::None => "IGV grey".to_owned(),
@@ -667,6 +705,14 @@ pub(crate) fn alignment_color_mode_label(mode: AlignmentColorMode) -> String {
         AlignmentColorMode::UnexpectedPair => "Unexpected pair".to_owned(),
         AlignmentColorMode::MateContig => "Mate chromosome".to_owned(),
         AlignmentColorMode::FirstOfPairStrand => "First-of-pair strand".to_owned(),
+        AlignmentColorMode::Sample => "Sample".to_owned(),
+        AlignmentColorMode::Library => "Library".to_owned(),
+        AlignmentColorMode::ReadOrder => "Read order".to_owned(),
+        AlignmentColorMode::ReadName => "Read name".to_owned(),
+        AlignmentColorMode::Movie => "PacBio movie".to_owned(),
+        AlignmentColorMode::Zmw => "PacBio ZMW".to_owned(),
+        AlignmentColorMode::Split => "Split reads (SA)".to_owned(),
+        AlignmentColorMode::RgbTag => "Read's own colour (YC)".to_owned(),
         AlignmentColorMode::Bisulfite(context) => {
             format!("Bisulfite · {}", bisulfite_context_label(context))
         }

@@ -6,11 +6,12 @@ use std::{
 
 use rgv_core::{AlignmentGroupMode, AlignmentOrderDirection, AlignmentSortMode, GenomicInterval};
 use rgv_model::{
-    AlignmentFlags, AuxValue, CigarOp, CigarOpKind, PairClassification, PairEvidence,
-    PairOrientation, ReadOrder, SequenceView, pair_evidence_view, template_id,
+    AlignmentFlags, CigarOp, CigarOpKind, PairClassification, PairEvidence, PairOrientation,
+    ReadOrder, SequenceView, pair_evidence_view, template_id,
 };
 use thiserror::Error;
 
+use crate::read_key::{ReadKey, read_key_label};
 use crate::{
     AlignmentHandle, CapabilityRequirement, EvidenceRoot, EvidenceSelection,
     EvidenceSelectionError, LayoutContract, ReadSampling,
@@ -482,8 +483,8 @@ fn build_candidates<'a>(
     contract: LayoutContract,
     retained: Option<&[bool]>,
 ) -> Result<Vec<Candidate<'a>>, RowOracleError> {
-    let group_tag = mode_tag(contract.grouping);
-    let sort_tag = sort_tag(contract.sorting);
+    let group_key = group_read_key(contract.grouping);
+    let sort_key = sort_read_key(contract.sorting);
     selection
         .records()
         .iter()
@@ -493,12 +494,12 @@ fn build_candidates<'a>(
             let record = selection
                 .record_view(index)
                 .ok_or(RowOracleError::InvalidEvidenceRecord)?;
-            let group_tag = group_tag
-                .map(|tag| tag_label(selection, index, tag))
+            let group_tag = group_key
+                .map(|key| read_key_label(selection, index, record, key))
                 .transpose()?
                 .flatten();
-            let sort_tag = sort_tag
-                .map(|tag| tag_label(selection, index, tag))
+            let sort_tag = sort_key
+                .map(|key| read_key_label(selection, index, record, key))
                 .transpose()?
                 .flatten();
             let has_sa = if contract.grouping == AlignmentGroupMode::Chimeric {
@@ -596,13 +597,13 @@ fn validate_capabilities(
         return Err(RowOracleError::SequencePayloadRequired);
     }
     let mut tags = Vec::new();
-    if let Some(tag) = mode_tag(contract.grouping) {
+    if let Some(tag) = group_read_key(contract.grouping).and_then(ReadKey::required_tag) {
         tags.push(tag);
     }
     if contract.grouping == AlignmentGroupMode::Chimeric {
         tags.push(*b"SA");
     }
-    if let Some(tag) = sort_tag(contract.sorting) {
+    if let Some(tag) = sort_read_key(contract.sorting).and_then(ReadKey::required_tag) {
         tags.push(tag);
     }
     tags.sort_unstable();
@@ -622,41 +623,34 @@ fn validate_capabilities(
     Ok(())
 }
 
-const fn mode_tag(mode: AlignmentGroupMode) -> Option<[u8; 2]> {
+/// The read key a grouping mode groups by, for the modes that group by a label read off the
+/// record.
+const fn group_read_key(mode: AlignmentGroupMode) -> Option<ReadKey> {
     match mode {
-        AlignmentGroupMode::ReadGroup => Some(*b"RG"),
-        AlignmentGroupMode::Haplotype => Some(*b"HP"),
-        AlignmentGroupMode::Tag(tag) => Some(tag),
+        AlignmentGroupMode::ReadGroup => Some(ReadKey::Tag(*b"RG")),
+        AlignmentGroupMode::Haplotype => Some(ReadKey::Tag(*b"HP")),
+        AlignmentGroupMode::Tag(tag) => Some(ReadKey::Tag(tag)),
+        AlignmentGroupMode::Sample => Some(ReadKey::Sample),
+        AlignmentGroupMode::Library => Some(ReadKey::Library),
+        AlignmentGroupMode::Movie => Some(ReadKey::Movie),
+        AlignmentGroupMode::Zmw => Some(ReadKey::Zmw),
+        AlignmentGroupMode::MappingQuality => Some(ReadKey::MappingQuality),
+        AlignmentGroupMode::Duplicate => Some(ReadKey::Duplicate),
         _ => None,
     }
 }
 
-const fn sort_tag(mode: AlignmentSortMode) -> Option<[u8; 2]> {
+/// The read key a sort mode orders by, for the modes that order by such a label.
+const fn sort_read_key(mode: AlignmentSortMode) -> Option<ReadKey> {
     match mode {
-        AlignmentSortMode::ReadGroup => Some(*b"RG"),
-        AlignmentSortMode::Haplotype => Some(*b"HP"),
-        AlignmentSortMode::Tag(tag) => Some(tag),
+        AlignmentSortMode::ReadGroup => Some(ReadKey::Tag(*b"RG")),
+        AlignmentSortMode::Haplotype => Some(ReadKey::Tag(*b"HP")),
+        AlignmentSortMode::Tag(tag) => Some(ReadKey::Tag(tag)),
+        AlignmentSortMode::Sample => Some(ReadKey::Sample),
+        AlignmentSortMode::Library => Some(ReadKey::Library),
+        AlignmentSortMode::Supplementary => Some(ReadKey::Supplementary),
         _ => None,
     }
-}
-
-fn tag_label(
-    selection: &EvidenceSelection,
-    index: usize,
-    tag: [u8; 2],
-) -> Result<Option<String>, RowOracleError> {
-    let Some(field) = selection.auxiliary_field(index, tag)? else {
-        return Ok(None);
-    };
-    Ok(match field.value {
-        AuxValue::Character(value) => Some(char::from(value).to_string()),
-        AuxValue::Signed(value) => Some(value.to_string()),
-        AuxValue::Unsigned(value) => Some(value.to_string()),
-        AuxValue::Float(value) => Some(value.to_string()),
-        AuxValue::Double(value) => Some(value.to_string()),
-        AuxValue::String(value) | AuxValue::HexByteArray(value) => Some(value),
-        AuxValue::SignedArray(_) | AuxValue::UnsignedArray(_) | AuxValue::FloatArray(_) => None,
-    })
 }
 
 fn build_units(candidates: &[Candidate<'_>], view_as_pairs: bool) -> Vec<RowUnit> {
@@ -735,7 +729,13 @@ fn group_key(candidate: &Candidate<'_>, mode: AlignmentGroupMode) -> OracleGroup
         }
         AlignmentGroupMode::ReadGroup
         | AlignmentGroupMode::Haplotype
-        | AlignmentGroupMode::Tag(_) => candidate
+        | AlignmentGroupMode::Tag(_)
+        | AlignmentGroupMode::Sample
+        | AlignmentGroupMode::Library
+        | AlignmentGroupMode::Movie
+        | AlignmentGroupMode::Zmw
+        | AlignmentGroupMode::MappingQuality
+        | AlignmentGroupMode::Duplicate => candidate
             .group_tag
             .as_ref()
             .map_or(OracleGroupKey::Missing, |label| {
@@ -827,18 +827,21 @@ fn compare_units(
             .read_name
             .cmp(right_record.read_name)
             .then_with(|| left.start.cmp(&right.start)),
-        AlignmentSortMode::ReadGroup | AlignmentSortMode::Haplotype | AlignmentSortMode::Tag(_) => {
-            (
-                left_record.sort_tag.is_none(),
-                left_record.sort_tag.as_deref(),
-                left.start,
-            )
-                .cmp(&(
-                    right_record.sort_tag.is_none(),
-                    right_record.sort_tag.as_deref(),
-                    right.start,
-                ))
-        }
+        AlignmentSortMode::ReadGroup
+        | AlignmentSortMode::Haplotype
+        | AlignmentSortMode::Tag(_)
+        | AlignmentSortMode::Sample
+        | AlignmentSortMode::Library
+        | AlignmentSortMode::Supplementary => (
+            left_record.sort_tag.is_none(),
+            left_record.sort_tag.as_deref(),
+            left.start,
+        )
+            .cmp(&(
+                right_record.sort_tag.is_none(),
+                right_record.sort_tag.as_deref(),
+                right.start,
+            )),
         AlignmentSortMode::AlignedLength => {
             (Reverse(aligned_length(left_record.cigar)), left.start)
                 .cmp(&(Reverse(aligned_length(right_record.cigar)), right.start))

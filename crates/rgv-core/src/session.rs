@@ -495,6 +495,22 @@ pub enum AlignmentColorMode {
     MateContig,
     /// Colour by the strand of the first read of the pair.
     FirstOfPairStrand,
+    /// Colour by sample: the `SM` of the read's read group in the file header.
+    Sample,
+    /// Colour by library: the `LB` of the read's read group in the file header.
+    Library,
+    /// Colour by position in the pair: first or second.
+    ReadOrder,
+    /// Colour by read name, so the alignments of one read share a colour.
+    ReadName,
+    /// Colour by PacBio movie: the read name up to its first `/`.
+    Movie,
+    /// Colour by PacBio ZMW: the read name up to its second `/`.
+    Zmw,
+    /// Colour reads that are part of a split alignment (an `SA` tag) apart from the rest.
+    Split,
+    /// The read's own colour: the `YC` tag, written `r,g,b`. Reads without it are neutral.
+    RgbTag,
     /// Bisulfite-conversion colouring for the given cytosine context, e.g.
     /// `{"bisulfite": "cg"}`.
     Bisulfite(BisulfiteContext),
@@ -549,6 +565,18 @@ pub enum AlignmentGroupMode {
     Base,
     /// Group by the insertion observed at the anchor position.
     Insertion,
+    /// Group by sample: the `SM` of the read's read group in the file header.
+    Sample,
+    /// Group by library: the `LB` of the read's read group in the file header.
+    Library,
+    /// Group by PacBio movie: the read name up to its first `/`.
+    Movie,
+    /// Group by PacBio ZMW: the read name up to its second `/`.
+    Zmw,
+    /// Group by mapping quality (MAPQ), one group per value.
+    MappingQuality,
+    /// Group into reads flagged as duplicates and the rest.
+    Duplicate,
     /// Group by the value of a SAM auxiliary tag, given as its two ASCII byte values, e.g.
     /// `{"tag": [72, 80]}` for `HP`. Reads without the tag form their own group.
     Tag([u8; 2]),
@@ -602,6 +630,12 @@ pub enum AlignmentSortMode {
     ReadOrder,
     /// By the read base observed at the anchor position.
     Base,
+    /// By sample (the `SM` of the read's read group); reads without one last.
+    Sample,
+    /// By library (the `LB` of the read's read group); reads without one last.
+    Library,
+    /// Primary and secondary alignments before supplementary ones.
+    Supplementary,
     /// By the value of a SAM auxiliary tag, given as its two ASCII byte values, e.g.
     /// `{"tag": [72, 80]}` for `HP`; reads without the tag last.
     Tag([u8; 2]),

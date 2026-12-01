@@ -21,6 +21,7 @@ use rgv_model::{
 };
 use thiserror::Error;
 
+use crate::read_key::{ReadKey, read_key_label};
 use crate::{
     AlignmentHandle, AlignmentPageFamily, AlignmentReadLabelMode, AlignmentRowAtlas,
     AlignmentRowConnector, AlignmentSourceRevision, AlignmentStyleContract, AllocationClass,
@@ -716,14 +717,24 @@ pub struct AlignmentStyleToken {
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum AlignmentBodyColorToken {
     Neutral,
-    Strand { reverse: bool },
+    /// An exact colour the read carries itself (its `YC` tag).
+    Rgb([u8; 3]),
+    Strand {
+        reverse: bool,
+    },
     MappingQuality(Option<u8>),
     Category(Option<ContractFingerprint>),
-    TemplateLength { absolute: u64, status: u8 },
+    TemplateLength {
+        absolute: u64,
+        status: u8,
+    },
     PairOrientation(u8),
     PairStatus(u8),
     FirstOfPairStrand(Option<bool>),
-    Specialist { mode: u8, reverse: bool },
+    Specialist {
+        mode: u8,
+        reverse: bool,
+    },
 }
 
 /// Page-local semantic primitive. Coordinates are integer offsets from the genomic tile and row
@@ -1765,6 +1776,33 @@ impl AlignmentSemanticPage {
     }
 }
 
+/// The categorical colour of a read's label under `key`: reads with the same label share a
+/// colour, in every track and session, and a read without one is uncategorised.
+fn key_category(
+    selection: &crate::EvidenceSelection,
+    index: usize,
+    record: rgv_model::AlignmentRecordView<'_>,
+    key: ReadKey,
+) -> Result<AlignmentBodyColorToken, SemanticPageError> {
+    Ok(AlignmentBodyColorToken::Category(
+        read_key_label(selection, index, record, key)?.map(|label| {
+            let mut hash = StableHasher::default();
+            hash.write(b"alignment-read-key\0");
+            hash.write(label.as_bytes());
+            hash.finish()
+        }),
+    ))
+}
+
+/// A `YC` colour tag: `r,g,b`, each 0 to 255.
+fn parse_rgb_tag(text: &str) -> Option<[u8; 3]> {
+    let mut parts = text.split(',').map(|part| part.trim().parse::<u8>());
+    match (parts.next(), parts.next(), parts.next(), parts.next()) {
+        (Some(Ok(red)), Some(Ok(green)), Some(Ok(blue)), None) => Some([red, green, blue]),
+        _ => None,
+    }
+}
+
 fn body_color_token(
     selection: &crate::EvidenceSelection,
     index: usize,
@@ -1829,6 +1867,25 @@ fn body_color_token(
         AlignmentColorMode::Tag(tag) => {
             AlignmentBodyColorToken::Category(auxiliary_category(selection, index, tag)?)
         }
+        AlignmentColorMode::Sample => key_category(selection, index, record, ReadKey::Sample)?,
+        AlignmentColorMode::Library => key_category(selection, index, record, ReadKey::Library)?,
+        AlignmentColorMode::ReadOrder => {
+            key_category(selection, index, record, ReadKey::ReadOrder)?
+        }
+        AlignmentColorMode::ReadName => key_category(selection, index, record, ReadKey::ReadName)?,
+        AlignmentColorMode::Movie => key_category(selection, index, record, ReadKey::Movie)?,
+        AlignmentColorMode::Zmw => key_category(selection, index, record, ReadKey::Zmw)?,
+        AlignmentColorMode::Split => key_category(selection, index, record, ReadKey::Split)?,
+        AlignmentColorMode::RgbTag => selection
+            .auxiliary_field(index, *b"YC")?
+            .and_then(|field| match field.value {
+                AuxValue::String(text) => parse_rgb_tag(&text),
+                _ => None,
+            })
+            .map_or(
+                AlignmentBodyColorToken::Neutral,
+                AlignmentBodyColorToken::Rgb,
+            ),
     })
 }
 
@@ -4043,8 +4100,12 @@ fn validate_style_capabilities(
     let mut tags = Vec::<[u8; 2]>::new();
     if family == AlignmentPageFamily::ReadGeometry {
         match style.color_mode {
-            AlignmentColorMode::ReadGroup => tags.push(*b"RG"),
+            AlignmentColorMode::ReadGroup
+            | AlignmentColorMode::Sample
+            | AlignmentColorMode::Library => tags.push(*b"RG"),
             AlignmentColorMode::Haplotype => tags.push(*b"HP"),
+            AlignmentColorMode::Split => tags.push(*b"SA"),
+            AlignmentColorMode::RgbTag => tags.push(*b"YC"),
             AlignmentColorMode::Tag(tag) => tags.push(tag),
             _ => {}
         }
@@ -5978,6 +6039,112 @@ mod tests {
                 timings[0].0, timings[0].1, timings[1].0, timings[1].1
             );
         }
+    }
+
+    /// The colour modes that read a label off the record give reads with the same label the
+    /// same category, and a read without one none.
+    #[test]
+    fn label_colour_modes_colour_by_the_reads_key() {
+        let ledger = AllocationLedger::new(8 << 20, 0);
+        let mut records = vec![
+            record(
+                b"movieA/7/ccs",
+                20,
+                30,
+                &[(CigarOpKind::Match, 10)],
+                b"AAAAAAAAAA",
+            ),
+            record(
+                b"movieA/9/ccs",
+                40,
+                50,
+                &[(CigarOpKind::Match, 10)],
+                b"AAAAAAAAAA",
+            ),
+            record(
+                b"movieB/7/ccs",
+                60,
+                70,
+                &[(CigarOpKind::Match, 10)],
+                b"AAAAAAAAAA",
+            ),
+            record(b"plain", 80, 90, &[(CigarOpKind::Match, 10)], b"AAAAAAAAAA"),
+        ];
+        records[0].flags = AlignmentFlags::from_bits(0x1 | 0x40);
+        records[1].flags = AlignmentFlags::from_bits(0x1 | 0x80);
+        let (evidence, atlas) =
+            evidence_and_atlas_for_records(&ledger, &records, layout_contract());
+        let bodies = |mode| {
+            let page = page_with_style(
+                &ledger,
+                &evidence,
+                &atlas,
+                0,
+                GeometryLod::Read,
+                None,
+                crate::AlignmentStyleContract {
+                    color_mode: mode,
+                    ..crate::AlignmentStyleContract::default()
+                },
+                AlignmentPageFamily::ReadGeometry,
+            );
+            [20_u64, 40, 60, 80].map(|start| {
+                page.primitives()
+                    .iter()
+                    .find(|primitive| {
+                        primitive.start_offset == start
+                            && matches!(
+                                primitive.component,
+                                AlignmentComponent::AlignedSegment { .. }
+                            )
+                    })
+                    .unwrap()
+                    .style
+                    .body
+            })
+        };
+        let category = |token| match token {
+            AlignmentBodyColorToken::Category(category) => category,
+            other => panic!("{other:?} is not a category"),
+        };
+        // Movie: the first two reads share one, the third has another, the last has none.
+        let movie = bodies(AlignmentColorMode::Movie).map(category);
+        assert!(movie[0].is_some());
+        assert_eq!(movie[0], movie[1]);
+        assert_ne!(movie[0], movie[2]);
+        assert_eq!(movie[3], None);
+        // ZMW tells the first two apart.
+        let zmw = bodies(AlignmentColorMode::Zmw).map(category);
+        assert_ne!(zmw[0], zmw[1]);
+        assert_eq!(zmw[3], None);
+        // Read name: every read its own colour.
+        let name = bodies(AlignmentColorMode::ReadName).map(category);
+        assert!(name.iter().all(Option::is_some));
+        assert_ne!(name[0], name[1]);
+        // Read order: first and second of a pair differ; unpaired reads have none.
+        let order = bodies(AlignmentColorMode::ReadOrder).map(category);
+        assert!(order[0].is_some() && order[1].is_some());
+        assert_ne!(order[0], order[1]);
+        assert_eq!(order[2], None);
+        // No read here has an SA tag, a read group or a YC tag.
+        let split = bodies(AlignmentColorMode::Split).map(category);
+        assert!(split[0].is_some());
+        assert_eq!(split[0], split[3]);
+        assert!(
+            bodies(AlignmentColorMode::Sample)
+                .map(category)
+                .iter()
+                .all(Option::is_none)
+        );
+        assert!(
+            bodies(AlignmentColorMode::RgbTag)
+                .iter()
+                .all(|token| *token == AlignmentBodyColorToken::Neutral)
+        );
+        assert_eq!(parse_rgb_tag("255, 128,0"), Some([255, 128, 0]));
+        assert_eq!(parse_rgb_tag("255,128"), None);
+        assert_eq!(parse_rgb_tag("300,0,0"), None);
+        assert_eq!(parse_rgb_tag("1,2,3,4"), None);
     }
 
     #[test]

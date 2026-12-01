@@ -1571,7 +1571,10 @@ pub(crate) fn show_alignment_context_menu(
                     ("Pair status", AlignmentSortMode::PairStatus),
                     ("Read order", AlignmentSortMode::ReadOrder),
                     ("Base at clicked position", AlignmentSortMode::Base),
-                ] {
+                ]
+                .into_iter()
+                .chain(crate::ui::alignment_settings::NEW_READ_SORT_MODES)
+                {
                     context_radio(
                         ui,
                         label,
@@ -1616,7 +1619,10 @@ pub(crate) fn show_alignment_context_menu(
                         "Insertion at clicked position",
                         AlignmentGroupMode::Insertion,
                     ),
-                ] {
+                ]
+                .into_iter()
+                .chain(crate::ui::alignment_settings::NEW_READ_GROUP_MODES)
+                {
                     context_radio(
                         ui,
                         label,
@@ -1700,6 +1706,16 @@ pub(crate) fn show_alignment_context_menu(
                 context_radio(
                     ui,
                     label,
+                    view.filters.alignment_color_mode == mode,
+                    AlignmentContextAction::SetColor(mode),
+                    action,
+                    menu.target,
+                );
+            }
+            for mode in crate::ui::alignment_settings::NEW_READ_COLOR_MODES {
+                context_radio(
+                    ui,
+                    &crate::ui::alignment_settings::alignment_color_mode_label(mode),
                     view.filters.alignment_color_mode == mode,
                     AlignmentContextAction::SetColor(mode),
                     action,

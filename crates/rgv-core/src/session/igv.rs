@@ -511,6 +511,14 @@ impl IgvTrackDisplay {
                 "PAIR_ORIENTATION" => Some(Color::PairOrientation),
                 "UNEXPECTED_PAIR" | "INSERT_SIZE_AND_ORIENTATION" => Some(Color::UnexpectedPair),
                 "READ_GROUP" => Some(Color::ReadGroup),
+                "SAMPLE" => Some(Color::Sample),
+                "LIBRARY" => Some(Color::Library),
+                "READ_ORDER" => Some(Color::ReadOrder),
+                "MOVIE" => Some(Color::Movie),
+                "ZMW" => Some(Color::Zmw),
+                "SPLIT" => Some(Color::Split),
+                "YC_TAG" => Some(Color::RgbTag),
+                "READ_NAME" => Some(Color::ReadName),
                 _ => None,
             };
             match mode {
@@ -535,6 +543,12 @@ impl IgvTrackDisplay {
                 "SUPPLEMENTARY" => Some(Group::Supplementary),
                 "READ_ORDER" => Some(Group::ReadOrder),
                 "PHASE" => Some(Group::Haplotype),
+                "SAMPLE" => Some(Group::Sample),
+                "LIBRARY" => Some(Group::Library),
+                "MOVIE" => Some(Group::Movie),
+                "ZMW" => Some(Group::Zmw),
+                "MAPPING_QUALITY" => Some(Group::MappingQuality),
+                "DUPLICATE" => Some(Group::Duplicate),
                 _ => None,
             };
             match mode {

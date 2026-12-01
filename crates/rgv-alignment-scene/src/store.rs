@@ -34,6 +34,8 @@ use crate::{
 #[derive(Debug)]
 pub struct EvidenceStore {
     source_revision: AlignmentSourceRevision,
+    /// The source's read-group table, given to every evidence root this store publishes.
+    read_groups: Arc<crate::ReadGroupLabels>,
     record_contract: crate::ContractFingerprint,
     ledger: AllocationLedger,
     chunks: Vec<CachedEvidenceChunk>,
@@ -244,6 +246,13 @@ impl EvidenceCacheLocation {
 }
 
 impl EvidenceStore {
+    /// Gives the store its source's read-group table (sample and library per read group).
+    #[must_use]
+    pub fn with_read_groups(mut self, read_groups: Arc<crate::ReadGroupLabels>) -> Self {
+        self.read_groups = read_groups;
+        self
+    }
+
     #[must_use]
     pub fn new(
         source_revision: AlignmentSourceRevision,
@@ -253,6 +262,7 @@ impl EvidenceStore {
         Self {
             source_revision,
             record_contract,
+            read_groups: Arc::default(),
             ledger,
             chunks: Vec::new(),
             acquisitions: Vec::new(),
@@ -600,7 +610,8 @@ impl EvidenceStore {
             selected.len(),
             &self.ledger,
             reservation_kind,
-        )?;
+        )?
+        .with_read_groups(Arc::clone(&self.read_groups));
         for acquisition in selected {
             builder.insert_acquisition(&acquisition)?;
         }

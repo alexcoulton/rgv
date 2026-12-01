@@ -475,6 +475,12 @@ fn write_group_mode(hash: &mut StableHasher, mode: AlignmentGroupMode) {
         AlignmentGroupMode::Base => (13, None),
         AlignmentGroupMode::Insertion => (14, None),
         AlignmentGroupMode::Tag(tag) => (15, Some(tag)),
+        AlignmentGroupMode::Sample => (16, None),
+        AlignmentGroupMode::Library => (17, None),
+        AlignmentGroupMode::Movie => (18, None),
+        AlignmentGroupMode::Zmw => (19, None),
+        AlignmentGroupMode::MappingQuality => (20, None),
+        AlignmentGroupMode::Duplicate => (21, None),
     };
     hash.write(&[kind]);
     if let Some(tag) = tag {
@@ -501,6 +507,9 @@ fn write_sort_mode(hash: &mut StableHasher, mode: AlignmentSortMode) {
         AlignmentSortMode::ReadOrder => (14, None),
         AlignmentSortMode::Base => (15, None),
         AlignmentSortMode::Tag(tag) => (16, Some(tag)),
+        AlignmentSortMode::Sample => (17, None),
+        AlignmentSortMode::Library => (18, None),
+        AlignmentSortMode::Supplementary => (19, None),
     };
     hash.write(&[kind]);
     if let Some(tag) = tag {
@@ -774,6 +783,14 @@ fn write_color_mode(hash: &mut StableHasher, mode: AlignmentColorMode) {
             hash.write(&[14]);
             hash.write(&tag);
         }
+        AlignmentColorMode::Sample => hash.write(&[15]),
+        AlignmentColorMode::Library => hash.write(&[16]),
+        AlignmentColorMode::ReadOrder => hash.write(&[17]),
+        AlignmentColorMode::ReadName => hash.write(&[18]),
+        AlignmentColorMode::Movie => hash.write(&[19]),
+        AlignmentColorMode::Zmw => hash.write(&[20]),
+        AlignmentColorMode::Split => hash.write(&[21]),
+        AlignmentColorMode::RgbTag => hash.write(&[22]),
     }
 }
 

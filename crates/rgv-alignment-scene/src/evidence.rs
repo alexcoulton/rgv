@@ -148,6 +148,7 @@ pub struct EvidenceRootBuilder {
     chunks: Vec<Arc<EvidenceChunk>>,
     coverage: CertifiedCoverageSet,
     metadata_reservation: AllocationReservation,
+    read_groups: Arc<crate::ReadGroupLabels>,
 }
 
 impl EvidenceRootBuilder {
@@ -179,7 +180,15 @@ impl EvidenceRootBuilder {
             chunks: Vec::with_capacity(expected_chunks),
             coverage: CertifiedCoverageSet::new(source_revision, record_contract),
             metadata_reservation,
+            read_groups: Arc::default(),
         })
+    }
+
+    /// The source's read-group table, for keys that read a sample or library off a record.
+    #[must_use]
+    pub fn with_read_groups(mut self, read_groups: Arc<crate::ReadGroupLabels>) -> Self {
+        self.read_groups = read_groups;
+        self
     }
 
     pub fn insert_acquisition(
@@ -273,6 +282,7 @@ impl EvidenceRootBuilder {
             view_filter: EvidenceViewFilter::unfiltered(record_count),
             allowed_handles: None,
             metadata_allocation,
+            read_groups: self.read_groups,
         }))
     }
 }
@@ -293,6 +303,8 @@ pub struct EvidenceRoot {
     view_filter: EvidenceViewFilter,
     allowed_handles: Option<Arc<[AlignmentHandle]>>,
     metadata_allocation: AllocationLease,
+    /// The sample and library of each read group of the source, from its header.
+    read_groups: Arc<crate::ReadGroupLabels>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -717,6 +729,7 @@ impl EvidenceRoot {
             },
             allowed_handles: Some(handles.into()),
             metadata_allocation: allocation,
+            read_groups: Arc::clone(&self.read_groups),
         }))
     }
 
@@ -754,6 +767,7 @@ impl EvidenceRoot {
             view_filter: EvidenceViewFilter::unfiltered(record_count),
             allowed_handles: None,
             metadata_allocation: allocation,
+            read_groups: Arc::clone(&self.read_groups),
         }))
     }
 }
@@ -817,6 +831,12 @@ pub struct EvidenceSelection {
 }
 
 impl EvidenceSelection {
+    /// The sample and library of each read group of the source.
+    #[must_use]
+    pub fn read_groups(&self) -> &crate::ReadGroupLabels {
+        &self.root.read_groups
+    }
+
     #[must_use]
     pub const fn interval(&self) -> GenomicInterval {
         self.interval

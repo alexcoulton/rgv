@@ -4377,6 +4377,10 @@ fn opaque_style_color(style: AlignmentStyleToken) -> PaletteColor {
         // hover and selection still receive RGV's blue emphasis without making every unselected
         // record look active.
         AlignmentBodyColorToken::Neutral => T::READ_NEUTRAL,
+        // The read's own colour, the same under every theme.
+        AlignmentBodyColorToken::Rgb([red, green, blue]) => {
+            return PaletteColor::Inline([red, green, blue, u8::MAX]);
+        }
         AlignmentBodyColorToken::Strand { reverse: false } => T::STRAND_FORWARD,
         AlignmentBodyColorToken::Strand { reverse: true } => T::STRAND_REVERSE,
         AlignmentBodyColorToken::MappingQuality(quality) => {
