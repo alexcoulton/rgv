@@ -24,10 +24,18 @@ pub(crate) struct MarkedReads {
     names: BTreeMap<TrackId, BTreeSet<Vec<u8>>>,
     /// Changes whenever `names` does.
     revision: u64,
-    resolved: HashMap<(PanelId, TrackId), (SceneRevision, u64, Arc<[AlignmentHandle]>)>,
+    resolved: HashMap<(PanelId, TrackId), ResolvedMarks>,
+}
+
+/// The handles the marks resolved to in one scene, under one revision of the marks.
+struct ResolvedMarks {
+    scene: SceneRevision,
+    marks: u64,
+    handles: Arc<[AlignmentHandle]>,
 }
 
 impl MarkedReads {
+    #[cfg(test)]
     pub(crate) fn names(&self, track_id: TrackId) -> impl Iterator<Item = &[u8]> {
         self.names
             .get(&track_id)
@@ -151,11 +159,10 @@ impl Viewer {
             return Arc::from([]);
         };
         let key = (snapshot.revision(), self.marked_reads.revision);
-        if let Some((revision, marks, handles)) =
-            self.marked_reads.resolved.get(&(panel_id, track_id))
-            && (*revision, *marks) == key
+        if let Some(resolved) = self.marked_reads.resolved.get(&(panel_id, track_id))
+            && (resolved.scene, resolved.marks) == key
         {
-            return Arc::clone(handles);
+            return Arc::clone(&resolved.handles);
         }
         let mut handles = Vec::new();
         let marked = &self.marked_reads;
@@ -169,9 +176,14 @@ impl Viewer {
                     }
                 });
         let handles: Arc<[AlignmentHandle]> = handles.into();
-        self.marked_reads
-            .resolved
-            .insert((panel_id, track_id), (key.0, key.1, Arc::clone(&handles)));
+        self.marked_reads.resolved.insert(
+            (panel_id, track_id),
+            ResolvedMarks {
+                scene: key.0,
+                marks: key.1,
+                handles: Arc::clone(&handles),
+            },
+        );
         handles
     }
 
