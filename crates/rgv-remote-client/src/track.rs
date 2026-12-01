@@ -102,7 +102,7 @@ impl TrackReader for ServedTrack {
             contig: contig.to_owned(),
             start,
             end,
-            options: options.clone(),
+            options: Box::new(options.clone()),
         })? {
             Response::TrackSnapshot(answer) => {
                 self.diagnostics = answer.diagnostics;

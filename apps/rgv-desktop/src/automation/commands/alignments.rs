@@ -811,6 +811,7 @@ impl Viewer {
                         variant.map(|record_index| VariantSelection {
                             track_id,
                             record_index,
+                            sample_index: None,
                         });
                     self.session.panels.active_mut().selected_quantitative =
                         quantitative.map(|record_index| QuantitativeSelection {

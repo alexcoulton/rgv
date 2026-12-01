@@ -1546,6 +1546,8 @@ struct Viewer {
     alignment_context_menu: Option<AlignmentContextMenuState>,
     /// The right-click menu of a gene-model feature, while open.
     feature_context_menu: Option<inspection::gene_transcripts::FeatureContextMenuState>,
+    /// The right-click menu of a variant site or genotype cell, while open.
+    variant_context_menu: Option<inspection::variant_context::VariantContextMenuState>,
 }
 
 impl Viewer {}

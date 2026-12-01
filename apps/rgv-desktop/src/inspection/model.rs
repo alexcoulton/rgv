@@ -225,6 +225,7 @@ pub(crate) struct VariantInspectorSnapshot {
     pub(crate) track_name: String,
     pub(crate) query: Arc<rgv_hts::VariantQuery>,
     pub(crate) record_index: usize,
+    pub(crate) selected_sample_index: Option<usize>,
     pub(crate) settings: VariantTrackSettings,
 }
 

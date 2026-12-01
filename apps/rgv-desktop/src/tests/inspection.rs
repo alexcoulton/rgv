@@ -451,6 +451,7 @@ fn variant_alignment_summary_is_observational_and_allele_specific_when_exact() {
             provenance: rgv_hts::VariantQueryProvenance::default(),
         }),
         record_index: 0,
+        selected_sample_index: None,
         settings: VariantTrackSettings::default(),
     };
     let variant_tsv = variant_genotype_export_tsv(&inspector);
@@ -1198,6 +1199,7 @@ fn variant_document_preserves_custom_info_multiallelic_copy_and_large_sample_bou
             },
         }),
         record_index: 0,
+        selected_sample_index: None,
         settings: VariantTrackSettings {
             genotype_grouping: VariantGenotypeGrouping::Genotype,
             ..VariantTrackSettings::default()
@@ -1429,4 +1431,124 @@ fn the_modifications_lane_hover_names_the_site_its_context_and_every_state() {
     assert_eq!(text(219_201, 1), None);
     assert_eq!(grouped_position(1_234_567), "1,234,567");
     assert_eq!(grouped_position(999), "999");
+}
+
+#[test]
+fn variant_inspector_focuses_clicked_sample_and_honours_cohort_sort_and_attribute_filter() {
+    let record = rgv_hts::VariantRecord {
+        contig: "chr1".to_owned(),
+        start: 120,
+        end: 121,
+        id: Some("rs42".to_owned()),
+        reference: b"A".to_vec(),
+        alternates: vec![b"G".to_vec()],
+        quality: Some(95.0),
+        filters: Vec::new(),
+        info: Vec::new(),
+        genotypes: vec![
+            rgv_hts::VariantGenotype {
+                sample_index: 0,
+                alleles: vec![
+                    rgv_hts::VariantGenotypeAllele {
+                        index: Some(0),
+                        phased: false,
+                    },
+                    rgv_hts::VariantGenotypeAllele {
+                        index: Some(0),
+                        phased: false,
+                    },
+                ],
+                fields: vec![rgv_hts::VariantField {
+                    key: "DP".to_owned(),
+                    value: rgv_hts::VariantValue::Integers(vec![Some(12)]),
+                    truncated: false,
+                }],
+            },
+            rgv_hts::VariantGenotype {
+                sample_index: 1,
+                alleles: vec![
+                    rgv_hts::VariantGenotypeAllele {
+                        index: Some(0),
+                        phased: false,
+                    },
+                    rgv_hts::VariantGenotypeAllele {
+                        index: Some(1),
+                        phased: true,
+                    },
+                ],
+                fields: vec![
+                    rgv_hts::VariantField {
+                        key: "DP".to_owned(),
+                        value: rgv_hts::VariantValue::Integers(vec![Some(48)]),
+                        truncated: false,
+                    },
+                    rgv_hts::VariantField {
+                        key: "CN".to_owned(),
+                        value: rgv_hts::VariantValue::Floats(vec![Some(3.0)]),
+                        truncated: false,
+                    },
+                ],
+            },
+        ],
+        variant_types: vec![rgv_hts::VariantType::Snv],
+        breakends: Vec::new(),
+        breakpoint_orientations: Vec::new(),
+    };
+    let metadata =
+        rgv_core::SampleMetadataTable::from_tsv("sample\tcohort\nS1\tctrl\nS2\tcase\n").unwrap();
+    let inspector = VariantInspectorSnapshot {
+        track_name: "cohort.vcf.gz".to_owned(),
+        query: Arc::new(rgv_hts::VariantQuery {
+            header: rgv_hts::VariantHeader {
+                samples: vec!["S1".to_owned(), "S2".to_owned()],
+                ..rgv_hts::VariantHeader::default()
+            },
+            records: vec![record.clone()],
+            provenance: rgv_hts::VariantQueryProvenance {
+                total_samples: 2,
+                selected_samples: 2,
+                ..rgv_hts::VariantQueryProvenance::default()
+            },
+        }),
+        record_index: 0,
+        selected_sample_index: Some(1),
+        settings: VariantTrackSettings {
+            show_genotypes: true,
+            sample_sort: rgv_core::VariantSampleSort {
+                mode: rgv_core::VariantSampleSortMode::DepthAtLocus,
+                direction: rgv_core::VariantSortDirection::Descending,
+                locus: Some(rgv_core::VariantSampleSortLocus {
+                    contig: "chr1".to_owned(),
+                    position: 120,
+                }),
+            },
+            sample_attribute_filter: Some(rgv_core::VariantSampleAttributeFilter {
+                column: "cohort".to_owned(),
+                value: "case".to_owned(),
+            }),
+            ..VariantTrackSettings::default()
+        },
+    };
+    let document =
+        variant_inspector_presentation_document(&inspector, &record, &[], Some(&metadata), "", 1);
+    let selected = document
+        .sections
+        .iter()
+        .find(|section| section.id == "selected-sample")
+        .expect("focused sample section should be present");
+    assert_eq!(selected.title, "Selected sample · S2");
+    assert!(selected.fields.iter().any(|f| f.label == "DP"));
+    assert!(selected.fields.iter().any(|f| f.label == "CN"));
+    assert!(selected.fields.iter().any(|f| f.label == "cohort"));
+
+    let genotypes_section = document
+        .sections
+        .iter()
+        .find(|section| section.id == "genotypes")
+        .expect("genotypes section should exist");
+    let InspectorValue::Table(table) = &genotypes_section.fields[0].value else {
+        panic!("expected genotypes table");
+    };
+    assert_eq!(table.rows.len(), 1);
+    assert_eq!(table.rows[0][0], "S2");
 }

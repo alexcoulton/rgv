@@ -1203,6 +1203,7 @@ impl Viewer {
                     ui,
                     settings,
                     query,
+                    st.lists.sample_metadata.as_ref(),
                     &mut st.tracks.variant_settings_sample_search,
                     &mut st.tracks.variant_predicate_scope,
                     &mut st.tracks.variant_predicate_key,

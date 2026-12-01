@@ -301,7 +301,7 @@ pub enum Request {
         contig: String,
         start: u64,
         end: u64,
-        options: TrackQueryOptions,
+        options: Box<TrackQueryOptions>,
     },
     TrackAdjacentFeature {
         handle: Handle,

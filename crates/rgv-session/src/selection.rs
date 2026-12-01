@@ -19,6 +19,7 @@ pub struct FeatureSelection {
 pub struct VariantSelection {
     pub track_id: TrackId,
     pub record_index: usize,
+    pub sample_index: Option<usize>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -129,6 +130,14 @@ pub fn reresolve_auxiliary_selections(
                         |record_index| VariantSelection {
                             track_id,
                             record_index,
+                            sample_index: selection.sample_index.and_then(|old_sample| {
+                                let name = old.header.samples.get(old_sample)?;
+                                if new.header.samples.get(old_sample) == Some(name) {
+                                    Some(old_sample)
+                                } else {
+                                    new.header.samples.iter().position(|sample| sample == name)
+                                }
+                            }),
                         },
                     )
                 }

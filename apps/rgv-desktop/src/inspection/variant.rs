@@ -9,7 +9,7 @@ use crate::{
     MAX_VARIANT_EXPORT_BYTES, MAX_VARIANT_EXPORT_FIELD_BYTES, VARIANT_ALLELE_PREVIEW_BASES,
     VARIANT_DETAILS_COPY_BYTES,
 };
-use rgv_core::{SampleMetadataTable, VariantGenotypeGrouping};
+use rgv_core::SampleMetadataTable;
 use std::fmt::Write as _;
 use std::sync::Arc;
 
@@ -161,37 +161,87 @@ fn variant_inspector_document_with_metadata(
         })
         .collect();
 
-    let mut genotype_indices = (0..record.genotypes.len()).collect::<Vec<_>>();
-    let mut missing_pedigree_order = false;
-    match inspector.settings.genotype_grouping {
-        VariantGenotypeGrouping::SampleOrder => {}
-        VariantGenotypeGrouping::Genotype => {
-            genotype_indices.sort_by_key(|index| {
-                let genotype = &record.genotypes[*index];
-                (variant_genotype_group_rank(genotype), genotype.sample_index)
-            });
-        }
-        VariantGenotypeGrouping::Pedigree => {
-            if let Some(order) = sample_metadata.and_then(|metadata| {
-                metadata.pedigree_sample_order(&inspector.query.header.samples)
-            }) {
-                let mut rank = vec![usize::MAX; inspector.query.header.samples.len()];
-                for (position, sample_index) in order.into_iter().enumerate() {
-                    if let Some(rank) = rank.get_mut(sample_index) {
-                        *rank = position;
-                    }
-                }
-                genotype_indices.sort_by_key(|index| {
-                    let sample_index = record.genotypes[*index].sample_index;
-                    (
-                        rank.get(sample_index).copied().unwrap_or(usize::MAX),
-                        sample_index,
+    let ordering = rgv_layout::variant_sample_order(
+        &inspector.query,
+        &inspector.settings,
+        sample_metadata,
+        Some(inspector.record_index),
+        None,
+    );
+    let missing_pedigree_order = ordering.missing_pedigree_order;
+    let genotype_by_sample = record
+        .genotypes
+        .iter()
+        .enumerate()
+        .map(|(index, genotype)| (genotype.sample_index, index))
+        .collect::<std::collections::HashMap<_, _>>();
+    let mut genotype_indices = ordering
+        .rows
+        .iter()
+        .filter_map(|(sample_index, _)| genotype_by_sample.get(sample_index).copied())
+        .collect::<Vec<_>>();
+    // Preserve any loaded genotypes whose sample was omitted by header limits.
+    if genotype_indices.is_empty() && !record.genotypes.is_empty() {
+        genotype_indices = (0..record.genotypes.len()).collect();
+    }
+
+    if let Some(selected_sample_index) = inspector.selected_sample_index
+        && let Some(sample_name) = inspector.query.header.samples.get(selected_sample_index)
+    {
+        let mut selected_fields = vec![InspectorField::new(
+            "selected-sample-name",
+            "Sample",
+            InspectorValue::Identifier(sample_name.clone()),
+        )];
+        if let Some(genotype) = rgv_layout::find_sample_genotype(record, selected_sample_index) {
+            selected_fields.push(InspectorField::new(
+                "selected-sample-gt",
+                "Genotype",
+                InspectorValue::Identifier(format!(
+                    "{} ({})",
+                    format_genotype(genotype),
+                    variant_genotype_group_label(genotype)
+                )),
+            ));
+            for (field_idx, field) in genotype.fields.iter().enumerate() {
+                let value = format_variant_field(field);
+                selected_fields.push(
+                    InspectorField::new(
+                        format!("selected-sample-format-{field_idx}"),
+                        &field.key,
+                        InspectorValue::Text(value.clone()),
                     )
-                });
-            } else {
-                missing_pedigree_order = true;
+                    .with_copy_value(value),
+                );
+            }
+        } else {
+            selected_fields.push(InspectorField::new(
+                "selected-sample-gt",
+                "Genotype",
+                InspectorValue::Text("Not loaded / No call".to_owned()),
+            ));
+        }
+        if let Some(metadata) = sample_metadata
+            && let Some(row) = metadata.row(sample_name)
+        {
+            for (col_idx, (column, value)) in metadata.columns.iter().zip(&row.values).enumerate() {
+                if !value.is_empty() {
+                    selected_fields.push(InspectorField::new(
+                        format!("selected-sample-attr-{col_idx}"),
+                        column,
+                        InspectorValue::Text(value.clone()),
+                    ));
+                }
             }
         }
+        document.sections.push(
+            InspectorSection::new(
+                "selected-sample",
+                format!("Selected sample · {sample_name}"),
+                15,
+            )
+            .with_fields(selected_fields),
+        );
     }
     let normalized_search = sample_search
         .map(str::trim)

@@ -2265,6 +2265,7 @@ fn auxiliary_removal_clears_every_track_owned_panel_reference() {
     panel.selected_variant = Some(VariantSelection {
         track_id: removed_id,
         record_index: 0,
+        sample_index: None,
     });
     panel.selected_gwas = Some(GwasSelection {
         track_id: removed_id,

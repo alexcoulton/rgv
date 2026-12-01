@@ -334,6 +334,7 @@ impl ApplicationHandler for Application {
             } => {
                 if viewer.open_alignment_context_menu_at_cursor("secondary_click")
                     || viewer.open_feature_context_menu_at_cursor()
+                    || viewer.open_variant_context_menu_at_cursor()
                 {
                     Viewer::mark_native_input_handled(&mut recording_observation);
                 }

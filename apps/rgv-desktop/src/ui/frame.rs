@@ -356,6 +356,8 @@ impl Viewer {
             alignment_context_action: None,
             feature_context_menu: self.feature_context_menu.clone(),
             gene_transcripts_action: None,
+            variant_context_menu: self.variant_context_menu.clone(),
+            variant_context_action: None,
             sashimi_clear_filters: None,
             read_notice_retry: None,
         };

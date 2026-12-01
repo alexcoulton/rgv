@@ -386,11 +386,18 @@ impl Viewer {
         if x < panel_rect.left() || x >= panel_rect.right() {
             return None;
         }
-        let (frame, _) =
+        let (frame, content_y) =
             self.visible_track_frame_at_screen_y(y, |frame| frame.kind == TrackKind::Variant)?;
         let TrackFrameKey::Auxiliary(track_id) = frame.key else {
             return None;
         };
+        let settings = self
+            .session
+            .tracks
+            .tracks()
+            .iter()
+            .find(|track| track.id == track_id)
+            .map(|track| &track.variant);
         let query = self
             .session
             .panels
@@ -407,16 +414,43 @@ impl Viewer {
                 | TrackSnapshotData::Interactions(_)
                 | TrackSnapshotData::Gwas(_) => None,
             })?;
+        let active_panel = self.session.panels.active();
+        let viewport_interval = active_panel.viewport.interval();
+        let sample_index = settings.and_then(|settings| {
+            if !settings.show_genotypes || query.header.samples.is_empty() {
+                return None;
+            }
+            let ordering = rgv_layout::variant_sample_order(
+                query,
+                settings,
+                self.session.sample_metadata.as_ref(),
+                active_panel
+                    .selected_variant
+                    .filter(|selection| selection.track_id == track_id)
+                    .map(|selection| selection.record_index),
+                Some((viewport_interval.start(), viewport_interval.end())),
+            );
+            if ordering.rows.is_empty() {
+                return None;
+            }
+            let track_height = (frame.bottom - frame.top).max(16.0);
+            let site_band = rgv_layout::variant_site_band_height(settings, true, track_height);
+            let rows_top = frame.top + site_band + rgv_layout::VARIANT_SITE_BAND_GAP;
+            let local_row = content_y - rows_top;
+            if local_row < 0.0 {
+                return None;
+            }
+            let row_height = rgv_layout::effective_variant_genotype_row_height(settings);
+            let row_index = (local_row / row_height).floor() as usize;
+            ordering.rows.get(row_index).map(|(sample, _)| *sample)
+        });
         let local_x = f64::from(x - panel_rect.left());
-        let position = self
-            .session
-            .panels
-            .active()
+        let position = active_panel
             .viewport
             .genomic_at_pixel(local_x)
             .floor()
             .max(0.0) as u64;
-        let tolerance = (self.session.panels.active().viewport.bases_per_pixel() * 6.0)
+        let tolerance = (active_panel.viewport.bases_per_pixel() * 6.0)
             .ceil()
             .max(1.0) as u64;
         query
@@ -435,6 +469,7 @@ impl Viewer {
             .map(|(_, _, record_index)| VariantSelection {
                 track_id,
                 record_index,
+                sample_index,
             })
     }
 
@@ -1085,6 +1120,7 @@ impl Viewer {
                         track_name: snapshot.name.clone(),
                         query: Arc::clone(query),
                         record_index: selection.record_index,
+                        selected_sample_index: selection.sample_index,
                         settings,
                     })
                 }
@@ -1843,6 +1879,7 @@ impl Viewer {
                             Some(VariantSelection {
                                 track_id,
                                 record_index: index,
+                                sample_index: None,
                             });
                         ("variant", index)
                     }

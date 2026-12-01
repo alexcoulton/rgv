@@ -37,7 +37,9 @@ impl Viewer {
         let action = escape_action(EscapeContext {
             repeat,
             egui_consumed,
-            context_menu_open: self.alignment_context_menu.is_some(),
+            context_menu_open: self.alignment_context_menu.is_some()
+                || self.feature_context_menu.is_some()
+                || self.variant_context_menu.is_some(),
             unsaved_prompt_open: self.shell.unsaved_gate.prompt().is_some(),
             exit_prompt_open: self.exit_confirmation_open,
             search_popup_open: search_popup_visible(
@@ -55,6 +57,8 @@ impl Viewer {
             EscapeAction::Nothing => return self.clear_active_sashimi_filters(),
             EscapeAction::CloseContextMenu => {
                 self.close_alignment_context_menu("escape");
+                self.feature_context_menu = None;
+                self.variant_context_menu = None;
             }
             EscapeAction::CancelUnsavedPrompt => {
                 self.shell.unsaved_gate.resolve(UnsavedChoice::Cancel);

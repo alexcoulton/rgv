@@ -43,6 +43,11 @@ impl Viewer {
             &mut st.feature_context_menu,
             &mut st.gene_transcripts_action,
         );
+        crate::inspection::variant_context::show_variant_context_menu(
+            ui,
+            &mut st.variant_context_menu,
+            &mut st.variant_context_action,
+        );
     }
 
     /// Round-trips the workspace list state through the metadata, regions and review dialogs.

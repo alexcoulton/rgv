@@ -606,14 +606,98 @@ pub enum VariantGenotypeGrouping {
     SampleOrder,
     Genotype,
     Pedigree,
+    SampleAttribute,
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum VariantColorMode {
     #[default]
     Type,
     Genotype,
+    /// Colour variant sites by alternate allele frequency (`INFO/AF`, `AC`/`AN`, or cohort calls).
+    /// When `bars` is true, draws IGV-style stacked ref/alt proportion bars.
+    AlleleFrequency {
+        #[serde(default = "default_true")]
+        bars: bool,
+    },
+    /// Colour variant sites by sample allele fraction (fraction of called samples carrying ALT).
+    /// When `bars` is true, draws stacked ref/alt proportion bars.
+    AlleleFraction {
+        #[serde(default = "default_true")]
+        bars: bool,
+    },
+    /// Colour variant sites by an arbitrary VCF `INFO` field (continuous for numeric, categorical for string/flag).
+    InfoField {
+        key: String,
+    },
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VariantGenotypeColorMode {
+    #[default]
+    Genotype,
+    /// Colour sample cells by VCF `MR` (0–100% methylation rate) gated by `GB` (good base count).
+    MethylationRate,
+    /// Colour sample cells by an arbitrary VCF `FORMAT` field (dedicated diverging copy-number scale for `CN`).
+    FormatField { key: String },
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VariantSortDirection {
+    #[default]
+    Ascending,
+    Descending,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VariantSampleSortMode {
+    #[default]
+    FileOrder,
+    SampleName,
+    GenotypeAtLocus,
+    DepthAtLocus,
+    QualityAtLocus,
+    SampleAttribute {
+        column: String,
+    },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct VariantSampleSortLocus {
+    pub contig: String,
+    pub position: u64,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub struct VariantSampleSort {
+    #[serde(default)]
+    pub mode: VariantSampleSortMode,
+    #[serde(default)]
+    pub direction: VariantSortDirection,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub locus: Option<VariantSampleSortLocus>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct VariantSampleAttributeFilter {
+    pub column: String,
+    pub value: String,
+}
+
+const fn default_variant_genotype_row_height() -> f32 {
+    15.0
+}
+
+const fn default_variant_site_band_height() -> f32 {
+    28.0
+}
+
+const fn default_variant_methylation_min_bases() -> u32 {
+    5
 }
 
 /// Persisted, per-track cohort and filtering state. Empty collections mean
@@ -648,6 +732,34 @@ pub struct VariantTrackSettings {
     pub genotype_grouping: VariantGenotypeGrouping,
     #[serde(default)]
     pub color_mode: VariantColorMode,
+    #[serde(default)]
+    pub display_mode: FeatureDisplayMode,
+    #[serde(default)]
+    pub show_genotypes: bool,
+    #[serde(default = "default_variant_genotype_row_height")]
+    pub genotype_row_height: f32,
+    #[serde(default = "default_variant_site_band_height")]
+    pub site_band_height: f32,
+    #[serde(default = "default_true")]
+    pub show_sample_names: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color_scale_min: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color_scale_max: Option<f32>,
+    #[serde(default)]
+    pub genotype_color_mode: VariantGenotypeColorMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub genotype_color_scale_min: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub genotype_color_scale_max: Option<f32>,
+    #[serde(default = "default_variant_methylation_min_bases")]
+    pub methylation_min_base_count: u32,
+    #[serde(default)]
+    pub sample_sort: VariantSampleSort,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sample_group_attribute: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sample_attribute_filter: Option<VariantSampleAttributeFilter>,
 }
 
 impl Default for VariantTrackSettings {
@@ -667,16 +779,87 @@ impl Default for VariantTrackSettings {
             sample_subset: Vec::new(),
             genotype_grouping: VariantGenotypeGrouping::SampleOrder,
             color_mode: VariantColorMode::Type,
+            display_mode: FeatureDisplayMode::Expanded,
+            show_genotypes: false,
+            genotype_row_height: default_variant_genotype_row_height(),
+            site_band_height: default_variant_site_band_height(),
+            show_sample_names: true,
+            color_scale_min: None,
+            color_scale_max: None,
+            genotype_color_mode: VariantGenotypeColorMode::Genotype,
+            genotype_color_scale_min: None,
+            genotype_color_scale_max: None,
+            methylation_min_base_count: default_variant_methylation_min_bases(),
+            sample_sort: VariantSampleSort::default(),
+            sample_group_attribute: None,
+            sample_attribute_filter: None,
         }
     }
 }
 
 impl VariantTrackSettings {
+    /// Whether the query-affecting filter/subset fields match `other`.
+    /// Pure presentation edits (display mode, genotype visibility, colour modes,
+    /// sample sorting/grouping) can relayout without re-querying the VCF/BCF source.
+    #[must_use]
+    pub fn query_settings_equal(&self, other: &Self) -> bool {
+        self.minimum_quality == other.minimum_quality
+            && self.quality_missing == other.quality_missing
+            && self.pass_only == other.pass_only
+            && self.allowed_filters == other.allowed_filters
+            && self.variant_types == other.variant_types
+            && self.minimum_allele_frequency == other.minimum_allele_frequency
+            && self.maximum_allele_frequency == other.maximum_allele_frequency
+            && self.allele_frequency_missing == other.allele_frequency_missing
+            && self.genotype == other.genotype
+            && self.field_predicates == other.field_predicates
+            && self.sample_subset_enabled == other.sample_subset_enabled
+            && self.sample_subset == other.sample_subset
+    }
+
     #[must_use]
     pub fn is_valid(&self) -> bool {
         let finite_frequency = |value: Option<f32>| {
             value.is_none_or(|value| value.is_finite() && (0.0..=1.0).contains(&value))
         };
+        let valid_scale = |min: Option<f32>, max: Option<f32>| {
+            min.is_none_or(f32::is_finite)
+                && max.is_none_or(f32::is_finite)
+                && !min.zip(max).is_some_and(|(min, max)| min > max)
+        };
+        let color_mode_valid = match &self.color_mode {
+            VariantColorMode::Type
+            | VariantColorMode::Genotype
+            | VariantColorMode::AlleleFrequency { .. }
+            | VariantColorMode::AlleleFraction { .. } => true,
+            VariantColorMode::InfoField { key } => valid_variant_setting_string(key),
+        };
+        let genotype_color_mode_valid = match &self.genotype_color_mode {
+            VariantGenotypeColorMode::Genotype | VariantGenotypeColorMode::MethylationRate => true,
+            VariantGenotypeColorMode::FormatField { key } => valid_variant_setting_string(key),
+        };
+        let sample_sort_valid = match &self.sample_sort.mode {
+            VariantSampleSortMode::FileOrder
+            | VariantSampleSortMode::SampleName
+            | VariantSampleSortMode::GenotypeAtLocus
+            | VariantSampleSortMode::DepthAtLocus
+            | VariantSampleSortMode::QualityAtLocus => true,
+            VariantSampleSortMode::SampleAttribute { column } => {
+                valid_variant_setting_string(column)
+            }
+        } && self
+            .sample_sort
+            .locus
+            .as_ref()
+            .is_none_or(|locus| valid_variant_setting_string(&locus.contig));
+        let group_attr_valid = self
+            .sample_group_attribute
+            .as_ref()
+            .is_none_or(|column| valid_variant_setting_string(column));
+        let filter_attr_valid = self.sample_attribute_filter.as_ref().is_none_or(|filter| {
+            valid_variant_setting_string(&filter.column)
+                && filter.value.len() <= MAX_VARIANT_SETTING_STRING_BYTES
+        });
         self.minimum_quality
             .is_none_or(|value| value.is_finite() && value >= 0.0)
             && finite_frequency(self.minimum_allele_frequency)
@@ -685,6 +868,17 @@ impl VariantTrackSettings {
                 .minimum_allele_frequency
                 .zip(self.maximum_allele_frequency)
                 .is_some_and(|(minimum, maximum)| minimum > maximum)
+            && self.genotype_row_height.is_finite()
+            && (3.0..=40.0).contains(&self.genotype_row_height)
+            && self.site_band_height.is_finite()
+            && (16.0..=160.0).contains(&self.site_band_height)
+            && valid_scale(self.color_scale_min, self.color_scale_max)
+            && valid_scale(self.genotype_color_scale_min, self.genotype_color_scale_max)
+            && color_mode_valid
+            && genotype_color_mode_valid
+            && sample_sort_valid
+            && group_attr_valid
+            && filter_attr_valid
             && self.allowed_filters.len() <= MAX_VARIANT_FILTER_VALUES
             && self.variant_types.len() <= MAX_VARIANT_FILTER_VALUES
             && self.field_predicates.len() <= MAX_VARIANT_FIELD_PREDICATES

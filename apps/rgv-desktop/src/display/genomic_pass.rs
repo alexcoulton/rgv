@@ -268,7 +268,8 @@ impl Viewer {
         let supports_fast_scroll = !effective_auxiliary_configs.iter().any(|track| {
             track.visible
                 && !track.collapsed
-                && matches!(track.kind, TrackKind::CopyNumber | TrackKind::Mutation)
+                && (matches!(track.kind, TrackKind::CopyNumber | TrackKind::Mutation)
+                    || (track.kind == TrackKind::Variant && track.variant.show_genotypes))
         });
         GenomicDisplayPass {
             primary_alignment_id,

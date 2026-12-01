@@ -54,7 +54,10 @@ pub struct TrackConfigChange {
 impl TrackConfigChange {
     /// The variant filters or sample selection changed: the variant query must run again.
     pub fn variant_query_changed(&self) -> bool {
-        self.before.variant != self.after.variant
+        !self
+            .before
+            .variant
+            .query_settings_equal(&self.after.variant)
     }
 
     /// The interaction score floor changed: the interaction query must run again.

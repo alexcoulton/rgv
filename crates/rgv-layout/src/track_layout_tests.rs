@@ -1,4 +1,4 @@
-use rgv_core::{ContigId, GenomicInterval};
+use rgv_core::{ContigId, GenomicInterval, VariantColorMode};
 
 use super::*;
 

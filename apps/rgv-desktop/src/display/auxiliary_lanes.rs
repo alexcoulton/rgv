@@ -20,7 +20,7 @@ use rgv_engine::TrackSnapshotData;
 use rgv_layout::{
     DisplayList, ObjectIdAllocator, TrackLayoutOptions, layout_copy_number, layout_gwas,
     layout_interactions, layout_mutations, layout_presented_features, layout_quantitative,
-    layout_variants,
+    layout_variant_query, variant_sample_order, variant_track_height,
 };
 use std::collections::BTreeSet;
 
@@ -95,6 +95,34 @@ impl Viewer {
             let effective_mutation_settings = config.mutation.clone();
             let height = if collapsed {
                 26.0
+            } else if config.kind == TrackKind::Variant && config.variant.show_genotypes {
+                let sample_count = self
+                    .session
+                    .panels
+                    .panel(panel_id)
+                    .track_snapshots
+                    .iter()
+                    .find(|snapshot| snapshot.id == config.id)
+                    .and_then(|snapshot| match &snapshot.data {
+                        TrackSnapshotData::Variants(query) => Some(
+                            variant_sample_order(
+                                query,
+                                &config.variant,
+                                self.session.sample_metadata.as_ref(),
+                                self.selected_auxiliary_record(panel_id, config.id),
+                                Some((viewport_interval.start(), viewport_interval.end())),
+                            )
+                            .rows
+                            .len(),
+                        ),
+                        _ => None,
+                    })
+                    .unwrap_or(0);
+                if sample_count > 0 {
+                    variant_track_height(sample_count, &config.variant).clamp(40.0, 24_000.0)
+                } else {
+                    config.height.clamp(40.0, 1_200.0)
+                }
             } else {
                 members
                     .iter()
@@ -367,8 +395,49 @@ impl Viewer {
                 )
                 .0
             }
-            TrackSnapshotData::Variants(records) => {
-                layout_variants(&records.records, source_viewport, options, &member.variant).0
+            TrackSnapshotData::Variants(query) => {
+                let selected_sample = self
+                    .session
+                    .panels
+                    .panel(panel_id)
+                    .selected_variant
+                    .filter(|selection| selection.track_id == member.id)
+                    .and_then(|selection| selection.sample_index);
+                let layout = layout_variant_query(
+                    query,
+                    source_viewport,
+                    options,
+                    &member.variant,
+                    self.session.sample_metadata.as_ref(),
+                    selected_sample,
+                    self.session.panels.annotation_scroll_points
+                        + self.canvas_geometry().viewport.top(),
+                    self.session.panels.annotation_scroll_points + annotation_clip_bottom,
+                );
+                if member.variant.show_genotypes
+                    && member.variant.show_sample_names
+                    && layout.effective_row_height >= 8.0
+                {
+                    subtracks.extend(layout.visible_rows.iter().filter_map(|row| {
+                        query
+                            .header
+                            .samples
+                            .get(row.sample_index)
+                            .map(|sample| TrackSubtrack {
+                                alignment_subtrack: None,
+                                label: sample.clone(),
+                                detail: row
+                                    .group_index
+                                    .and_then(|idx| layout.group_labels.get(idx))
+                                    .cloned(),
+                                top: row.top,
+                                bottom: row.bottom,
+                                collapsed: false,
+                                composite_member: None,
+                            })
+                    }));
+                }
+                layout.display_list
             }
             TrackSnapshotData::Gwas(query) => {
                 if query.provenance.records_truncated || query.provenance.source_rows_ignored > 0 {

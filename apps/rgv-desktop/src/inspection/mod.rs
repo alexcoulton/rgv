@@ -13,3 +13,4 @@ pub(crate) mod rna;
 pub(crate) mod selection;
 pub(crate) mod served_details;
 pub(crate) mod variant;
+pub(crate) mod variant_context;

@@ -333,6 +333,71 @@ fn variant_track_review_state_round_trips_and_is_validated() {
 }
 
 #[test]
+fn variant_genotype_matrix_colouring_and_sorting_settings_round_trip() {
+    let mut document = SessionDocument::new(SessionLocus {
+        contig: "chr1".to_owned(),
+        start: 100,
+        end: 200,
+    });
+    let mut track = TrackConfig::new(
+        TrackId::new(1),
+        "cohort".to_owned(),
+        TrackKind::Variant,
+        TrackSource::Local {
+            path: "cohort.vcf.gz".to_owned(),
+        },
+    );
+    let baseline = track.variant.clone();
+    track.variant = crate::VariantTrackSettings {
+        display_mode: crate::FeatureDisplayMode::Squished,
+        show_genotypes: true,
+        genotype_row_height: 12.0,
+        site_band_height: 32.0,
+        show_sample_names: true,
+        color_mode: crate::VariantColorMode::InfoField {
+            key: "AF".to_owned(),
+        },
+        color_scale_min: Some(0.0),
+        color_scale_max: Some(0.5),
+        genotype_color_mode: crate::VariantGenotypeColorMode::FormatField {
+            key: "CN".to_owned(),
+        },
+        genotype_color_scale_min: Some(0.0),
+        genotype_color_scale_max: Some(4.0),
+        methylation_min_base_count: 8,
+        sample_sort: crate::VariantSampleSort {
+            mode: crate::VariantSampleSortMode::DepthAtLocus,
+            direction: crate::VariantSortDirection::Descending,
+            locus: Some(crate::VariantSampleSortLocus {
+                contig: "chr1".to_owned(),
+                position: 150,
+            }),
+        },
+        genotype_grouping: crate::VariantGenotypeGrouping::SampleAttribute,
+        sample_group_attribute: Some("cohort".to_owned()),
+        sample_attribute_filter: Some(crate::VariantSampleAttributeFilter {
+            column: "cohort".to_owned(),
+            value: "case".to_owned(),
+        }),
+        ..crate::VariantTrackSettings::default()
+    };
+    assert!(track.variant.query_settings_equal(&baseline));
+    assert!(track.variant.is_valid());
+    document.tracks.push(track);
+    document.normalize_presentation();
+    let restored = SessionDocument::from_json(&document.to_json().unwrap()).unwrap();
+    assert_eq!(restored.tracks[0].variant, document.tracks[0].variant);
+
+    let mut invalid = restored.tracks[0].variant.clone();
+    invalid.genotype_row_height = 1.0;
+    assert!(!invalid.is_valid());
+    let mut invalid_scale = restored.tracks[0].variant.clone();
+    invalid_scale.color_scale_min = Some(1.0);
+    invalid_scale.color_scale_max = Some(0.5);
+    assert!(!invalid_scale.is_valid());
+}
+
+#[test]
 fn custom_bigbed_schema_round_trips_and_must_match_the_track_kind() {
     let mut document = SessionDocument::new(SessionLocus {
         contig: "chr1".to_owned(),

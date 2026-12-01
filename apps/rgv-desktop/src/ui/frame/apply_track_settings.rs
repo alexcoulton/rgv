@@ -199,7 +199,9 @@ impl Viewer {
             edit(id, &mut |track| track.feature = settings.clone());
         }
         for (id, settings) in std::mem::take(&mut st.tracks.variant_settings_controls) {
-            edit(id, &mut |track| track.variant = settings.clone());
+            if settings.is_valid() {
+                edit(id, &mut |track| track.variant = settings.clone());
+            }
         }
         for (id, settings) in std::mem::take(&mut st.tracks.gwas_settings_controls) {
             if settings.is_valid() {
@@ -440,6 +442,9 @@ impl Viewer {
         }
         if let Some(target) = st.gene_transcripts_action.take() {
             self.set_gene_transcripts_expanded(target.track_id, &target.gene_key, !target.expanded);
+        }
+        if let Some(action) = st.variant_context_action.take() {
+            self.apply_variant_context_action(action);
         }
         if let Some((target, action)) = st.alignment_context_action.take() {
             self.apply_alignment_context_action(target, action);

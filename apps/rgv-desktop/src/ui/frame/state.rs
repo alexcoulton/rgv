@@ -409,6 +409,10 @@ pub(super) struct ShellFrame {
     /// The gene whose transcripts the feature menu or the properties panel toggled.
     pub(super) gene_transcripts_action:
         Option<crate::inspection::gene_transcripts::GeneTranscriptsTarget>,
+    pub(super) variant_context_menu:
+        Option<crate::inspection::variant_context::VariantContextMenuState>,
+    pub(super) variant_context_action:
+        Option<crate::inspection::variant_context::VariantContextAction>,
     /// A Sashimi filter chip was clicked: clear that panel's junction filters.
     pub(super) sashimi_clear_filters: Option<PanelId>,
     /// Retry was clicked on a read panel's failure banner: request that view again.

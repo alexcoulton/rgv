@@ -9,6 +9,7 @@ mod reference_layout;
 mod sashimi_layout;
 mod track_layout;
 mod track_world_layout;
+mod variant_layout;
 
 pub use alignment_style::{
     MAX_HIDDEN_MODIFICATION_CODES, alignment_read_name_hash, ultima_quality_color,
@@ -61,4 +62,13 @@ pub use track_world_layout::{
     WorldRowItem, cluster_closure_extent, hit_test_track_scene, hit_test_track_scene_at,
     lay_out_bin_tile, lay_out_feature_tile, lay_out_interaction_tile, lay_out_variant_tile,
     pack_seam_stable_rows, place_track_labels, world_feature_row_padding,
+};
+pub use variant_layout::{
+    MAX_VARIANT_CATEGORICAL_VALUES, MAX_VARIANT_GENOTYPE_CELLS_RENDERED,
+    MAX_VARIANT_GENOTYPE_VISIBLE_ROWS, VARIANT_SITE_BAND_GAP, VariantColorLegendItem,
+    VariantGenotypeCategory, VariantLayout, VariantSampleOrdering, VariantVisibleRow,
+    effective_variant_genotype_row_height, find_sample_genotype, layout_variant_query,
+    variant_allele_fraction, variant_allele_frequency, variant_genotype_category,
+    variant_genotype_is_phased, variant_passes_filters, variant_sample_order,
+    variant_site_band_height, variant_track_height,
 };

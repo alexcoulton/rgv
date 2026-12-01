@@ -5,8 +5,7 @@ use rgv_core::{
     GwasColorMode, GwasTrackSettings, InteractionDisplayMode, InteractionTrackSettings,
     MutationColorMode, MutationTrackSettings, QuantitativeArithmetic, QuantitativeDisplayMode,
     QuantitativeMissingMode, QuantitativeScaleMode, QuantitativeScaleTransform,
-    QuantitativeTrackSettings, QuantitativeWindowFunction, VariantColorMode, VariantTrackSettings,
-    Viewport,
+    QuantitativeTrackSettings, QuantitativeWindowFunction, VariantTrackSettings, Viewport,
 };
 use rgv_model::{
     CopyNumberQuery, CopyNumberValueSemantics, FeatureRecord, GwasRecord, InteractionRecord,
@@ -469,15 +468,7 @@ pub fn layout_variants(
         let (x, span_width) = clipped_geometry(variant.start, variant.end, viewport);
         let right = x + span_width;
         let object_id = crate::offset_object_id(options.object_id_base, index);
-        let color = match settings.color_mode {
-            VariantColorMode::Type => variant_color(
-                variant
-                    .variant_types
-                    .first()
-                    .unwrap_or(&rgv_model::VariantType::Complex),
-            ),
-            VariantColorMode::Genotype => genotype_color(variant),
-        };
+        let color = crate::variant_layout::site_color_for_standalone_variant(variant, settings);
         if options.selected_record == Some(index) {
             display.rectangles.push(RectPrimitive {
                 x: x - 6.0,
@@ -574,7 +565,7 @@ pub fn layout_variants(
     )
 }
 
-const fn breakend_shape(join_after_position: bool) -> RectShape {
+pub(crate) const fn breakend_shape(join_after_position: bool) -> RectShape {
     if join_after_position {
         RectShape::BreakendJoinAfter
     } else {
@@ -582,7 +573,7 @@ const fn breakend_shape(join_after_position: bool) -> RectShape {
     }
 }
 
-fn add_breakend_partners(
+pub(crate) fn add_breakend_partners(
     display: &mut DisplayList,
     variant: &VariantRecord,
     viewport: Viewport,
@@ -2601,7 +2592,7 @@ fn add_feature_selection_outline(
     }
 }
 
-fn clipped_geometry(start: u64, end: u64, viewport: Viewport) -> (f32, f32) {
+pub(crate) fn clipped_geometry(start: u64, end: u64, viewport: Viewport) -> (f32, f32) {
     let start = start.max(viewport.interval().start());
     let end = end.min(viewport.interval().end());
     if start >= end {
@@ -2612,7 +2603,7 @@ fn clipped_geometry(start: u64, end: u64, viewport: Viewport) -> (f32, f32) {
     (x, right - x)
 }
 
-fn variant_color(variant_type: &rgv_model::VariantType) -> Rgba {
+pub(crate) fn variant_color(variant_type: &rgv_model::VariantType) -> Rgba {
     match variant_type {
         rgv_model::VariantType::Snv => Rgba::new(0.20, 0.67, 0.42, 0.96),
         rgv_model::VariantType::Mnv => Rgba::new(0.15, 0.62, 0.68, 0.96),
@@ -2633,7 +2624,7 @@ fn variant_color(variant_type: &rgv_model::VariantType) -> Rgba {
     }
 }
 
-fn genotype_color(variant: &VariantRecord) -> Rgba {
+pub(crate) fn genotype_color(variant: &VariantRecord) -> Rgba {
     let mut saw_called = false;
     let mut saw_reference = false;
     let mut saw_heterozygous = false;

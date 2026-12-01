@@ -14,7 +14,7 @@ This is a sequential, one-task-at-a-time worklist for closing meaningful feature
 ## Progress Tracker
 
 - [x] **Phase 1 — Quick Wiring & Desktop Polish** (`T1.1` – `T1.6`)
-- [ ] **Phase 2 — VCF / BCF On-Track Cohort & Genotype Parity** (`T2.1` – `T2.4`)
+- [x] **Phase 2 — VCF / BCF On-Track Cohort & Genotype Parity** (`T2.1` – `T2.4`)
 - [ ] **Phase 3 — Alignment Track Parity** (`T3.1` – `T3.6`)
 - [ ] **Phase 4 — Annotation, Quantitative, Interaction & Copy-Number Parity** (`T4.1` – `T4.6`)
 - [ ] **Phase 5 — Whole-Genome View, Navigation & Ecosystem Compatibility** (`T5.1` – `T5.7`)
@@ -72,7 +72,7 @@ High-leverage fixes where most or all of the backend already exists in RGV.
 
 The single largest everyday visualization gap relative to IGV Desktop (`org.igv.variant.VariantTrack`).
 
-### [ ] T2.1 — On-track VCF genotype matrix (`Show Genotypes`) & display modes (**L**)
+### [x] T2.1 — On-track VCF genotype matrix (`Show Genotypes`) & display modes (**L**)
 - **Why:** RGV decodes and filters genotypes and displays them in the Variant Inspector, but does not render the per-sample genotype rows directly below the variant site band as IGV does.
 - **Changes:**
   - `crates/rgv-core/src/track.rs`: extend `VariantTrackSettings` (with `#[serde(default)]`) with `display_mode: FeatureDisplayMode` (Collapsed / Squished / Expanded), `show_genotypes: bool`, `genotype_row_height: f32`, `site_band_height: f32`.
@@ -82,7 +82,7 @@ The single largest everyday visualization gap relative to IGV Desktop (`org.igv.
   - `apps/rgv-desktop/src/display/auxiliary.rs` & `ui/track_settings.rs`: render sample-name sub-labels in the track gutter (aligned to genotype rows), support hover/click picking on individual `(variant, sample)` cells, and expose `Show genotypes` + display mode controls.
 - **Done when:** Multi-sample VCF/BCF renders variant calls + per-sample genotype rows in Collapsed/Squished/Expanded modes, clicking a cell selects that variant and focuses that sample in the inspector, and session round-trip preserves settings.
 
-### [ ] T2.2 — Variant site colouring by Allele Frequency / Fraction & arbitrary `INFO` field (**M**)
+### [x] T2.2 — Variant site colouring by Allele Frequency / Fraction & arbitrary `INFO` field (**M**)
 - **Why:** IGV's `VariantTrackMenuHelper` lets users colour the variant band by Allele Frequency (bars or colour scale), Allele Fraction, or any VCF `INFO` field (categorical up to 500 values or continuous scale).
 - **Changes:**
   - `crates/rgv-core/src/track.rs`: extend `VariantColorMode` with `AlleleFrequency { bars: bool }`, `AlleleFraction { bars: bool }`, and `InfoField { key: String }`, plus optional colour scale bounds.
@@ -90,7 +90,7 @@ The single largest everyday visualization gap relative to IGV Desktop (`org.igv.
   - `apps/rgv-desktop/src/ui/track_settings.rs`: add site-colouring selector populated dynamically from the VCF header's `INFO` schema, plus legend display.
 - **Done when:** Multi-allele and annotated VCF fixtures colour accurately by AF, allele fraction, numeric INFO, and categorical INFO.
 
-### [ ] T2.3 — Genotype row colouring by `FORMAT` field & Methylation Rate (`MR`/`GB`) (**M**)
+### [x] T2.3 — Genotype row colouring by `FORMAT` field & Methylation Rate (`MR`/`GB`) (**M**)
 - **Why:** IGV supports colouring sample genotype cells by Genotype, Methylation Rate (when `MR` and `GB` FORMAT lines exist), or any VCF `FORMAT` field (with a dedicated copy-number scale for `CN`).
 - **Changes:**
   - `crates/rgv-core/src/track.rs`: add `VariantGenotypeColorMode` (`Genotype`, `MethylationRate`, `FormatField { key: String }`).
@@ -98,7 +98,7 @@ The single largest everyday visualization gap relative to IGV Desktop (`org.igv.
   - `apps/rgv-desktop/src/ui/track_settings.rs`: expose genotype colouring dropdown dynamically from VCF header `FORMAT` lines.
 - **Done when:** VCFs with `DP`, `GQ`, `CN`, and `MR`/`GB` render distinct per-sample colour scales in the genotype matrix and inspector.
 
-### [ ] T2.4 — On-track VCF sample sorting, grouping & filtering (**M**)
+### [x] T2.4 — On-track VCF sample sorting, grouping & filtering (**M**)
 - **Why:** IGV allows sorting VCF sample rows at a clicked variant by Genotype, Sample Name, Depth (`DP`), or Quality (`GQ`), and sorting/grouping/filtering by Sample Attributes.
 - **Changes:**
   - `crates/rgv-core/src/track.rs`: add `VariantSampleSort` (FileOrder, SampleName, GenotypeAtLocus, DepthAtLocus, QualityAtLocus, SampleAttribute) + direction + anchor variant position.

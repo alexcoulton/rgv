@@ -100,7 +100,9 @@ pub use track::{
     QuantitativeMissingMode, QuantitativeScaleMode, QuantitativeScaleTransform,
     QuantitativeTrackSettings, QuantitativeWindowFunction, TrackCollection, TrackConfig,
     TrackFormat, TrackId, TrackKind, TrackSource, TranscriptDisplay, VariantColorMode,
-    VariantFieldComparison, VariantFieldPredicate, VariantFieldScope, VariantGenotypeFilter,
-    VariantGenotypeGrouping, VariantMissingValueRule, VariantTrackSettings, VariantTypeGroup,
+    VariantFieldComparison, VariantFieldPredicate, VariantFieldScope, VariantGenotypeColorMode,
+    VariantGenotypeFilter, VariantGenotypeGrouping, VariantMissingValueRule,
+    VariantSampleAttributeFilter, VariantSampleSort, VariantSampleSortLocus, VariantSampleSortMode,
+    VariantSortDirection, VariantTrackSettings, VariantTypeGroup,
 };
 pub use viewport::{MIN_VISIBLE_BASES, Viewport, ViewportError, minimum_visible_span};
