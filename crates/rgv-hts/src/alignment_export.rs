@@ -232,6 +232,275 @@ pub fn export_alignment_region(
     Ok(written)
 }
 
+/// Most records one export through a source query writes.
+pub const MAXIMUM_QUERIED_EXPORT_RECORDS: usize = 2_000_000;
+
+/// Writes the records of a region of any alignment source RGV can open (a URL, or a file on a
+/// server reached over `ssh`, as well as a local file) to a SAM or BAM.
+///
+/// Unlike [`export_alignment_region`] the records are read through RGV's own source layer with
+/// every field and tag retained, and written out again, so they are the same alignments with
+/// the same values but not the source's bytes: integer tags and arrays take the narrowest type
+/// that holds them, and the header is rebuilt from the reference sequences and read groups
+/// (other header lines, such as `@PG`, are not carried). `keep` is not given a file position.
+pub fn export_alignment_region_by_query(
+    location: &str,
+    open: &crate::AlignmentOpenOptions,
+    request: &AlignmentRegionExport,
+    mut keep: impl FnMut(ExportCandidate<'_>) -> bool,
+) -> Result<u64, AlignmentRegionExportError> {
+    let open_failed = |message: String| AlignmentRegionExportError::Open {
+        path: location.to_owned(),
+        message,
+    };
+    let read_failed = |message: String| AlignmentRegionExportError::Read {
+        path: location.to_owned(),
+        message,
+    };
+    let write_failed = |message: String| AlignmentRegionExportError::Write {
+        path: request.output.display().to_string(),
+        message,
+    };
+    let mut source = crate::ProductionAlignmentSource::open(location, open)
+        .map_err(|error| open_failed(error.to_string()))?;
+    let metadata = std::sync::Arc::clone(source.header_metadata());
+    if metadata.reference_sequences_omitted > 0 || metadata.read_groups_omitted > 0 {
+        return Err(open_failed(
+            "the header is too large to rebuild for an export".to_owned(),
+        ));
+    }
+    let spellings = rgv_core::contig_spellings(&request.contig);
+    let contig = metadata
+        .reference_sequences
+        .iter()
+        .position(|sequence| spellings.contains(&sequence.name))
+        .and_then(|index| u32::try_from(index).ok())
+        .ok_or_else(|| AlignmentRegionExportError::UnknownContig(request.contig.clone()))?;
+    let interval =
+        rgv_core::GenomicInterval::new(rgv_core::ContigId::new(contig), request.start, request.end)
+            .map_err(|error| read_failed(error.to_string()))?;
+    // The query's callback answers "keep going?".
+    let cancellation: crate::RemoteCancellation = std::sync::Arc::new(|| true);
+    let query = source
+        .query_with_cancellation(
+            interval,
+            crate::QueryOptions {
+                detail: crate::QueryDetail::Full,
+                max_records: std::num::NonZeroUsize::new(MAXIMUM_QUERIED_EXPORT_RECORDS)
+                    .expect("non-zero"),
+                include_secondary: true,
+                include_supplementary: true,
+                collect_alleles: false,
+                collect_modifications: false,
+                ..crate::QueryOptions::default()
+            },
+            &cancellation,
+        )
+        .map_err(|error| read_failed(error.to_string()))?;
+    if query.stats.cancelled {
+        return Err(read_failed("the read was interrupted".to_owned()));
+    }
+    if query.stats.truncated {
+        return Err(read_failed(format!(
+            "the region holds more than {MAXIMUM_QUERIED_EXPORT_RECORDS} reads; export a smaller region"
+        )));
+    }
+
+    let mut header = bam::Header::new();
+    let mut line = bam::header::HeaderRecord::new(b"HD");
+    line.push_tag(b"VN", "1.6").push_tag(b"SO", "coordinate");
+    header.push_record(&line);
+    for sequence in &metadata.reference_sequences {
+        let mut line = bam::header::HeaderRecord::new(b"SQ");
+        line.push_tag(b"SN", &sequence.name)
+            .push_tag(b"LN", sequence.length);
+        if let Some(md5) = &sequence.md5 {
+            line.push_tag(b"M5", md5);
+        }
+        header.push_record(&line);
+    }
+    for group in &metadata.read_groups {
+        let mut line = bam::header::HeaderRecord::new(b"RG");
+        line.push_tag(b"ID", String::from_utf8_lossy(&group.id));
+        for (tag, value) in [
+            (b"SM", &group.sample),
+            (b"LB", &group.library),
+            (b"PL", &group.platform),
+        ] {
+            if let Some(value) = value {
+                line.push_tag(tag, value);
+            }
+        }
+        header.push_record(&line);
+    }
+
+    let directory = request
+        .output
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let temporary = tempfile::Builder::new()
+        .prefix(".rgv-export-")
+        .tempfile_in(directory)
+        .map_err(|error| write_failed(error.to_string()))?;
+    let format = match request.format {
+        AlignmentExportFormat::Sam => bam::Format::Sam,
+        AlignmentExportFormat::Bam => bam::Format::Bam,
+    };
+    let mut written = 0_u64;
+    {
+        let mut writer = bam::Writer::from_path(temporary.path(), &header, format)
+            .map_err(|error| write_failed(error.to_string()))?;
+        for view in query.batch.records() {
+            let record = view
+                .materialize()
+                .map_err(|error| read_failed(error.to_string()))?;
+            if !keep(ExportCandidate {
+                read_name: &record.read_name,
+                flags: record.flags.bits(),
+                start: record.start,
+                end: record.end,
+                mapping_quality: record.mapping_quality.unwrap_or(255),
+                bam_offset_after: None,
+            }) {
+                continue;
+            }
+            let out = htslib_record(&record).map_err(write_failed)?;
+            writer
+                .write(&out)
+                .map_err(|error| write_failed(error.to_string()))?;
+            written += 1;
+        }
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(temporary.path(), std::fs::Permissions::from_mode(0o644))
+            .map_err(|error| write_failed(error.to_string()))?;
+    }
+    temporary
+        .persist(&request.output)
+        .map_err(|error| write_failed(error.to_string()))?;
+    Ok(written)
+}
+
+/// One of RGV's records as an `HTSlib` record, every field and tag carried.
+fn htslib_record(record: &crate::AlignmentRecord) -> Result<bam::Record, String> {
+    use crate::{AuxValue, CigarOpKind, SequenceData};
+    use bam::record::{Aux, AuxArray, Cigar, CigarString};
+    let cigar = CigarString(
+        record
+            .cigar
+            .iter()
+            .map(|operation| match operation.kind {
+                CigarOpKind::Match => Cigar::Match(operation.len),
+                CigarOpKind::Insertion => Cigar::Ins(operation.len),
+                CigarOpKind::Deletion => Cigar::Del(operation.len),
+                CigarOpKind::ReferenceSkip => Cigar::RefSkip(operation.len),
+                CigarOpKind::SoftClip => Cigar::SoftClip(operation.len),
+                CigarOpKind::HardClip => Cigar::HardClip(operation.len),
+                CigarOpKind::Padding => Cigar::Pad(operation.len),
+                CigarOpKind::SequenceMatch => Cigar::Equal(operation.len),
+                CigarOpKind::SequenceMismatch => Cigar::Diff(operation.len),
+            })
+            .collect(),
+    );
+    let (bases, qualities) = match &record.sequence {
+        SequenceData::Present { bases, qualities } => (
+            bases.as_slice(),
+            // 0xFF marks absent qualities in BAM.
+            qualities
+                .clone()
+                .unwrap_or_else(|| vec![u8::MAX; bases.len()]),
+        ),
+        _ => (&[][..], Vec::new()),
+    };
+    let mut out = bam::Record::new();
+    out.set(&record.read_name, Some(&cigar), bases, &qualities);
+    let position = |value: u64| i64::try_from(value).map_err(|_| "position out of range");
+    out.set_tid(i32::try_from(record.contig.get()).map_err(|_| "contig out of range")?);
+    out.set_pos(position(record.start)?);
+    out.set_mapq(record.mapping_quality.unwrap_or(255));
+    out.set_flags(record.flags.bits());
+    out.set_mtid(match record.mate_contig {
+        Some(contig) => i32::try_from(contig.get()).map_err(|_| "contig out of range")?,
+        None => -1,
+    });
+    out.set_mpos(match record.mate_start {
+        Some(start) => position(start)?,
+        None => -1,
+    });
+    out.set_insert_size(record.template_length);
+    for field in &record.auxiliary_fields {
+        let pushed = match &field.value {
+            AuxValue::Character(value) => out.push_aux(&field.tag, Aux::Char(*value)),
+            AuxValue::Signed(value) => match i32::try_from(*value) {
+                Ok(value) => out.push_aux(&field.tag, Aux::I32(value)),
+                Err(_) => return Err("an integer tag is out of range".to_owned()),
+            },
+            AuxValue::Unsigned(value) => match u32::try_from(*value) {
+                Ok(value) => out.push_aux(&field.tag, Aux::U32(value)),
+                Err(_) => return Err("an integer tag is out of range".to_owned()),
+            },
+            AuxValue::Float(value) => out.push_aux(&field.tag, Aux::Float(*value)),
+            AuxValue::Double(value) => out.push_aux(&field.tag, Aux::Double(*value)),
+            AuxValue::String(value) => out.push_aux(&field.tag, Aux::String(value)),
+            AuxValue::HexByteArray(value) => out.push_aux(&field.tag, Aux::HexByteArray(value)),
+            // Arrays take the narrowest element type that holds every value, so byte arrays
+            // such as `ML` stay byte arrays.
+            AuxValue::UnsignedArray(values) => {
+                if let Ok(bytes) = values
+                    .iter()
+                    .map(|v| u8::try_from(*v))
+                    .collect::<Result<Vec<_>, _>>()
+                {
+                    out.push_aux(&field.tag, Aux::ArrayU8(AuxArray::from(&bytes)))
+                } else if let Ok(words) = values
+                    .iter()
+                    .map(|v| u16::try_from(*v))
+                    .collect::<Result<Vec<_>, _>>()
+                {
+                    out.push_aux(&field.tag, Aux::ArrayU16(AuxArray::from(&words)))
+                } else {
+                    let wide = values
+                        .iter()
+                        .map(|v| u32::try_from(*v))
+                        .collect::<Result<Vec<_>, _>>()
+                        .map_err(|_| "an array tag is out of range")?;
+                    out.push_aux(&field.tag, Aux::ArrayU32(AuxArray::from(&wide)))
+                }
+            }
+            AuxValue::SignedArray(values) => {
+                if let Ok(bytes) = values
+                    .iter()
+                    .map(|v| i8::try_from(*v))
+                    .collect::<Result<Vec<_>, _>>()
+                {
+                    out.push_aux(&field.tag, Aux::ArrayI8(AuxArray::from(&bytes)))
+                } else if let Ok(words) = values
+                    .iter()
+                    .map(|v| i16::try_from(*v))
+                    .collect::<Result<Vec<_>, _>>()
+                {
+                    out.push_aux(&field.tag, Aux::ArrayI16(AuxArray::from(&words)))
+                } else {
+                    let wide = values
+                        .iter()
+                        .map(|v| i32::try_from(*v))
+                        .collect::<Result<Vec<_>, _>>()
+                        .map_err(|_| "an array tag is out of range")?;
+                    out.push_aux(&field.tag, Aux::ArrayI32(AuxArray::from(&wide)))
+                }
+            }
+            AuxValue::FloatArray(values) => {
+                out.push_aux(&field.tag, Aux::ArrayFloat(AuxArray::from(values)))
+            }
+        };
+        pushed.map_err(|error| error.to_string())?;
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -371,6 +640,58 @@ mod tests {
             offsets.windows(2).all(|pair| pair[0] < pair[1]),
             "{offsets:?}"
         );
+    }
+
+    #[test]
+    fn an_export_through_the_source_layer_carries_every_field_and_tag() {
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("source.bam");
+        write_source(&source, bam::Format::Bam);
+        bam::index::build(&source, None, bam::index::Type::Bai, 1).unwrap();
+        let output = directory.path().join("out.bam");
+        let written = export_alignment_region_by_query(
+            source.to_str().unwrap(),
+            &crate::AlignmentOpenOptions::default(),
+            &request(&source, &output),
+            |candidate| candidate.flags & 1024 == 0,
+        )
+        .unwrap();
+        assert_eq!(written, 2);
+        assert_eq!(names(&output), ["spans_start", "inside"]);
+        let mut reader = bam::Reader::from_path(&output).unwrap();
+        let text = String::from_utf8(reader.header().as_bytes().to_vec()).unwrap();
+        assert!(text.contains("@SQ\tSN:chr1\tLN:10000"), "{text}");
+        assert!(text.contains("@RG\tID:g1\tSM:sample"), "{text}");
+        let mut source_reader = bam::Reader::from_path(&source).unwrap();
+        let original = source_reader
+            .records()
+            .map(Result::unwrap)
+            .find(|record| record.qname() == b"inside")
+            .unwrap();
+        let exported = reader
+            .records()
+            .map(Result::unwrap)
+            .find(|record| record.qname() == b"inside")
+            .unwrap();
+        assert_eq!(
+            (
+                exported.tid(),
+                exported.pos(),
+                exported.flags(),
+                exported.mapq()
+            ),
+            (
+                original.tid(),
+                original.pos(),
+                original.flags(),
+                original.mapq()
+            )
+        );
+        assert_eq!(exported.cigar().to_string(), original.cigar().to_string());
+        assert_eq!(exported.seq().as_bytes(), original.seq().as_bytes());
+        assert_eq!(exported.qual(), original.qual());
+        assert_eq!(exported.aux(b"RG").unwrap(), Aux::String("g1"));
+        assert_eq!(exported.aux(b"XY").unwrap(), Aux::I32(-7));
     }
 
     #[test]

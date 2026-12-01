@@ -751,6 +751,40 @@ impl Viewer {
             .on_hover_text(
                 "Every read (or pair) gets a row of its own instead of sharing rows end to end.",
             );
+        ui.horizontal(|ui| {
+            let label = ui.label("Link reads");
+            let name = |linking: rgv_core::ReadLinking| match linking {
+                rgv_core::ReadLinking::None => "Not linked".to_owned(),
+                rgv_core::ReadLinking::ReadName => "By read name".to_owned(),
+                rgv_core::ReadLinking::Tag(tag) => {
+                    format!("By tag {}", String::from_utf8_lossy(&tag))
+                }
+            };
+            let linking = &mut st.align.settings_filters.read_linking;
+            let mut choices = vec![
+                rgv_core::ReadLinking::None,
+                rgv_core::ReadLinking::ReadName,
+                rgv_core::ReadLinking::Tag(*b"BX"),
+                rgv_core::ReadLinking::Tag(*b"MI"),
+            ];
+            // A tag set elsewhere (the read menu or automation) stays selectable.
+            if !choices.contains(linking) {
+                choices.push(*linking);
+            }
+            egui::ComboBox::from_id_salt("read-linking")
+                .selected_text(name(*linking))
+                .show_ui(ui, |ui| {
+                    for choice in choices {
+                        ui.selectable_value(linking, choice, name(choice));
+                    }
+                })
+                .response
+                .labelled_by(label.id)
+                .on_hover_text(
+                    "Join the parts of a split read (by name) or the reads of a barcode or \
+                     molecule (by tag) on one row with a line across each gap.",
+                );
+        });
         ui.checkbox(
             &mut st.align.override_pair_bounds,
             "Set expected insert-size bounds",

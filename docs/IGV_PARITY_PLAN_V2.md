@@ -429,8 +429,8 @@ unless noted.
   and `MI`), with connectors, and grouping by linked. Reads of one link that overlap each other
   are drawn over one another on their row, as IGV draws them. A split read's clip label names
   the contig of the adjoining part when it is another contig, and its clip mark is coloured
-  as IGV colours it (same strand, inversion, or a colour per contig). Open: linking in the
-  track settings window (it is in the context menu and automation).
+  as IGV colours it (same strand, inversion, or a colour per contig). Linking is in the read menu, the track
+  settings window and automation.
 - Link supplementary alignments by read name, or by tag (`BX`, `MI` presets) onto one row with
   connectors, plus "group by linked". Implemented in the row oracle so stable stacking holds.
 
@@ -461,8 +461,9 @@ unless noted.
 ### [x] C8 — Export and consensus (**M**)
 - **Status.** Done for local sources. The filtered export writes the source records whose
   name, flags and start the committed scene kept, so every filter type is honoured without a
-  second filter implementation; it needs individual reads to be shown. Open: remote and served
-  sources, and export of a typed range other than the shown region.
+  second filter implementation; it needs individual reads to be shown. URL and served sources are exported through the
+  source layer (same records, rebuilt header). Open: export of a typed range other than the
+  shown region.
 - Export the alignments in the visible region to BAM or SAM, streamed off-thread with the
   original header, with the option to honour the current filters. Copy consensus over a range,
   as a base string or a position frequency matrix.
@@ -484,7 +485,7 @@ unless noted.
   NOMe-seq dual `GCH`/`HCG` classification; junction strand selection; base-modification
   CpG-only display and strand split (the CpG option filters what is drawn on reads, it does
   not recount `MM` as IGV's preference does). Bisulfite coverage bars already existed.
-  Open: strand-split coverage bars outside bisulfite mode.
+  IGV's strand coverage bar is unused code there (defined, never called), so it is not a gap.
 - NOMe-seq dual `GCH`/`HCG` classification. Coverage log scale and bisulfite/strand-split bars.
 - Base modifications: per-modification colours, cytosine-context restriction, strand toggle.
 - SBX indel grey toggle. Junction strand selection (combined, forward, reverse). Named filters

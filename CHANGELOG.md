@@ -5,6 +5,14 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Export a region's reads from a URL or a served file.** The BAM/SAM region export now
+  works for alignment files opened by URL and for files on a server reached over `ssh`. These
+  are read through RGV's own source layer with every field and tag kept and written out
+  again, so the alignments and their values are the same, but the header is rebuilt from the
+  reference sequences and read groups (other header lines such as `@PG` are not carried) and
+  at most two million reads are written per export. Local files are still copied record for
+  record under their own header.
+- **Link reads** is also in the track settings window (it was in the read menu only).
 - **Split reads say where the rest of the read is.** Where a read is clipped because the
   adjoining part of it aligns to another contig (an `SA` tag), the clip's length label also
   names that contig, for example `30 chr5`. A split within the same contig keeps the plain

@@ -3,7 +3,7 @@
 mod alignment_export;
 pub use alignment_export::{
     AlignmentExportFormat, AlignmentRegionExport, AlignmentRegionExportError, ExportCandidate,
-    export_alignment_region,
+    MAXIMUM_QUERIED_EXPORT_RECORDS, export_alignment_region, export_alignment_region_by_query,
 };
 mod backend_record;
 mod coverage_sidecar;

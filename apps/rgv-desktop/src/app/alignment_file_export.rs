@@ -153,18 +153,31 @@ impl Viewer {
             .iter()
             .find(|track| track.config.id == track_id)
             .context("the alignment track was not found")?;
-        let TrackSource::Local { path: source } = &track.config.source else {
-            anyhow::bail!("only a local alignment file can be exported to SAM or BAM");
+        // A file on this machine is copied record for record. A URL, or a file on a server,
+        // is read through RGV's own source layer and written out again.
+        let (source, by_query) = match &track.config.source {
+            TrackSource::Local { path } => (path.clone(), rgv_core::is_served_location(path)),
+            TrackSource::Remote { url } => (url.clone(), true),
         };
         anyhow::ensure!(
-            Path::new(source) != output,
+            Path::new(&source) != output,
             "the export would overwrite its own source file"
         );
+        let open_options = rgv_hts::AlignmentOpenOptions {
+            reference_path: self
+                .session
+                .reference_source
+                .as_ref()
+                .map(crate::sources::source_path),
+            remote_index_url: track.config.remote_index_url.clone(),
+            remote_reference_index_url: self.session.remote_reference_index_url.clone(),
+            ..rgv_hts::AlignmentOpenOptions::default()
+        };
         let kept = honour_filters
             .then(|| self.filtered_read_identities(panel_id, track_id, interval))
             .transpose()?;
         let request = AlignmentRegionExport {
-            source: PathBuf::from(source),
+            source: PathBuf::from(&source),
             index: None,
             reference: self
                 .session
@@ -183,8 +196,17 @@ impl Viewer {
                 ..request
             };
             let export = |keep: &mut dyn FnMut(rgv_hts::ExportCandidate<'_>) -> bool| {
-                rgv_hts::export_alignment_region(&request, keep)
-                    .map_err(|error| std::io::Error::other(error.to_string()))
+                if by_query {
+                    rgv_hts::export_alignment_region_by_query(
+                        &source,
+                        &open_options,
+                        &request,
+                        keep,
+                    )
+                } else {
+                    rgv_hts::export_alignment_region(&request, keep)
+                }
+                .map_err(|error| std::io::Error::other(error.to_string()))
             };
             let Some(mut kept) = kept else {
                 return export(&mut |_| true).map(|_| ());
