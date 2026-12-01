@@ -304,6 +304,10 @@ pub enum AutomationCommand {
         /// `one_alignment_per_row`, `quick_consensus`, `auto_template_length_bounds`,
         /// `read_linking` (`none`, `read_name`, or a two-letter tag such as `BX`),
         /// `junction_strand` (`combined`, `forward` or `reverse`),
+        /// `read_menu_action` (`{"action": name, "position": 1-based, "index": n}`: runs a read
+        /// context-menu action on the selected read, e.g. `toggle_marked_read`,
+        /// `mark_reads_with_base_here`, `hide_read_group`, `only_read_group`, `clear_filters`,
+        /// `copy_consensus`, `apply_preset`, `save_preset`, `set_default_preset`),
         /// `marked_reads` (read names as a list or a comma-separated string; null clears),
         /// `mark_reads_with_base` (`{"position": 1-based, "base": "A"}`),
         /// `alignment_preset` (a preset name, applied to the track), `save_alignment_preset`

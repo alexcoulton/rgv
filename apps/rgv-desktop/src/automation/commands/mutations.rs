@@ -358,6 +358,22 @@ impl Viewer {
                 }])?;
                 self.rebuild_all_panel_displays();
             }
+            // A read context-menu action, run as the menu runs it.
+            AutomationOptionScope::Workspace if key == "read_menu_action" => {
+                let name = value
+                    .get("action")
+                    .and_then(serde_json::Value::as_str)
+                    .ok_or_else(|| anyhow::anyhow!("read_menu_action needs an action"))?;
+                let position = value
+                    .get("position")
+                    .and_then(serde_json::Value::as_u64)
+                    .map(|position| position.saturating_sub(1));
+                let index = value
+                    .get("index")
+                    .and_then(serde_json::Value::as_u64)
+                    .and_then(|index| u16::try_from(index).ok());
+                self.run_read_menu_action(alignment_track, name, position, index)?;
+            }
             // Marked reads are view state, not a setting.
             AutomationOptionScope::Workspace if key == "marked_reads" => {
                 let names = match value {

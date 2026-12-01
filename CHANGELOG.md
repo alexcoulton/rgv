@@ -5,6 +5,9 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- Automation: `read_menu_action` runs a read context-menu action on the selected read as the
+  menu runs it (marking, read-group filters, presets, consensus copy), so those entries can be
+  driven and checked without a pointer.
 - **Junction strand selection.** The Sashimi lane can draw the junctions of one strand only
   (forward or reverse); junctions of the other strand, and of unknown strand, are hidden.
   Track settings → Junction strand, or automation (`junction_strand`).

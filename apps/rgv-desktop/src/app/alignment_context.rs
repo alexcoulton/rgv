@@ -702,6 +702,83 @@ impl Viewer {
         self.mark_display_dirty("explicit display invalidation");
     }
 
+    /// Runs a read context-menu action as the menu would, for automation: on the selected read
+    /// of `track_id` in the active panel (when one is selected there) and at `position`
+    /// (zero-based; the view's centre when absent). The actions are the ones that need no
+    /// dialog; `index` picks a preset by its place in the list.
+    pub(crate) fn run_read_menu_action(
+        &mut self,
+        track_id: TrackId,
+        name: &str,
+        position: Option<u64>,
+        index: Option<u16>,
+    ) -> anyhow::Result<()> {
+        use anyhow::Context as _;
+        let action = match name {
+            "toggle_marked_read" => AlignmentContextAction::ToggleMarkedRead,
+            "mark_reads_with_base_here" => AlignmentContextAction::MarkReadsWithBaseHere,
+            "clear_marked_reads" => AlignmentContextAction::ClearMarkedReads,
+            "hide_read_group" => AlignmentContextAction::FilterReadGroup { only: false },
+            "only_read_group" => AlignmentContextAction::FilterReadGroup { only: true },
+            "clear_filters" => AlignmentContextAction::ClearFilters,
+            "copy_consensus" => AlignmentContextAction::CopyConsensus { matrix: false },
+            "copy_base_counts" => AlignmentContextAction::CopyConsensus { matrix: true },
+            "apply_preset" => {
+                AlignmentContextAction::ApplyPreset(index.context("apply_preset needs an index")?)
+            }
+            "save_preset" => AlignmentContextAction::SavePreset,
+            "set_default_preset" => AlignmentContextAction::SetDefaultPreset(index),
+            _ => anyhow::bail!("unknown read menu action {name}"),
+        };
+        let panel_id = self.session.panels.active().id;
+        let presented = self
+            .presented_alignment_lane(panel_id, track_id)
+            .context("the reads have not finished loading")?;
+        let snapshot = presented
+            .lane
+            .snapshot
+            .as_ref()
+            .context("the reads have not finished loading")?;
+        let interval = self.session.panels.active().viewport.interval();
+        let target = AlignmentContextTarget {
+            panel_id,
+            track_id,
+            committed_target_revision: presented.target_revision,
+            scene_revision: snapshot.reads().revision(),
+            genomic_position: position
+                .unwrap_or_else(|| interval.start() + (interval.end() - interval.start()) / 2)
+                .clamp(interval.start(), interval.end().saturating_sub(1)),
+            // A selection made against an older scene (the filters changed since) names no
+            // read of this one; the menu would have picked afresh.
+            hit: self
+                .session
+                .panels
+                .active()
+                .selected_alignment_hit
+                .filter(|hit| {
+                    hit.track == track_id
+                        && hit.scene_revision == snapshot.reads().revision()
+                        && snapshot.reads().contains_handle(hit.handle)
+                }),
+        };
+        anyhow::ensure!(
+            target.hit.is_some()
+                || !matches!(
+                    action,
+                    AlignmentContextAction::ToggleMarkedRead
+                        | AlignmentContextAction::MarkReadsWithBaseHere
+                        | AlignmentContextAction::FilterReadGroup { .. }
+                ),
+            "{name} needs a read selected in the current view"
+        );
+        anyhow::ensure!(
+            self.alignment_context_target_is_current(target),
+            "the view changed while the action was being prepared"
+        );
+        self.apply_alignment_context_action(target, action);
+        Ok(())
+    }
+
     pub(crate) fn apply_alignment_context_action(
         &mut self,
         target: AlignmentContextTarget,
