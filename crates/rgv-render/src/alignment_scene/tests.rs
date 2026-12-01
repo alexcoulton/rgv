@@ -66,6 +66,7 @@ fn primitive(component: AlignmentComponent) -> AlignmentSemanticPrimitive {
             mapping_quality: Some(60),
             operation: Some(AlignmentOperation::SequenceMatch),
             body: AlignmentBodyColorToken::Category(Some(ContractFingerprint::new(99))),
+            opacity: u8::MAX,
         },
         draw_order: 3,
     }
@@ -5172,4 +5173,64 @@ fn shader_mark_scaling_constants_match_the_cpu_projector() {
     ] {
         assert!((constant(name) - value).abs() < 1.0e-12, "{name}");
     }
+}
+
+#[test]
+fn a_read_body_is_faded_by_its_opacity_and_nothing_else_is() {
+    use rgv_alignment_scene::{AlignmentBodyColorToken, AlignmentComponent, AlignmentStyleToken};
+    let style = |body, opacity| AlignmentStyleToken {
+        flags: 0,
+        mapping_quality: Some(0),
+        operation: None,
+        body,
+        opacity,
+    };
+    let palette = AlignmentPalette::default();
+    let strand = AlignmentBodyColorToken::Strand { reverse: false };
+    let solid = semantic_alignment_color(AlignmentComponent::ReadSpan, style(strand, 255));
+    let faint = semantic_alignment_color(AlignmentComponent::ReadSpan, style(strand, 38));
+    assert_eq!(solid, PaletteColor::Token(PaletteToken::STRAND_FORWARD));
+    assert_eq!(
+        faint,
+        PaletteColor::Faded {
+            token: PaletteToken::STRAND_FORWARD,
+            transparency: 217
+        }
+    );
+    // Same hue under any theme, 38/255 of the alpha; and it survives the GPU encoding.
+    let (solid_color, faint_color) = (palette.resolve(solid), palette.resolve(faint));
+    assert_eq!(solid_color[..3], faint_color[..3]);
+    assert!((faint_color[3] - solid_color[3] * 38.0 / 255.0).abs() < 1e-6);
+    let (index, parameter) = faint.encode();
+    assert_eq!(PaletteColor::decode(index, parameter), faint);
+    let (index, parameter) = solid.encode();
+    assert_eq!(
+        (PaletteColor::decode(index, parameter), parameter),
+        (solid, 0)
+    );
+
+    // A hashed category colour keeps its hue and loses alpha.
+    let category = AlignmentBodyColorToken::Category(None);
+    assert!(matches!(
+        semantic_alignment_color(AlignmentComponent::ReadSpan, style(category, 38)),
+        PaletteColor::Faded { .. }
+    ));
+    assert_eq!(
+        PaletteColor::Inline([10, 20, 30, 255]).with_opacity(51),
+        PaletteColor::Inline([10, 20, 30, 51])
+    );
+    // The mapping-quality ramp already encodes the quality and is left alone.
+    let ramp = AlignmentBodyColorToken::MappingQuality(Some(0));
+    assert!(matches!(
+        semantic_alignment_color(AlignmentComponent::ReadSpan, style(ramp, 38)),
+        PaletteColor::Ramp { .. }
+    ));
+    // Events drawn on the read are not faded: a deletion in a poorly mapped read is still seen.
+    assert_eq!(
+        semantic_alignment_color(
+            AlignmentComponent::Deletion { cigar_index: 0 },
+            style(strand, 38)
+        ),
+        PaletteColor::Token(PaletteToken::DELETION)
+    );
 }

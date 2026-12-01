@@ -4338,7 +4338,12 @@ pub fn semantic_alignment_color(
     })
 }
 
+/// A read body's colour, faded where its mapping quality calls for it.
 fn style_color(style: AlignmentStyleToken) -> PaletteColor {
+    opaque_style_color(style).with_opacity(style.opacity)
+}
+
+fn opaque_style_color(style: AlignmentStyleToken) -> PaletteColor {
     use PaletteToken as T;
     PaletteColor::Token(match style.body {
         // Keep ordinary reads visually quiet. Interaction is applied independently below, so

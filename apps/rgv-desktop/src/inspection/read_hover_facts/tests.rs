@@ -97,6 +97,7 @@ fn target(
                 mapping_quality: Some(60),
                 operation: None,
                 body: AlignmentBodyColorToken::Neutral,
+                opacity: u8::MAX,
             },
             draw_order: 0,
         },

@@ -728,6 +728,7 @@ impl Viewer {
             &mut st.align.shade_read_bases_by_quality,
             "Shade read bases by quality",
         );
+        mapping_quality_display_ui(ui, &mut st.align.mapping_quality_display);
         ui.horizontal(|ui| {
             ui.label("Show indels ≥");
             ui.add(
@@ -1429,4 +1430,38 @@ fn feature_color_settings_ui(
         }
         ui.small("Features with their own colour in the file (BED itemRgb, GFF color) keep it.");
     });
+}
+
+/// Controls for how mapping quality fades read bodies.
+fn mapping_quality_display_ui(ui: &mut egui::Ui, display: &mut rgv_core::MappingQualityDisplay) {
+    use rgv_core::MappingQualityShading as Shading;
+    ui.checkbox(&mut display.flag_zero, "Fade reads with mapping quality 0")
+        .on_hover_text("A read of mapping quality 0 is placed equally well somewhere else.");
+    ui.horizontal(|ui| {
+        let label = ui.label("Shade reads by mapping quality");
+        egui::ComboBox::from_id_salt("mapping_quality_shading")
+            .selected_text(match display.shading {
+                Shading::None => "Off",
+                Shading::High => "Fade low quality",
+                Shading::Low => "Fade high quality",
+            })
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut display.shading, Shading::None, "Off");
+                ui.selectable_value(&mut display.shading, Shading::High, "Fade low quality");
+                ui.selectable_value(&mut display.shading, Shading::Low, "Fade high quality");
+            })
+            .response
+            .labelled_by(label.id);
+    });
+    if display.shading != Shading::None {
+        ui.horizontal(|ui| {
+            ui.label("between");
+            ui.add(egui::DragValue::new(&mut display.low).range(0..=254));
+            ui.label("and");
+            ui.add(egui::DragValue::new(&mut display.high).range(1..=255));
+        });
+        // Kept apart so the range the controls show is the range that is applied.
+        display.high = display.high.max(1);
+        display.low = display.low.min(display.high - 1);
+    }
 }

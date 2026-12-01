@@ -620,6 +620,9 @@ impl AlignmentSemanticLabel {
 pub struct AlignmentStyleToken {
     pub flags: u16,
     pub mapping_quality: Option<u8>,
+    /// Opacity of the read's body, of 255: less than 255 for a read its mapping quality fades
+    /// (see [`rgv_core::MappingQualityDisplay`]).
+    pub opacity: u8,
     pub operation: Option<AlignmentOperation>,
     pub body: AlignmentBodyColorToken,
 }
@@ -1205,6 +1208,10 @@ impl AlignmentSemanticPage {
             let overlay_style = AlignmentStyleToken {
                 flags: record.flags().bits(),
                 mapping_quality: record.mapping_quality(),
+                opacity: presentation
+                    .style
+                    .mapping_quality_display
+                    .opacity(record.mapping_quality()),
                 operation: None,
                 body: prepared.body,
             };
@@ -1294,6 +1301,7 @@ impl AlignmentSemanticPage {
                     mapping_quality: None,
                     operation: None,
                     body: AlignmentBodyColorToken::Neutral,
+                    opacity: u8::MAX,
                 },
                 0,
             );
@@ -2480,6 +2488,9 @@ fn emit_record_primitives(
     let style = AlignmentStyleToken {
         flags: record.flags().bits(),
         mapping_quality: record.mapping_quality(),
+        opacity: style_contract
+            .mapping_quality_display
+            .opacity(record.mapping_quality()),
         operation: None,
         body,
     };

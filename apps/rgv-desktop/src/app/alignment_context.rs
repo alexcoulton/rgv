@@ -109,6 +109,8 @@ pub(crate) enum AlignmentContextAction {
     ResetArrangement,
     SetBaseDisplay(ReadBaseDisplayMode),
     ToggleBaseQualityShading,
+    ToggleZeroMappingQualityFlag,
+    SetMappingQualityShading(rgv_core::MappingQualityShading),
     AddFilter(AlignmentQuickPredicate),
     RemoveFilter(AlignmentQuickPredicate),
     AddHighlight(AlignmentQuickPredicate),
@@ -153,9 +155,11 @@ impl AlignmentContextAction {
     #[must_use]
     pub(crate) const fn effect(self) -> AlignmentContextEffect {
         match self {
-            Self::SetColor(_) | Self::SetBaseDisplay(_) | Self::ToggleBaseQualityShading => {
-                AlignmentContextEffect::Appearance
-            }
+            Self::SetColor(_)
+            | Self::SetBaseDisplay(_)
+            | Self::ToggleBaseQualityShading
+            | Self::ToggleZeroMappingQualityFlag
+            | Self::SetMappingQualityShading(_) => AlignmentContextEffect::Appearance,
             Self::SetGroup(_)
             | Self::SetSort(_)
             | Self::ReverseGroupOrder
@@ -821,6 +825,13 @@ impl Viewer {
                     }
                     AlignmentContextAction::ToggleBaseQualityShading => {
                         filters.shade_read_bases_by_quality = !filters.shade_read_bases_by_quality;
+                    }
+                    AlignmentContextAction::ToggleZeroMappingQualityFlag => {
+                        filters.mapping_quality_display.flag_zero =
+                            !filters.mapping_quality_display.flag_zero;
+                    }
+                    AlignmentContextAction::SetMappingQualityShading(shading) => {
+                        filters.mapping_quality_display.shading = shading;
                     }
                     AlignmentContextAction::AddFilter(predicate) => {
                         add_quick_alignment_filter(
@@ -1549,6 +1560,31 @@ pub(crate) fn show_alignment_context_menu(
                 action,
                 menu.target,
             );
+        });
+        ui.menu_button("Mapping quality", |ui| {
+            context_check(
+                ui,
+                "Fade reads with mapping quality 0",
+                view.filters.mapping_quality_display.flag_zero,
+                AlignmentContextAction::ToggleZeroMappingQualityFlag,
+                action,
+                menu.target,
+            );
+            ui.separator();
+            for (label, shading) in [
+                ("No shading", rgv_core::MappingQualityShading::None),
+                ("Fade low quality", rgv_core::MappingQualityShading::High),
+                ("Fade high quality", rgv_core::MappingQualityShading::Low),
+            ] {
+                context_radio(
+                    ui,
+                    label,
+                    view.filters.mapping_quality_display.shading == shading,
+                    AlignmentContextAction::SetMappingQualityShading(shading),
+                    action,
+                    menu.target,
+                );
+            }
         });
         let active_filter_labels = alignment_active_filter_labels(&view.filters);
         let filter_menu_label = if active_filter_labels.is_empty() {

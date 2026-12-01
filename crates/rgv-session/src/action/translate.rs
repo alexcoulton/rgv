@@ -302,6 +302,9 @@ pub enum AlignmentOption {
     ViewAsPairs(bool),
     QualityWeightedAlleles(bool),
     ShadeReadBasesByQuality(bool),
+    FlagZeroMappingQuality(bool),
+    MappingQualityShading(rgv_core::MappingQualityShading),
+    MappingQualityDisplay(rgv_core::MappingQualityDisplay),
     ShowModifiedBases(bool),
     ShowModificationFrequency(bool),
     MinimumMappingQuality(Option<u8>),
@@ -354,6 +357,15 @@ pub fn alignment_option_actions<P: Panel>(
             }
             AlignmentOption::ShadeReadBasesByQuality(value) => {
                 filters.shade_read_bases_by_quality = value;
+            }
+            AlignmentOption::FlagZeroMappingQuality(value) => {
+                filters.mapping_quality_display.flag_zero = value;
+            }
+            AlignmentOption::MappingQualityShading(value) => {
+                filters.mapping_quality_display.shading = value;
+            }
+            AlignmentOption::MappingQualityDisplay(value) => {
+                filters.mapping_quality_display = value;
             }
             AlignmentOption::ShowModifiedBases(value) => filters.show_modified_bases = value,
             AlignmentOption::ShowModificationFrequency(value) => {
@@ -460,6 +472,9 @@ fn configure_alignment_setting<P: Panel>(
         }
         AutomationSetting::ShadeReadBasesByQuality { value } => {
             option(AlignmentOption::ShadeReadBasesByQuality(*value))
+        }
+        AutomationSetting::MappingQualityDisplay { value } => {
+            option(AlignmentOption::MappingQualityDisplay(*value))
         }
         AutomationSetting::ShowModifiedBases { value } => {
             option(AlignmentOption::ShowModifiedBases(*value))

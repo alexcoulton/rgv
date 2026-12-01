@@ -539,6 +539,8 @@ pub struct AlignmentStyleContract {
     pub color_mode: AlignmentColorMode,
     pub base_display: ReadBaseDisplayMode,
     pub shade_bases_by_quality: bool,
+    /// How mapping quality fades a read's body, whatever colours it.
+    pub mapping_quality_display: rgv_core::MappingQualityDisplay,
     pub minimum_indel_size: u32,
     pub minimum_event_label_size: u32,
     pub read_labels: AlignmentReadLabelMode,
@@ -557,6 +559,7 @@ impl Default for AlignmentStyleContract {
             color_mode: AlignmentColorMode::Strand,
             base_display: ReadBaseDisplayMode::Mismatches,
             shade_bases_by_quality: true,
+            mapping_quality_display: rgv_core::MappingQualityDisplay::legacy(),
             minimum_indel_size: 1,
             minimum_event_label_size: 1,
             read_labels: AlignmentReadLabelMode::Hidden,
@@ -624,6 +627,16 @@ impl AlignmentStyleContract {
         ]);
         hash.write(&self.minimum_indel_size.to_le_bytes());
         hash.write(&self.minimum_event_label_size.to_le_bytes());
+        hash.write(&[
+            u8::from(self.mapping_quality_display.flag_zero),
+            match self.mapping_quality_display.shading {
+                rgv_core::MappingQualityShading::None => 0,
+                rgv_core::MappingQualityShading::High => 1,
+                rgv_core::MappingQualityShading::Low => 2,
+            },
+            self.mapping_quality_display.low,
+            self.mapping_quality_display.high,
+        ]);
         match self.read_labels {
             AlignmentReadLabelMode::Hidden => hash.write(&[0]),
             AlignmentReadLabelMode::ReadName => hash.write(&[1]),

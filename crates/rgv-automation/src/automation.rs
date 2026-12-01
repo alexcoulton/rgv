@@ -301,7 +301,8 @@ pub enum AutomationCommand {
         /// Option name (non-empty, at most 16384 bytes). Workspace keys: `show_reference`,
         /// `show_coverage`, `show_reads`, `show_junctions`, `show_junction_labels`,
         /// `show_coverage_center_line`, `view_as_pairs`, `quality_weighted_alleles`,
-        /// `shade_read_bases_by_quality`, `show_modified_bases`, `show_modification_frequency`,
+        /// `shade_read_bases_by_quality`, `flag_zero_mapping_quality`, `mapping_quality_shading`
+        /// (`none`, `high` or `low`), `show_modified_bases`, `show_modification_frequency`,
         /// `minimum_mapping_quality`, `include_secondary`, `include_supplementary`,
         /// `minimum_base_quality`, `minimum_allele_fraction`, `vertical_density`,
         /// `coverage_scale_maximum`, `coverage_scale_transform`, `minimum_indel_size`,
@@ -1324,6 +1325,13 @@ pub enum AutomationSetting {
     ShadeReadBasesByQuality {
         /// True shades read bases by their base quality, false draws them at full strength.
         value: bool,
+    },
+    /// How mapping quality fades read bodies, whatever colours them. Stored in the first
+    /// (primary) alignment track's display settings.
+    MappingQualityDisplay {
+        /// Whether reads of mapping quality 0 are drawn faint, and whether (and between which
+        /// thresholds) every read is shaded by its mapping quality.
+        value: rgv_core::MappingQualityDisplay,
     },
     /// Show or hide base-modification calls. Stored in the first (primary) alignment track's
     /// display settings.
@@ -2918,6 +2926,9 @@ pub struct AutomationAlignmentTrackSnapshot {
     pub read_base_display_mode: ReadBaseDisplayMode,
     #[serde(default)]
     pub shade_read_bases_by_quality: bool,
+    /// How mapping quality fades read bodies.
+    #[serde(default = "rgv_core::MappingQualityDisplay::legacy")]
+    pub mapping_quality_display: rgv_core::MappingQualityDisplay,
     #[serde(default)]
     pub show_modified_bases: bool,
     #[serde(default)]

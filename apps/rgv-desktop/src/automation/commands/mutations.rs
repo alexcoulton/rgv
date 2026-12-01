@@ -52,6 +52,17 @@ pub(crate) fn workspace_alignment_option(
         "shade_read_bases_by_quality" => {
             AlignmentOption::ShadeReadBasesByQuality(automation_bool(value, key)?)
         }
+        "flag_zero_mapping_quality" => {
+            AlignmentOption::FlagZeroMappingQuality(automation_bool(value, key)?)
+        }
+        "mapping_quality_shading" => {
+            AlignmentOption::MappingQualityShading(match automation_name(value, key)?.as_str() {
+                "none" => rgv_core::MappingQualityShading::None,
+                "high" => rgv_core::MappingQualityShading::High,
+                "low" => rgv_core::MappingQualityShading::Low,
+                _ => anyhow::bail!("{key} must be none, high or low"),
+            })
+        }
         "show_modified_bases" => AlignmentOption::ShowModifiedBases(automation_bool(value, key)?),
         "show_modification_frequency" => {
             AlignmentOption::ShowModificationFrequency(automation_bool(value, key)?)
@@ -599,6 +610,7 @@ impl Viewer {
             | AutomationSetting::CoverageScaleTransform { .. }
             | AutomationSetting::ReadBaseDisplayMode { .. }
             | AutomationSetting::ShadeReadBasesByQuality { .. }
+            | AutomationSetting::MappingQualityDisplay { .. }
             | AutomationSetting::ShowModifiedBases { .. }
             | AutomationSetting::OverlappingMatePolicy { .. }
             | AutomationSetting::ModifiedBaseColorMode { .. }

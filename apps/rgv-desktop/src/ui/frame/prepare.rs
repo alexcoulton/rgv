@@ -268,6 +268,7 @@ impl Viewer {
         let inspector_activation = settings_filters.inspector_activation;
         let read_base_display_mode = settings_filters.read_base_display_mode;
         let shade_read_bases_by_quality = settings_filters.shade_read_bases_by_quality;
+        let mapping_quality_display = settings_filters.mapping_quality_display;
         let minimum_indel_size = settings_filters.minimum_indel_size;
         let minimum_event_label_size = settings_filters.minimum_event_label_size;
         let show_modified_bases = settings_filters.show_modified_bases;
@@ -407,6 +408,7 @@ impl Viewer {
             inspector_activation,
             read_base_display_mode,
             shade_read_bases_by_quality,
+            mapping_quality_display,
             minimum_indel_size,
             minimum_event_label_size,
             show_modified_bases,

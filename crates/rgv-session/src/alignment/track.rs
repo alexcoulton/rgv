@@ -1631,6 +1631,7 @@ pub fn alignment_scene_build_contract(
                 color_mode: filters.alignment_color_mode,
                 base_display: filters.read_base_display_mode,
                 shade_bases_by_quality: filters.shade_read_bases_by_quality,
+                mapping_quality_display: filters.mapping_quality_display,
                 minimum_indel_size: filters.minimum_indel_size,
                 minimum_event_label_size: filters.minimum_event_label_size,
                 read_labels: AlignmentReadLabelMode::Hidden,
@@ -1894,6 +1895,7 @@ pub fn copy_compatible_alignment_appearance(target: &mut SessionFilters, source:
     target.inspector_activation = source.inspector_activation;
     target.read_base_display_mode = source.read_base_display_mode;
     target.shade_read_bases_by_quality = source.shade_read_bases_by_quality;
+    target.mapping_quality_display = source.mapping_quality_display;
     target.minimum_indel_size = source.minimum_indel_size;
     target.minimum_event_label_size = source.minimum_event_label_size;
     target.show_modified_bases = source.show_modified_bases;

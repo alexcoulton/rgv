@@ -3668,3 +3668,72 @@ fn igv_session_examples_import_without_error() {
     assert!(failures.is_empty(), "{failures:#?}");
     assert!(imported > 0);
 }
+
+#[test]
+fn mapping_quality_fades_reads_by_igvs_quantities() {
+    use crate::{MappingQualityDisplay, MappingQualityShading};
+    let minimum = MappingQualityDisplay::MINIMUM_OPACITY;
+    // A new track flags mapping quality 0 and nothing else.
+    let new = MappingQualityDisplay::default();
+    assert_eq!(new.opacity(Some(0)), minimum);
+    assert_eq!(new.opacity(Some(1)), 255);
+    assert_eq!(new.opacity(Some(60)), 255);
+    // A read with no mapping quality is never faded.
+    assert_eq!(new.opacity(None), 255);
+    // An old session draws every read solid.
+    let legacy = MappingQualityDisplay::legacy();
+    assert_eq!(legacy.opacity(Some(0)), 255);
+
+    // Shading runs linearly from 15% to 100% between the thresholds, and is clamped outside.
+    let high = MappingQualityDisplay {
+        flag_zero: false,
+        shading: MappingQualityShading::High,
+        low: 10,
+        high: 50,
+    };
+    assert_eq!(high.opacity(Some(0)), minimum);
+    assert_eq!(high.opacity(Some(10)), minimum);
+    assert_eq!(high.opacity(Some(50)), 255);
+    assert_eq!(high.opacity(Some(200)), 255);
+    let middle = high.opacity(Some(30));
+    assert!((145..=148).contains(&middle), "{middle}");
+    // The low direction is the mirror image.
+    let low = MappingQualityDisplay {
+        shading: MappingQualityShading::Low,
+        ..high
+    };
+    assert_eq!(low.opacity(Some(10)), 255);
+    assert_eq!(low.opacity(Some(50)), minimum);
+    // Flagging mapping quality 0 takes precedence over the shading direction.
+    assert_eq!(
+        MappingQualityDisplay {
+            flag_zero: true,
+            ..low
+        }
+        .opacity(Some(0)),
+        minimum
+    );
+    // Thresholds that cross are repaired, not divided by.
+    let crossed = MappingQualityDisplay {
+        low: 60,
+        high: 0,
+        ..high
+    };
+    assert_eq!(crossed.effective_thresholds(), (0, 1));
+    assert_eq!(crossed.opacity(Some(5)), 255);
+
+    // Sessions: a missing setting is the legacy one; a stored one round-trips.
+    let mut filters = SessionFilters::default();
+    assert_eq!(filters.mapping_quality_display, new);
+    let mut value = serde_json::to_value(&filters).unwrap();
+    value
+        .as_object_mut()
+        .unwrap()
+        .remove("mapping_quality_display");
+    let old: SessionFilters = serde_json::from_value(value).unwrap();
+    assert_eq!(old.mapping_quality_display, legacy);
+    filters.mapping_quality_display = high;
+    let restored: SessionFilters =
+        serde_json::from_value(serde_json::to_value(&filters).unwrap()).unwrap();
+    assert_eq!(restored.mapping_quality_display, high);
+}

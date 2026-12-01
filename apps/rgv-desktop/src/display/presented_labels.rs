@@ -537,6 +537,7 @@ mod tests {
                 mapping_quality: None,
                 operation: None,
                 body: AlignmentBodyColorToken::Neutral,
+                opacity: u8::MAX,
             },
             interaction: AlignmentInteractionToken::default(),
             draw_order: 0,

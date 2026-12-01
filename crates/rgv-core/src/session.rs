@@ -931,6 +931,100 @@ pub enum ReadStackingTransitionReason {
     Repack,
 }
 
+/// Which end of the mapping-quality range is faded when reads are shaded by it.
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum MappingQualityShading {
+    /// Reads are not shaded by mapping quality.
+    #[default]
+    None,
+    /// Confident reads are solid and reads at or below the low threshold are faintest.
+    High,
+    /// The reverse: poorly mapped reads are solid, so they stand out.
+    Low,
+}
+
+/// How mapping quality fades a read's body, independently of what colours it.
+///
+/// The quantities are IGV's: a read of mapping quality 0 is drawn at 15% opacity when flagged,
+/// and shading runs linearly from 15% to 100% between the two thresholds.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MappingQualityDisplay {
+    /// Draw reads of mapping quality 0 (placed equally well elsewhere) faint.
+    #[serde(default)]
+    pub flag_zero: bool,
+    /// Shade every read by its mapping quality.
+    #[serde(default)]
+    pub shading: MappingQualityShading,
+    /// Reads at or below this mapping quality are at the low end of the shading.
+    #[serde(default)]
+    pub low: u8,
+    /// Reads at or above this mapping quality are at the high end of the shading.
+    #[serde(default = "default_mapping_quality_shading_high")]
+    pub high: u8,
+}
+
+const fn default_mapping_quality_shading_high() -> u8 {
+    60
+}
+
+impl Default for MappingQualityDisplay {
+    /// A new track: mapping-quality-0 reads are flagged, as in IGV.
+    fn default() -> Self {
+        Self {
+            flag_zero: true,
+            ..Self::legacy()
+        }
+    }
+}
+
+impl MappingQualityDisplay {
+    /// Opacity of the faintest read, of 255.
+    pub const MINIMUM_OPACITY: u8 = 38;
+
+    /// No fading at all: what a session saved before the setting existed showed.
+    #[must_use]
+    pub const fn legacy() -> Self {
+        Self {
+            flag_zero: false,
+            shading: MappingQualityShading::None,
+            low: 0,
+            high: default_mapping_quality_shading_high(),
+        }
+    }
+
+    /// The thresholds as they are applied: `high` at least 1 and `low` below it.
+    #[must_use]
+    pub const fn effective_thresholds(self) -> (u8, u8) {
+        let high = if self.high == 0 { 1 } else { self.high };
+        let low = if self.low >= high { high - 1 } else { self.low };
+        (low, high)
+    }
+
+    /// Opacity, of 255, of the body of a read with this mapping quality. A read without a
+    /// mapping quality (255 in the file) is never faded: nothing is known against it.
+    #[must_use]
+    pub fn opacity(self, mapping_quality: Option<u8>) -> u8 {
+        let Some(quality) = mapping_quality else {
+            return u8::MAX;
+        };
+        if quality == 0 && self.flag_zero {
+            return Self::MINIMUM_OPACITY;
+        }
+        let (low, high) = self.effective_thresholds();
+        let position = f32::from(quality.clamp(low, high) - low) / f32::from(high - low);
+        let position = match self.shading {
+            MappingQualityShading::None => return u8::MAX,
+            MappingQualityShading::High => position,
+            MappingQualityShading::Low => 1.0 - position,
+        };
+        let minimum = f32::from(Self::MINIMUM_OPACITY);
+        (minimum + (255.0 - minimum) * position).round() as u8
+    }
+}
+
 #[allow(clippy::struct_excessive_bools)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SessionFilters {
@@ -1022,6 +1116,10 @@ pub struct SessionFilters {
     pub read_base_display_mode: ReadBaseDisplayMode,
     #[serde(default = "default_true")]
     pub shade_read_bases_by_quality: bool,
+    /// How a read's mapping quality fades its body. Sessions saved before the setting existed
+    /// load with no fading, as they were drawn.
+    #[serde(default = "MappingQualityDisplay::legacy")]
+    pub mapping_quality_display: MappingQualityDisplay,
     #[serde(default = "default_one")]
     pub minimum_indel_size: u32,
     #[serde(default = "default_one")]
@@ -1118,6 +1216,7 @@ impl Default for SessionFilters {
             inspector_activation: InspectorActivation::default(),
             read_base_display_mode: ReadBaseDisplayMode::default(),
             shade_read_bases_by_quality: true,
+            mapping_quality_display: MappingQualityDisplay::default(),
             minimum_indel_size: 1,
             minimum_event_label_size: 10,
             show_modified_bases: true,
@@ -1147,6 +1246,7 @@ impl SessionFilters {
     pub fn legacy() -> Self {
         Self {
             alignment_view_filter: AlignmentPredicateExpression::default(),
+            mapping_quality_display: MappingQualityDisplay::legacy(),
             ..Self::default()
         }
     }

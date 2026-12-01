@@ -5,6 +5,11 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Reads faded by mapping quality.** Reads of mapping quality 0 are drawn faint on new
+  alignment tracks, as in IGV, and any track can shade every read by mapping quality between
+  two thresholds (fading either the low or the high end). This is independent of the colour
+  mode, and is set from the read context menu, the track settings window or automation
+  (`flag_zero_mapping_quality`, `mapping_quality_shading`). Existing sessions are unchanged.
 - **A track says when its file lacks the contig.** A lane that is empty because the file has no
   contig matching the one in view (under any spelling) is labelled "Not in this file" in the
   gutter, instead of looking like a region with nothing in it.

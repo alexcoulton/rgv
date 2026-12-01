@@ -2146,6 +2146,7 @@ mod tests {
                 mapping_quality: None,
                 operation: None,
                 body: AlignmentBodyColorToken::Neutral,
+                opacity: u8::MAX,
             },
             draw_order: 0,
         }

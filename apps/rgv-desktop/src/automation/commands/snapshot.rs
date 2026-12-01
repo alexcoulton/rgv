@@ -727,6 +727,7 @@ impl Viewer {
                             .config
                             .filters
                             .shade_read_bases_by_quality,
+                        mapping_quality_display: track.config.filters.mapping_quality_display,
                         show_modified_bases: track.config.filters.show_modified_bases,
                         modified_base_color_mode: track.config.filters.modified_base_color_mode,
                         show_reference: track.config.filters.show_reference,

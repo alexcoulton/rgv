@@ -337,7 +337,17 @@ const PALETTE_INDEX_SLOT_MASK: u8 = 0x7F;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PaletteColor {
     Token(PaletteToken),
-    Ramp { low: PaletteToken, position: f32 },
+    /// A token drawn at reduced opacity: `transparency` of 255 is taken off its alpha (never
+    /// zero here; a fully opaque token is [`Self::Token`]). A read body faded by its mapping
+    /// quality.
+    Faded {
+        token: PaletteToken,
+        transparency: u8,
+    },
+    Ramp {
+        low: PaletteToken,
+        position: f32,
+    },
     Inline([u8; 4]),
 }
 
@@ -353,6 +363,10 @@ impl PaletteColor {
     pub const fn encode(self) -> (u8, u32) {
         match self {
             Self::Token(token) => (token.0, 0),
+            Self::Faded {
+                token,
+                transparency,
+            } => (token.0, transparency as u32),
             Self::Ramp { low, position } => (low.0 | PALETTE_INDEX_RAMP_FLAG, position.to_bits()),
             Self::Inline(rgba) => (0, u32::from_le_bytes(rgba)),
         }
@@ -369,8 +383,45 @@ impl PaletteColor {
                 low: PaletteToken(slot),
                 position: f32::from_bits(parameter),
             }
+        } else if parameter & 0xFF != 0 {
+            Self::Faded {
+                token: PaletteToken(slot),
+                transparency: (parameter & 0xFF) as u8,
+            }
         } else {
             Self::Token(PaletteToken(slot))
+        }
+    }
+
+    /// This colour at `opacity` of 255. A ramp is left as it is: its parameter word holds the
+    /// position, and the one ramp there is already encodes mapping quality.
+    #[must_use]
+    pub const fn with_opacity(self, opacity: u8) -> Self {
+        if opacity == u8::MAX {
+            return self;
+        }
+        match self {
+            Self::Token(token) => Self::Faded {
+                token,
+                transparency: u8::MAX - opacity,
+            },
+            Self::Faded {
+                token,
+                transparency,
+            } => {
+                let kept = (u8::MAX - transparency) as u16 * opacity as u16 / 255;
+                Self::Faded {
+                    token,
+                    transparency: u8::MAX - kept as u8,
+                }
+            }
+            Self::Inline([red, green, blue, alpha]) => Self::Inline([
+                red,
+                green,
+                blue,
+                (alpha as u16 * opacity as u16 / 255) as u8,
+            ]),
+            Self::Ramp { .. } => self,
         }
     }
 }
@@ -395,6 +446,14 @@ impl AlignmentPalette {
     pub fn resolve(&self, color: PaletteColor) -> [f32; 4] {
         match color {
             PaletteColor::Token(token) => self.color(token),
+            PaletteColor::Faded {
+                token,
+                transparency,
+            } => {
+                let mut color = self.color(token);
+                color[3] *= 1.0 - f32::from(transparency) / 255.0;
+                color
+            }
             PaletteColor::Ramp { low, position } => {
                 let low_color = self.color(low);
                 let high_color = self.colors[usize::from((low.0 + 1) & PALETTE_INDEX_SLOT_MASK)];

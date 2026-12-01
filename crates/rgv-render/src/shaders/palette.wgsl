@@ -36,7 +36,8 @@ fn palette_slot(token: u32) -> vec4<f32> {
 
 // `index` is the eight-bit palette index of an instance and `parameter` its colour word:
 //   slot 0            inline colour, `parameter` is RGBA8 with red in the low byte;
-//   slot n            `palette.colors[n]`;
+//   slot n            `palette.colors[n]`, with the low byte of `parameter` (of 255) taken off
+//                     its alpha: a read body faded by its mapping quality;
 //   slot n | 0x80     ramp from slot n to slot n + 1, `parameter` is the f32 bits of the position.
 fn palette_color(index: u32, parameter: u32) -> vec4<f32> {
     let slot = index & 127u;
@@ -50,7 +51,7 @@ fn palette_color(index: u32, parameter: u32) -> vec4<f32> {
     }
     let low = palette.colors[slot];
     if (index & 128u) == 0u {
-        return low;
+        return vec4<f32>(low.rgb, low.a * (1.0 - f32(parameter & 255u) / 255.0));
     }
     let high = palette.colors[(slot + 1u) & 127u];
     // Deliberately unclamped: positions past either end extrapolate and the colour target

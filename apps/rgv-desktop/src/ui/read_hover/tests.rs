@@ -42,6 +42,7 @@ fn target_with(
                 mapping_quality: Some(42),
                 operation: None,
                 body: AlignmentBodyColorToken::Neutral,
+                opacity: u8::MAX,
             },
             draw_order: 0,
         },
