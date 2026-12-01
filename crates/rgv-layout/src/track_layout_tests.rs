@@ -2726,3 +2726,350 @@ fn interactions_are_filtered_by_which_ends_are_in_view_and_take_the_track_colour
     assert!((drawn[0].color.alpha - 0.5).abs() < 0.01);
     assert!(drawn[1].color.alpha < 0.5);
 }
+
+/// Four samples over 100 to 200: two gained, one lost, one neutral, on a log-ratio scale.
+fn cohort_copy_number() -> CopyNumberQuery {
+    CopyNumberQuery {
+        samples: ["S1", "S2", "S3", "S4"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+        segments: [0.8_f32, 0.5, -0.9, 0.02]
+            .into_iter()
+            .enumerate()
+            .map(|(sample_index, value)| rgv_model::CopyNumberSegment {
+                sample_index,
+                start: 100,
+                end: 200,
+                marker_count: None,
+                value,
+            })
+            .collect(),
+        sample_sort_values: vec![None; 4],
+        inferred_value_semantics: CopyNumberValueSemantics::LogRatio,
+        provenance: rgv_model::CopyNumberQueryProvenance::default(),
+    }
+}
+
+fn cohort_table() -> rgv_core::SampleMetadataTable {
+    rgv_core::SampleMetadataTable::from_tsv(
+        "sample\ttissue\tage\nS1\tliver\t60\nS2\tbrain\t9\nS3\tliver\t35\nS4\tbrain\t50\n",
+    )
+    .unwrap()
+}
+
+fn cohort_mutation(sample_index: usize, classification: &str) -> rgv_model::MutationRecord {
+    rgv_model::MutationRecord {
+        sample_index,
+        start: 150,
+        end: 151,
+        source_start: 151,
+        source_end: 151,
+        insertion_boundary: false,
+        gene: "TP53".to_owned(),
+        classification: classification.to_owned(),
+        variant_type: "SNP".to_owned(),
+        reference: "C".to_owned(),
+        tumor_allele_one: "C".to_owned(),
+        tumor_allele_two: "T".to_owned(),
+        annotations: Vec::new(),
+        annotation_values_omitted: 0,
+    }
+}
+
+#[test]
+fn copy_number_rows_follow_the_sample_table_and_the_frequency_band_counts_drawn_samples() {
+    let query = cohort_copy_number();
+    let table = cohort_table();
+    let options = TrackLayoutOptions {
+        top: 0.0,
+        height: 400.0,
+        ..TrackLayoutOptions::default()
+    };
+    let layout = |settings: &CopyNumberTrackSettings| {
+        layout_copy_number_with_context(
+            &query,
+            viewport(),
+            options,
+            settings,
+            &QuantitativeTrackSettings::default(),
+            None,
+            0.0,
+            400.0,
+            CopyNumberLayoutContext {
+                sample_metadata: Some(&table),
+                mutations: None,
+            },
+        )
+    };
+    // Grouped by tissue and sorted by age within it: brain (S2, S4), then liver (S3, S1).
+    let grouped = CopyNumberTrackSettings {
+        row_height: 10.0,
+        cohort: rgv_core::CohortSampleSettings {
+            sort_columns: vec!["age".to_owned()],
+            group_column: Some("tissue".to_owned()),
+            ..rgv_core::CohortSampleSettings::default()
+        },
+        ..CopyNumberTrackSettings::default()
+    };
+    let drawn = layout(&grouped);
+    assert_eq!(drawn.sample_order, [1, 3, 2, 0]);
+    assert_eq!(
+        drawn
+            .visible_rows
+            .iter()
+            .map(|row| row.sample_index)
+            .collect::<Vec<_>>(),
+        [1, 3, 2, 0]
+    );
+    // One separator, above the first liver row (row 2).
+    let rows_top = copy_number_rows_offset(&grouped);
+    assert!(drawn.display_list.rectangles.iter().any(|rectangle| {
+        rectangle.object_id == 0
+            && rectangle.height == 1.0
+            && (rectangle.y - (rows_top + 20.0 - 0.5)).abs() < 0.01
+    }));
+
+    // Filtered to liver, with the frequency band: of two samples, one gained and one lost.
+    let filtered = CopyNumberTrackSettings {
+        frequency_summary: true,
+        cohort: rgv_core::CohortSampleSettings {
+            filters: vec![rgv_core::VariantSampleAttributeFilter {
+                column: "tissue".to_owned(),
+                value: "liver".to_owned(),
+                operator: rgv_core::VariantSampleAttributeOperator::Equals,
+            }],
+            ..rgv_core::CohortSampleSettings::default()
+        },
+        ..grouped.clone()
+    };
+    let drawn = layout(&filtered);
+    assert_eq!(drawn.sample_order, [0, 2]);
+    assert_eq!(
+        copy_number_rows_offset(&filtered),
+        COPY_NUMBER_HEADER_HEIGHT + COPY_NUMBER_FREQUENCY_BAND_HEIGHT
+    );
+    let middle = COPY_NUMBER_HEADER_HEIGHT + COPY_NUMBER_FREQUENCY_BAND_HEIGHT * 0.5;
+    let half = COPY_NUMBER_FREQUENCY_BAND_HEIGHT * 0.5 - 2.0;
+    let band = drawn
+        .display_list
+        .rectangles
+        .iter()
+        .filter(|rectangle| {
+            rectangle.object_id == 0
+                && rectangle.height > 1.5
+                && rectangle.y + rectangle.height <= middle + half + 0.01
+        })
+        .collect::<Vec<_>>();
+    // One bar up and one down, each half the band's reach: one sample of two.
+    assert_eq!(band.len(), 2);
+    assert!(
+        band.iter()
+            .all(|bar| (bar.height - half * 0.5).abs() < 0.01)
+    );
+    assert!(
+        band.iter()
+            .any(|bar| (bar.y + bar.height - middle).abs() < 0.01)
+    );
+    assert!(band.iter().any(|bar| (bar.y - middle).abs() < 0.01));
+
+    // A neutral sample (0.02) is neither amplified nor deleted at the 0.1 thresholds, so
+    // among all four samples two are amplified and one deleted.
+    let all = layout(&CopyNumberTrackSettings {
+        frequency_summary: true,
+        row_height: 10.0,
+        ..CopyNumberTrackSettings::default()
+    });
+    let heights = all
+        .display_list
+        .rectangles
+        .iter()
+        .filter(|rectangle| {
+            rectangle.object_id == 0
+                && rectangle.height > 1.5
+                && rectangle.y + rectangle.height <= middle + half + 0.01
+        })
+        .map(|bar| bar.height)
+        .collect::<Vec<_>>();
+    assert!(
+        heights
+            .iter()
+            .any(|height| (height - half * 0.5).abs() < 0.01)
+    );
+    assert!(
+        heights
+            .iter()
+            .any(|height| (height - half * 0.25).abs() < 0.01)
+    );
+}
+
+#[test]
+fn copy_number_rows_draw_as_bars_points_or_lines_and_carry_overlaid_mutations() {
+    let query = cohort_copy_number();
+    let options = TrackLayoutOptions {
+        top: 0.0,
+        height: 400.0,
+        ..TrackLayoutOptions::default()
+    };
+    let cells = |mode| {
+        let settings = CopyNumberTrackSettings {
+            display_mode: mode,
+            row_height: 22.0,
+            show_values: false,
+            ..CopyNumberTrackSettings::default()
+        };
+        layout_copy_number(
+            &query,
+            viewport(),
+            options,
+            &settings,
+            &QuantitativeTrackSettings {
+                show_range_labels: false,
+                ..QuantitativeTrackSettings::default()
+            },
+            None,
+            0.0,
+            400.0,
+        )
+        .display_list
+        .rectangles
+        .into_iter()
+        .filter(|rectangle| rectangle.object_id != 0)
+        .collect::<Vec<_>>()
+    };
+    let heat = cells(rgv_core::CopyNumberDisplayMode::Heatmap);
+    assert!(heat.iter().all(|cell| (cell.height - 20.0).abs() < 0.01));
+    // Bars start at the neutral value: the gained sample's bar is above the lost one's.
+    let bars = cells(rgv_core::CopyNumberDisplayMode::Bar);
+    assert_eq!(bars.len(), 4);
+    assert!(bars[0].height > bars[1].height);
+    let row = |index: usize| COPY_NUMBER_HEADER_HEIGHT + index as f32 * 22.0;
+    assert!(bars[0].y - row(0) < bars[2].y - row(2));
+    let points = cells(rgv_core::CopyNumberDisplayMode::Points);
+    assert!(
+        points
+            .iter()
+            .all(|point| point.width <= 4.0 && point.height <= 4.0)
+    );
+    let lines = cells(rgv_core::CopyNumberDisplayMode::Line);
+    assert!(lines.iter().all(|line| (line.height - 1.5).abs() < 0.01));
+
+    // Mutations of another track are marked on the rows of the samples they share by name.
+    let mutations = rgv_model::MutationQuery {
+        headers: Vec::new(),
+        samples: vec!["S3".to_owned(), "elsewhere".to_owned()],
+        records: vec![
+            cohort_mutation(0, "Missense_Mutation"),
+            cohort_mutation(1, "Missense_Mutation"),
+        ],
+        provenance: rgv_model::MutationQueryProvenance::default(),
+    };
+    let mutation_settings = MutationTrackSettings {
+        class_colors: [("missense_mutation".to_owned(), [255, 0, 255])]
+            .into_iter()
+            .collect(),
+        ..MutationTrackSettings::default()
+    };
+    let settings = CopyNumberTrackSettings {
+        row_height: 22.0,
+        show_values: false,
+        ..CopyNumberTrackSettings::default()
+    };
+    let overlaid = layout_copy_number_with_context(
+        &query,
+        viewport(),
+        options,
+        &settings,
+        &QuantitativeTrackSettings::default(),
+        None,
+        0.0,
+        400.0,
+        CopyNumberLayoutContext {
+            sample_metadata: None,
+            mutations: Some((&mutations, &mutation_settings)),
+        },
+    );
+    let marks = overlaid
+        .display_list
+        .rectangles
+        .iter()
+        .filter(|rectangle| rectangle.color == Rgba::new(1.0, 0.0, 1.0, 1.0))
+        .collect::<Vec<_>>();
+    // One mark, on S3's row (the third), in the colour the mutation track gives the class.
+    assert_eq!(marks.len(), 1);
+    assert!(marks[0].y > row(2) && marks[0].y < row(3));
+}
+
+#[test]
+fn mutation_rows_follow_the_sample_table_and_classes_take_their_set_colours() {
+    let query = rgv_model::MutationQuery {
+        headers: Vec::new(),
+        samples: ["S1", "S2", "S3", "S4"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+        records: vec![
+            cohort_mutation(0, "Missense_Mutation"),
+            cohort_mutation(1, "Silent"),
+            cohort_mutation(3, "Silent"),
+        ],
+        provenance: rgv_model::MutationQueryProvenance::default(),
+    };
+    let table = cohort_table();
+    let settings = MutationTrackSettings {
+        row_height: 20.0,
+        show_gene_labels: false,
+        cohort: rgv_core::CohortSampleSettings {
+            sort_columns: vec!["age".to_owned()],
+            filters: vec![rgv_core::VariantSampleAttributeFilter {
+                column: "tissue".to_owned(),
+                value: "brain".to_owned(),
+                operator: rgv_core::VariantSampleAttributeOperator::Equals,
+            }],
+            ..rgv_core::CohortSampleSettings::default()
+        },
+        class_colors: [("SILENT".to_owned(), [10, 200, 30])].into_iter().collect(),
+        ..MutationTrackSettings::default()
+    };
+    let options = TrackLayoutOptions {
+        top: 0.0,
+        height: 300.0,
+        ..TrackLayoutOptions::default()
+    };
+    let layout = layout_mutations_with_samples(
+        &query,
+        viewport(),
+        options,
+        &settings,
+        0.0,
+        300.0,
+        Some(&table),
+    );
+    // Only the brain samples, youngest first: S2 then S4. S1's mutation is not drawn.
+    assert_eq!(
+        layout
+            .visible_rows
+            .iter()
+            .map(|row| row.sample_index)
+            .collect::<Vec<_>>(),
+        [1, 3]
+    );
+    let drawn = |record: usize| {
+        let id = crate::offset_object_id(options.object_id_base, record);
+        layout
+            .display_list
+            .rectangles
+            .iter()
+            .find(|rectangle| rectangle.object_id == id)
+    };
+    assert!(drawn(0).is_none());
+    let (first, second) = (drawn(1).unwrap(), drawn(2).unwrap());
+    assert!((second.y - first.y - 20.0).abs() < 0.01);
+    assert_eq!(
+        first.color,
+        Rgba::new(10.0 / 255.0, 200.0 / 255.0, 30.0 / 255.0, 1.0)
+    );
+    // Without the table the file's own rows are drawn.
+    let plain = layout_mutations(&query, viewport(), options, &settings, 0.0, 300.0);
+    assert_eq!(plain.visible_rows.len(), 4);
+}

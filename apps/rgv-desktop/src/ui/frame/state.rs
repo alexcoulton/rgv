@@ -216,6 +216,8 @@ pub(super) struct TrackControlsDraft {
     pub(super) mutation_settings_controls: Vec<(TrackId, MutationTrackSettings)>,
     pub(super) copy_number_sort_locus: CopyNumberSortLocus,
     pub(super) quantitative_track_choices: Vec<(TrackId, String)>,
+    /// The mutation tracks a copy-number track can overlay.
+    pub(super) mutation_track_choices: Vec<(TrackId, String)>,
     pub(super) interaction_settings_controls: Vec<(TrackId, InteractionTrackSettings)>,
     pub(super) variant_settings_queries: Vec<(TrackId, Arc<rgv_hts::VariantQuery>)>,
     pub(super) track_counts: Vec<(TrackId, usize)>,

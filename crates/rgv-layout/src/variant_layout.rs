@@ -2496,7 +2496,7 @@ fn compare_optional_f64(left: Option<f64>, right: Option<f64>, descending: bool)
     }
 }
 
-fn compare_optional_attribute(
+pub(crate) fn compare_optional_attribute(
     left: Option<&str>,
     right: Option<&str>,
     descending: bool,

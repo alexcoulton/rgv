@@ -638,6 +638,14 @@ impl Viewer {
             .filter(|track| track.kind == TrackKind::Quantitative)
             .map(|track| (track.id, track.name.clone()))
             .collect::<Vec<_>>();
+        let mutation_track_choices = self
+            .session
+            .tracks
+            .tracks()
+            .iter()
+            .filter(|track| track.kind == TrackKind::Mutation)
+            .map(|track| (track.id, track.name.clone()))
+            .collect::<Vec<_>>();
         let interaction_settings_controls = self
             .session
             .tracks
@@ -702,6 +710,7 @@ impl Viewer {
             mutation_settings_controls,
             copy_number_sort_locus,
             quantitative_track_choices,
+            mutation_track_choices,
             interaction_settings_controls,
             variant_settings_queries,
             track_counts,

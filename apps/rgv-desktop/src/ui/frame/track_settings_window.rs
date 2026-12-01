@@ -1551,6 +1551,13 @@ impl Viewer {
                     quantitative_settings,
                     &st.tracks.copy_number_sort_locus,
                 );
+                crate::ui::track_settings::copy_number_cohort_settings_ui(
+                    ui,
+                    copy_settings,
+                    st.lists.sample_metadata.as_ref(),
+                    &st.tracks.mutation_track_choices,
+                    id,
+                );
             } else if let Some((_, settings)) = st
                 .tracks
                 .mutation_settings_controls
@@ -1559,6 +1566,13 @@ impl Viewer {
             {
                 ui.separator();
                 mutation_track_settings_ui(ui, settings);
+                crate::ui::track_settings::mutation_class_colors_ui(ui, settings, id);
+                crate::ui::track_settings::cohort_sample_settings_ui(
+                    ui,
+                    &mut settings.cohort,
+                    st.lists.sample_metadata.as_ref(),
+                    id,
+                );
             } else if let Some((_, settings)) = st
                 .tracks
                 .quantitative_settings_controls

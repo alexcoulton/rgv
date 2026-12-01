@@ -795,6 +795,22 @@ fn copy_number_track_state_round_trips_and_is_validated() {
         row_height: 18.0,
         show_sample_names: false,
         show_values: true,
+        cohort: crate::CohortSampleSettings {
+            sort_columns: vec!["age".to_owned()],
+            sort_descending: true,
+            group_column: Some("tissue".to_owned()),
+            filters: vec![crate::VariantSampleAttributeFilter {
+                column: "tissue".to_owned(),
+                value: "liver".to_owned(),
+                operator: crate::VariantSampleAttributeOperator::NotEquals,
+            }],
+            filter_match_any: true,
+        },
+        display_mode: crate::CopyNumberDisplayMode::Line,
+        frequency_summary: true,
+        amplification_threshold: 0.3,
+        deletion_threshold: 0.25,
+        overlay_mutation_track: Some(crate::TrackId::new(9)),
     };
     document.tracks.push(track);
     document.normalize_presentation();
@@ -828,6 +844,13 @@ fn mutation_track_state_round_trips_and_is_validated() {
         row_height: 22.0,
         show_sample_names: false,
         show_gene_labels: false,
+        cohort: crate::CohortSampleSettings {
+            sort_columns: vec!["age".to_owned()],
+            ..crate::CohortSampleSettings::default()
+        },
+        class_colors: [("Missense_Mutation".to_owned(), [1, 2, 3])]
+            .into_iter()
+            .collect(),
     };
     document.tracks.push(track);
     document.normalize_presentation();

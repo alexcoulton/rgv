@@ -103,10 +103,11 @@ pub use source::{
     default_genomic_source_label, format_hint_in_query, sniff_genomic_source_format,
 };
 pub use track::{
-    CopyNumberSortLocus, CopyNumberSortMode, CopyNumberTrackSettings, CopyNumberValueMode,
-    DEFAULT_VARIANT_RARITY_STOPS, FeatureDisplayMode, FeatureTrackSettings, GwasColorMode,
-    GwasTrackSettings, InteractionArcDirection, InteractionArcHeight, InteractionDisplayMode,
-    InteractionEndpointFilter, InteractionTrackSettings, MAX_EXPANDED_GENES,
+    CohortSampleSettings, CopyNumberDisplayMode, CopyNumberSortLocus, CopyNumberSortMode,
+    CopyNumberTrackSettings, CopyNumberValueMode, DEFAULT_VARIANT_RARITY_STOPS, FeatureDisplayMode,
+    FeatureTrackSettings, GwasColorMode, GwasTrackSettings, InteractionArcDirection,
+    InteractionArcHeight, InteractionDisplayMode, InteractionEndpointFilter,
+    InteractionTrackSettings, MAX_EXPANDED_GENES, MAX_MUTATION_CLASS_COLORS,
     MAX_QUANTITATIVE_GUIDE_LINES, MAX_VARIANT_FIELD_PREDICATES, MAX_VARIANT_FILTER_VALUES,
     MAX_VARIANT_RARITY_STOPS, MAX_VARIANT_SAMPLE_SUBSET, MAX_VARIANT_SETTING_STRING_BYTES,
     MAX_VARIANT_SORT_KEYS, MAXIMUM_TDF_CHANNELS, MutationColorMode, MutationTrackSettings,

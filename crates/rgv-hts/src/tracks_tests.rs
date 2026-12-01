@@ -2454,3 +2454,88 @@ fn remote_bigbed_and_text_annotations_use_the_supplied_remote_config() {
         ["first", "second"]
     );
 }
+
+#[test]
+fn igv_mut_files_are_read_by_position_with_their_coordinate_rule() {
+    // Zero-based and half-open by default; a record whose start equals its end is one base
+    // given one-based, as IGV reads it.
+    let text = "chr\tstart\tend\tsample\ttype\tgene\n\
+                chr1\t100\t101\tS1\tMissense_Mutation\tTP53\n\
+                chr1\t200\t200\tS2\tSilent\tKRAS\n\
+                chr1\t300\t310\tS1\tFrame_Shift_Del\tEGFR\n";
+    let source = TextMutationSource::from_reader(std::io::Cursor::new(text)).unwrap();
+    let query = source.query("chr1", 0, 1_000);
+    assert_eq!(query.samples, ["S1", "S2"]);
+    assert_eq!(
+        query
+            .records
+            .iter()
+            .map(|record| (record.start, record.end, record.classification.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            (100, 101, "Missense_Mutation"),
+            (199, 200, "Silent"),
+            (300, 310, "Frame_Shift_Del"),
+        ]
+    );
+    // A .mut file names no gene column of its own; the extra column is kept as an annotation.
+    assert_eq!(query.records[0].gene, "");
+    assert!(
+        query.records[0]
+            .annotations
+            .iter()
+            .any(|annotation| annotation.value == "TP53")
+    );
+
+    // `#coords=1` makes every record one-based and inclusive.
+    let one_based =
+        TextMutationSource::from_reader(std::io::Cursor::new(format!("#coords=1\n{text}")))
+            .unwrap()
+            .query("chr1", 0, 1_000);
+    assert_eq!(
+        one_based
+            .records
+            .iter()
+            .map(|record| (record.start, record.end))
+            .collect::<Vec<_>>(),
+        [(99, 101), (199, 200), (299, 310)]
+    );
+    // Fewer than five columns is neither format.
+    assert!(
+        TextMutationSource::from_reader(std::io::Cursor::new("a\tb\tc\tx\n1\t2\t3\t4\n")).is_err()
+    );
+}
+
+#[test]
+fn maf_lite_files_read_with_igv_column_aliases_and_no_gene_or_class() {
+    let text = "build\tchr\tstart\tend\tref_allele\talt_allele\ttumor_barcode\tnormal_barcode\n\
+                37\t7\t140453136\t140453136\tA\tT\tTUMOUR-1\tNORMAL-1\n";
+    let source = TextMutationSource::from_reader(std::io::Cursor::new(text)).unwrap();
+    let query = source.query("7", 140_453_135, 140_453_136);
+    assert_eq!(query.samples, ["TUMOUR-1"]);
+    let record = &query.records[0];
+    assert_eq!((record.start, record.end), (140_453_135, 140_453_136));
+    assert_eq!(record.reference, "A");
+    assert_eq!(record.tumor_allele_one, "T");
+    assert_eq!(record.gene, "");
+    assert_eq!(record.classification, "");
+    // Column names are matched without regard to case.
+    let shouted = "HUGO_SYMBOL\tCHROMOSOME\tSTART_POSITION\tEND_POSITION\tTUMOR_SAMPLE_BARCODE\n\
+                   TP53\t17\t5\t5\tS\n";
+    assert_eq!(
+        TextMutationSource::from_reader(std::io::Cursor::new(shouted))
+            .unwrap()
+            .query("17", 4, 5)
+            .records[0]
+            .gene,
+        "TP53"
+    );
+    assert_eq!(
+        rgv_core::sniff_genomic_source_format(text.as_bytes()),
+        Some(rgv_core::GenomicSourceFormat::MutationMaf)
+    );
+    assert_eq!(
+        rgv_core::sniff_genomic_source_format(b"chr\tstart\tend\tsample\ttype\nchr1\t1\t2\tS\tx\n"),
+        Some(rgv_core::GenomicSourceFormat::MutationMaf)
+    );
+}

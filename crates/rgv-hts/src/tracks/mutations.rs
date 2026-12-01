@@ -38,23 +38,37 @@ impl MutationIndex {
     }
 }
 
+/// How a mutation file lays out its coordinates.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum MutationCoordinates {
+    /// MAF and MAF-lite: one-based, inclusive.
+    Maf,
+    /// IGV `.mut`: zero-based and half-open, unless the file says `#coords=1` or a record's
+    /// start equals its end, which IGV reads as one base given one-based.
+    Mut { one_based: bool },
+}
+
+/// Where a mutation file keeps each field. A MAF names its columns (IGV's aliases included,
+/// without regard to case) and only the locus and the sample are required, so a MAF-lite file
+/// reads too; a `.mut` file has them in its first five columns.
 #[derive(Clone, Copy)]
 struct MafHeader {
-    gene: usize,
+    gene: Option<usize>,
     contig: usize,
     start: usize,
     end: usize,
-    classification: usize,
-    variant_type: usize,
-    reference: usize,
-    tumor_allele_one: usize,
-    tumor_allele_two: usize,
+    classification: Option<usize>,
+    variant_type: Option<usize>,
+    reference: Option<usize>,
+    tumor_allele_one: Option<usize>,
+    tumor_allele_two: Option<usize>,
     sample: usize,
+    coordinates: MutationCoordinates,
     maximum_required_index: usize,
 }
 
 impl MafHeader {
-    fn parse(line: &str) -> Result<(Self, Vec<String>, usize), TrackError> {
+    fn parse(line: &str, coords_one_based: bool) -> Result<(Self, Vec<String>, usize), TrackError> {
         let mut headers = Vec::new();
         let mut positions = HashMap::new();
         let mut column_count = 0_usize;
@@ -67,52 +81,72 @@ impl MafHeader {
                     )));
                 }
                 headers.push(header.to_owned());
-                positions.entry(header.to_owned()).or_insert(index);
+                positions
+                    .entry(header.to_ascii_lowercase())
+                    .or_insert(index);
             }
             column_count = column_count.saturating_add(1);
         }
-        let required = |name: &str| {
-            positions.get(name).copied().ok_or_else(|| {
-                TrackError::Backend(format!("MAF header is missing required column {name}"))
-            })
+        let column = |names: &[&str]| names.iter().find_map(|name| positions.get(*name).copied());
+        let contig = column(&["chromosome", "chr"]);
+        let start = column(&["start_position", "start"]);
+        let end = column(&["end_position", "end"]);
+        let sample = column(&["tumor_sample_barcode", "tumor_sample_uuid", "tumor_barcode"]);
+        let named = positions.contains_key("hugo_symbol")
+            || (contig.is_some() && start.is_some() && end.is_some() && sample.is_some());
+        let header = if named {
+            let required = |column: Option<usize>, name: &str| {
+                column.ok_or_else(|| {
+                    TrackError::Backend(format!("MAF header is missing required column {name}"))
+                })
+            };
+            Self {
+                gene: column(&["hugo_symbol"]),
+                contig: required(contig, "Chromosome")?,
+                start: required(start, "Start_Position")?,
+                end: required(end, "End_Position")?,
+                classification: column(&["variant_classification"]),
+                variant_type: column(&["variant_type"]),
+                reference: column(&["reference_allele", "ref_allele"]),
+                tumor_allele_one: column(&["tumor_seq_allele1", "alt_allele"]),
+                tumor_allele_two: column(&["tumor_seq_allele2"]),
+                sample: sample.ok_or_else(|| {
+                    TrackError::Backend(
+                        "MAF header requires Tumor_Sample_Barcode or Tumor_Sample_UUID".to_owned(),
+                    )
+                })?,
+                coordinates: MutationCoordinates::Maf,
+                maximum_required_index: 0,
+            }
+        } else if headers.len() >= 5 {
+            // IGV `.mut`: chromosome, start, end, sample and type, by position.
+            Self {
+                gene: None,
+                contig: 0,
+                start: 1,
+                end: 2,
+                classification: Some(4),
+                variant_type: None,
+                reference: None,
+                tumor_allele_one: None,
+                tumor_allele_two: None,
+                sample: 3,
+                coordinates: MutationCoordinates::Mut {
+                    one_based: coords_one_based,
+                },
+                maximum_required_index: 0,
+            }
+        } else {
+            return Err(TrackError::Backend(
+                "a mutation file needs MAF columns (Chromosome, Start_Position, End_Position, \
+                 Tumor_Sample_Barcode) or the five .mut columns (chr, start, end, sample, type)"
+                    .to_owned(),
+            ));
         };
-        let sample = positions
-            .get("Tumor_Sample_Barcode")
-            .or_else(|| positions.get("Tumor_Sample_UUID"))
-            .copied()
-            .ok_or_else(|| {
-                TrackError::Backend(
-                    "MAF header requires Tumor_Sample_Barcode or Tumor_Sample_UUID".to_owned(),
-                )
-            })?;
-        let header = Self {
-            gene: required("Hugo_Symbol")?,
-            contig: required("Chromosome")?,
-            start: required("Start_Position")?,
-            end: required("End_Position")?,
-            classification: required("Variant_Classification")?,
-            variant_type: required("Variant_Type")?,
-            reference: required("Reference_Allele")?,
-            tumor_allele_one: required("Tumor_Seq_Allele1")?,
-            tumor_allele_two: required("Tumor_Seq_Allele2")?,
-            sample,
-            maximum_required_index: 0,
-        };
-        let maximum_required_index = [
-            header.gene,
-            header.contig,
-            header.start,
-            header.end,
-            header.classification,
-            header.variant_type,
-            header.reference,
-            header.tumor_allele_one,
-            header.tumor_allele_two,
-            header.sample,
-        ]
-        .into_iter()
-        .max()
-        .unwrap_or(0);
+        let maximum_required_index = [header.contig, header.start, header.end, header.sample]
+            .into_iter()
+            .max()
+            .unwrap_or(0);
         if maximum_required_index >= MAX_MUTATION_COLUMNS {
             return Err(TrackError::ResourceLimit(format!(
                 "required MAF columns occur after the {MAX_MUTATION_COLUMNS}-column limit"
@@ -154,6 +188,8 @@ impl TextMutationSource {
         let mut total_records = 0_usize;
         let mut source_annotation_bytes = 0_usize;
         let mut line_number = 0_usize;
+        // A `.mut` file's `#coords=1` directive, above its header.
+        let mut coords_one_based = false;
         loop {
             let mut line = String::new();
             let bytes = (&mut reader)
@@ -169,12 +205,17 @@ impl TextMutationSource {
                 )));
             }
             let line = line.trim_end_matches(['\r', '\n']);
+            if header.is_none()
+                && let Some(value) = line.trim_start().strip_prefix("#coords")
+            {
+                coords_one_based = value.trim_start_matches(['=', ' ', '\t']).trim() == "1";
+            }
             if line.trim().is_empty() || line.trim_start().starts_with('#') {
                 continue;
             }
             let Some(maf_header) = header else {
-                let (parsed, parsed_headers, omitted) =
-                    MafHeader::parse(line).map_err(|error| match error {
+                let (parsed, parsed_headers, omitted) = MafHeader::parse(line, coords_one_based)
+                    .map_err(|error| match error {
                         TrackError::Backend(message) => TrackError::MalformedLine {
                             line: line_number,
                             message,
@@ -202,18 +243,27 @@ impl TextMutationSource {
                 source_rows_ignored = source_rows_ignored.saturating_add(1);
                 continue;
             };
-            let insertion_boundary = input_end.checked_add(1) == Some(input_start)
-                && (values[maf_header.variant_type]
-                    .trim()
-                    .eq_ignore_ascii_case("INS")
-                    || values[maf_header.reference].trim() == "-");
+            let field = |column: Option<usize>| {
+                column
+                    .and_then(|column| values.get(column))
+                    .map_or("", |value| value.trim())
+            };
+            let insertion_boundary = maf_header.coordinates == MutationCoordinates::Maf
+                && input_end.checked_add(1) == Some(input_start)
+                && (field(maf_header.variant_type).eq_ignore_ascii_case("INS")
+                    || field(maf_header.reference) == "-");
             let coordinates = if insertion_boundary {
                 Some((input_end, input_start))
             } else {
-                input_start
-                    .checked_sub(1)
-                    .filter(|_| input_end >= input_start)
-                    .map(|start| (start, input_end))
+                match maf_header.coordinates {
+                    MutationCoordinates::Mut { one_based: false } if input_start != input_end => {
+                        (input_end > input_start).then_some((input_start, input_end))
+                    }
+                    MutationCoordinates::Maf | MutationCoordinates::Mut { .. } => input_start
+                        .checked_sub(1)
+                        .filter(|_| input_end >= input_start)
+                        .map(|start| (start, input_end)),
+                }
             };
             let Some((start, end)) = coordinates else {
                 source_rows_ignored = source_rows_ignored.saturating_add(1);
@@ -281,7 +331,7 @@ impl TextMutationSource {
             }
             source_annotation_bytes = source_annotation_bytes.saturating_add(annotation_bytes);
             let bounded_core =
-                |index: usize| truncate_utf8(values[index].trim(), MAX_MUTATION_FIELD_BYTES);
+                |column: Option<usize>| truncate_utf8(field(column), MAX_MUTATION_FIELD_BYTES);
             mutations
                 .entry(contig.to_owned())
                 .or_default()

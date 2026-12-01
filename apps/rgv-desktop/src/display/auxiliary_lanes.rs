@@ -18,9 +18,8 @@ use rgv_core::{
 };
 use rgv_engine::TrackSnapshotData;
 use rgv_layout::{
-    DisplayList, ObjectIdAllocator, TrackLayoutOptions, layout_copy_number, layout_gwas,
-    layout_interactions, layout_mutations, layout_variant_query_in_view, variant_sample_order,
-    variant_track_height,
+    DisplayList, ObjectIdAllocator, TrackLayoutOptions, layout_gwas, layout_interactions,
+    layout_variant_query_in_view, variant_sample_order, variant_track_height,
 };
 use std::collections::BTreeSet;
 
@@ -641,7 +640,29 @@ impl Viewer {
                         )
                     })
                     .flatten();
-                let layout = layout_copy_number(
+                let sample_metadata = self.session.sample_metadata.as_ref();
+                // The mutation track overlaid on these rows, when it is loaded here.
+                let overlay = effective_copy_number_settings
+                    .overlay_mutation_track
+                    .and_then(|track_id| {
+                        let settings = effective_auxiliary_configs
+                            .iter()
+                            .find(|track| track.id == track_id)
+                            .map(|track| &track.mutation)?;
+                        self.session
+                            .panels
+                            .panel(panel_id)
+                            .track_snapshots
+                            .iter()
+                            .find(|snapshot| snapshot.id == track_id)
+                            .and_then(|snapshot| match &snapshot.data {
+                                TrackSnapshotData::Mutations(mutations) => {
+                                    Some((mutations.as_ref(), settings))
+                                }
+                                _ => None,
+                            })
+                    });
+                let layout = rgv_layout::layout_copy_number_with_context(
                     query,
                     source_viewport,
                     options,
@@ -651,8 +672,41 @@ impl Viewer {
                     self.session.panels.annotation_scroll_points
                         + self.canvas_geometry().viewport.top(),
                     self.session.panels.annotation_scroll_points + annotation_clip_bottom,
+                    rgv_layout::CopyNumberLayoutContext {
+                        sample_metadata,
+                        mutations: overlay,
+                    },
                 );
+                if effective_copy_number_settings.frequency_summary {
+                    subtracks.push(TrackSubtrack {
+                        alignment_subtrack: None,
+                        label: "Frequency".to_owned(),
+                        detail: Some(format!(
+                            "amplified up, deleted down, of {} samples",
+                            layout.sample_order.len()
+                        )),
+                        top: top + rgv_layout::COPY_NUMBER_HEADER_HEIGHT,
+                        bottom: (top
+                            + rgv_layout::copy_number_rows_offset(effective_copy_number_settings))
+                        .min(bottom),
+                        collapsed: false,
+                        composite_member: None,
+                    });
+                }
                 if effective_copy_number_settings.show_sample_names {
+                    let groups = rgv_layout::copy_number_rows(
+                        query,
+                        effective_copy_number_settings,
+                        sample_metadata,
+                    );
+                    let group_of = |sample_index: usize| {
+                        layout
+                            .sample_order
+                            .iter()
+                            .position(|sample| *sample == sample_index)
+                            .and_then(|row| groups.group_of(row))
+                            .filter(|group| !group.is_empty())
+                    };
                     subtracks.extend(layout.visible_rows.iter().filter_map(|row| {
                         query
                             .samples
@@ -665,7 +719,8 @@ impl Viewer {
                                     .get(row.sample_index)
                                     .copied()
                                     .flatten()
-                                    .map(|value| format!("{value:.3}")),
+                                    .map(|value| format!("{value:.3}"))
+                                    .or_else(|| group_of(row.sample_index).map(str::to_owned)),
                                 top: row.top,
                                 bottom: row.bottom,
                                 collapsed: false,
@@ -676,7 +731,7 @@ impl Viewer {
                 layout.display_list
             }
             TrackSnapshotData::Mutations(query) => {
-                let layout = layout_mutations(
+                let layout = rgv_layout::layout_mutations_with_samples(
                     query,
                     source_viewport,
                     options,
@@ -684,6 +739,7 @@ impl Viewer {
                     self.session.panels.annotation_scroll_points
                         + self.canvas_geometry().viewport.top(),
                     self.session.panels.annotation_scroll_points + annotation_clip_bottom,
+                    self.session.sample_metadata.as_ref(),
                 );
                 if effective_mutation_settings.show_sample_names {
                     subtracks.extend(layout.visible_rows.iter().filter_map(|row| {

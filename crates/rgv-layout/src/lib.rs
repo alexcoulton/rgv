@@ -2,6 +2,7 @@
 
 mod alignment_style;
 mod coding_layout;
+mod cohort;
 mod display;
 mod feature_presentation;
 mod genome_context;
@@ -19,6 +20,7 @@ pub use coding_layout::{
     CodingSequenceContext, CodonPiece, FeatureSequencePart, coding_segments, exon_at, exon_number,
     feature_codon_pieces, feature_part_segments, feature_sequence, features_bed,
 };
+pub use cohort::{CohortGroup, CohortRows, cohort_sample_rows};
 pub use display::{
     Direction, DisplayList, JunctionArcGeometrySample, RectPrimitive, RectShape, Rgba,
     TextPrimitive, breakend_bracket_dimensions, junction_arc_distance_to_point,
@@ -50,18 +52,20 @@ pub use sashimi_layout::{
     layout_sashimi_with_presentation,
 };
 pub use track_layout::{
-    COPY_NUMBER_HEADER_HEIGHT, CopyNumberLayout, CopyNumberVisibleRow,
-    MAX_COPY_NUMBER_VALUE_LABELS, MAX_FEATURE_LABELS, MAX_INTERACTION_LABELS, MAX_MUTATION_LABELS,
-    MAX_QUANTITATIVE_WINDOWS, MAX_RAW_QUANTITATIVE_RECORDS, MAX_RENDERED_COPY_NUMBER_SEGMENTS,
-    MAX_RENDERED_GWAS_POINTS, MAX_RENDERED_INTERACTIONS, MAX_RENDERED_MUTATIONS,
-    MINIMUM_AMINO_ACID_PIXELS_PER_BASE, MUTATION_HEADER_HEIGHT, MutationLayout, MutationVisibleRow,
-    QuantitativeComposition, QuantitativeCompositionProvenance, QuantitativeLayoutContext,
-    QuantitativeRange, TrackLayoutOptions, TrackLayoutStats, compose_quantitative_records,
-    copy_number_sample_order, copy_number_track_height, gwas_point_color, gwas_point_y,
-    layout_copy_number, layout_features, layout_features_with_label_widths, layout_gwas,
-    layout_interactions, layout_mutations, layout_presented_features,
+    COPY_NUMBER_FREQUENCY_BAND_HEIGHT, COPY_NUMBER_HEADER_HEIGHT, CopyNumberLayout,
+    CopyNumberLayoutContext, CopyNumberVisibleRow, MAX_COPY_NUMBER_VALUE_LABELS,
+    MAX_FEATURE_LABELS, MAX_INTERACTION_LABELS, MAX_MUTATION_LABELS, MAX_QUANTITATIVE_WINDOWS,
+    MAX_RAW_QUANTITATIVE_RECORDS, MAX_RENDERED_COPY_NUMBER_SEGMENTS, MAX_RENDERED_GWAS_POINTS,
+    MAX_RENDERED_INTERACTIONS, MAX_RENDERED_MUTATIONS, MINIMUM_AMINO_ACID_PIXELS_PER_BASE,
+    MUTATION_HEADER_HEIGHT, MutationLayout, MutationVisibleRow, QuantitativeComposition,
+    QuantitativeCompositionProvenance, QuantitativeLayoutContext, QuantitativeRange,
+    TrackLayoutOptions, TrackLayoutStats, compose_quantitative_records, copy_number_rows,
+    copy_number_rows_offset, copy_number_sample_order, copy_number_track_height, gwas_point_color,
+    gwas_point_y, layout_copy_number, layout_copy_number_with_context, layout_features,
+    layout_features_with_label_widths, layout_gwas, layout_interactions, layout_mutations,
+    layout_mutations_with_samples, layout_presented_features,
     layout_presented_features_with_coding, layout_quantitative, layout_quantitative_with_context,
-    layout_variants, mutation_track_height, quantitative_data_range,
+    layout_variants, mutation_color, mutation_rows, mutation_track_height, quantitative_data_range,
 };
 pub use track_world_layout::{
     MAXIMUM_WORLD_LABEL_CHARACTERS, PlacedTrackLabel, TrackLabelView, TrackSceneHit,

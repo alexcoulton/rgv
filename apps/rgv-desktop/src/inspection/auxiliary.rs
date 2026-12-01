@@ -1477,10 +1477,13 @@ fn copy_number_inspector_legacy_fields(
         &inspector.query.sample_sort_values,
         inspector.settings.sort_mode,
     );
+    // The rank in the track's own order; attribute sorting and filtering reorder the rows
+    // by the sample table, which this view does not hold, so no rank is given then.
     let rank = order
         .iter()
         .position(|candidate| *candidate == segment.sample_index)
-        .map(|rank| rank.saturating_add(1));
+        .map(|rank| rank.saturating_add(1))
+        .filter(|_| inspector.settings.cohort.is_default());
     let provenance = inspector.query.provenance;
     let mut fields = vec![
         ("Track".to_owned(), inspector.track_name.clone()),

@@ -5,6 +5,26 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Cohort samples by attribute.** Copy-number (SEG) and mutation tracks can sort their samples
+  by columns of the sample table, group them by a column (a line separates the groups and the
+  label column names each sample's group), and show only the samples that meet conditions on
+  their attributes. The track's own order (file order, or by value at a locus) breaks ties,
+  and a track keeps all its samples when no table is loaded. Clicks follow the rows as drawn.
+- **Copy-number frequency summary.** A band above the rows shows the share of the drawn
+  samples amplified (upwards) and deleted (downwards) at each position, with adjustable
+  thresholds from the neutral value (0.1 each by default).
+- **Mutations on copy-number rows.** A copy-number track can mark the mutations of a mutation
+  track on the rows of the samples the two share by name, in that track's colours.
+- **Copy-number rows as bars, points or a line**, as well as the heatmap.
+- **Mutation class colours.** A mutation track can give any class (`Missense_Mutation`, ...)
+  its own colour, replacing the built-in one.
+- **`.mut` and MAF-lite files.** IGV `.mut` files (chromosome, start, end, sample and type in
+  the first five columns; zero-based unless `#coords=1`) and MAF-lite files now load as
+  mutation tracks. MAF column names match without regard to case and with IGV's aliases
+  (`chr`, `start`, `end`, `tumor_barcode`, `ref_allele`, `alt_allele`); only the locus and the
+  sample are required.
+- Automation: the `cohort_*`, `copy_number_*` and `mutation_class_colors` track keys, and the
+  workspace key `sample_metadata` to load a sample table as tab-separated text.
 - **Interaction track options.** Arc height by score (as before) or *by span (nested)*, where
   the longest loaded interaction is the tallest arc and shorter ones sit inside it; show all
   interactions reaching the view, those *with an end in view*, or those *with both ends in

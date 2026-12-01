@@ -38,8 +38,8 @@ use rgv_core::{
 };
 use rgv_engine::{AlignmentIndividualReadCapability, TrackSnapshotData};
 use rgv_layout::{
-    COPY_NUMBER_HEADER_HEIGHT, JunctionArcComponent, MUTATION_HEADER_HEIGHT, ObjectIdAllocator,
-    TrackLayoutOptions, alignment_read_name_hash, copy_number_sample_order,
+    JunctionArcComponent, MUTATION_HEADER_HEIGHT, ObjectIdAllocator, TrackLayoutOptions,
+    alignment_read_name_hash,
 };
 use std::sync::Arc;
 
@@ -767,10 +767,11 @@ impl Viewer {
             return None;
         }
         let row_height = settings.row_height.clamp(8.0, 40.0);
-        let sample_index = (local_row / row_height).floor() as usize;
-        if sample_index >= query.samples.len() {
-            return None;
-        }
+        // The rows as drawn: filtered, sorted and grouped by the track's cohort settings.
+        let sample_index =
+            *rgv_layout::mutation_rows(query, settings, self.session.sample_metadata.as_ref())
+                .order
+                .get((local_row / row_height).floor() as usize)?;
         let position = self
             .session
             .panels
@@ -823,17 +824,16 @@ impl Viewer {
                 | TrackSnapshotData::Interactions(_)
                 | TrackSnapshotData::Gwas(_) => None,
             })?;
-        let local_row = content_y - frame.top - COPY_NUMBER_HEADER_HEIGHT;
+        let local_row = content_y - frame.top - rgv_layout::copy_number_rows_offset(settings);
         if local_row < 0.0 {
             return None;
         }
         let row_height = settings.row_height.clamp(6.0, 40.0);
         let row_index = (local_row / row_height).floor() as usize;
-        let order = copy_number_sample_order(
-            query.samples.len(),
-            &query.sample_sort_values,
-            settings.sort_mode,
-        );
+        // The rows as drawn: the track's order, then its cohort settings.
+        let order =
+            rgv_layout::copy_number_rows(query, settings, self.session.sample_metadata.as_ref())
+                .order;
         let sample_index = *order.get(row_index)?;
         let position = self
             .session

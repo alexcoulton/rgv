@@ -2071,3 +2071,292 @@ pub(crate) fn parse_guide_lines(text: &str) -> Vec<f32> {
         .take(rgv_core::MAX_QUANTITATIVE_GUIDE_LINES)
         .collect()
 }
+
+/// The mutation classes a MAF commonly names, offered when giving a class its own colour.
+const COMMON_MUTATION_CLASSES: [&str; 12] = [
+    "Missense_Mutation",
+    "Nonsense_Mutation",
+    "Frame_Shift_Del",
+    "Frame_Shift_Ins",
+    "In_Frame_Del",
+    "In_Frame_Ins",
+    "Splice_Site",
+    "Silent",
+    "Nonstop_Mutation",
+    "Translation_Start_Site",
+    "3'UTR",
+    "5'UTR",
+];
+
+/// Colours of single mutation classes, replacing the built-in ones.
+pub(crate) fn mutation_class_colors_ui(
+    ui: &mut egui::Ui,
+    settings: &mut MutationTrackSettings,
+    track_id: TrackId,
+) {
+    ui.push_id(("mutation-class-colors", track_id.get()), |ui| {
+        ui.label("Class colours");
+        let mut remove = None;
+        for (class, color) in &mut settings.class_colors {
+            ui.horizontal(|ui| {
+                ui.color_edit_button_srgb(color);
+                ui.label(class.as_str());
+                if ui.small_button("Remove").clicked() {
+                    remove = Some(class.clone());
+                }
+            });
+        }
+        if let Some(class) = remove {
+            settings.class_colors.remove(&class);
+        }
+        if settings.class_colors.len() < rgv_core::MAX_MUTATION_CLASS_COLORS {
+            let name_id = ui.id().with("new-class");
+            let mut name = ui.data_mut(|data| data.get_temp::<String>(name_id).unwrap_or_default());
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut name)
+                        .hint_text("class, e.g. Missense_Mutation")
+                        .desired_width(170.0),
+                );
+                egui::ComboBox::from_id_salt("common-classes")
+                    .selected_text("…")
+                    .width(28.0)
+                    .show_ui(ui, |ui| {
+                        for class in COMMON_MUTATION_CLASSES {
+                            if ui.selectable_label(name == class, class).clicked() {
+                                class.clone_into(&mut name);
+                            }
+                        }
+                    });
+                let class = name.trim().to_owned();
+                if ui
+                    .add_enabled(!class.is_empty(), egui::Button::new("Set a colour"))
+                    .clicked()
+                {
+                    settings.class_colors.entry(class).or_insert([200, 60, 60]);
+                    name.clear();
+                }
+            });
+            ui.data_mut(|data| data.insert_temp(name_id, name));
+        }
+        ui.small(
+            "Used when colouring by variant classification; names match without regard to case.",
+        );
+    });
+}
+
+/// Which samples a cohort track draws and in what order, by the sample table's attributes.
+pub(crate) fn cohort_sample_settings_ui(
+    ui: &mut egui::Ui,
+    cohort: &mut rgv_core::CohortSampleSettings,
+    sample_metadata: Option<&SampleMetadataTable>,
+    track_id: TrackId,
+) {
+    ui.push_id(("cohort-samples", track_id.get()), |ui| {
+        ui.separator();
+        ui.label("Samples by attribute");
+        let Some(table) = sample_metadata.filter(|table| !table.columns.is_empty()) else {
+            ui.small(
+                "Load a sample table (Tracks, Sample attributes) to sort, group and filter \
+                 this track's samples by attribute.",
+            );
+            return;
+        };
+        ui.horizontal(|ui| {
+            let mut sorted = !cohort.sort_columns.is_empty();
+            if ui.checkbox(&mut sorted, "Sort by").changed() {
+                cohort.sort_columns = if sorted {
+                    vec![table.columns[0].clone()]
+                } else {
+                    Vec::new()
+                };
+            }
+            let mut remove = None;
+            for (index, column) in cohort.sort_columns.iter_mut().enumerate() {
+                egui::ComboBox::from_id_salt(("cohort-sort", index))
+                    .selected_text(column.as_str())
+                    .show_ui(ui, |ui| {
+                        for candidate in &table.columns {
+                            ui.selectable_value(column, candidate.clone(), candidate);
+                        }
+                    });
+                if index > 0 && ui.small_button("x").on_hover_text("Remove").clicked() {
+                    remove = Some(index);
+                }
+            }
+            if let Some(index) = remove {
+                cohort.sort_columns.remove(index);
+            }
+            if sorted {
+                if cohort.sort_columns.len() < 4 && ui.small_button("then by").clicked() {
+                    cohort.sort_columns.push(table.columns[0].clone());
+                }
+                ui.checkbox(&mut cohort.sort_descending, "descending");
+            }
+        });
+        ui.horizontal(|ui| {
+            let mut grouped = cohort.group_column.is_some();
+            if ui.checkbox(&mut grouped, "Group by").changed() {
+                cohort.group_column = grouped.then(|| table.columns[0].clone());
+            }
+            if let Some(column) = &mut cohort.group_column {
+                egui::ComboBox::from_id_salt("cohort-group")
+                    .selected_text(column.as_str())
+                    .show_ui(ui, |ui| {
+                        for candidate in &table.columns {
+                            ui.selectable_value(column, candidate.clone(), candidate);
+                        }
+                    });
+            }
+        });
+        let default_clause = || VariantSampleAttributeFilter {
+            column: table.columns[0].clone(),
+            value: table
+                .distinct_values(0)
+                .first()
+                .copied()
+                .unwrap_or_default()
+                .to_owned(),
+            operator: VariantSampleAttributeOperator::Equals,
+        };
+        let mut filtered = !cohort.filters.is_empty();
+        if ui
+            .checkbox(&mut filtered, "Show only samples where")
+            .changed()
+        {
+            cohort.filters = if filtered {
+                vec![default_clause()]
+            } else {
+                Vec::new()
+            };
+        }
+        let mut remove = None;
+        for (index, clause) in cohort.filters.iter_mut().enumerate() {
+            ui.horizontal(|ui| {
+                egui::ComboBox::from_id_salt(("cohort-filter-column", index))
+                    .selected_text(&clause.column)
+                    .show_ui(ui, |ui| {
+                        for column in &table.columns {
+                            ui.selectable_value(&mut clause.column, column.clone(), column);
+                        }
+                    });
+                egui::ComboBox::from_id_salt(("cohort-filter-operator", index))
+                    .selected_text(clause.operator.label())
+                    .width(96.0)
+                    .show_ui(ui, |ui| {
+                        for operator in VariantSampleAttributeOperator::ALL {
+                            ui.selectable_value(&mut clause.operator, operator, operator.label());
+                        }
+                    });
+                if clause.operator.takes_value() {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut clause.value)
+                            .desired_width(96.0)
+                            .hint_text("value"),
+                    );
+                    if let Some(column_index) = table.column_index(&clause.column) {
+                        egui::ComboBox::from_id_salt(("cohort-filter-value", index))
+                            .selected_text("…")
+                            .width(28.0)
+                            .show_ui(ui, |ui| {
+                                for value in table.distinct_values(column_index) {
+                                    if ui.selectable_label(clause.value == value, value).clicked() {
+                                        value.clone_into(&mut clause.value);
+                                    }
+                                }
+                            });
+                    }
+                }
+                if ui.small_button("Remove").clicked() {
+                    remove = Some(index);
+                }
+            });
+        }
+        if let Some(index) = remove {
+            cohort.filters.remove(index);
+        }
+        if !cohort.filters.is_empty() {
+            ui.horizontal(|ui| {
+                if cohort.filters.len() < rgv_core::MAX_VARIANT_FIELD_PREDICATES
+                    && ui.small_button("Add a condition").clicked()
+                {
+                    cohort.filters.push(default_clause());
+                }
+                if cohort.filters.len() > 1 {
+                    ui.radio_value(&mut cohort.filter_match_any, false, "Match all");
+                    ui.radio_value(&mut cohort.filter_match_any, true, "Match any");
+                }
+            });
+        }
+    });
+}
+
+/// The cohort options of a copy-number track: how rows are drawn, the frequency summary, an
+/// overlaid mutation track, and its samples by attribute.
+pub(crate) fn copy_number_cohort_settings_ui(
+    ui: &mut egui::Ui,
+    settings: &mut CopyNumberTrackSettings,
+    sample_metadata: Option<&SampleMetadataTable>,
+    mutation_tracks: &[(TrackId, String)],
+    track_id: TrackId,
+) {
+    ui.push_id(("copy-number-cohort", track_id.get()), |ui| {
+        egui::ComboBox::from_label("Draw each sample as")
+            .selected_text(settings.display_mode.label())
+            .show_ui(ui, |ui| {
+                for mode in rgv_core::CopyNumberDisplayMode::ALL {
+                    ui.selectable_value(&mut settings.display_mode, mode, mode.label());
+                }
+            });
+        ui.checkbox(
+            &mut settings.frequency_summary,
+            "Show amplification and deletion frequency",
+        )
+        .on_hover_text(
+            "Above the rows: the share of the drawn samples amplified (upwards) and deleted \
+             (downwards) at each position.",
+        );
+        if settings.frequency_summary {
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::DragValue::new(&mut settings.amplification_threshold)
+                        .range(0.0..=100.0)
+                        .speed(0.01)
+                        .prefix("amplified above neutral by "),
+                );
+                ui.add(
+                    egui::DragValue::new(&mut settings.deletion_threshold)
+                        .range(0.0..=100.0)
+                        .speed(0.01)
+                        .prefix("deleted below by "),
+                );
+            });
+        }
+        if !mutation_tracks.is_empty() {
+            egui::ComboBox::from_label("Mark mutations from")
+                .selected_text(
+                    settings
+                        .overlay_mutation_track
+                        .and_then(|selected| {
+                            mutation_tracks
+                                .iter()
+                                .find(|(id, _)| *id == selected)
+                                .map(|(_, name)| name.as_str())
+                        })
+                        .unwrap_or("none"),
+                )
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut settings.overlay_mutation_track, None, "none");
+                    for (id, name) in mutation_tracks {
+                        ui.selectable_value(&mut settings.overlay_mutation_track, Some(*id), name);
+                    }
+                })
+                .response
+                .on_hover_text(
+                    "Mutations of that track are marked on the rows of the samples the two \
+                     tracks share, by sample name.",
+                );
+        }
+    });
+    cohort_sample_settings_ui(ui, &mut settings.cohort, sample_metadata, track_id);
+}

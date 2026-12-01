@@ -262,7 +262,7 @@ fn format_for_extension(extension: &str) -> Option<GenomicSourceFormat> {
         "bedpe" => GenomicSourceFormat::BedPe,
         "interact" => GenomicSourceFormat::Interact,
         "seg" | "cbs" => GenomicSourceFormat::Seg,
-        "maf" => GenomicSourceFormat::MutationMaf,
+        "maf" | "mut" | "maflite" => GenomicSourceFormat::MutationMaf,
         "bb" | "bigbed" => GenomicSourceFormat::BigBed,
         "biggenepred" => GenomicSourceFormat::BigGenePred,
         "bignarrowpeak" => GenomicSourceFormat::BigNarrowPeak,
@@ -357,6 +357,15 @@ fn sniff_table_header(columns: &[&str]) -> Option<GenomicSourceFormat> {
             .any(|column| column.eq_ignore_ascii_case(name))
     };
     if has("Hugo_Symbol") && (has("Start_Position") || has("Start_position")) {
+        return Some(GenomicSourceFormat::MutationMaf);
+    }
+    // MAF-lite (`chr start end ... tumor_barcode`) and IGV `.mut` (`chr start end sample
+    // type`).
+    if has("chr")
+        && has("start")
+        && has("end")
+        && (has("tumor_barcode") || (has("sample") && has("type")))
+    {
         return Some(GenomicSourceFormat::MutationMaf);
     }
     if has("loc.start") && has("loc.end") {

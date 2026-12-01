@@ -32,6 +32,111 @@ pub(crate) fn automation_alignment_target(
     }
 }
 
+/// Sets one `cohort_*` option from its JSON value. False when `key` is not one.
+fn set_cohort_option(
+    cohort: &mut rgv_core::CohortSampleSettings,
+    key: &str,
+    value: &serde_json::Value,
+) -> Result<bool> {
+    match key {
+        "cohort_sort_columns" => {
+            cohort.sort_columns = match value {
+                serde_json::Value::Null => Vec::new(),
+                serde_json::Value::Array(columns) => columns
+                    .iter()
+                    .map(|column| automation_name(column, key))
+                    .collect::<Result<Vec<_>>>()?,
+                other => automation_name(other, key)?
+                    .split(',')
+                    .map(|column| column.trim().to_owned())
+                    .filter(|column| !column.is_empty())
+                    .collect(),
+            };
+        }
+        "cohort_sort_descending" => cohort.sort_descending = automation_bool(value, key)?,
+        "cohort_group_column" => {
+            cohort.group_column = (!value.is_null())
+                .then(|| automation_name(value, key))
+                .transpose()?;
+        }
+        "cohort_filters" => {
+            cohort.filters = if value.is_null() {
+                Vec::new()
+            } else {
+                serde_json::from_value(value.clone()).map_err(|error| {
+                    anyhow::anyhow!(
+                        "{key} is a list of {{\"column\", \"value\", \"operator\"}}: {error}"
+                    )
+                })?
+            };
+        }
+        "cohort_filter_match_any" => cohort.filter_match_any = automation_bool(value, key)?,
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// Sets one option of a copy-number track from its JSON value.
+pub(crate) fn set_copy_number_option(
+    settings: &mut rgv_core::CopyNumberTrackSettings,
+    key: &str,
+    value: &serde_json::Value,
+) -> Result<()> {
+    if set_cohort_option(&mut settings.cohort, key, value)? {
+        return Ok(());
+    }
+    match key {
+        "copy_number_display_mode" => {
+            settings.display_mode = serde_json::from_value(value.clone())
+                .map_err(|_| anyhow::anyhow!("{key} is heatmap, bar, points or line"))?;
+        }
+        "copy_number_frequency_summary" => {
+            settings.frequency_summary = automation_bool(value, key)?;
+        }
+        "copy_number_amplification_threshold" => {
+            settings.amplification_threshold = automation_f32(value, key)?;
+        }
+        "copy_number_deletion_threshold" => {
+            settings.deletion_threshold = automation_f32(value, key)?;
+        }
+        "copy_number_overlay_mutation_track" => {
+            settings.overlay_mutation_track = if value.is_null() {
+                None
+            } else {
+                let id = automation_u64(value, key)?;
+                anyhow::ensure!(id > 0, "{key} is a positive track id or null");
+                Some(TrackId::new(id))
+            };
+        }
+        _ => anyhow::bail!("unknown copy-number option {key}"),
+    }
+    Ok(())
+}
+
+/// Sets one option of a mutation track from its JSON value.
+pub(crate) fn set_mutation_option(
+    settings: &mut rgv_core::MutationTrackSettings,
+    key: &str,
+    value: &serde_json::Value,
+) -> Result<()> {
+    if set_cohort_option(&mut settings.cohort, key, value)? {
+        return Ok(());
+    }
+    match key {
+        "mutation_class_colors" => {
+            settings.class_colors = if value.is_null() {
+                std::collections::BTreeMap::new()
+            } else {
+                serde_json::from_value(value.clone()).map_err(|error| {
+                    anyhow::anyhow!("{key} maps class names to [red, green, blue]: {error}")
+                })?
+            };
+        }
+        _ => anyhow::bail!("unknown mutation-track option {key}"),
+    }
+    Ok(())
+}
+
 /// Sets one `interaction_*` option of an interaction track from its JSON value.
 pub(crate) fn set_interaction_option(
     settings: &mut rgv_core::InteractionTrackSettings,
@@ -543,6 +648,25 @@ impl Viewer {
                 }])?;
                 self.rebuild_all_panel_displays();
             }
+            // The sample table, as tab-separated text; null removes it.
+            AutomationOptionScope::Workspace if key == "sample_metadata" => {
+                self.session.sample_metadata = if value.is_null() {
+                    None
+                } else {
+                    Some(
+                        rgv_core::SampleMetadataTable::from_tsv(value.as_str().ok_or_else(
+                            || anyhow::anyhow!("{key} must be tab-separated text or null"),
+                        )?)
+                        .map_err(|error| anyhow::anyhow!("{key}: {error}"))?,
+                    )
+                };
+                self.metadata_filter_column = 0;
+                self.metadata_filter_value = None;
+                self.metadata_selected_tracks.clear();
+                self.rebuild_all_panel_displays();
+                self.mark_display_dirty("sample table replaced");
+                return Ok(());
+            }
             // The properties panel's copy-sequence actions for the selected feature.
             AutomationOptionScope::Workspace if key == "copy_feature_sequence" => {
                 let name = automation_name(value, key)?;
@@ -697,6 +821,38 @@ impl Viewer {
                     self.apply_track_intents(&[intent])?;
                     self.rebuild_all_panel_displays();
                     self.mark_display_dirty("explicit display invalidation");
+                    return Ok(());
+                }
+                // A copy-number or mutation track's cohort and display settings.
+                if key.starts_with("cohort_")
+                    || key.starts_with("copy_number_")
+                    || key.starts_with("mutation_")
+                {
+                    let track = self
+                        .session
+                        .tracks
+                        .tracks()
+                        .iter()
+                        .find(|track| track.id == track_id)
+                        .ok_or_else(|| anyhow::anyhow!("track {} was not found", track_id.get()))?;
+                    let mut config = track.clone();
+                    match track.kind {
+                        rgv_core::TrackKind::CopyNumber if !key.starts_with("mutation_") => {
+                            set_copy_number_option(&mut config.copy_number, key, value)?;
+                            anyhow::ensure!(config.copy_number.is_valid(), "{key} is out of range");
+                        }
+                        rgv_core::TrackKind::Mutation if !key.starts_with("copy_number_") => {
+                            set_mutation_option(&mut config.mutation, key, value)?;
+                            anyhow::ensure!(config.mutation.is_valid(), "{key} is out of range");
+                        }
+                        _ => anyhow::bail!("{key} does not apply to track {}", track_id.get()),
+                    }
+                    if config != *track {
+                        self.apply_action(crate::action::Action::SetTrackConfigs {
+                            tracks: vec![config],
+                        })?;
+                    }
+                    self.rebuild_all_panel_displays();
                     return Ok(());
                 }
                 // An interaction track's own display settings.

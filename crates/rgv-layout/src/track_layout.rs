@@ -1988,17 +1988,57 @@ pub fn layout_mutations(
     visible_top: f32,
     visible_bottom: f32,
 ) -> MutationLayout {
+    layout_mutations_with_samples(
+        query,
+        viewport,
+        options,
+        settings,
+        visible_top,
+        visible_bottom,
+        None,
+    )
+}
+
+/// The sample rows of a mutation track: file order, then the track's cohort settings.
+#[must_use]
+pub fn mutation_rows(
+    query: &MutationQuery,
+    settings: &MutationTrackSettings,
+    sample_metadata: Option<&rgv_core::SampleMetadataTable>,
+) -> crate::CohortRows {
+    crate::cohort_sample_rows(
+        &query.samples,
+        (0..query.samples.len()).collect(),
+        &settings.cohort,
+        sample_metadata,
+    )
+}
+
+/// [`layout_mutations`] with the sample table, by whose attributes the track's cohort
+/// settings filter, sort and group the sample rows.
+#[allow(clippy::too_many_lines)]
+pub fn layout_mutations_with_samples(
+    query: &MutationQuery,
+    viewport: Viewport,
+    options: TrackLayoutOptions,
+    settings: &MutationTrackSettings,
+    visible_top: f32,
+    visible_bottom: f32,
+    sample_metadata: Option<&rgv_core::SampleMetadataTable>,
+) -> MutationLayout {
+    let rows = mutation_rows(query, settings, sample_metadata);
+    let row_of_sample = rows.rows_by_sample(query.samples.len());
     let row_height = settings.row_height.clamp(8.0, 40.0);
     let rows_top = options.top + MUTATION_HEADER_HEIGHT;
-    let first_row = (((visible_top - rows_top) / row_height).floor().max(0.0) as usize)
-        .min(query.samples.len());
-    let last_row = (((visible_bottom - rows_top) / row_height).ceil().max(0.0) as usize)
-        .min(query.samples.len());
+    let first_row =
+        (((visible_top - rows_top) / row_height).floor().max(0.0) as usize).min(rows.order.len());
+    let last_row =
+        (((visible_bottom - rows_top) / row_height).ceil().max(0.0) as usize).min(rows.order.len());
     let visible_rows = (first_row..last_row)
-        .map(|sample_index| {
-            let top = rows_top + sample_index as f32 * row_height;
+        .map(|row| {
+            let top = rows_top + row as f32 * row_height;
             MutationVisibleRow {
-                sample_index,
+                sample_index: rows.order[row],
                 top,
                 bottom: top + row_height,
             }
@@ -2017,9 +2057,14 @@ pub fn layout_mutations(
         if rendered == MAX_RENDERED_MUTATIONS {
             break;
         }
-        if record.sample_index < first_row || record.sample_index >= last_row {
+        let Some(row) = row_of_sample
+            .get(record.sample_index)
+            .copied()
+            .flatten()
+            .filter(|row| (first_row..last_row).contains(row))
+        else {
             continue;
-        }
+        };
         let start = record.start.max(viewport.interval().start());
         let end = record.end.min(viewport.interval().end());
         if start >= end {
@@ -2028,9 +2073,9 @@ pub fn layout_mutations(
         let x = viewport.pixel_at_genomic(start) as f32;
         let right = viewport.pixel_at_genomic(end) as f32;
         let width = (right - x).max(5.0);
-        let y = rows_top + record.sample_index as f32 * row_height + 2.0;
+        let y = rows_top + row as f32 * row_height + 2.0;
         let height = (row_height - 4.0).max(4.0);
-        let color = mutation_color(record, settings.color_mode);
+        let color = mutation_color(record, settings);
         let object_id = crate::offset_object_id(options.object_id_base, record_index);
         if options.selected_record == Some(record_index) {
             display.rectangles.push(RectPrimitive {
@@ -2095,6 +2140,14 @@ pub fn layout_mutations(
         }
         rendered = rendered.saturating_add(1);
     }
+    add_cohort_group_separators(
+        &mut display,
+        &rows,
+        viewport,
+        rows_top,
+        row_height,
+        first_row..last_row,
+    );
     MutationLayout {
         stats: TrackLayoutStats {
             input_records: query.records.len(),
@@ -2108,8 +2161,19 @@ pub fn layout_mutations(
     }
 }
 
-fn mutation_color(record: &rgv_model::MutationRecord, mode: MutationColorMode) -> Rgba {
-    let bytes = match mode {
+/// The colour of a mutation under a track's settings: by classification, a class the track
+/// gives a colour takes it.
+#[must_use]
+pub fn mutation_color(
+    record: &rgv_model::MutationRecord,
+    settings: &MutationTrackSettings,
+) -> Rgba {
+    if settings.color_mode == MutationColorMode::Classification
+        && let Some([red, green, blue]) = settings.class_color(&record.classification)
+    {
+        return rgba_from_bytes([red, green, blue, 255]);
+    }
+    let bytes = match settings.color_mode {
         MutationColorMode::Uniform => [45, 48, 54, 255],
         MutationColorMode::VariantType => match record.variant_type.to_ascii_uppercase().as_str() {
             "SNP" => [55, 113, 180, 255],
@@ -2169,7 +2233,78 @@ pub fn copy_number_sample_order(
     order
 }
 
-#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+/// A thin line across the lane above the first row of every group but the first.
+fn add_cohort_group_separators(
+    display: &mut DisplayList,
+    rows: &crate::CohortRows,
+    viewport: Viewport,
+    rows_top: f32,
+    row_height: f32,
+    visible: std::ops::Range<usize>,
+) {
+    for group in rows
+        .groups
+        .iter()
+        .skip(1)
+        .filter(|group| visible.contains(&group.first_row))
+    {
+        display.rectangles.push(RectPrimitive {
+            x: 0.0,
+            y: rows_top + group.first_row as f32 * row_height - 0.5,
+            width: viewport.pixel_width() as f32,
+            height: 1.0,
+            color: Rgba::new(0.20, 0.22, 0.26, 0.70),
+            object_id: 0,
+            shape: Default::default(),
+        });
+    }
+}
+
+/// Height of the amplification and deletion frequency band above a copy-number track's rows.
+pub const COPY_NUMBER_FREQUENCY_BAND_HEIGHT: f32 = 44.0;
+
+/// How far below a copy-number track's top its sample rows start.
+#[must_use]
+pub fn copy_number_rows_offset(settings: &CopyNumberTrackSettings) -> f32 {
+    COPY_NUMBER_HEADER_HEIGHT
+        + if settings.frequency_summary {
+            COPY_NUMBER_FREQUENCY_BAND_HEIGHT
+        } else {
+            0.0
+        }
+}
+
+/// The sample rows of a copy-number track: its own order (file order, or by value at the sort
+/// locus), then its cohort settings.
+#[must_use]
+pub fn copy_number_rows(
+    query: &CopyNumberQuery,
+    settings: &CopyNumberTrackSettings,
+    sample_metadata: Option<&rgv_core::SampleMetadataTable>,
+) -> crate::CohortRows {
+    crate::cohort_sample_rows(
+        &query.samples,
+        copy_number_sample_order(
+            query.samples.len(),
+            &query.sample_sort_values,
+            settings.sort_mode,
+        ),
+        &settings.cohort,
+        sample_metadata,
+    )
+}
+
+/// What a copy-number layout may be told beyond the segments.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CopyNumberLayoutContext<'a> {
+    /// The sample table, for the cohort settings.
+    pub sample_metadata: Option<&'a rgv_core::SampleMetadataTable>,
+    /// The mutations to mark on the rows of the samples they share, with the settings of the
+    /// track they come from.
+    pub mutations: Option<(&'a MutationQuery, &'a MutationTrackSettings)>,
+}
+
+#[allow(clippy::too_many_arguments)]
 pub fn layout_copy_number(
     query: &CopyNumberQuery,
     viewport: Viewport,
@@ -2179,6 +2314,146 @@ pub fn layout_copy_number(
     shared_range: Option<QuantitativeRange>,
     visible_top: f32,
     visible_bottom: f32,
+) -> CopyNumberLayout {
+    layout_copy_number_with_context(
+        query,
+        viewport,
+        options,
+        settings,
+        quantitative,
+        shared_range,
+        visible_top,
+        visible_bottom,
+        CopyNumberLayoutContext::default(),
+    )
+}
+
+/// The share of `rows`' samples amplified and deleted in each few pixels of the view, drawn as
+/// bars up (amplified) and down (deleted) from the middle of a band at `band_top`.
+#[allow(clippy::too_many_arguments)]
+fn add_copy_number_frequency_band(
+    display: &mut DisplayList,
+    query: &CopyNumberQuery,
+    viewport: Viewport,
+    settings: &CopyNumberTrackSettings,
+    quantitative: &QuantitativeTrackSettings,
+    row_of_sample: &[Option<usize>],
+    drawn_samples: usize,
+    baseline: f32,
+    band_top: f32,
+) {
+    const COLUMN_PIXELS: f64 = 2.0;
+    if drawn_samples == 0 {
+        return;
+    }
+    let interval = viewport.interval();
+    let columns = ((viewport.pixel_width() / COLUMN_PIXELS).ceil() as usize).clamp(1, 8_192);
+    let column_of = |position: u64| {
+        let pixel = viewport.pixel_at_genomic(position.clamp(interval.start(), interval.end()));
+        ((pixel / COLUMN_PIXELS).floor().max(0.0) as usize).min(columns - 1)
+    };
+    // A sample counts once per column however many of its segments fall in it: each column
+    // remembers the last sample counted, and segments are visited sample by sample.
+    let mut by_sample = (0..query.segments.len()).collect::<Vec<_>>();
+    by_sample.sort_by_key(|index| query.segments[*index].sample_index);
+    let mut amplified = vec![0_u32; columns];
+    let mut deleted = vec![0_u32; columns];
+    let mut last_amplified = vec![usize::MAX; columns];
+    let mut last_deleted = vec![usize::MAX; columns];
+    for index in by_sample {
+        let segment = &query.segments[index];
+        if !segment.value.is_finite()
+            || segment.end <= interval.start()
+            || segment.start >= interval.end()
+            || row_of_sample
+                .get(segment.sample_index)
+                .copied()
+                .flatten()
+                .is_none()
+        {
+            continue;
+        }
+        let difference = segment.value - baseline;
+        let (counts, last) = if difference >= settings.amplification_threshold
+            && settings.amplification_threshold > 0.0
+            || difference > 0.0 && settings.amplification_threshold == 0.0
+        {
+            (&mut amplified, &mut last_amplified)
+        } else if -difference >= settings.deletion_threshold && settings.deletion_threshold > 0.0
+            || difference < 0.0 && settings.deletion_threshold == 0.0
+        {
+            (&mut deleted, &mut last_deleted)
+        } else {
+            continue;
+        };
+        let last_column = column_of(segment.end.saturating_sub(1).max(segment.start));
+        for column in column_of(segment.start)..=last_column {
+            if last[column] != segment.sample_index {
+                last[column] = segment.sample_index;
+                counts[column] += 1;
+            }
+        }
+    }
+    let middle = band_top + COPY_NUMBER_FREQUENCY_BAND_HEIGHT * 0.5;
+    let half = COPY_NUMBER_FREQUENCY_BAND_HEIGHT * 0.5 - 2.0;
+    display.rectangles.push(RectPrimitive {
+        x: 0.0,
+        y: middle - 0.5,
+        width: viewport.pixel_width() as f32,
+        height: 1.0,
+        color: Rgba::new(0.42, 0.45, 0.50, 0.45),
+        object_id: 0,
+        shape: Default::default(),
+    });
+    for (counts, up, color) in [
+        (
+            &amplified,
+            true,
+            rgba_from_bytes(quantitative.positive_color),
+        ),
+        (
+            &deleted,
+            false,
+            rgba_from_bytes(quantitative.negative_color),
+        ),
+    ] {
+        // Neighbouring columns of one count merge into one bar.
+        let mut column = 0;
+        while column < columns {
+            let count = counts[column];
+            let mut end = column + 1;
+            while end < columns && counts[end] == count {
+                end += 1;
+            }
+            if count > 0 {
+                let height = (half * count as f32 / drawn_samples as f32).max(1.0);
+                display.rectangles.push(RectPrimitive {
+                    x: (column as f64 * COLUMN_PIXELS) as f32,
+                    y: if up { middle - height } else { middle },
+                    width: ((end - column) as f64 * COLUMN_PIXELS) as f32,
+                    height,
+                    color,
+                    object_id: 0,
+                    shape: Default::default(),
+                });
+            }
+            column = end;
+        }
+    }
+}
+
+/// [`layout_copy_number`] with the sample table and an overlaid mutation track.
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+pub fn layout_copy_number_with_context(
+    query: &CopyNumberQuery,
+    viewport: Viewport,
+    options: TrackLayoutOptions,
+    settings: &CopyNumberTrackSettings,
+    quantitative: &QuantitativeTrackSettings,
+    shared_range: Option<QuantitativeRange>,
+    visible_top: f32,
+    visible_bottom: f32,
+    context: CopyNumberLayoutContext<'_>,
 ) -> CopyNumberLayout {
     let value_semantics = match settings.value_mode {
         CopyNumberValueMode::Automatic => query.inferred_value_semantics,
@@ -2218,13 +2493,11 @@ pub fn layout_copy_number(
     .filter(|range| {
         range.minimum.is_finite() && range.maximum.is_finite() && range.minimum < range.maximum
     });
-    let sample_order = copy_number_sample_order(
-        query.samples.len(),
-        &query.sample_sort_values,
-        settings.sort_mode,
-    );
+    let rows = copy_number_rows(query, settings, context.sample_metadata);
+    let all_rows_by_sample = rows.rows_by_sample(query.samples.len());
+    let sample_order = rows.order.clone();
     let row_height = settings.row_height.clamp(6.0, 40.0);
-    let rows_top = options.top + COPY_NUMBER_HEADER_HEIGHT;
+    let rows_top = options.top + copy_number_rows_offset(settings);
     let first_row =
         (((visible_top - rows_top) / row_height).floor().max(0.0) as usize).min(sample_order.len());
     let last_row = (((visible_bottom - rows_top) / row_height).ceil().max(0.0) as usize)
@@ -2269,6 +2542,36 @@ pub fn layout_copy_number(
         rgba_from_bytes(quantitative.negative_color),
         quantitative.opacity,
     );
+    if settings.frequency_summary {
+        add_copy_number_frequency_band(
+            &mut display,
+            query,
+            viewport,
+            settings,
+            quantitative,
+            &all_rows_by_sample,
+            sample_order.len(),
+            baseline,
+            options.top + COPY_NUMBER_HEADER_HEIGHT,
+        );
+    }
+    add_cohort_group_separators(
+        &mut display,
+        &rows,
+        viewport,
+        rows_top,
+        row_height,
+        first_row..last_row,
+    );
+    // Where a value lies within a sample's row, for the bar, points and line displays.
+    let cell_height = (row_height - 2.0).max(1.0);
+    let value_y = |row_top: f32, value: f32| {
+        let fraction = ((range.maximum - value.clamp(range.minimum, range.maximum))
+            / (range.maximum - range.minimum).max(f32::EPSILON))
+        .clamp(0.0, 1.0);
+        row_top + fraction * cell_height
+    };
+    let mut previous_line: Option<(usize, u64, f32)> = None;
     let mut rendered = 0_usize;
     let mut labels = 0_usize;
     for (segment_index, segment) in query.segments.iter().enumerate() {
@@ -2305,15 +2608,71 @@ pub fn layout_copy_number(
             / (edge - baseline).abs().max(f32::EPSILON))
         .clamp(0.08, 1.0);
         let object_id = crate::offset_object_id(options.object_id_base, segment_index);
-        display.rectangles.push(RectPrimitive {
-            x,
-            y,
-            width,
-            height: (row_height - 2.0).max(1.0),
-            color: Rgba::new(color.red, color.green, color.blue, color.alpha * intensity),
-            object_id,
-            shape: Default::default(),
-        });
+        match settings.display_mode {
+            rgv_core::CopyNumberDisplayMode::Heatmap => display.rectangles.push(RectPrimitive {
+                x,
+                y,
+                width,
+                height: cell_height,
+                color: Rgba::new(color.red, color.green, color.blue, color.alpha * intensity),
+                object_id,
+                shape: Default::default(),
+            }),
+            rgv_core::CopyNumberDisplayMode::Bar => {
+                let value = value_y(y, segment.value);
+                let neutral = value_y(y, baseline);
+                display.rectangles.push(RectPrimitive {
+                    x,
+                    y: value.min(neutral),
+                    width,
+                    height: (value - neutral).abs().max(1.0),
+                    color,
+                    object_id,
+                    shape: Default::default(),
+                });
+            }
+            rgv_core::CopyNumberDisplayMode::Points => {
+                let size = cell_height.min(4.0);
+                display.rectangles.push(RectPrimitive {
+                    x: x + width * 0.5 - size * 0.5,
+                    y: (value_y(y, segment.value) - size * 0.5).clamp(y, y + cell_height - size),
+                    width: size,
+                    height: size,
+                    color,
+                    object_id,
+                    shape: Default::default(),
+                });
+            }
+            rgv_core::CopyNumberDisplayMode::Line => {
+                let line_y = value_y(y, segment.value).clamp(y, y + cell_height - 1.5);
+                display.rectangles.push(RectPrimitive {
+                    x,
+                    y: line_y,
+                    width,
+                    height: 1.5,
+                    color,
+                    object_id,
+                    shape: Default::default(),
+                });
+                // Joined to the sample's previous segment when the two abut.
+                if let Some((sample, end, previous_y)) = previous_line
+                    && sample == segment.sample_index
+                    && end == segment.start
+                    && start == segment.start
+                {
+                    display.rectangles.push(RectPrimitive {
+                        x,
+                        y: previous_y.min(line_y),
+                        width: 1.5,
+                        height: (previous_y - line_y).abs() + 1.5,
+                        color,
+                        object_id,
+                        shape: Default::default(),
+                    });
+                }
+                previous_line = Some((segment.sample_index, segment.end, line_y));
+            }
+        }
         if options.selected_record == Some(segment_index) {
             display.rectangles.push(RectPrimitive {
                 x,
@@ -2340,6 +2699,52 @@ pub fn layout_copy_number(
             labels = labels.saturating_add(1);
         }
         rendered = rendered.saturating_add(1);
+    }
+    // Mutations of an overlaid track, on the rows of the samples the two tracks share.
+    if let Some((mutations, mutation_settings)) = context.mutations {
+        let sample_rows = mutations
+            .samples
+            .iter()
+            .map(|name| {
+                query
+                    .samples
+                    .iter()
+                    .position(|sample| sample == name)
+                    .and_then(|sample| sample_to_visible_row.get(sample).copied().flatten())
+            })
+            .collect::<Vec<_>>();
+        for record in mutations.records.iter().take(MAX_RENDERED_MUTATIONS) {
+            let Some(row_index) = sample_rows.get(record.sample_index).copied().flatten() else {
+                continue;
+            };
+            let start = record.start.max(viewport.interval().start());
+            let end = record.end.min(viewport.interval().end());
+            if start >= end {
+                continue;
+            }
+            let x = viewport.pixel_at_genomic(start) as f32;
+            let width = (viewport.pixel_at_genomic(end) as f32 - x).max(3.0);
+            let y = rows_top + row_index as f32 * row_height + 1.0;
+            // A dark outline keeps the mark readable on any segment colour.
+            display.rectangles.push(RectPrimitive {
+                x: x - 1.0,
+                y,
+                width: width + 2.0,
+                height: cell_height,
+                color: Rgba::new(0.06, 0.07, 0.09, 0.90),
+                object_id: 0,
+                shape: Default::default(),
+            });
+            display.rectangles.push(RectPrimitive {
+                x,
+                y: y + 1.0,
+                width,
+                height: (cell_height - 2.0).max(1.0),
+                color: mutation_color(record, mutation_settings),
+                object_id: 0,
+                shape: Default::default(),
+            });
+        }
     }
     if quantitative.show_range_labels {
         display.texts.push(TextPrimitive {

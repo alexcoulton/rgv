@@ -262,6 +262,39 @@ pub enum MutationColorMode {
     Uniform,
 }
 
+/// Which samples a cohort track (copy number, mutations) draws and in what order, by the
+/// attributes of the sample table. Applied after the track's own sample order, which breaks
+/// ties.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub struct CohortSampleSettings {
+    /// Sample-table columns to sort by; later columns break ties. Values that are all numbers
+    /// compare as numbers; samples without a value come last.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sort_columns: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sort_descending: bool,
+    /// A column whose values group the rows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_column: Option<String>,
+    /// Conditions a sample must meet to be drawn.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub filters: Vec<VariantSampleAttributeFilter>,
+    /// A sample passes on any condition, not all.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub filter_match_any: bool,
+}
+
+impl CohortSampleSettings {
+    /// Whether the settings leave the track's own samples and order as they are.
+    #[must_use]
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// Most classification colours one mutation track holds.
+pub const MAX_MUTATION_CLASS_COLORS: usize = 64;
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct MutationTrackSettings {
     #[serde(default)]
@@ -272,6 +305,12 @@ pub struct MutationTrackSettings {
     pub show_sample_names: bool,
     #[serde(default = "default_true")]
     pub show_gene_labels: bool,
+    #[serde(default, skip_serializing_if = "CohortSampleSettings::is_default")]
+    pub cohort: CohortSampleSettings,
+    /// Colours of mutation classes by name (`Missense_Mutation`), compared without regard to
+    /// case, replacing the built-in colour of that class when colouring by classification.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub class_colors: BTreeMap<String, [u8; 3]>,
 }
 
 impl Default for MutationTrackSettings {
@@ -281,6 +320,8 @@ impl Default for MutationTrackSettings {
             row_height: default_mutation_row_height(),
             show_sample_names: true,
             show_gene_labels: true,
+            cohort: CohortSampleSettings::default(),
+            class_colors: BTreeMap::new(),
         }
     }
 }
@@ -288,7 +329,18 @@ impl Default for MutationTrackSettings {
 impl MutationTrackSettings {
     #[must_use]
     pub fn is_valid(&self) -> bool {
-        self.row_height.is_finite() && (8.0..=40.0).contains(&self.row_height)
+        self.row_height.is_finite()
+            && (8.0..=40.0).contains(&self.row_height)
+            && self.class_colors.len() <= MAX_MUTATION_CLASS_COLORS
+    }
+
+    /// The colour set for mutation class `classification`, if one is.
+    #[must_use]
+    pub fn class_color(&self, classification: &str) -> Option<[u8; 3]> {
+        self.class_colors
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case(classification))
+            .map(|(_, color)| *color)
     }
 }
 
@@ -328,6 +380,35 @@ impl CopyNumberSortLocus {
     }
 }
 
+/// How a copy-number track draws each sample's segments.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CopyNumberDisplayMode {
+    /// A cell per segment, coloured by its value.
+    #[default]
+    Heatmap,
+    /// A bar per segment from the neutral value, within the sample's row.
+    Bar,
+    /// A point at the middle of each segment, at its value within the row.
+    Points,
+    /// A line across each segment at its value, joined to the next.
+    Line,
+}
+
+impl CopyNumberDisplayMode {
+    pub const ALL: [Self; 4] = [Self::Heatmap, Self::Bar, Self::Points, Self::Line];
+
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Heatmap => "Heatmap",
+            Self::Bar => "Bars",
+            Self::Points => "Points",
+            Self::Line => "Line",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CopyNumberTrackSettings {
     #[serde(default)]
@@ -342,6 +423,27 @@ pub struct CopyNumberTrackSettings {
     pub show_sample_names: bool,
     #[serde(default = "default_true")]
     pub show_values: bool,
+    #[serde(default, skip_serializing_if = "CohortSampleSettings::is_default")]
+    pub cohort: CohortSampleSettings,
+    #[serde(default)]
+    pub display_mode: CopyNumberDisplayMode,
+    /// Draw, above the sample rows, the share of the drawn samples amplified (upwards) and
+    /// deleted (downwards) at each position.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub frequency_summary: bool,
+    /// How far above the neutral value a segment counts as amplified.
+    #[serde(default = "default_copy_number_threshold")]
+    pub amplification_threshold: f32,
+    /// How far below the neutral value a segment counts as deleted.
+    #[serde(default = "default_copy_number_threshold")]
+    pub deletion_threshold: f32,
+    /// A mutation track whose mutations are marked on the rows of the samples they share.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overlay_mutation_track: Option<TrackId>,
+}
+
+const fn default_copy_number_threshold() -> f32 {
+    0.1
 }
 
 impl Default for CopyNumberTrackSettings {
@@ -353,6 +455,12 @@ impl Default for CopyNumberTrackSettings {
             row_height: default_copy_number_row_height(),
             show_sample_names: true,
             show_values: true,
+            cohort: CohortSampleSettings::default(),
+            display_mode: CopyNumberDisplayMode::Heatmap,
+            frequency_summary: false,
+            amplification_threshold: default_copy_number_threshold(),
+            deletion_threshold: default_copy_number_threshold(),
+            overlay_mutation_track: None,
         }
     }
 }
@@ -367,6 +475,10 @@ impl CopyNumberTrackSettings {
                 .as_ref()
                 .is_none_or(CopyNumberSortLocus::is_valid)
             && (self.sort_mode == CopyNumberSortMode::FileOrder || self.sort_locus.is_some())
+            && self.amplification_threshold.is_finite()
+            && self.amplification_threshold >= 0.0
+            && self.deletion_threshold.is_finite()
+            && self.deletion_threshold >= 0.0
     }
 }
 

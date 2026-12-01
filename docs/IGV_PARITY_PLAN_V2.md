@@ -529,7 +529,7 @@ both. See §11.
 - Nested and proportional arcs, endpoint filter (all, one end, both ends in view), arc direction,
   blocks with arcs, line thickness, track colour and transparency.
 
-### [ ] D7 — Copy-number and mutation cohorts (**M**) *(was T4.5, extended)*
+### [x] D7 — Copy-number and mutation cohorts (**M**) *(was T4.5, extended)*
 - Sample sort, group and filter by attribute for SEG and mutation tracks, using the model from
   A4. CN frequency summary with amplification and deletion thresholds. Mutations overlaid on
   copy-number rows. SEG as bar, points or line. Configurable mutation class colours. `.mut` and

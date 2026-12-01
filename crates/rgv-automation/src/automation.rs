@@ -310,6 +310,8 @@ pub enum AutomationCommand {
         /// context-menu action on the selected read, e.g. `toggle_marked_read`,
         /// `mark_reads_with_base_here`, `hide_read_group`, `only_read_group`, `clear_filters`,
         /// `copy_consensus`, `apply_preset`, `save_preset`, `set_default_preset`),
+        /// `sample_metadata` (the sample table as tab-separated text, first column the sample
+        /// name; null removes it),
         /// `copy_feature_sequence` (`genomic`, `spliced`, `coding`, `exon` for the clicked
         /// exon, or `exon:N`: copies that strand-aware sequence of the selected feature),
         /// `marked_reads` (read names as a list or a comma-separated string; null clears),
@@ -348,7 +350,15 @@ pub enum AutomationCommand {
         /// `interaction_arc_direction` (`up` or `down`), `interaction_show_blocks`,
         /// `interaction_show_labels`, `interaction_line_thickness` (1 to 5),
         /// `interaction_color` (`[red, green, blue]` or null) and `interaction_opacity`
-        /// (0.05 to 1). Panel keys: `vertical_scroll_points`, `annotation_scroll_points`. An
+        /// (0.05 to 1); on a copy-number or mutation track `cohort_sort_columns` (a list of
+        /// sample-table columns), `cohort_sort_descending`, `cohort_group_column`,
+        /// `cohort_filters` (a list of `{"column", "value", "operator"}`) and
+        /// `cohort_filter_match_any`; on a copy-number track `copy_number_display_mode`
+        /// (`heatmap`, `bar`, `points`, `line`), `copy_number_frequency_summary`,
+        /// `copy_number_amplification_threshold`, `copy_number_deletion_threshold` and
+        /// `copy_number_overlay_mutation_track` (a mutation track's id, or null); on a
+        /// mutation track `mutation_class_colors` (class name to `[red, green, blue]`).
+        /// Panel keys: `vertical_scroll_points`, `annotation_scroll_points`. An
         /// unknown key fails with `invalid_command`.
         key: String,
         /// The option value as JSON (boolean, number, string, or null, depending on the key);
