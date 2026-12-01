@@ -87,6 +87,8 @@ const CONTINUOUS_FIELDS: &[&str] = &[
     "minimum_clip_size",
     "minimum_event_label_size",
     "minimum_modification_probability",
+    "modification_cpg_only",
+    "modification_strands",
     "minimum_template_length",
     "maximum_template_length",
     "maximum_alignments",

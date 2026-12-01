@@ -836,6 +836,14 @@ impl Viewer {
             );
         });
         ui.checkbox(&mut st.align.show_modified_bases, "Show modified bases");
+        ui.checkbox(
+            &mut st.align.settings_filters.modification_cpg_only,
+            "Cytosine modifications in CpG context only",
+        );
+        ui.checkbox(
+            &mut st.align.settings_filters.modification_strands,
+            "Split modification cells by strand (forward above, reverse below)",
+        );
         ui.horizontal(|ui| {
             ui.label("Modification probability ≥");
             ui.add(

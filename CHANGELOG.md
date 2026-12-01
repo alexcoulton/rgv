@@ -5,6 +5,15 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Base modifications: CpG-only and strand split.** Two display options for modification
+  calls on the reads. *Cytosine modifications in CpG context only* hides cytosine calls that
+  are not in a `CG` of the sequenced molecule. *Split modification cells by strand* draws a
+  call on the reference's forward strand in the upper half of its base and one on the reverse
+  strand in the lower half (IGV's "distinguish strands"); rows under four points tall keep
+  whole cells. Track settings, or automation (`modification_cpg_only`,
+  `modification_strands`). The CpG option filters what is drawn; unlike IGV's cytosine-context
+  preference it does not change how `MM` tags are counted, and the modification frequency lane
+  is not filtered by it.
 - **Fixed: a view snapshot failed whenever no splice junction was in view.** The junction
   lane draws its baseline even with nothing to show, which was more than the snapshot had
   reserved, so `capture` and semantic exports ended with "allocation exceeds reservation".

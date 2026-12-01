@@ -387,6 +387,9 @@ pub enum AlignmentGeometryToken {
     /// `rgv_core::MappingQualityDisplay::outlines`): a line one point thick along that side of
     /// the primitive's span. See `outline_edge_rectangle` for the exact geometry.
     Outline(OutlineEdge),
+    /// A rectangle filling the upper or the lower half of its row: a modification call on one
+    /// strand. On a read too short to split it fills the row.
+    HalfCell(CellHalf),
 }
 
 /// How the outermost soft-clipped base of a clip is drawn; see
@@ -426,6 +429,33 @@ impl ClipGhostEnd {
 
 /// Opacity, of 255, of the outline around a faint read.
 pub const OUTLINE_OPACITY: u8 = 200;
+
+/// Which half of its row an [`AlignmentGeometryToken::HalfCell`] fills.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum CellHalf {
+    Upper,
+    Lower,
+}
+
+impl CellHalf {
+    /// The value carried in the instance's two spare bits (zero is a whole cell).
+    #[must_use]
+    pub const fn code(self) -> u8 {
+        match self {
+            Self::Upper => 1,
+            Self::Lower => 2,
+        }
+    }
+
+    #[must_use]
+    pub const fn from_code(code: u8) -> Option<Self> {
+        match code {
+            1 => Some(Self::Upper),
+            2 => Some(Self::Lower),
+            _ => None,
+        }
+    }
+}
 
 /// Which side of a block an [`AlignmentGeometryToken::Outline`] primitive draws.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -546,6 +576,7 @@ impl AlignmentGeometryToken {
             Self::ClipGhost | Self::ClipGhostEnd(_) => 0,
             Self::PointMarker | Self::PointMarkerAtEnd | Self::ClipEdge(_) | Self::Outline(_) => 2,
             Self::Rectangle
+            | Self::HalfCell(_)
             | Self::EventLine
             | Self::DirectionalTerminalLeft
             | Self::DirectionalTerminalRight
@@ -915,6 +946,8 @@ struct PreparedOverlay {
     /// A point event at the read's right boundary, clamped onto the last aligned base; its
     /// marker is drawn on that base's end edge.
     end_anchored: bool,
+    /// Drawn in one half of the row.
+    half: Option<CellHalf>,
 }
 
 #[derive(Clone, Debug)]
@@ -1408,6 +1441,13 @@ impl AlignmentSemanticPage {
                     for primitive in &mut primitives[first_overlay_primitive..] {
                         if primitive.geometry.is_point_marker() {
                             primitive.geometry = AlignmentGeometryToken::PointMarkerAtEnd;
+                        }
+                    }
+                }
+                if let Some(half) = overlay.half {
+                    for primitive in &mut primitives[first_overlay_primitive..] {
+                        if primitive.geometry == AlignmentGeometryToken::Rectangle {
+                            primitive.geometry = AlignmentGeometryToken::HalfCell(half);
                         }
                     }
                 }
@@ -2105,6 +2145,8 @@ impl MismatchPriority<'_> {
 #[derive(Clone, Copy)]
 struct BaseModificationCalls {
     canonical_base: u8,
+    /// The strand the calls at this base were reported on.
+    strand: rgv_model::BaseModificationStrand,
     /// Summed probability (of 255) of every modification called at the base; a call without
     /// `ML` counts as certain.
     total: u32,
@@ -2121,6 +2163,42 @@ struct BaseModificationCalls {
 /// without a matching `MN`, or one that cannot be parsed) gets no overlay at all and is drawn
 /// as an ordinary read; the read inspector says why it has no calls.
 #[allow(clippy::too_many_lines)]
+/// Whether a modification call on `canonical_base` at `sequencer_position` lies in a `CG` of
+/// the sequenced molecule: a `C` followed by `G`, or, for a call reported on the opposite
+/// strand's cytosine, a `G` preceded by `C`. A call on any other base is not a cytosine call and
+/// passes. `bases` is the stored (alignment-order) sequence.
+fn cytosine_call_is_in_cpg(
+    bases: &[u8],
+    flags: rgv_model::AlignmentFlags,
+    sequencer_position: usize,
+    canonical_base: u8,
+) -> bool {
+    // The base the sequencer read at `position`: the stored base, complemented on a reverse
+    // alignment.
+    let sequenced = |position: usize| {
+        let index = aligned_position_for_sequencer_position(bases.len(), flags, position)?;
+        let base = bases.get(index)?.to_ascii_uppercase();
+        Some(if flags.is_reverse() {
+            match base {
+                b'A' => b'T',
+                b'C' => b'G',
+                b'G' => b'C',
+                b'T' => b'A',
+                other => other,
+            }
+        } else {
+            base
+        })
+    };
+    match canonical_base.to_ascii_uppercase() {
+        b'C' => sequenced(sequencer_position + 1) == Some(b'G'),
+        b'G' => sequencer_position
+            .checked_sub(1)
+            .is_some_and(|previous| sequenced(previous) == Some(b'C')),
+        _ => true,
+    }
+}
+
 fn prepare_modified_base_overlays(
     selection: &crate::EvidenceSelection,
     index: usize,
@@ -2170,13 +2248,18 @@ fn prepare_modified_base_overlays(
     let minimum = style.minimum_modification_probability;
     let hidden = |code| style.hidden_modification_codes.contains(&Some(code));
     let mut called = std::collections::BTreeMap::<usize, BaseModificationCalls>::new();
-    let mut canonical_groups = BTreeSet::<(u8, rgv_model::ModificationCode)>::new();
+    let mut canonical_groups = BTreeSet::<(
+        u8,
+        rgv_model::ModificationCode,
+        rgv_model::BaseModificationStrand,
+    )>::new();
     for call in &calls {
         let effective = call.probability.unwrap_or(u8::MAX);
         let base = called
             .entry(call.sequencer_position)
             .or_insert(BaseModificationCalls {
                 canonical_base: call.canonical_base,
+                strand: call.strand,
                 total: 0,
                 best_shown: None,
                 best_hidden: 0,
@@ -2190,15 +2273,25 @@ fn prepare_modified_base_overlays(
             base.best_shown = Some((call.code, call.probability, effective));
         }
         if draw_unmodified && call.implicit_mode == ImplicitModificationMode::Canonical {
-            canonical_groups.insert((call.canonical_base, call.code));
+            canonical_groups.insert((call.canonical_base, call.code, call.strand));
         }
     }
+    // A call reported on the sequenced strand lies on the read's own reference strand; one
+    // reported on the opposite strand (`G-m`) lies on the other.
+    let read_reverse = record.flags().is_reverse();
+    let split_strands = style.modification_strands;
     let mut push = |sequencer_position: usize,
                     canonical_base: u8,
+                    strand: rgv_model::BaseModificationStrand,
                     code: rgv_model::ModificationCode,
                     probability: Option<u8>,
                     state: ModificationState|
      -> Result<(), SemanticPageError> {
+        if style.modification_cpg_only
+            && !cytosine_call_is_in_cpg(bases, record.flags(), sequencer_position, canonical_base)
+        {
+            return Ok(());
+        }
         let Some(read_index) = aligned_position_for_sequencer_position(
             bases.len(),
             record.flags(),
@@ -2220,8 +2313,15 @@ fn prepare_modified_base_overlays(
         {
             return Ok(());
         }
+        let on_reverse_strand =
+            (strand == rgv_model::BaseModificationStrand::Reverse) != read_reverse;
         output.push(PreparedOverlay {
             end_anchored: false,
+            half: split_strands.then_some(if on_reverse_strand {
+                CellHalf::Lower
+            } else {
+                CellHalf::Upper
+            }),
             start: position,
             end: position.saturating_add(1),
             component: AlignmentComponent::ModifiedBase {
@@ -2247,6 +2347,7 @@ fn prepare_modified_base_overlays(
                 push(
                     sequencer_position,
                     base.canonical_base,
+                    base.strand,
                     code,
                     probability,
                     ModificationState::Modified,
@@ -2260,6 +2361,7 @@ fn prepare_modified_base_overlays(
             push(
                 sequencer_position,
                 base.canonical_base,
+                base.strand,
                 code,
                 Some(modified),
                 ModificationState::Canonical,
@@ -2268,7 +2370,7 @@ fn prepare_modified_base_overlays(
     }
     // Under `.` (implicitly unmodified) groups, every uncalled base of the canonical base is
     // unmodified; the 2-colour display draws those too.
-    for (canonical_base, code) in canonical_groups {
+    for (canonical_base, code, strand) in canonical_groups {
         for sequencer_position in 0..bases.len() {
             if called.contains_key(&sequencer_position)
                 || !sequencer_base_matches(
@@ -2283,6 +2385,7 @@ fn prepare_modified_base_overlays(
             push(
                 sequencer_position,
                 canonical_base,
+                strand,
                 code,
                 None,
                 ModificationState::Canonical,
@@ -2359,6 +2462,7 @@ fn prepare_bisulfite_overlays(
                     observation,
                     site,
                 },
+                half: None,
             });
         }
     });
@@ -2409,6 +2513,7 @@ fn prepare_smrt_overlays(
                     tag,
                     value,
                 },
+                half: None,
             });
         }
     });
@@ -2480,6 +2585,7 @@ fn prepare_molecular_annotation_overlays(
                     end: *gap_start,
                     component,
                     end_anchored: false,
+                    half: None,
                 });
             }
             start = start.max(*gap_end);
@@ -2490,6 +2596,7 @@ fn prepare_molecular_annotation_overlays(
                 end,
                 component,
                 end_anchored: false,
+                half: None,
             });
         }
     };
@@ -2555,6 +2662,7 @@ fn prepare_ultima_overlays(
                 quality_source: event.quality_source.map(map_ultima_quality_source),
                 unavailable: event.unavailable.map(map_ultima_unavailable),
             },
+            half: None,
         });
     }
     Ok(())
@@ -2604,6 +2712,7 @@ fn prepare_sbx_overlays(
                     start: position,
                     end: position.saturating_add(1),
                     component: AlignmentComponent::SbxTailBase { read_index },
+                    half: None,
                 });
             }
         });
@@ -2646,6 +2755,7 @@ fn prepare_sbx_overlays(
                                 state,
                                 grey: options.grey_discordant_insertions,
                             },
+                            half: None,
                         });
                     }
                 }
@@ -2706,6 +2816,7 @@ fn push_unavailable(
             start,
             end,
             component: AlignmentComponent::SpecialistUnavailable { mode, reason },
+            half: None,
         });
     }
 }
@@ -4795,6 +4906,27 @@ mod tests {
     };
 
     use super::*;
+
+    #[test]
+    fn a_cytosine_call_is_in_cpg_by_the_sequenced_molecule() {
+        let forward = rgv_model::AlignmentFlags::from_bits(0);
+        let reverse = rgv_model::AlignmentFlags::from_bits(16);
+        // Sequenced as A C G C A: the C at 1 is followed by G; the C at 3 is not.
+        let bases = b"ACGCA";
+        assert!(cytosine_call_is_in_cpg(bases, forward, 1, b'C'));
+        assert!(!cytosine_call_is_in_cpg(bases, forward, 3, b'C'));
+        // A call on the opposite strand's cytosine is reported on the G, preceded by C.
+        assert!(cytosine_call_is_in_cpg(bases, forward, 2, b'G'));
+        // The last base has no following base.
+        assert!(!cytosine_call_is_in_cpg(b"ACGC", forward, 3, b'C'));
+        // A reverse alignment stores the reverse complement: stored T G C G T was sequenced as
+        // A C G C A, so the same answers hold at the same sequencer positions.
+        let stored = b"TGCGT";
+        assert!(cytosine_call_is_in_cpg(stored, reverse, 1, b'C'));
+        assert!(!cytosine_call_is_in_cpg(stored, reverse, 3, b'C'));
+        // Calls on other bases are not restricted.
+        assert!(cytosine_call_is_in_cpg(bases, forward, 0, b'A'));
+    }
     use crate::{
         AllocationClass, CapabilityRequirement, CompleteCoverage, EvidenceAcquisition,
         EvidenceChunk, EvidenceRootBuilder, FilteredRecordProvenance, PayloadContract,

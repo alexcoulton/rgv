@@ -1661,6 +1661,8 @@ pub fn alignment_scene_build_contract(
                 show_direction_terminals: true,
                 show_modified_bases: filters.show_modified_bases,
                 minimum_modification_probability: filters.minimum_modification_probability,
+                modification_cpg_only: filters.modification_cpg_only,
+                modification_strands: filters.modification_strands,
                 modified_base_color_mode: filters.modified_base_color_mode,
                 show_unmodified_calls: filters.show_unmodified_calls,
                 hidden_modification_codes,

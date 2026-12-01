@@ -42,6 +42,7 @@ const CLIP_GHOST_MINIMUM_POINTS_PER_BASE: f32 = 7.0;
 const CLIP_GHOST_END_GAP: f32 = 1.5;
 const OUTLINE_THICKNESS: f32 = 1.0;
 const OUTLINE_MINIMUM_READ_HEIGHT: f32 = 1.0;
+const HALF_CELL_MINIMUM_READ_HEIGHT: f32 = 4.0;
 // Point markers are I-beams: a bar a quarter of a base wide within [MINIMUM, MAXIMUM] points,
 // with serifs across the top and bottom of the read reaching `INSERTION_SERIF_WIDTH` points
 // beyond the bar on each side, `INSERTION_SERIF_THICKNESS_FRACTION` of the read height thick
@@ -271,6 +272,18 @@ fn project_instance(
         }
     } else {
         right = max(right, left + 1.0);
+        // A rectangle carrying a half (1 upper, 2 lower, in the bits the terminal shapes use
+        // for `tip_bases`) fills that half of its read: a modification call on one strand. A
+        // read too short to split keeps the whole cell. Mirrored by `half_cell_extent`.
+        if shape == 0u && height >= HALF_CELL_MINIMUM_READ_HEIGHT {
+            let half = tip_bases(span);
+            if half == 1u {
+                height = height * 0.5;
+            } else if half == 2u {
+                top = top + height * 0.5;
+                height = height * 0.5;
+            }
+        }
     }
 
     let point = vec2<f32>(

@@ -139,6 +139,12 @@ pub(crate) fn workspace_alignment_option(
         "minimum_clip_size" => {
             AlignmentOption::MinimumClipSize(automation_u32(automation_u64(value, key)?, key)?)
         }
+        "modification_strands" => {
+            AlignmentOption::ModificationStrands(automation_bool(value, key)?)
+        }
+        "modification_cpg_only" => {
+            AlignmentOption::ModificationCpgOnly(automation_bool(value, key)?)
+        }
         "show_soft_clipped_bases" => {
             AlignmentOption::ShowSoftClippedBases(automation_bool(value, key)?)
         }

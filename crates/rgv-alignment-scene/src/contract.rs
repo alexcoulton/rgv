@@ -595,6 +595,10 @@ pub struct AlignmentStyleContract {
     pub show_direction_terminals: bool,
     pub show_modified_bases: bool,
     pub minimum_modification_probability: u8,
+    /// Draw cytosine modification calls only in a `CG` of the sequenced molecule.
+    pub modification_cpg_only: bool,
+    /// Draw modification calls in the half of the base their reference strand has.
+    pub modification_strands: bool,
     pub modified_base_color_mode: ModifiedBaseColorMode,
     /// Draw bases whose likelier state is unmodified (blue). Off draws modified calls only.
     pub show_unmodified_calls: bool,
@@ -622,6 +626,8 @@ impl Default for AlignmentStyleContract {
             show_direction_terminals: true,
             show_modified_bases: true,
             minimum_modification_probability: 0,
+            modification_cpg_only: false,
+            modification_strands: false,
             modified_base_color_mode: ModifiedBaseColorMode::ByType,
             show_unmodified_calls: false,
             hidden_modification_codes: [None; MAXIMUM_HIDDEN_MODIFICATION_CODES],
@@ -729,6 +735,8 @@ impl AlignmentStyleContract {
             u8::from(self.shade_bases_by_quality),
             u8::from(self.show_direction_terminals),
             u8::from(self.show_modified_bases),
+            u8::from(self.modification_cpg_only),
+            u8::from(self.modification_strands),
             self.minimum_modification_probability,
             match self.modified_base_color_mode {
                 ModifiedBaseColorMode::ByType => 0,
@@ -948,6 +956,8 @@ impl PresentationContract {
                 }
                 hash.write(&[
                     u8::from(self.style.show_modified_bases),
+                    u8::from(self.style.modification_cpg_only),
+                    u8::from(self.style.modification_strands),
                     self.style.minimum_modification_probability,
                     match self.style.modified_base_color_mode {
                         ModifiedBaseColorMode::ByType => 0,

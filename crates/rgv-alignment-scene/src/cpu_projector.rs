@@ -467,6 +467,23 @@ pub fn outline_edge_rectangle(
     })
 }
 
+/// A read shorter than this many points draws a half cell as a whole one.
+pub const HALF_CELL_MINIMUM_READ_HEIGHT: f64 = 4.0;
+
+/// Vertical extent `(top, height)` of a cell filling `half` of a read drawn `height` points
+/// tall from `top`; the whole read when it is too short to split. Mirrors `project_instance` in
+/// `alignment_scene.wgsl`.
+#[must_use]
+pub fn half_cell_extent(top: f64, height: f64, half: crate::CellHalf) -> (f64, f64) {
+    if height < HALF_CELL_MINIMUM_READ_HEIGHT {
+        return (top, height);
+    }
+    match half {
+        crate::CellHalf::Upper => (top, height * 0.5),
+        crate::CellHalf::Lower => (top + height * 0.5, height * 0.5),
+    }
+}
+
 /// Horizontal extent `(left, width)` of a direction-terminal shape whose span projects to
 /// `left..right`: at least one point wide (the minimum-size policy), grown away from its tip so
 /// the tip stays on the read's end (leftwards when `points_right`, rightwards otherwise).
@@ -1642,6 +1659,11 @@ pub(crate) fn project_primitive(
                 outline_edge_rectangle(x, x + width, row_top, body_height, edge)?;
             (x, width) = (left, edge_width);
             (CpuPrimitiveShape::ReadBody, top, edge_height)
+        }
+        AlignmentGeometryToken::HalfCell(half) => {
+            width = width.max(MINIMUM_PRIMITIVE_EXTENT);
+            let (top, half_height) = half_cell_extent(row_top, body_height, half);
+            (rectangle_shape(primitive.component), top, half_height)
         }
     };
     let clip_right = camera.clip.x + camera.clip.width;

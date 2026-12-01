@@ -304,6 +304,8 @@ pub enum AlignmentOption {
     OneAlignmentPerRow(bool),
     ReadLinking(rgv_core::ReadLinking),
     JunctionStrand(rgv_core::JunctionStrandSelection),
+    ModificationCpgOnly(bool),
+    ModificationStrands(bool),
     QuickConsensus(bool),
     AutoTemplateLengthBounds(bool),
     BaseQualityShadingMinimum(u8),
@@ -367,6 +369,8 @@ pub fn alignment_option_actions<P: Panel>(
             AlignmentOption::OneAlignmentPerRow(value) => filters.one_alignment_per_row = value,
             AlignmentOption::ReadLinking(value) => filters.read_linking = value,
             AlignmentOption::JunctionStrand(value) => filters.junction_strand_selection = value,
+            AlignmentOption::ModificationCpgOnly(value) => filters.modification_cpg_only = value,
+            AlignmentOption::ModificationStrands(value) => filters.modification_strands = value,
             AlignmentOption::QuickConsensus(value) => filters.quick_consensus = value,
             AlignmentOption::AutoTemplateLengthBounds(value) => {
                 filters.auto_template_length_bounds = value;

@@ -1321,6 +1321,16 @@ pub struct SessionFilters {
     pub show_modification_frequency: bool,
     #[serde(default)]
     pub minimum_modification_probability: u8,
+    /// Draw cytosine modification calls on the reads only where the sequenced molecule reads
+    /// `CG` there (a `C` followed by `G`, or for a call on the opposite strand a `G` preceded by
+    /// `C`). Calls on other bases are not affected. Off draws every call.
+    #[serde(default)]
+    pub modification_cpg_only: bool,
+    /// Draw a modification call in the upper half of its base when it lies on the reference's
+    /// forward strand and in the lower half on the reverse strand, so calls on the two strands
+    /// of one position can be told apart (IGV's "distinguish strands").
+    #[serde(default)]
+    pub modification_strands: bool,
     #[serde(default)]
     pub modified_base_color_mode: ModifiedBaseColorMode,
     /// Draw a base whose likelier state is unmodified as a blue cell ("2-colour", IGV's
@@ -1423,6 +1433,8 @@ impl Default for SessionFilters {
             show_modified_bases: true,
             show_modification_frequency: true,
             minimum_modification_probability: 0,
+            modification_cpg_only: false,
+            modification_strands: false,
             modified_base_color_mode: ModifiedBaseColorMode::ByType,
             show_unmodified_calls: false,
             modification_lane_code: None,

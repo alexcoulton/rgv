@@ -479,10 +479,11 @@ unless noted.
 ### [~] C10 — Assay-mode completions (**M**) *(was T3.6, extended)*
 - **Status.** Done: coverage log scale; SBX grey discordant insertions; read-group filters
   from the clicked read (an exclusion list is several of them; alignment score and any other
-  tag were already filterable as a tag expression such as `AS>=30` in the track's filters).
-  NOMe-seq dual `GCH`/`HCG` classification is done. Open: bisulfite and strand-split coverage bars;
-  base-modification cytosine-context restriction and strand toggle (per-modification colours
-  exist). Junction strand selection (combined, forward, reverse) is done.
+  tag were already filterable as a tag expression such as `AS>=30` in the track's filters);
+  NOMe-seq dual `GCH`/`HCG` classification; junction strand selection; base-modification
+  CpG-only display and strand split (the CpG option filters what is drawn on reads, it does
+  not recount `MM` as IGV's preference does). Bisulfite coverage bars already existed.
+  Open: strand-split coverage bars outside bisulfite mode.
 - NOMe-seq dual `GCH`/`HCG` classification. Coverage log scale and bisulfite/strand-split bars.
 - Base modifications: per-modification colours, cytosine-context restriction, strand toggle.
 - SBX indel grey toggle. Junction strand selection (combined, forward, reverse). Named filters

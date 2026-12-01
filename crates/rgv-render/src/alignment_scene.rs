@@ -364,6 +364,13 @@ pub fn project_alignment_gpu_instance(
         (x, right, y, height) = (left, left + width, top, edge_height);
     } else {
         right = right.max(x + 1.0);
+        // A rectangle carrying a half fills the upper or lower half of its read.
+        if shape == AlignmentGpuShape::Rectangle as u32
+            && let Some(half) =
+                rgv_alignment_scene::CellHalf::from_code(instance.bases_from_tip() as u8)
+        {
+            (y, height) = rgv_alignment_scene::half_cell_extent(y, height, half);
+        }
     }
     let clip = camera.clip();
     let clipped_right = right.min(clip.x + clip.width);
@@ -4268,6 +4275,7 @@ fn pack_primitive(
     let bases_from_tip = match primitive.geometry {
         AlignmentGeometryToken::InsideArrowhead(token) => token.bases_from_tip(),
         AlignmentGeometryToken::Outline(edge) => edge.code(),
+        AlignmentGeometryToken::HalfCell(half) => half.code(),
         AlignmentGeometryToken::ClipGhostEnd(end) => end.code(),
         _ => 0,
     };
@@ -4284,7 +4292,9 @@ fn pack_primitive(
 
 const fn shape_for(geometry: AlignmentGeometryToken) -> AlignmentGpuShape {
     match geometry {
-        AlignmentGeometryToken::Rectangle => AlignmentGpuShape::Rectangle,
+        AlignmentGeometryToken::Rectangle | AlignmentGeometryToken::HalfCell(_) => {
+            AlignmentGpuShape::Rectangle
+        }
         AlignmentGeometryToken::EventLine => AlignmentGpuShape::EventLine,
         AlignmentGeometryToken::PointMarker => AlignmentGpuShape::PointMarker,
         AlignmentGeometryToken::PointMarkerAtEnd => AlignmentGpuShape::PointMarkerAtEnd,
