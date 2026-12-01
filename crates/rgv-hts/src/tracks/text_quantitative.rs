@@ -43,8 +43,16 @@ impl QuantitativeIndex {
 
 impl TextQuantitativeSource {
     pub fn open(path: impl AsRef<Path>, format: QuantitativeFormat) -> Result<Self, TrackError> {
-        let file = BufReader::new(File::open(path)?);
-        Self::from_reader(file, format)
+        Self::open_with_remote_config(path, format, &crate::HttpRangeConfig::default())
+    }
+
+    /// Opens a file or an HTTP(S) URL, plain or gzip-compressed. A URL is downloaded whole.
+    pub fn open_with_remote_config(
+        path: impl AsRef<Path>,
+        format: QuantitativeFormat,
+        remote: &crate::HttpRangeConfig,
+    ) -> Result<Self, TrackError> {
+        Self::from_reader(super::text_source::open_text(path, remote)?, format)
     }
 
     pub fn from_reader(

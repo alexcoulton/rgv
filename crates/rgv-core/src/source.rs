@@ -6,7 +6,8 @@ use crate::TrackKind;
 ///
 /// This is intentionally more specific than [`TrackKind`]: callers use it to
 /// choose an I/O backend while `kind` describes the user-facing track family.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum GenomicSourceFormat {
     Bam,
     Cram,
@@ -59,8 +60,9 @@ impl GenomicSourceFormat {
         }
     }
 
-    /// Whether RGV supports this source as gzip-compressed text.
-    pub const fn supports_gzip(self) -> bool {
+    /// Whether this is a text format. Every text format is read through one text-source
+    /// layer, so each opens plain or gzip-compressed, from a file or over HTTP(S).
+    pub const fn is_text(self) -> bool {
         matches!(
             self,
             Self::Fasta
@@ -74,34 +76,35 @@ impl GenomicSourceFormat {
                 | Self::Psl
                 | Self::Gwas
                 | Self::Vcf
+                | Self::BedGraph
+                | Self::Wig
+                | Self::BedPe
+                | Self::Interact
+                | Self::Seg
                 | Self::MutationMaf
         )
     }
 
-    /// Whether the current desktop I/O stack can open this format remotely. Text annotation
-    /// formats are downloaded whole; the others are read by range request.
+    /// Whether RGV supports this source as gzip-compressed text.
+    pub const fn supports_gzip(self) -> bool {
+        self.is_text()
+    }
+
+    /// Whether the current desktop I/O stack can open this format remotely. Text formats
+    /// without an index are downloaded whole; the others are read by range request.
     pub const fn supports_remote(self) -> bool {
-        matches!(
-            self,
-            Self::Bam
-                | Self::Cram
-                | Self::Fasta
-                | Self::Bed
-                | Self::Gff3
-                | Self::Gtf
-                | Self::GenePred
-                | Self::RefFlat
-                | Self::NarrowPeak
-                | Self::BroadPeak
-                | Self::Psl
-                | Self::Vcf
-                | Self::Bcf
-                | Self::BigWig
-                | Self::Tdf
-                | Self::BigBed
-                | Self::BigGenePred
-                | Self::BigNarrowPeak
-        )
+        self.is_text()
+            || matches!(
+                self,
+                Self::Bam
+                    | Self::Cram
+                    | Self::Bcf
+                    | Self::BigWig
+                    | Self::Tdf
+                    | Self::BigBed
+                    | Self::BigGenePred
+                    | Self::BigNarrowPeak
+            )
     }
 
     /// Suffixes accepted for a companion index, in preference order.
@@ -179,51 +182,183 @@ impl ClassifiedGenomicSource {
 /// `None` and can be handled according to the caller's context.
 pub fn classify_genomic_source(value: &str) -> Option<ClassifiedGenomicSource> {
     let path = value.split(['?', '#']).next().unwrap_or(value);
-    let path = Path::new(path);
-    let extension = path
-        .extension()
-        .map(|value| value.to_string_lossy().to_ascii_lowercase())
-        .unwrap_or_default();
-    let inner_extension = path
-        .file_stem()
-        .and_then(|value| Path::new(value).extension())
-        .map(|value| value.to_string_lossy().to_ascii_lowercase());
-    let compressed = extension == "gz";
-    let effective = if compressed {
-        inner_extension.as_deref().unwrap_or_default()
+    let name = Path::new(path)
+        .file_name()?
+        .to_string_lossy()
+        .to_ascii_lowercase();
+    let (name, compressed) = match name
+        .strip_suffix(".gz")
+        .or_else(|| name.strip_suffix(".bgz"))
+    {
+        Some(inner) => (inner, true),
+        None => (name.as_str(), false),
+    };
+    let (stem, extension) = name.rsplit_once('.')?;
+    // A text file is often given a generic last suffix (`calls.bed.txt`, `study.seg.tsv`); the
+    // suffix before it says what the file is.
+    let format = if matches!(extension, "txt" | "tsv" | "tab" | "xls") {
+        format_for_extension(stem.rsplit_once('.')?.1).filter(|format| format.is_text())?
     } else {
-        extension.as_str()
+        format_for_extension(extension)?
     };
-    let format = match (effective, extension.as_str(), inner_extension.as_deref()) {
-        ("bam", _, _) => GenomicSourceFormat::Bam,
-        ("cram", _, _) => GenomicSourceFormat::Cram,
-        ("sam", _, _) => GenomicSourceFormat::Sam,
-        ("fa" | "fasta" | "fna", _, _) | ("2bit", "2bit", _) => GenomicSourceFormat::Fasta,
-        ("bed", _, _) => GenomicSourceFormat::Bed,
-        ("gff" | "gff3", _, _) => GenomicSourceFormat::Gff3,
-        ("gtf", _, _) => GenomicSourceFormat::Gtf,
-        ("genepred" | "gp", _, _) => GenomicSourceFormat::GenePred,
-        ("refflat", _, _) => GenomicSourceFormat::RefFlat,
-        ("narrowpeak", _, _) => GenomicSourceFormat::NarrowPeak,
-        ("broadpeak", _, _) => GenomicSourceFormat::BroadPeak,
-        ("psl", _, _) => GenomicSourceFormat::Psl,
-        ("linear" | "logistic" | "assoc" | "qassoc" | "gwas", _, _) => GenomicSourceFormat::Gwas,
-        ("vcf", _, _) => GenomicSourceFormat::Vcf,
-        ("bcf", _, _) => GenomicSourceFormat::Bcf,
-        ("bw" | "bigwig", _, _) => GenomicSourceFormat::BigWig,
-        ("tdf", _, _) => GenomicSourceFormat::Tdf,
-        ("bedgraph" | "bdg", _, _) => GenomicSourceFormat::BedGraph,
-        ("wig" | "wiggle", _, _) => GenomicSourceFormat::Wig,
-        ("bedpe", _, _) => GenomicSourceFormat::BedPe,
-        ("interact", _, _) => GenomicSourceFormat::Interact,
-        ("seg" | "cbs", _, _) => GenomicSourceFormat::Seg,
-        ("maf", _, _) | ("txt", "txt", Some("maf")) => GenomicSourceFormat::MutationMaf,
-        ("bb" | "bigbed", _, _) => GenomicSourceFormat::BigBed,
-        ("biggenepred", _, _) => GenomicSourceFormat::BigGenePred,
-        ("bignarrowpeak", _, _) => GenomicSourceFormat::BigNarrowPeak,
-        _ => return None,
-    };
+    if compressed && extension == "2bit" {
+        return None;
+    }
     Some(ClassifiedGenomicSource { format, compressed })
+}
+
+fn format_for_extension(extension: &str) -> Option<GenomicSourceFormat> {
+    Some(match extension {
+        "bam" => GenomicSourceFormat::Bam,
+        "cram" => GenomicSourceFormat::Cram,
+        "sam" => GenomicSourceFormat::Sam,
+        "fa" | "fasta" | "fna" | "2bit" => GenomicSourceFormat::Fasta,
+        "bed" => GenomicSourceFormat::Bed,
+        "gff" | "gff3" => GenomicSourceFormat::Gff3,
+        "gtf" => GenomicSourceFormat::Gtf,
+        "genepred" | "gp" => GenomicSourceFormat::GenePred,
+        "refflat" => GenomicSourceFormat::RefFlat,
+        "narrowpeak" => GenomicSourceFormat::NarrowPeak,
+        "broadpeak" => GenomicSourceFormat::BroadPeak,
+        "psl" => GenomicSourceFormat::Psl,
+        "linear" | "logistic" | "assoc" | "qassoc" | "gwas" => GenomicSourceFormat::Gwas,
+        "vcf" => GenomicSourceFormat::Vcf,
+        "bcf" => GenomicSourceFormat::Bcf,
+        "bw" | "bigwig" => GenomicSourceFormat::BigWig,
+        "tdf" => GenomicSourceFormat::Tdf,
+        "bedgraph" | "bdg" => GenomicSourceFormat::BedGraph,
+        "wig" | "wiggle" => GenomicSourceFormat::Wig,
+        "bedpe" => GenomicSourceFormat::BedPe,
+        "interact" => GenomicSourceFormat::Interact,
+        "seg" | "cbs" => GenomicSourceFormat::Seg,
+        "maf" => GenomicSourceFormat::MutationMaf,
+        "bb" | "bigbed" => GenomicSourceFormat::BigBed,
+        "biggenepred" => GenomicSourceFormat::BigGenePred,
+        "bignarrowpeak" => GenomicSourceFormat::BigNarrowPeak,
+        _ => return None,
+    })
+}
+
+/// Recognises a format from the first bytes of a source, already decompressed, for a file whose
+/// name does not say what it is. `None` when the content is not recognised; a name that does
+/// identify the format should be preferred to this.
+pub fn sniff_genomic_source_format(head: &[u8]) -> Option<GenomicSourceFormat> {
+    // Binary containers, by signature. BAM and BCF signatures are seen after decompression.
+    for (signature, format) in [
+        (&b"BAM\x01"[..], GenomicSourceFormat::Bam),
+        (b"CRAM", GenomicSourceFormat::Cram),
+        (b"BCF\x02", GenomicSourceFormat::Bcf),
+        (b"TDF", GenomicSourceFormat::Tdf),
+        (&[0x26, 0xFC, 0x8F, 0x88], GenomicSourceFormat::BigWig),
+        (&[0x88, 0x8F, 0xFC, 0x26], GenomicSourceFormat::BigWig),
+        (&[0xEB, 0xF2, 0x89, 0x87], GenomicSourceFormat::BigBed),
+        (&[0x87, 0x89, 0xF2, 0xEB], GenomicSourceFormat::BigBed),
+    ] {
+        if head.starts_with(signature) {
+            return Some(format);
+        }
+    }
+    let text = std::str::from_utf8(head)
+        .or_else(|error| std::str::from_utf8(&head[..error.valid_up_to()]))
+        .ok()?;
+    // The last line may be cut short by the size of the sample.
+    let complete = text.rfind('\n').map_or(text, |end| &text[..end]);
+    let mut shape = None;
+    for line in complete.lines().map(str::trim_end).take(200) {
+        if line.is_empty() {
+            continue;
+        }
+        let lower = line.to_ascii_lowercase();
+        if lower.starts_with("##fileformat=vcf") {
+            return Some(GenomicSourceFormat::Vcf);
+        }
+        if lower.starts_with("##gff-version") {
+            return Some(GenomicSourceFormat::Gff3);
+        }
+        if lower.starts_with("##maf") {
+            // A multiple-alignment MAF, which RGV does not read.
+            return None;
+        }
+        if lower.starts_with("@hd\t") || lower.starts_with("@sq\t") {
+            return Some(GenomicSourceFormat::Sam);
+        }
+        if line.starts_with('>') {
+            return Some(GenomicSourceFormat::Fasta);
+        }
+        if lower.starts_with("pslayout") {
+            return Some(GenomicSourceFormat::Psl);
+        }
+        if lower.starts_with("fixedstep") || lower.starts_with("variablestep") {
+            return Some(GenomicSourceFormat::Wig);
+        }
+        if lower.starts_with("track") {
+            if lower.contains("type=bedgraph") {
+                return Some(GenomicSourceFormat::BedGraph);
+            }
+            if lower.contains("type=wiggle_0") {
+                return Some(GenomicSourceFormat::Wig);
+            }
+            continue;
+        }
+        if line.starts_with('#') || lower.starts_with("browser") {
+            continue;
+        }
+        let columns = line.split('\t').collect::<Vec<_>>();
+        if let Some(table) = sniff_table_header(&columns) {
+            return Some(table);
+        }
+        // Every sampled record must have the same shape; a file that changes its mind is not
+        // one RGV should guess at.
+        let found = sniff_record(&columns)?;
+        if shape.is_some_and(|shape| shape != found) {
+            return None;
+        }
+        shape = Some(found);
+    }
+    shape
+}
+
+/// A tabular format named by its header row.
+fn sniff_table_header(columns: &[&str]) -> Option<GenomicSourceFormat> {
+    let has = |name: &str| {
+        columns
+            .iter()
+            .any(|column| column.eq_ignore_ascii_case(name))
+    };
+    if has("Hugo_Symbol") && (has("Start_Position") || has("Start_position")) {
+        return Some(GenomicSourceFormat::MutationMaf);
+    }
+    if has("loc.start") && has("loc.end") {
+        return Some(GenomicSourceFormat::Seg);
+    }
+    if (has("CHR") || has("chromosome")) && (has("BP") || has("POS")) && (has("P") || has("pvalue"))
+    {
+        return Some(GenomicSourceFormat::Gwas);
+    }
+    None
+}
+
+/// A positional format, from the shape of one record.
+fn sniff_record(columns: &[&str]) -> Option<GenomicSourceFormat> {
+    let integer = |index: usize| {
+        columns
+            .get(index)
+            .is_some_and(|column| column.parse::<u64>().is_ok())
+    };
+    if columns.len() == 9 && integer(3) && integer(4) {
+        return Some(if columns[8].contains("gene_id \"") {
+            GenomicSourceFormat::Gtf
+        } else {
+            GenomicSourceFormat::Gff3
+        });
+    }
+    if columns.len() >= 6 && integer(1) && integer(2) && !integer(3) && integer(4) && integer(5) {
+        return Some(GenomicSourceFormat::BedPe);
+    }
+    if columns.len() == 4 && integer(1) && integer(2) && columns[3].parse::<f64>().is_ok() {
+        return Some(GenomicSourceFormat::BedGraph);
+    }
+    (columns.len() >= 3 && integer(1) && integer(2)).then_some(GenomicSourceFormat::Bed)
 }
 
 /// Derive a concise source label without exposing URL query parameters.
@@ -346,7 +481,7 @@ mod tests {
             &[".bai", ".csi"]
         );
         assert!(GenomicSourceFormat::Bed.supports_remote());
-        assert!(!GenomicSourceFormat::BedGraph.supports_remote());
+        assert!(GenomicSourceFormat::BedGraph.supports_remote());
         assert!(!GenomicSourceFormat::BigWig.requires_companion_index());
     }
 
@@ -357,5 +492,137 @@ mod tests {
             Some("cohort".to_owned())
         );
         assert_eq!(default_genomic_source_label("notes.txt"), None);
+    }
+
+    #[test]
+    fn generic_and_block_gzip_suffixes_are_stripped() {
+        for (name, format, compressed) in [
+            ("calls.vcf.bgz", GenomicSourceFormat::Vcf, true),
+            ("regions.bed.txt", GenomicSourceFormat::Bed, false),
+            ("segments.seg.tsv.gz", GenomicSourceFormat::Seg, true),
+            ("study.maf.txt", GenomicSourceFormat::MutationMaf, false),
+            (
+                "https://example.org/a/signal.bedgraph.gz?sig=x.bam",
+                GenomicSourceFormat::BedGraph,
+                true,
+            ),
+        ] {
+            let classified = classify_genomic_source(name).unwrap();
+            assert_eq!(
+                (classified.format, classified.compressed),
+                (format, compressed),
+                "{name}"
+            );
+            assert!(classified.is_supported(), "{name}");
+        }
+        for name in [
+            "notes.txt",
+            "signal.bw.txt",
+            "reads.bam.txt",
+            "noextension",
+            "x.2bit.gz",
+        ] {
+            assert_eq!(classify_genomic_source(name), None, "{name}");
+        }
+    }
+
+    #[test]
+    fn every_text_format_supports_gzip_and_remote() {
+        for format in [
+            GenomicSourceFormat::BedGraph,
+            GenomicSourceFormat::Wig,
+            GenomicSourceFormat::BedPe,
+            GenomicSourceFormat::Interact,
+            GenomicSourceFormat::Seg,
+            GenomicSourceFormat::MutationMaf,
+            GenomicSourceFormat::Gwas,
+            GenomicSourceFormat::Bed,
+        ] {
+            assert!(
+                format.supports_gzip() && format.supports_remote(),
+                "{format:?}"
+            );
+        }
+        assert!(!GenomicSourceFormat::BigWig.supports_gzip());
+        assert!(!GenomicSourceFormat::Sam.supports_remote());
+    }
+
+    #[test]
+    fn content_identifies_formats_the_name_does_not() {
+        use GenomicSourceFormat as Format;
+        for (content, expected) in [
+            (
+                &b"##fileformat=VCFv4.3\n#CHROM\tPOS\n"[..],
+                Some(Format::Vcf),
+            ),
+            (
+                b"##gff-version 3\nchr1\t.\tgene\t1\t9\t.\t+\t.\tID=g\n",
+                Some(Format::Gff3),
+            ),
+            (
+                b"chr1\tsrc\texon\t1\t9\t.\t+\t.\tgene_id \"g\"; transcript_id \"t\";\n",
+                Some(Format::Gtf),
+            ),
+            (
+                b"chr1\tsrc\texon\t1\t9\t.\t+\t.\tID=e1;Parent=t\n",
+                Some(Format::Gff3),
+            ),
+            (
+                b"track type=bedGraph name=x\nchr1\t0\t10\t1.5\n",
+                Some(Format::BedGraph),
+            ),
+            (
+                b"track type=wiggle_0\nfixedStep chrom=chr1 start=1 step=1\n1\n",
+                Some(Format::Wig),
+            ),
+            (b"variableStep chrom=chr1\n10\t2.0\n", Some(Format::Wig)),
+            (
+                b"# note\nbrowser position chr1:1-9\nchr1\t0\t10\tgene\t0\t+\n",
+                Some(Format::Bed),
+            ),
+            (
+                b"chr1\t0\t10\t0.25\nchr1\t10\t20\t3\n",
+                Some(Format::BedGraph),
+            ),
+            (b"chr1\t0\t10\tchr2\t5\t15\tloop\n", Some(Format::BedPe)),
+            (
+                b"Hugo_Symbol\tChromosome\tStart_Position\tEnd_Position\nTP53\t17\t1\t2\n",
+                Some(Format::MutationMaf),
+            ),
+            (
+                b"ID\tchrom\tloc.start\tloc.end\tnum.mark\tseg.mean\ns\t1\t1\t9\t3\t0.1\n",
+                Some(Format::Seg),
+            ),
+            (b"CHR\tSNP\tBP\tP\n1\trs1\t100\t0.01\n", Some(Format::Gwas)),
+            (b"psLayout version 3\n", Some(Format::Psl)),
+            (b"@HD\tVN:1.6\n@SQ\tSN:chr1\tLN:9\n", Some(Format::Sam)),
+            (b">chr1\nACGT\n", Some(Format::Fasta)),
+            (b"BAM\x01rest", Some(Format::Bam)),
+            (b"CRAM\x03\x00", Some(Format::Cram)),
+            (b"BCF\x02\x02", Some(Format::Bcf)),
+            (&[0x26, 0xFC, 0x8F, 0x88, 0, 0], Some(Format::BigWig)),
+            (&[0xEB, 0xF2, 0x89, 0x87, 0, 0], Some(Format::BigBed)),
+            // A multiple-alignment MAF is not a mutation MAF, and prose is nothing.
+            (b"##maf version=1\na score=1\n", None),
+            (b"Dear colleague,\nplease find attached.\n", None),
+            // Records that disagree about their shape are not guessed at.
+            (
+                b"chr1\t0\t10\tgene\nchr1\tsrc\texon\t1\t9\t.\t+\t.\tID=e\n",
+                None,
+            ),
+            (b"", None),
+        ] {
+            assert_eq!(
+                sniff_genomic_source_format(content),
+                expected,
+                "{}",
+                String::from_utf8_lossy(content)
+            );
+        }
+        // A record cut off by the end of the sample is not mistaken for a different shape.
+        assert_eq!(
+            sniff_genomic_source_format(b"chr1\t0\t10\tgene\t0\t+\nchr1\t20\t3"),
+            Some(Format::Bed)
+        );
     }
 }

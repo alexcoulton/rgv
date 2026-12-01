@@ -4375,6 +4375,7 @@ dependencies = [
  "rgv-alignment-scene",
  "rgv-core",
  "rgv-engine",
+ "rgv-hts",
  "rgv-layout",
  "rgv-render",
  "rgv-session",

@@ -36,9 +36,11 @@ use feature_search::{feature_search_terms, normalized_feature_search_term};
 mod gene_model;
 mod remote_tabix;
 mod text_feature;
+mod text_source;
 #[cfg(test)]
 use text_feature::FeatureIndex;
 pub use text_feature::*;
+pub use text_source::read_text_head;
 
 mod text_quantitative;
 pub use text_quantitative::*;

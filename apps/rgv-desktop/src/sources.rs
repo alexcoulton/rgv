@@ -282,11 +282,12 @@ pub(super) fn track_spec_kind(
     format: Option<TrackFormat>,
 ) -> Option<TrackSpecKind> {
     if let Some(format) = format {
-        return Some(match format {
-            TrackFormat::BigGenePred => TrackSpecKind::BigGenePred,
-            TrackFormat::BigNarrowPeak => TrackSpecKind::BigNarrowPeak,
-            TrackFormat::TdfChannel { index } => TrackSpecKind::TdfChannel { index },
-        });
+        return match format {
+            TrackFormat::BigGenePred => Some(TrackSpecKind::BigGenePred),
+            TrackFormat::BigNarrowPeak => Some(TrackSpecKind::BigNarrowPeak),
+            TrackFormat::TdfChannel { index } => Some(TrackSpecKind::TdfChannel { index }),
+            TrackFormat::Source { format } => TrackSpecKind::for_format(format),
+        };
     }
     let inferred = classify_genomic_source(&source.redacted_label()).map(|source| source.format);
     match kind {
@@ -327,43 +328,38 @@ pub(super) fn track_spec_kind(
 }
 
 pub(super) fn inferred_desktop_track_kind(path: &Path) -> Result<(TrackSpecKind, TrackKind)> {
-    let classified = classify_genomic_source(&path.to_string_lossy())
-        .with_context(|| format!("unsupported track format {}", path.display()))?;
-    anyhow::ensure!(
-        classified.is_supported(),
-        "unsupported compressed track format {}",
-        path.display()
-    );
-    let specification = match classified.format {
-        GenomicSourceFormat::Bed => TrackSpecKind::Bed,
-        GenomicSourceFormat::Gff3 => TrackSpecKind::Gff3,
-        GenomicSourceFormat::Gtf => TrackSpecKind::Gtf,
-        GenomicSourceFormat::GenePred => TrackSpecKind::GenePred,
-        GenomicSourceFormat::RefFlat => TrackSpecKind::RefFlat,
-        GenomicSourceFormat::NarrowPeak => TrackSpecKind::NarrowPeak,
-        GenomicSourceFormat::BroadPeak => TrackSpecKind::BroadPeak,
-        GenomicSourceFormat::Psl => TrackSpecKind::Psl,
-        GenomicSourceFormat::Gwas => TrackSpecKind::Gwas,
-        GenomicSourceFormat::Vcf | GenomicSourceFormat::Bcf => TrackSpecKind::VcfOrBcf,
-        GenomicSourceFormat::BigWig => TrackSpecKind::BigWig,
-        GenomicSourceFormat::Tdf => TrackSpecKind::Tdf,
-        GenomicSourceFormat::BedGraph => TrackSpecKind::BedGraph,
-        GenomicSourceFormat::Wig => TrackSpecKind::Wig,
-        GenomicSourceFormat::BedPe => TrackSpecKind::BedPe,
-        GenomicSourceFormat::Interact => TrackSpecKind::Interact,
-        GenomicSourceFormat::Seg => TrackSpecKind::Seg,
-        GenomicSourceFormat::MutationMaf => TrackSpecKind::MutationMaf,
-        GenomicSourceFormat::BigBed => TrackSpecKind::BigBed,
-        GenomicSourceFormat::BigGenePred => TrackSpecKind::BigGenePred,
-        GenomicSourceFormat::BigNarrowPeak => TrackSpecKind::BigNarrowPeak,
-        GenomicSourceFormat::Bam
-        | GenomicSourceFormat::Cram
-        | GenomicSourceFormat::Sam
-        | GenomicSourceFormat::Fasta => {
-            anyhow::bail!("unsupported track format {}", path.display())
-        }
+    inferred_desktop_track(path).map(|(kind, track_kind, _)| (kind, track_kind))
+}
+
+/// How much of a file is read to recognise it by content.
+const FORMAT_SNIFF_BYTES: usize = 64 * 1024;
+
+/// The reader and track kind for `path`. The name decides when it says what the file is;
+/// otherwise a local file is recognised from its first bytes, and the format found that way is
+/// returned as well so the track can remember it.
+pub(super) fn inferred_desktop_track(
+    path: &Path,
+) -> Result<(TrackSpecKind, TrackKind, Option<GenomicSourceFormat>)> {
+    let location = path.to_string_lossy();
+    let (format, sniffed) = if let Some(classified) = classify_genomic_source(&location) {
+        anyhow::ensure!(
+            classified.is_supported(),
+            "unsupported compressed track format {}",
+            path.display()
+        );
+        (classified.format, None)
+    } else {
+        let remote = location.starts_with("http://") || location.starts_with("https://");
+        let format = (!remote)
+            .then(|| rgv_hts::read_text_head(path, FORMAT_SNIFF_BYTES).ok())
+            .flatten()
+            .and_then(|head| rgv_core::sniff_genomic_source_format(&head))
+            .with_context(|| format!("unsupported track format {}", path.display()))?;
+        (format, Some(format))
     };
-    Ok((specification, classified.kind()))
+    let specification = TrackSpecKind::for_format(format)
+        .with_context(|| format!("unsupported track format {}", path.display()))?;
+    Ok((specification, format.kind(), sniffed))
 }
 
 /// What a dropped (or picked) file is opened as.

@@ -277,6 +277,8 @@ pub(crate) fn fixture_track_spec_kind(
             TrackFormat::BigGenePred => TrackSpecKind::BigGenePred,
             TrackFormat::BigNarrowPeak => TrackSpecKind::BigNarrowPeak,
             TrackFormat::TdfChannel { index } => TrackSpecKind::TdfChannel { index },
+            TrackFormat::Source { format } => TrackSpecKind::for_format(format)
+                .context("the stored source format is not an annotation track")?,
         });
     }
     let filename = path

@@ -5,6 +5,12 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Text tracks open the same way everywhere.** bedGraph, WIG, BEDPE, interact and SEG now open
+  gzip-compressed; those, mutation MAF and association files now open from an HTTP/S URL.
+  Compression is detected from content, `.bgz` is accepted, and a generic last suffix
+  (`.bed.txt`, `.seg.tsv`) is ignored. A local file whose name does not identify it is
+  recognised from its content, and the project remembers the format. A `.bb` file is decoded as
+  bigGenePred or bigNarrowPeak when its autoSql says so.
 - **IGV XML sessions import more.** Signal data ranges, log scale, colours, graph type and
   windowing function; feature and variant display modes and colours; alignment colour mode,
   grouping, view-as-pairs and the duplicates option; regions of interest; explicit remote index

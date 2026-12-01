@@ -151,13 +151,93 @@ fn desktop_track_inference_uses_the_path_of_signed_urls() {
 }
 
 #[test]
-fn desktop_track_inference_rejects_unimplemented_compressed_text_sources() {
-    for path in ["signal.bedGraph.gz", "loops.bedpe.gz", "segments.seg.gz"] {
-        assert!(
-            inferred_desktop_track_kind(Path::new(path)).is_err(),
-            "{path} must not be accepted until its source actually decodes gzip"
+fn every_text_track_format_is_accepted_compressed_and_with_a_generic_suffix() {
+    for (path, expected) in [
+        ("signal.bedGraph.gz", TrackSpecKind::BedGraph),
+        ("signal.wig.gz", TrackSpecKind::Wig),
+        ("loops.bedpe.gz", TrackSpecKind::BedPe),
+        ("loops.interact.bgz", TrackSpecKind::Interact),
+        ("segments.seg.gz", TrackSpecKind::Seg),
+        ("segments.seg.txt", TrackSpecKind::Seg),
+        ("calls.maf.txt.gz", TrackSpecKind::MutationMaf),
+        ("regions.bed.txt", TrackSpecKind::Bed),
+        ("study.gwas.tsv", TrackSpecKind::Gwas),
+    ] {
+        assert_eq!(
+            inferred_desktop_track_kind(Path::new(path)).unwrap().0,
+            expected,
+            "{path}"
         );
     }
+    // A generic suffix on a binary format, or on nothing recognisable, is not a track name.
+    for path in ["signal.bw.txt", "notes.txt", "archive.2bit.gz"] {
+        assert!(
+            inferred_desktop_track_kind(Path::new(path)).is_err(),
+            "{path}"
+        );
+    }
+}
+
+#[test]
+fn a_local_file_with_an_unhelpful_name_is_recognised_by_its_content() {
+    use std::io::Write as _;
+    let directory = tempfile::tempdir().unwrap();
+    let write = |name: &str, bytes: &[u8], gzip: bool| {
+        let path = directory.path().join(name);
+        let mut file = std::fs::File::create(&path).unwrap();
+        if gzip {
+            let mut encoder =
+                flate2::write::GzEncoder::new(&mut file, flate2::Compression::default());
+            encoder.write_all(bytes).unwrap();
+            encoder.finish().unwrap();
+        } else {
+            file.write_all(bytes).unwrap();
+        }
+        path
+    };
+    let bed = write(
+        "regions.dat",
+        b"chr1\t10\t20\tname\nchr1\t30\t40\tother\n",
+        false,
+    );
+    let (kind, track_kind, sniffed) = crate::sources::inferred_desktop_track(&bed).unwrap();
+    assert_eq!(
+        (kind, track_kind, sniffed),
+        (
+            TrackSpecKind::Bed,
+            TrackKind::Feature,
+            Some(GenomicSourceFormat::Bed)
+        )
+    );
+    // Compressed content is recognised too, whatever the file is called.
+    let vcf = write(
+        "calls.data",
+        b"##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n",
+        true,
+    );
+    assert_eq!(
+        crate::sources::inferred_desktop_track(&vcf).unwrap().0,
+        TrackSpecKind::VcfOrBcf
+    );
+    // The stored format reopens the track with the same reader.
+    assert_eq!(
+        track_spec_kind(
+            TrackKind::Feature,
+            &TrackSource::Local {
+                path: "regions.dat".to_owned(),
+            },
+            Some(TrackFormat::Source {
+                format: GenomicSourceFormat::Bed
+            })
+        ),
+        Some(TrackSpecKind::Bed)
+    );
+    // A name that says what the file is wins over content, and unrecognised content is refused.
+    let named = write("signal.bedGraph", b"##fileformat=VCFv4.2\n", false);
+    let (kind, _, sniffed) = crate::sources::inferred_desktop_track(&named).unwrap();
+    assert_eq!((kind, sniffed), (TrackSpecKind::BedGraph, None));
+    let prose = write("readme.dat", b"This is not genomic data.\n", false);
+    assert!(crate::sources::inferred_desktop_track(&prose).is_err());
 }
 
 #[test]
@@ -206,7 +286,22 @@ fn remote_source_editor_accepts_range_indexed_and_small_text_auxiliary_formats()
         };
         assert!(validate_remote_source_editor(&editor).is_ok(), "{path}");
     }
-    for path in ["signal.bedGraph", "notes.txt"] {
+    // Text formats without an index are downloaded whole, so these open remotely too.
+    for path in [
+        "signal.bedGraph",
+        "signal.wig.gz",
+        "loops.bedpe",
+        "segments.seg",
+        "calls.maf",
+    ] {
+        let editor = RemoteSourceEditor {
+            kind: RemoteSourceKind::IndexedTrack,
+            source_url: format!("https://example.test/{path}"),
+            ..RemoteSourceEditor::default()
+        };
+        assert!(validate_remote_source_editor(&editor).is_ok(), "{path}");
+    }
+    for path in ["notes.txt", "reads.bam"] {
         let editor = RemoteSourceEditor {
             kind: RemoteSourceKind::IndexedTrack,
             source_url: format!("https://example.test/{path}"),

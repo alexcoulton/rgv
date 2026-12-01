@@ -21,12 +21,12 @@ Phase 9 of `docs/internal/plans/RGV_IGV_PARITY_ROADMAP.md`.
 | Peaks | narrowPeak BED6+4 | Complete (local, HTTP/S, and `rgv+ssh://`) | Bounded plain/gzip text index or tabix; typed statistics and summit |
 | Indexed peaks | bigNarrowPeak BED6+4 | Complete | Indexed local, HTTP/S, and `rgv+ssh://`; typed schema, on-demand; explicit format retained in projects |
 | Variants | VCF, bgzip VCF, BCF | Complete | Local indexed or bounded in-memory unindexed VCF/BCF; remote HTTP/S bgzipped VCF/BCF read via RGV's range reader and pure-Rust tabix/CSI index; typed variants, genotypes, search, filters, evidence, and export. On-track genotype matrix with site colouring by type, allele frequency, allele fraction (AC/AN), carrier fraction or any INFO field, genotype colouring by class, methylation rate or any FORMAT field, and sample sort, grouping and attribute filtering; drawn the same in the desktop and `rgv-snapshot`. At most 250,000 genotype cells are loaded per query; cells beyond that are drawn as "not loaded", never as no-calls |
-| Quantitative | BigWig, TDF, bedGraph, fixedStep/variableStep WIG | Complete | BigWig and TDF are indexed local/HTTP/served sources; wide BigWig views read precomputed zoom levels (min/mean/max); text inputs are bounded local sources |
-| Interactions | BEDPE, UCSC interact | Complete | Bounded local text sources with endpoint indexing |
-| Copy number | SEG/CBS | Complete | Bounded local text source with typed samples and segments |
-| Somatic mutations | GDC/TCGA Mutation Annotation Format | Complete | Bounded local plain/gzip text source |
+| Quantitative | BigWig, TDF, bedGraph, fixedStep/variableStep WIG | Complete | BigWig and TDF are indexed local/HTTP/served sources; wide BigWig views read precomputed zoom levels (min/mean/max); text inputs are bounded plain/gzip sources, local or HTTP/S |
+| Interactions | BEDPE, UCSC interact | Complete | Bounded plain/gzip text sources, local or HTTP/S, with endpoint indexing |
+| Copy number | SEG/CBS | Complete | Bounded plain/gzip text source, local or HTTP/S, with typed samples and segments |
+| Somatic mutations | GDC/TCGA Mutation Annotation Format | Complete | Bounded plain/gzip text source, local or HTTP/S |
 | Additional annotation | broadPeak, nucleotide PSL | Complete (local, HTTP/S, and `rgv+ssh://`) | Bounded plain/gzip text index or tabix; typed peak statistics or target alignment blocks |
-| Association summary | `.linear`, `.logistic`, `.assoc`, `.qassoc`, `.gwas` | Complete | Bounded local plain/gzip source; flexible IGV/PLINK headers, Manhattan layout, exact fields, search, navigation, and persisted display |
+| Association summary | `.linear`, `.logistic`, `.assoc`, `.qassoc`, `.gwas` | Complete | Bounded plain/gzip source, local or HTTP/S; flexible IGV/PLINK headers, Manhattan layout, exact fields, search, navigation, and persisted display |
 | Archived quantitative | TDF versions 1–4 | Complete | Indexed local/HTTP range access; compressed and uncompressed fixedStep, variableStep, BED, and named-BED tiles; bounded adaptive resolution; exact channel/dataset provenance |
 
 The following are tracked in [docs/IGV_PARITY_PLAN_V2.md](IGV_PARITY_PLAN_V2.md) (either upcoming parity work or explicitly deferred):
@@ -43,11 +43,26 @@ file larger than 256 MiB without an index fails to open. If a download fails and
 the same URL is still in the cache, that earlier copy is used.
 
 The other text families in the table — bedGraph/WIG, BEDPE/interact, SEG/CBS, mutation MAF, and
-association summaries — are local-only: their readers have no URL path.
+association summaries — open the same way: plain or gzip-compressed, from a file or an HTTP/S URL
+(downloaded whole under the same 256 MiB limit and cache). They have no indexed reading.
 
-For custom BigBed files ending in `.bb` or `.bigBed`, use `--big-gene-pred` or
-`--big-narrow-peak` when the schema is known. Generic BigBed intentionally does not guess a custom
-schema from its contents. A saved RGV project retains the explicit schema.
+Every text format is opened through one layer. Compression is detected from the file's first
+bytes, so a gzip or bgzip file opens whatever it is called (`.gz`, `.bgz`, or neither). A generic
+last suffix is ignored when the one before it names a text format (`regions.bed.txt`,
+`segments.seg.tsv.gz`, `calls.maf.txt`).
+
+A local file whose name does not say what it is, is recognised from its first 64 KiB: a
+`##fileformat=VCF` or `##gff-version` line, a `track type=` line, wiggle step lines, a MAF, SEG
+or association header row, or the column shape of BED, bedGraph, BEDPE, GTF and GFF3 records. The
+name wins when it does identify a format, and content that is not recognised is refused, not
+guessed. The format found is saved with the track in the project. A URL is not sniffed: its name
+must identify the format.
+
+A BigBed file ending in `.bb` or `.bigBed` whose embedded autoSql declares `bigGenePred` (with at
+least 20 fields) or `bigNarrowPeak`/`narrowPeak` (with exactly 10) is decoded with that schema.
+The track is still opened as a feature track; use `--big-gene-pred` to open it as a gene-model
+track. `--big-gene-pred` and `--big-narrow-peak` remain for files without autoSql, and a saved
+RGV project retains the explicit schema.
 
 Every embedded channel in a multi-channel TDF opens as an independent quantitative track in source
 order. The tracks share one indexed reader and bounded tile cache, while exact channel indices and

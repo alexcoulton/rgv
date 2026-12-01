@@ -899,3 +899,113 @@ fn indexed_windows_choose_the_representative_from_every_transcript_of_the_gene()
     assert_eq!(left, [("T_MANE".to_owned(), 0, 3, "T_MANE".to_owned())]);
     assert_eq!(left, choices(loaded.query("chr1", 1_100, 1_200).unwrap()));
 }
+
+/// Every text format goes through one opener, so each reads plain, gzip-compressed (whatever
+/// the file is called) and over HTTP, and answers the same in all three.
+#[test]
+fn every_text_track_format_opens_plain_gzipped_and_remote() {
+    use crate::tracks::{
+        InteractionFormat, QuantitativeFormat, TextCopyNumberSource, TextGwasSource,
+        TextInteractionSource, TextMutationSource, TextQuantitativeSource,
+    };
+
+    fn gzip(bytes: &[u8]) -> Vec<u8> {
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        encoder.write_all(bytes).unwrap();
+        encoder.finish().unwrap()
+    }
+    fn sorted<'a>(contigs: impl Iterator<Item = &'a str>) -> Vec<String> {
+        let mut contigs = contigs.map(str::to_owned).collect::<Vec<_>>();
+        contigs.sort();
+        contigs
+    }
+
+    let texts: [(&str, &str); 5] = [
+        ("signal.bedgraph", "chr1\t0\t10\t1.5\nchr2\t5\t9\t2\n"),
+        ("loops.bedpe", "chr1\t0\t10\tchr1\t50\t60\tloop\t3\n"),
+        (
+            "segments.seg",
+            "ID\tchrom\tloc.start\tloc.end\tnum.mark\tseg.mean\ns1\tchr1\t1\t90\t3\t0.4\ns1\tchr3\t1\t50\t2\t-1\n",
+        ),
+        (
+            "calls.maf",
+            "Hugo_Symbol\tChromosome\tStart_Position\tEnd_Position\tVariant_Classification\tVariant_Type\tReference_Allele\tTumor_Seq_Allele1\tTumor_Seq_Allele2\tTumor_Sample_Barcode\nTP53\tchr17\t100\t100\tMissense_Mutation\tSNP\tC\tC\tT\tS1\n",
+        ),
+        (
+            "study.gwas",
+            "CHR\tSNP\tBP\tP\n1\trs1\t100\t0.01\n2\trs2\t50\t0.5\n",
+        ),
+    ];
+    // What each source holds, by the contigs it reports.
+    let contigs = |name: &str, location: &Path| -> Vec<String> {
+        let remote = config();
+        match name.split('.').nth(1).unwrap() {
+            "bedgraph" => sorted(
+                TextQuantitativeSource::open_with_remote_config(
+                    location,
+                    QuantitativeFormat::BedGraph,
+                    &remote,
+                )
+                .unwrap()
+                .contigs(),
+            ),
+            "bedpe" => {
+                let source = TextInteractionSource::open_with_remote_config(
+                    location,
+                    InteractionFormat::BedPe,
+                    &remote,
+                )
+                .unwrap();
+                vec![format!("chr1:{}", source.has_contig("chr1"))]
+            }
+            "seg" => sorted(
+                TextCopyNumberSource::open_with_remote_config(location, &remote)
+                    .unwrap()
+                    .contigs(),
+            ),
+            "maf" => sorted(
+                TextMutationSource::open_with_remote_config(location, &remote)
+                    .unwrap()
+                    .contigs(),
+            ),
+            "gwas" => sorted(
+                TextGwasSource::open_with_remote_config(location, &remote)
+                    .unwrap()
+                    .contigs(),
+            ),
+            other => unreachable!("{other}"),
+        }
+    };
+
+    let directory = tempfile::tempdir().unwrap();
+    let mut objects = HashMap::new();
+    for (name, text) in texts {
+        std::fs::write(directory.path().join(name), text).unwrap();
+        // Compressed under a `.gz` name, and under a name that does not say so.
+        std::fs::write(
+            directory.path().join(format!("{name}.gz")),
+            gzip(text.as_bytes()),
+        )
+        .unwrap();
+        std::fs::write(
+            directory.path().join(format!("packed.{name}")),
+            gzip(text.as_bytes()),
+        )
+        .unwrap();
+        objects.insert(format!("/{name}"), text.as_bytes().to_vec());
+        objects.insert(format!("/{name}.gz"), gzip(text.as_bytes()));
+    }
+    let server = RangeServer::start(objects, false);
+    for (name, _) in texts {
+        let plain = contigs(name, &directory.path().join(name));
+        assert!(!plain.is_empty(), "{name}");
+        for other in [
+            directory.path().join(format!("{name}.gz")),
+            directory.path().join(format!("packed.{name}")),
+            PathBuf::from(server.url(name)),
+            PathBuf::from(server.url(&format!("{name}.gz"))),
+        ] {
+            assert_eq!(contigs(name, &other), plain, "{}", other.display());
+        }
+    }
+}

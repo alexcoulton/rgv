@@ -424,8 +424,13 @@ impl Viewer {
                         "gz",
                         "tbi",
                         "csi",
+                        "bgz",
+                        "txt",
+                        "tsv",
                     ],
                 )
+                // A file whose name does not say what it is, is recognised by its content.
+                .add_filter("All files", &["*"])
                 .pick_files()
         {
             for path in crate::sources::data_files_to_open(paths) {

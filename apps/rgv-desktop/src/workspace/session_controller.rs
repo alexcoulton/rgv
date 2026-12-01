@@ -6,9 +6,8 @@ use crate::display::alignment::persisted_style_tag;
 use crate::launch::LaunchOptions;
 use crate::sources::{
     DroppedFileKind, DroppedJsonKind, classify_dropped_file, classify_dropped_json,
-    inferred_desktop_track_kind, primary_alignment_track, reference_open_options_with_soft_masking,
-    session_track_specs, source_display_name, source_path, spawn_track_engine_without_aliases,
-    track_source,
+    primary_alignment_track, reference_open_options_with_soft_masking, session_track_specs,
+    source_display_name, source_path, spawn_track_engine_without_aliases, track_source,
 };
 use crate::workspace::alignments::filter_state_from_session;
 use crate::workspace::navigation::ImportedLocusRequest;
@@ -198,10 +197,13 @@ impl Viewer {
         path: &Path,
         remote_index_url: Option<String>,
     ) -> Result<()> {
-        let (kind, track_kind) = inferred_desktop_track_kind(path)?;
+        let (kind, track_kind, sniffed) = crate::sources::inferred_desktop_track(path)?;
         let source = track_source(path);
         let name = source_display_name(Some(&source), "Genomic track");
+        // A format recognised from the file's content is kept with the track: its name cannot
+        // say it again when the project is reopened.
         let format = match kind {
+            _ if sniffed.is_some() => sniffed.map(|format| TrackFormat::Source { format }),
             TrackSpecKind::BigGenePred => Some(TrackFormat::BigGenePred),
             TrackSpecKind::BigNarrowPeak => Some(TrackFormat::BigNarrowPeak),
             TrackSpecKind::TdfChannel { index } => Some(TrackFormat::TdfChannel { index }),

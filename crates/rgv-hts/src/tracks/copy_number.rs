@@ -38,7 +38,15 @@ impl CopyNumberIndex {
 
 impl TextCopyNumberSource {
     pub fn open(path: impl AsRef<Path>) -> Result<Self, TrackError> {
-        Self::from_reader(BufReader::new(File::open(path)?))
+        Self::open_with_remote_config(path, &crate::HttpRangeConfig::default())
+    }
+
+    /// Opens a file or an HTTP(S) URL, plain or gzip-compressed. A URL is downloaded whole.
+    pub fn open_with_remote_config(
+        path: impl AsRef<Path>,
+        remote: &crate::HttpRangeConfig,
+    ) -> Result<Self, TrackError> {
+        Self::from_reader(super::text_source::open_text(path, remote)?)
     }
 
     #[allow(clippy::too_many_lines)]

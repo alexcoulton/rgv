@@ -17,6 +17,7 @@ mod source_revision;
 mod summary_index;
 mod tdf;
 mod tracks;
+pub use tracks::read_text_head;
 mod two_bit;
 #[cfg(all(test, feature = "wire"))]
 mod wire_tests;

@@ -194,7 +194,7 @@ impl BigBedSource {
     ) -> Result<Self, TrackError> {
         let path = path.as_ref();
         let raw = path.to_string_lossy();
-        let (reader, remote) = if is_remote_url(&raw) {
+        let (mut reader, remote) = if is_remote_url(&raw) {
             let (reader, control) = ControlledRangeReader::open(&raw, remote)
                 .map_err(|error| TrackError::Backend(error.to_string()))?;
             (
@@ -212,6 +212,23 @@ impl BigBedSource {
                 ),
                 None,
             )
+        };
+        // A file opened as plain bigBed says in its autoSql whether it is really a bigGenePred
+        // or bigNarrowPeak, so neither needs a special extension or flag.
+        let format = if format == BigBedFeatureFormat::Bed {
+            let (autosql, fields) = match &mut reader {
+                BigBedBackend::Local(reader) => (
+                    reader.autosql().ok().flatten(),
+                    reader.info().header.field_count,
+                ),
+                BigBedBackend::Remote(reader) => (
+                    reader.autosql().ok().flatten(),
+                    reader.info().header.field_count,
+                ),
+            };
+            bigbed_format_from_autosql(autosql.as_deref(), fields)
+        } else {
+            format
         };
         match &reader {
             BigBedBackend::Local(reader) => validate_bigbed_schema(reader, format)?,
@@ -389,6 +406,24 @@ impl BigBedSource {
                 adjacent_bigbed_feature(reader, self.format, contig, position, forward)
             }
         }
+    }
+}
+
+/// The feature schema an autoSql declaration names, for a file with `fields` columns. Anything
+/// not recognised, or whose column count does not fit the schema, is plain BED.
+fn bigbed_format_from_autosql(autosql: Option<&str>, fields: u16) -> BigBedFeatureFormat {
+    let table = autosql
+        .and_then(|autosql| {
+            let mut words = autosql.split_whitespace();
+            words.find(|word| *word == "table")?;
+            words.next()
+        })
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    match table.as_str() {
+        "biggenepred" if fields >= 20 => BigBedFeatureFormat::BigGenePred,
+        "bignarrowpeak" | "narrowpeak" if fields == 10 => BigBedFeatureFormat::BigNarrowPeak,
+        _ => BigBedFeatureFormat::Bed,
     }
 }
 
@@ -1063,4 +1098,41 @@ fn parse_big_narrow_peak_record(
         return Err("bigNarrowPeak strand must be +, -, or .".to_owned());
     }
     parse_narrow_peak_fields(contig, start, end, &fields, "bigNarrowPeak")
+}
+
+#[cfg(test)]
+mod autosql_tests {
+    use super::*;
+
+    #[test]
+    fn a_bigbed_schema_is_read_from_its_autosql() {
+        let gene_pred =
+            "table bigGenePred\n\"bigGenePred gene models\"\n   (\n   string chrom;\n   )";
+        assert_eq!(
+            bigbed_format_from_autosql(Some(gene_pred), 20),
+            BigBedFeatureFormat::BigGenePred
+        );
+        assert_eq!(
+            bigbed_format_from_autosql(Some("table  bigNarrowPeak \"peaks\" ("), 10),
+            BigBedFeatureFormat::BigNarrowPeak
+        );
+        assert_eq!(
+            bigbed_format_from_autosql(Some("table narrowPeak\n\"x\""), 10),
+            BigBedFeatureFormat::BigNarrowPeak
+        );
+        // A name without the columns to match is not trusted; nor is anything else.
+        for (autosql, fields) in [
+            (Some(gene_pred), 12),
+            (Some("table bigNarrowPeak"), 9),
+            (Some("table bed \"Browser extensible data\""), 12),
+            (Some("not autosql"), 20),
+            (None, 20),
+        ] {
+            assert_eq!(
+                bigbed_format_from_autosql(autosql, fields),
+                BigBedFeatureFormat::Bed,
+                "{autosql:?}"
+            );
+        }
+    }
 }

@@ -89,7 +89,11 @@ Sizes: **S** up to a day, **M** two to four days, **L** one to two weeks.
 
 - [~] **Phase A** — Finish Phase 1 and Phase 2 properly (`A1`–`A9`): implemented 1 December 2026
   except the items listed under [Phase A status](#phase-a-status)
-- [~] **Phase B** — Everyday correctness gaps (`B1`–`B9`): B1, B3, B4, B5, B8 and B9 done; B2 and B7
+- [~] **Phase B** — Everyday correctness gaps (`B1`–`B9`): B1, B3, B4, B5, B8 and B9 done; B6 mostly: one
+  text opener (plain, gzip by content, HTTP/S) for every text format, suffix stripping, content
+  recognition for local files, bigBed type from autoSql. Left in B6: sniffing a URL by range
+  request, a `format` hint (dialog, automation, query string), tabix for the non-feature text
+  formats, and opening an autoSql bigGenePred as a gene-model track without the flag. B2 and B7
   partly. B9 was checked against the 51 sessions in IGV's `test/sessions`, all of which import;
   not imported: sort options, panel assignment, attribute visibility, and bisulfite or tag
   colour modes. B7
@@ -320,7 +324,7 @@ unless noted.
 - **Better than IGV.** Reuse the chimeric split-screen so a BND opens both breakends side by side
   in one action.
 
-### [ ] B6 — Recognise files by content, and one text-source layer (**M**) *(absorbs T4.6)*
+### [~] B6 — Recognise files by content, and one text-source layer (**M**) *(absorbs T4.6)*
 - **Problem.** Format detection is by extension only. bedGraph, WIG, BEDPE, interact and SEG
   cannot be gzipped; those plus mutation MAF, GWAS and SAM cannot be remote. `.bgz`, `.txt` and
   `.xls` suffixes are not stripped. There is no `format=` hint.

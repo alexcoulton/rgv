@@ -65,35 +65,7 @@ fn display_name(source: &TrackSource) -> String {
 }
 
 fn track_spec_kind(format: GenomicSourceFormat) -> Option<TrackSpecKind> {
-    Some(match format {
-        GenomicSourceFormat::Bed => TrackSpecKind::Bed,
-        GenomicSourceFormat::Gff3 => TrackSpecKind::Gff3,
-        GenomicSourceFormat::Gtf => TrackSpecKind::Gtf,
-        GenomicSourceFormat::GenePred => TrackSpecKind::GenePred,
-        GenomicSourceFormat::RefFlat => TrackSpecKind::RefFlat,
-        GenomicSourceFormat::NarrowPeak => TrackSpecKind::NarrowPeak,
-        GenomicSourceFormat::BroadPeak => TrackSpecKind::BroadPeak,
-        GenomicSourceFormat::Psl => TrackSpecKind::Psl,
-        GenomicSourceFormat::Gwas => TrackSpecKind::Gwas,
-        GenomicSourceFormat::Vcf | GenomicSourceFormat::Bcf => TrackSpecKind::VcfOrBcf,
-        GenomicSourceFormat::BigWig => TrackSpecKind::BigWig,
-        GenomicSourceFormat::Tdf => TrackSpecKind::Tdf,
-        GenomicSourceFormat::BedGraph => TrackSpecKind::BedGraph,
-        GenomicSourceFormat::Wig => TrackSpecKind::Wig,
-        GenomicSourceFormat::BedPe => TrackSpecKind::BedPe,
-        GenomicSourceFormat::Interact => TrackSpecKind::Interact,
-        GenomicSourceFormat::Seg => TrackSpecKind::Seg,
-        GenomicSourceFormat::MutationMaf => TrackSpecKind::MutationMaf,
-        GenomicSourceFormat::BigBed => TrackSpecKind::BigBed,
-        GenomicSourceFormat::BigGenePred => TrackSpecKind::BigGenePred,
-        GenomicSourceFormat::BigNarrowPeak => TrackSpecKind::BigNarrowPeak,
-        GenomicSourceFormat::Bam
-        | GenomicSourceFormat::Cram
-        | GenomicSourceFormat::Sam
-        | GenomicSourceFormat::Fasta => {
-            return None;
-        }
-    })
+    TrackSpecKind::for_format(format)
 }
 
 fn session_locus_label(document: &SessionDocument) -> String {
@@ -218,9 +190,18 @@ pub fn open_host(request: &SnapshotRequest) -> Result<HeadlessHost> {
     let mut specifications = Vec::with_capacity(annotation_configs.len());
     for config in &annotation_configs {
         let path = rgv_session::sources::source_path(&config.source);
+        // As the desktop does: the name decides, then what the track remembers, then content.
         let format = classify_genomic_source(&path.to_string_lossy())
-            .ok_or_else(|| anyhow!("cannot tell what kind of file {} is", path.display()))?
-            .format;
+            .map(|classified| classified.format)
+            .or(match config.format {
+                Some(rgv_core::TrackFormat::Source { format }) => Some(format),
+                _ => None,
+            })
+            .or_else(|| {
+                let head = rgv_hts::read_text_head(&path, 64 * 1024).ok()?;
+                rgv_core::sniff_genomic_source_format(&head)
+            })
+            .ok_or_else(|| anyhow!("cannot tell what kind of file {} is", path.display()))?;
         let kind = track_spec_kind(format)
             .ok_or_else(|| anyhow!("{} is not an annotation track", path.display()))?;
         specifications.push((

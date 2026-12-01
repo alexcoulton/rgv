@@ -92,7 +92,7 @@ pub use settings::{
 };
 pub use source::{
     ClassifiedGenomicSource, GenomicSourceFormat, classify_genomic_source,
-    default_genomic_source_label,
+    default_genomic_source_label, sniff_genomic_source_format,
 };
 pub use track::{
     CopyNumberSortLocus, CopyNumberSortMode, CopyNumberTrackSettings, CopyNumberValueMode,

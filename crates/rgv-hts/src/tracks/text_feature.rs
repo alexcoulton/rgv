@@ -586,22 +586,7 @@ fn assemble_loaded_gene_models(
     search
 }
 
-/// Largest remote text annotation which is downloaded whole.
-const MAX_REMOTE_TEXT_TRACK_BYTES: usize = 256 * 1024 * 1024;
-
-/// Where downloaded remote text tracks are kept. `RGV_REMOTE_TRACK_CACHE_DIR` overrides the
-/// default under the system temporary directory.
-fn remote_text_track_directory() -> std::path::PathBuf {
-    std::env::var_os("RGV_REMOTE_TRACK_CACHE_DIR").map_or_else(
-        || std::env::temp_dir().join("rgv-remote-tracks"),
-        std::path::PathBuf::from,
-    )
-}
-
-fn rgv_core_file_name(location: &str) -> &str {
-    let path = location.split(['?', '#']).next().unwrap_or(location);
-    path.rsplit('/').next().unwrap_or(path)
-}
+use super::text_source::location_file_name as rgv_core_file_name;
 
 impl TextFeatureSource {
     pub fn open(path: impl AsRef<Path>, format: FeatureFormat) -> Result<Self, TrackError> {
@@ -651,27 +636,13 @@ impl TextFeatureSource {
                     first_malformed_line: None,
                 });
             }
-            // No index: a bounded copy is downloaded and read like a local file. The server is
-            // asked first so an updated file is seen; the previous copy is used when the
-            // server cannot be reached.
-            let local = crate::igv_genome::local_copy(
-                &location,
-                name,
-                &remote_text_track_directory(),
-                remote,
-                MAX_REMOTE_TEXT_TRACK_BYTES,
-                crate::igv_genome::Freshness::PreferNetwork,
-            )
-            .map_err(|error| {
-                TrackError::Io(std::io::Error::other(format!(
-                    "could not download {name}: {error}"
-                )))
-            })?;
+            // No index: a bounded copy is downloaded and read like a local file.
+            let local = super::text_source::local_text_file(path, remote)?;
             return Self::open(local, format);
         }
-        let compressed = path
-            .extension()
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("gz"));
+        let compressed = path.extension().is_some_and(|extension| {
+            extension.eq_ignore_ascii_case("gz") || extension.eq_ignore_ascii_case("bgz")
+        });
         if compressed && adjacent_text_index(path).is_some() {
             return Ok(Self {
                 features: HashMap::new(),
@@ -681,12 +652,7 @@ impl TextFeatureSource {
                 first_malformed_line: None,
             });
         }
-        let file = File::open(path)?;
-        if compressed {
-            Self::from_reader(BufReader::new(MultiGzDecoder::new(file)), format)
-        } else {
-            Self::from_reader(BufReader::new(file), format)
-        }
+        Self::from_reader(super::text_source::open_text(path, remote)?, format)
     }
 
     pub fn from_reader(reader: impl BufRead, format: FeatureFormat) -> Result<Self, TrackError> {

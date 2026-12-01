@@ -20,16 +20,15 @@ struct GwasColumns {
 
 impl TextGwasSource {
     pub fn open(path: impl AsRef<Path>) -> Result<Self, TrackError> {
-        let path = path.as_ref();
-        let file = File::open(path)?;
-        if path
-            .extension()
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("gz"))
-        {
-            Self::from_reader(BufReader::new(MultiGzDecoder::new(file)))
-        } else {
-            Self::from_reader(BufReader::new(file))
-        }
+        Self::open_with_remote_config(path, &crate::HttpRangeConfig::default())
+    }
+
+    /// Opens a file or an HTTP(S) URL, plain or gzip-compressed. A URL is downloaded whole.
+    pub fn open_with_remote_config(
+        path: impl AsRef<Path>,
+        remote: &crate::HttpRangeConfig,
+    ) -> Result<Self, TrackError> {
+        Self::from_reader(super::text_source::open_text(path, remote)?)
     }
 
     #[allow(clippy::too_many_lines)]

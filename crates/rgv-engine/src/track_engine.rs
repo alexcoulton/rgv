@@ -106,6 +106,38 @@ pub enum TrackSpecKind {
     BigNarrowPeak,
 }
 
+impl TrackSpecKind {
+    /// The reader for a source format, or `None` for alignments and references, which are not
+    /// annotation tracks.
+    pub const fn for_format(format: rgv_core::GenomicSourceFormat) -> Option<Self> {
+        use rgv_core::GenomicSourceFormat as Format;
+        Some(match format {
+            Format::Bed => Self::Bed,
+            Format::Gff3 => Self::Gff3,
+            Format::Gtf => Self::Gtf,
+            Format::GenePred => Self::GenePred,
+            Format::RefFlat => Self::RefFlat,
+            Format::NarrowPeak => Self::NarrowPeak,
+            Format::BroadPeak => Self::BroadPeak,
+            Format::Psl => Self::Psl,
+            Format::Gwas => Self::Gwas,
+            Format::Vcf | Format::Bcf => Self::VcfOrBcf,
+            Format::BigWig => Self::BigWig,
+            Format::Tdf => Self::Tdf,
+            Format::BedGraph => Self::BedGraph,
+            Format::Wig => Self::Wig,
+            Format::BedPe => Self::BedPe,
+            Format::Interact => Self::Interact,
+            Format::Seg => Self::Seg,
+            Format::MutationMaf => Self::MutationMaf,
+            Format::BigBed => Self::BigBed,
+            Format::BigGenePred => Self::BigGenePred,
+            Format::BigNarrowPeak => Self::BigNarrowPeak,
+            Format::Bam | Format::Cram | Format::Sam | Format::Fasta => return None,
+        })
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TrackSpec {
     pub id: TrackId,
@@ -1524,7 +1556,7 @@ fn open_track_with(
         )
         .map(|source| OpenTrack::new(id, name, source))
         .map_err(|error| error.to_string()),
-        TrackSpecKind::Gwas => TextGwasSource::open(&specification.path)
+        TrackSpecKind::Gwas => TextGwasSource::open_with_remote_config(&specification.path, remote)
             .map(|source| OpenTrack::new(id, name, source))
             .map_err(|error| error.to_string()),
         TrackSpecKind::BigWig => {
@@ -1541,7 +1573,7 @@ fn open_track_with(
             } else {
                 QuantitativeFormat::Wig
             };
-            TextQuantitativeSource::open(&specification.path, format)
+            TextQuantitativeSource::open_with_remote_config(&specification.path, format, remote)
                 .map(|source| OpenTrack::new(id, name, source))
                 .map_err(|error| error.to_string())
         }
@@ -1551,16 +1583,20 @@ fn open_track_with(
             } else {
                 InteractionFormat::Interact
             };
-            TextInteractionSource::open(&specification.path, format)
+            TextInteractionSource::open_with_remote_config(&specification.path, format, remote)
                 .map(|source| OpenTrack::new(id, name, source))
                 .map_err(|error| error.to_string())
         }
-        TrackSpecKind::Seg => TextCopyNumberSource::open(&specification.path)
-            .map(|source| OpenTrack::new(id, name, source))
-            .map_err(|error| error.to_string()),
-        TrackSpecKind::MutationMaf => TextMutationSource::open(&specification.path)
-            .map(|source| OpenTrack::new(id, name, source))
-            .map_err(|error| error.to_string()),
+        TrackSpecKind::Seg => {
+            TextCopyNumberSource::open_with_remote_config(&specification.path, remote)
+                .map(|source| OpenTrack::new(id, name, source))
+                .map_err(|error| error.to_string())
+        }
+        TrackSpecKind::MutationMaf => {
+            TextMutationSource::open_with_remote_config(&specification.path, remote)
+                .map(|source| OpenTrack::new(id, name, source))
+                .map_err(|error| error.to_string())
+        }
         TrackSpecKind::BigBed | TrackSpecKind::BigGenePred | TrackSpecKind::BigNarrowPeak => {
             let format = match specification.kind {
                 TrackSpecKind::BigBed => BigBedFeatureFormat::Bed,

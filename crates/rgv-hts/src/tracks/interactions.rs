@@ -41,7 +41,16 @@ impl InteractionIndex {
 
 impl TextInteractionSource {
     pub fn open(path: impl AsRef<Path>, format: InteractionFormat) -> Result<Self, TrackError> {
-        Self::from_reader(BufReader::new(File::open(path)?), format)
+        Self::open_with_remote_config(path, format, &crate::HttpRangeConfig::default())
+    }
+
+    /// Opens a file or an HTTP(S) URL, plain or gzip-compressed. A URL is downloaded whole.
+    pub fn open_with_remote_config(
+        path: impl AsRef<Path>,
+        format: InteractionFormat,
+        remote: &crate::HttpRangeConfig,
+    ) -> Result<Self, TrackError> {
+        Self::from_reader(super::text_source::open_text(path, remote)?, format)
     }
 
     pub fn from_reader(

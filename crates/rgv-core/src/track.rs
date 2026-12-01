@@ -55,7 +55,14 @@ pub enum TrackKind {
 pub enum TrackFormat {
     BigGenePred,
     BigNarrowPeak,
-    TdfChannel { index: usize },
+    TdfChannel {
+        index: usize,
+    },
+    /// The format of a file whose name does not say what it is, as recognised from its
+    /// content when it was opened.
+    Source {
+        format: crate::GenomicSourceFormat,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]

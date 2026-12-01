@@ -3182,6 +3182,7 @@ fn valid_track_format(track: &TrackConfig) -> bool {
         Some(TrackFormat::TdfChannel { index }) => {
             track.kind == TrackKind::Quantitative && index < crate::MAXIMUM_TDF_CHANNELS
         }
+        Some(TrackFormat::Source { format }) => track.kind == format.kind(),
     }
 }
 

@@ -385,28 +385,9 @@ fn validate_remote_source_editor(editor: &RemoteSourceEditor) -> Result<RemoteSo
                 classified_source.is_some_and(|source| source.format.supports_remote()),
                 "this track format is not supported for remote sources"
             );
+            // Every text format is downloaded whole when it has no index, so each format that
+            // opens from a file opens from a URL.
             let (specification, _) = inferred_desktop_track_kind(Path::new(&source_url))?;
-            if !matches!(
-                specification,
-                TrackSpecKind::VcfOrBcf
-                    | TrackSpecKind::BigWig
-                    | TrackSpecKind::Tdf
-                    | TrackSpecKind::BigBed
-                    | TrackSpecKind::BigGenePred
-                    | TrackSpecKind::BigNarrowPeak
-                    | TrackSpecKind::Bed
-                    | TrackSpecKind::Gff3
-                    | TrackSpecKind::Gtf
-                    | TrackSpecKind::GenePred
-                    | TrackSpecKind::RefFlat
-                    | TrackSpecKind::NarrowPeak
-                    | TrackSpecKind::BroadPeak
-                    | TrackSpecKind::Psl
-            ) {
-                anyhow::bail!(
-                    "remote desktop tracks currently require indexed VCF/BCF, BigWig, TDF, BigBed, bigGenePred, or bigNarrowPeak data, or a BED, GFF3, GTF, genePred, refFlat, peak, or PSL text file"
-                );
-            }
             // bigWig, bigBed and TDF carry their index inside the file.
             anyhow::ensure!(
                 index_url.is_none() || remote_track_takes_index(specification),
