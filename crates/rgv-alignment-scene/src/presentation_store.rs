@@ -24,6 +24,17 @@ use crate::{
 
 /// Stable publication slot within one source-owned presentation repository. Multiple panels can
 /// retain independent current snapshots while sharing immutable semantic-page cache entries.
+/// Evidence root, page presentation fingerprint, tile and reference stamp.
+type ConsensusSitesKey = (
+    RevisionFingerprint,
+    crate::ContractFingerprint,
+    crate::CanonicalGenomicTile,
+    RevisionFingerprint,
+);
+
+/// Most quick-consensus results remembered at once; each is one flag per base of a tile.
+const MAXIMUM_CONSENSUS_SITE_ENTRIES: usize = 64;
+
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct AlignmentPresentationOwner(u64);
 
@@ -93,6 +104,10 @@ pub struct AlignmentPresentationStore {
     /// resident page that satisfies it. This is a memo of a completed identity proof; an entry
     /// whose page has left the cache is ignored.
     resolved_read_keys: HashMap<AlignmentPageKey, (RevisionFingerprint, AlignmentPageKey)>,
+    /// Quick-consensus positions already judged, by evidence root, page presentation (which
+    /// names the rule), tile and reference slice. Every row block of a tile shares one entry,
+    /// so the tile's alleles are counted once and not once per page.
+    consensus_sites: HashMap<ConsensusSitesKey, Option<Arc<crate::ConsensusSites>>>,
     read_page_reuse: AlignmentReadPageReuseStats,
     next_revision: u64,
 }
@@ -124,6 +139,7 @@ impl AlignmentPresentationStore {
             demanded_summary_residency: HashMap::new(),
             read_identities: HashMap::new(),
             resolved_read_keys: HashMap::new(),
+            consensus_sites: HashMap::new(),
             read_page_reuse: AlignmentReadPageReuseStats::default(),
             next_revision: 1,
         }
@@ -1079,12 +1095,41 @@ impl AlignmentPresentationStore {
         let inputs = inputs.keyed_by_reference();
         let request = key;
         let key = inputs.key();
+        let consensus_key = (
+            evidence.revision().fingerprint(),
+            key.presentation(),
+            key.genomic_tile(),
+            reference_stamp,
+        );
+        let consensus = if let Some(sites) = self.consensus_sites.get(&consensus_key) {
+            sites.clone()
+        } else {
+            let sites = AlignmentSemanticPage::consensus_sites(
+                key,
+                evidence,
+                presentation,
+                contig_length,
+                reference,
+                &self.ledger,
+                reservation_kind,
+                revision,
+            )?
+            .map(Arc::new);
+            // Small (one flag per base of a tile) and only ever asked for again by the other
+            // row blocks of the same tile and roots: drop the lot when it grows.
+            if self.consensus_sites.len() >= MAXIMUM_CONSENSUS_SITE_ENTRIES {
+                self.consensus_sites.clear();
+            }
+            self.consensus_sites.insert(consensus_key, sites.clone());
+            sites
+        };
         let page = AlignmentSemanticPage::build_from_inputs(
             inputs,
             evidence,
             atlas,
             presentation,
             reference,
+            consensus.as_deref(),
             &self.ledger,
             reservation_kind,
             revision,

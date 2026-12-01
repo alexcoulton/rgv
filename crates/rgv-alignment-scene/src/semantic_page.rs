@@ -892,7 +892,6 @@ pub(crate) struct AlignmentPageInputs {
     key: AlignmentPageKey,
     identity: AlignmentPageIdentity,
     interval: GenomicInterval,
-    contig_length: u64,
     rows: std::ops::Range<u32>,
     atlas_records: Vec<RowAtlasRecordHit>,
     pair_connectors: Vec<AlignmentRowConnector>,
@@ -942,16 +941,61 @@ impl AlignmentSemanticPage {
             ledger,
             reservation_kind,
         )?;
+        let consensus = Self::consensus_sites(
+            key,
+            evidence,
+            presentation,
+            contig_length,
+            reference,
+            ledger,
+            reservation_kind,
+            publication_revision,
+        )?;
         Self::build_from_inputs(
             inputs,
             evidence,
             atlas,
             presentation,
             reference,
+            consensus.as_ref(),
             ledger,
             reservation_kind,
             publication_revision,
         )
+    }
+
+    /// The positions whose mismatches the page `key` names draws under quick consensus, or
+    /// `None` when the page is not filtered. They are judged from every eligible read of the
+    /// page's tile, as coverage is, not from the reads of its own rows, so they are the same
+    /// for every row block of that tile: compute them once and pass them to
+    /// [`Self::build_from_inputs`] for each.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn consensus_sites(
+        key: AlignmentPageKey,
+        evidence: &Arc<EvidenceRoot>,
+        presentation: PresentationContract,
+        contig_length: u64,
+        reference: Option<&ReferenceSlice>,
+        ledger: &AllocationLedger,
+        reservation_kind: ReservationKind,
+        publication_revision: u64,
+    ) -> Result<Option<crate::ConsensusSites>, SemanticPageError> {
+        match (
+            presentation.style.quick_consensus_for(key.family, key.lod),
+            reference,
+        ) {
+            (Some(rule), Some(reference)) => Ok(Some(crate::ConsensusSites::build(
+                evidence,
+                key.genomic_tile,
+                contig_length,
+                rule,
+                reference,
+                ledger,
+                reservation_kind,
+                publication_revision,
+            )?)),
+            _ => Ok(None),
+        }
     }
 
     /// Validates `key` against the roots and gathers the row-atlas inputs and content identity
@@ -1007,7 +1051,6 @@ impl AlignmentSemanticPage {
             key,
             identity,
             interval,
-            contig_length,
             rows,
             atlas_records,
             pair_connectors,
@@ -1061,6 +1104,8 @@ impl AlignmentSemanticPage {
         atlas: &Arc<AlignmentRowAtlas>,
         presentation: PresentationContract,
         reference: Option<&ReferenceSlice>,
+        // From [`Self::consensus_sites`] for this page's key.
+        consensus: Option<&crate::ConsensusSites>,
         ledger: &AllocationLedger,
         reservation_kind: ReservationKind,
         publication_revision: u64,
@@ -1069,7 +1114,6 @@ impl AlignmentSemanticPage {
             key,
             identity,
             interval,
-            contig_length,
             rows,
             atlas_records,
             pair_connectors,
@@ -1089,25 +1133,6 @@ impl AlignmentSemanticPage {
         for (index, record) in selection.records().iter().enumerate() {
             by_handle.insert(record.handle, index);
         }
-        // Quick consensus is judged from every eligible read of the tile, as coverage is, not
-        // from the reads of this page's rows.
-        let consensus = match (
-            presentation.style.quick_consensus_for(key.family, key.lod),
-            reference,
-        ) {
-            (Some(rule), Some(reference)) => Some(crate::ConsensusSites::build(
-                evidence,
-                key.genomic_tile,
-                contig_length,
-                rule,
-                reference,
-                ledger,
-                reservation_kind,
-                publication_revision,
-            )?),
-            _ => None,
-        };
-
         let dynamic_scratch_bytes = semantic_page_dynamic_scratch_bytes(
             &selection,
             &atlas_records,
@@ -1314,7 +1339,7 @@ impl AlignmentSemanticPage {
                 prepared.read_label.as_ref(),
                 key.family,
                 prepared.hidden_sbx_tail,
-                consensus.as_ref(),
+                consensus,
             )?;
             let overlay_style = AlignmentStyleToken {
                 flags: record.flags().bits(),
@@ -5881,6 +5906,78 @@ mod tests {
             .len(),
             100
         );
+    }
+
+    /// Times one base-level read page of a production-sized tile (32,768 bases) with quick
+    /// consensus off and on. Run in release:
+    /// `cargo test --release -p rgv-alignment-scene --lib -- --ignored quick_consensus_page_cost --nocapture`.
+    #[test]
+    #[ignore = "a timing measurement, not a correctness test"]
+    fn quick_consensus_page_cost() {
+        const TILE: u64 = 32_768;
+        // The fixture holds at most 65,535 reads.
+        for depth in [30_u64, 100, 300] {
+            let ledger = AllocationLedger::new(8 << 30, 0);
+            let read_length = 150_u64;
+            let count = TILE * depth / read_length;
+            let records = (0..count)
+                .map(|index| {
+                    let start = index * (TILE - read_length) / count;
+                    let mut bases = vec![b'A'; read_length as usize];
+                    bases[(index % read_length) as usize] = b'C';
+                    record(
+                        format!("r{index}").as_bytes(),
+                        start,
+                        start + read_length,
+                        &[(CigarOpKind::Match, read_length as u32)],
+                        &bases,
+                    )
+                })
+                .collect::<Vec<_>>();
+            let (evidence, atlas) =
+                evidence_and_atlas_over(&ledger, &records, layout_contract(), TILE);
+            let reference = ReferenceSlice {
+                interval: GenomicInterval::new(ContigId::new(0), 0, TILE).unwrap(),
+                bases: vec![b'A'; TILE as usize],
+            };
+            let rule = crate::QuickConsensus::new(
+                crate::AlleleSummaryContract::new(
+                    rgv_core::OverlappingMatePolicy::CountOnce,
+                    0,
+                    crate::AlleleSummaryDetail::Counts,
+                ),
+                0.2,
+            );
+            let mut timings = Vec::new();
+            for quick_consensus in [None, Some(rule)] {
+                let style = crate::AlignmentStyleContract {
+                    quick_consensus,
+                    ..crate::AlignmentStyleContract::default()
+                };
+                let mut best = std::time::Duration::MAX;
+                let mut primitives = 0;
+                for _ in 0..5 {
+                    let started = std::time::Instant::now();
+                    let page = page_tiled(
+                        &ledger,
+                        &evidence,
+                        &atlas,
+                        (0, TILE, TILE),
+                        GeometryLod::Base,
+                        Some(&reference),
+                        style,
+                        AlignmentPageFamily::ReadGeometry,
+                    );
+                    best = best.min(started.elapsed());
+                    primitives = page.primitives().len();
+                }
+                timings.push((best, primitives));
+            }
+            eprintln!(
+                "depth {depth:>5}x, {count:>7} reads in the tile: page off {:>9.3?} ({} primitives), on {:>9.3?} ({} primitives)",
+                timings[0].0, timings[0].1, timings[1].0, timings[1].1
+            );
+        }
     }
 
     #[test]
