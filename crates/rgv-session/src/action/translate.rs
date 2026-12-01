@@ -303,6 +303,7 @@ pub enum AlignmentOption {
     FlagUnmappedMate(bool),
     OneAlignmentPerRow(bool),
     QuickConsensus(bool),
+    AutoTemplateLengthBounds(bool),
     BaseQualityShadingMinimum(u8),
     BaseQualityShadingMaximum(u8),
     ViewAsPairs(bool),
@@ -363,6 +364,9 @@ pub fn alignment_option_actions<P: Panel>(
             AlignmentOption::FlagUnmappedMate(value) => filters.flag_unmapped_mate = value,
             AlignmentOption::OneAlignmentPerRow(value) => filters.one_alignment_per_row = value,
             AlignmentOption::QuickConsensus(value) => filters.quick_consensus = value,
+            AlignmentOption::AutoTemplateLengthBounds(value) => {
+                filters.auto_template_length_bounds = value;
+            }
             AlignmentOption::BaseQualityShadingMinimum(value) => {
                 filters.base_quality_shading.minimum = value;
             }

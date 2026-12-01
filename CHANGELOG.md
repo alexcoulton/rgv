@@ -5,6 +5,11 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Insert-size bounds from the data, fixed once.** A new alignment track sets its expected
+  template length from its own reads the first time enough proper pairs are in view: the
+  lengths at IGV's 0.5th and 99.5th percentiles. They are then stored with the track and do
+  not move as you navigate. The track settings window can set them again from the current view.
+  Previously the bounds were only inferred for display and nothing used them unless overridden.
 - **Quick consensus.** On the reads, a mismatch can be shown only where its position's
   alternate alleles reach the coverage allele-fraction threshold, so isolated sequencing errors
   are hidden and likely variants stand out. It uses the coverage lane's own rule and counts, so

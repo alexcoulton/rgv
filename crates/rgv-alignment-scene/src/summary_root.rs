@@ -13,7 +13,8 @@ use crate::{
     ExactFilterSummaryTile, ExactJunctionSummaryKey, ExactJunctionSummaryTile,
     ExactModificationSummaryKey, ExactModificationSummaryTile, ExactPairSummaryKey,
     ExactPairSummaryTile, FilteredRecordProvenance, LedgerError, PinnedAllocationLease,
-    ReservationKind, SummaryContract, SummaryRevision, pair_summary::summarize_pair_candidate_iter,
+    ReservationKind, SummaryContract, SummaryRevision,
+    pair_summary::{summarize_pair_candidate_iter, summarize_pair_candidates_with_percentiles},
 };
 
 const EXACT_SUMMARY_OVERVIEW_BINS: usize = 256;
@@ -38,6 +39,8 @@ pub struct ExactSummaryRoot {
     /// frame-shell consumers read this O(1) derivative instead of rescanning every pair candidate
     /// on every redraw.
     prepared_pair_summary: PairSummary,
+    /// The template lengths at IGV's insert-size percentiles over the same horizon.
+    prepared_template_length_percentiles: Option<rgv_model::TemplateLengthBounds>,
     /// Fixed-size, exact depth projection built with the immutable root on the worker. UI frames
     /// consume this bounded derivative instead of rescanning every retained depth run.
     overview_depths: Arc<[u32]>,
@@ -224,16 +227,17 @@ impl ExactSummaryRoot {
             }
         }
 
-        let prepared_pair_summary = summarize_pair_candidate_iter(
-            pairs
-                .iter()
-                .flat_map(|tile| tile.candidates().iter().copied())
-                .filter(|candidate| {
-                    candidate.record_start < prepared.end()
-                        && candidate.record_end > prepared.start()
-                }),
-            true,
-        );
+        let (prepared_pair_summary, prepared_template_length_percentiles) =
+            summarize_pair_candidates_with_percentiles(
+                pairs
+                    .iter()
+                    .flat_map(|tile| tile.candidates().iter().copied())
+                    .filter(|candidate| {
+                        candidate.record_start < prepared.end()
+                            && candidate.record_end > prepared.start()
+                    }),
+                true,
+            );
         let overview_depths = project_overview_depths(&depth, prepared);
 
         let metadata_bytes = root_metadata_bytes(
@@ -267,6 +271,7 @@ impl ExactSummaryRoot {
             filters: filters.into(),
             modifications: modifications.into(),
             prepared_pair_summary,
+            prepared_template_length_percentiles,
             overview_depths: overview_depths.into(),
             metadata_allocation,
         }))
@@ -411,6 +416,15 @@ impl ExactSummaryRoot {
     #[must_use]
     pub const fn prepared_pair_summary(&self) -> PairSummary {
         self.prepared_pair_summary
+    }
+
+    /// The template lengths at IGV's insert-size percentiles (0.5 and 99.5) over the prepared
+    /// horizon, or `None` with too few proper templates there to say.
+    #[must_use]
+    pub const fn prepared_template_length_percentiles(
+        &self,
+    ) -> Option<rgv_model::TemplateLengthBounds> {
+        self.prepared_template_length_percentiles
     }
 
     #[must_use]

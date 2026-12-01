@@ -1894,6 +1894,7 @@ pub fn copy_compatible_alignment_appearance(target: &mut SessionFilters, source:
     target.view_as_pairs = source.view_as_pairs;
     target.one_alignment_per_row = source.one_alignment_per_row;
     target.quick_consensus = source.quick_consensus;
+    target.auto_template_length_bounds = source.auto_template_length_bounds;
     target.minimum_template_length = source.minimum_template_length;
     target.maximum_template_length = source.maximum_template_length;
     target.show_reference = source.show_reference;

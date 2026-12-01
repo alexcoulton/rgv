@@ -156,6 +156,8 @@ pub(super) struct AlignmentSettingsFrame {
     pub(super) one_alignment_per_row: bool,
     pub(super) quick_consensus: bool,
     pub(super) pair_summary: rgv_hts::PairSummary,
+    /// The template lengths at IGV's insert-size percentiles for the data in view.
+    pub(super) template_length_percentiles: Option<rgv_hts::TemplateLengthBounds>,
     pub(super) override_pair_bounds: bool,
     pub(super) minimum_template_length: u64,
     pub(super) maximum_template_length: u64,

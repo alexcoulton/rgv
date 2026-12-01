@@ -6,6 +6,8 @@ use crate::{AlignmentBatch, AlignmentFlags, AlignmentRecord, AlignmentRecordView
 
 pub const MAX_TEMPLATE_LENGTH_SAMPLES: usize = 4_096;
 pub const MIN_TEMPLATE_LENGTH_SAMPLES: usize = 100;
+/// IGV's insert-size percentiles, in tenths of a percent: the 0.5th and the 99.5th.
+pub const TEMPLATE_LENGTH_PERCENTILE_BOUNDS: (usize, usize) = (5, 995);
 
 /// Stable identity shared by records from the same SAM template.
 ///
@@ -174,6 +176,16 @@ impl PairSummaryBuilder {
     }
 
     pub fn finish(self, all_eligible_records: bool) -> PairSummary {
+        self.finish_with_percentile_bounds(all_eligible_records).0
+    }
+
+    /// As [`Self::finish`], and also the template lengths at IGV's insert-size percentiles
+    /// (0.5 and 99.5, [`TEMPLATE_LENGTH_PERCENTILE_BOUNDS`]): the bounds outside which IGV
+    /// calls a pair's insert size unexpected. `None` with too few templates to say.
+    pub fn finish_with_percentile_bounds(
+        self,
+        all_eligible_records: bool,
+    ) -> (PairSummary, Option<TemplateLengthBounds>) {
         let mut lengths = self
             .samples
             .into_iter()
@@ -191,13 +203,23 @@ impl PairSummaryBuilder {
                 maximum: Some(upper_quartile.saturating_add(interquartile_range.saturating_mul(3))),
             }
         });
-        PairSummary {
-            eligible_proper_templates: self.eligible_proper_templates,
-            sampled_templates,
-            median_template_length,
-            inferred_bounds,
-            all_eligible_records,
-        }
+        let percentile_bounds = (sampled_templates >= MIN_TEMPLATE_LENGTH_SAMPLES).then(|| {
+            let (lower, upper) = TEMPLATE_LENGTH_PERCENTILE_BOUNDS;
+            TemplateLengthBounds {
+                minimum: quantile(&lengths, lower, 1_000),
+                maximum: quantile(&lengths, upper, 1_000),
+            }
+        });
+        (
+            PairSummary {
+                eligible_proper_templates: self.eligible_proper_templates,
+                sampled_templates,
+                median_template_length,
+                inferred_bounds,
+                all_eligible_records,
+            },
+            percentile_bounds,
+        )
     }
 }
 
@@ -534,5 +556,47 @@ mod tests {
         );
         assert!(summary.inferred_bounds.is_none());
         assert!(!summary.all_eligible_records);
+    }
+}
+
+#[cfg(test)]
+mod percentile_tests {
+    use super::*;
+
+    #[test]
+    fn percentile_bounds_are_the_lengths_at_igvs_percentiles() {
+        // One thousand templates of length 1 to 1,000.
+        let mut builder = PairSummaryBuilder::new();
+        for length in 1..=1_000_u64 {
+            builder.add_precomputed_sample(length, length);
+        }
+        let (summary, percentiles) = builder.finish_with_percentile_bounds(true);
+        assert_eq!(summary.sampled_templates, 1_000);
+        // The 0.5th and 99.5th percentiles, by the same index rule as the median.
+        assert_eq!(
+            percentiles,
+            Some(TemplateLengthBounds {
+                minimum: Some(5),
+                maximum: Some(995),
+            })
+        );
+        // Narrower than the quartile fences the summary has always reported.
+        let fences = summary.inferred_bounds.unwrap();
+        assert!(fences.maximum.unwrap() > 995);
+
+        // Too few templates: nothing is claimed.
+        let mut few = PairSummaryBuilder::new();
+        for length in 1..(MIN_TEMPLATE_LENGTH_SAMPLES as u64) {
+            few.add_precomputed_sample(length, length);
+        }
+        let (summary, percentiles) = few.finish_with_percentile_bounds(true);
+        assert_eq!(percentiles, None);
+        assert_eq!(summary.inferred_bounds, None);
+        // The plain finish reports the same summary as before.
+        let mut plain = PairSummaryBuilder::new();
+        for length in 1..=1_000_u64 {
+            plain.add_precomputed_sample(length, length);
+        }
+        assert_eq!(plain.finish(true).median_template_length, Some(500));
     }
 }

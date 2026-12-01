@@ -1109,6 +1109,12 @@ pub struct SessionFilters {
     pub minimum_template_length: Option<u64>,
     #[serde(default)]
     pub maximum_template_length: Option<u64>,
+    /// Set the expected template-length bounds from the track's own data, once: the first time
+    /// enough proper pairs have been seen, the lengths at IGV's 0.5th and 99.5th percentiles
+    /// are stored as the minimum and maximum above and this is cleared. Bounds a user or a
+    /// session already set are never replaced. Off for sessions saved before the setting.
+    #[serde(default)]
+    pub auto_template_length_bounds: bool,
     #[serde(default)]
     pub overlapping_mate_policy: OverlappingMatePolicy,
     pub minimum_mapping_quality: Option<u8>,
@@ -1292,6 +1298,7 @@ impl Default for SessionFilters {
             flag_unmapped_mate: false,
             one_alignment_per_row: false,
             quick_consensus: false,
+            auto_template_length_bounds: true,
             alignment_density: default_alignment_density(),
             inspector_activation: InspectorActivation::default(),
             read_base_display_mode: ReadBaseDisplayMode::default(),
@@ -1331,6 +1338,7 @@ impl SessionFilters {
             alignment_view_filter: AlignmentPredicateExpression::default(),
             mapping_quality_display: MappingQualityDisplay::legacy(),
             show_read_center_line: false,
+            auto_template_length_bounds: false,
             ..Self::default()
         }
     }

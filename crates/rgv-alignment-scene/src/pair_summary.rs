@@ -247,6 +247,15 @@ pub(crate) fn summarize_pair_candidate_iter(
     candidates: impl IntoIterator<Item = PairCandidateEvent>,
     all_eligible_records: bool,
 ) -> PairSummary {
+    summarize_pair_candidates_with_percentiles(candidates, all_eligible_records).0
+}
+
+/// As [`summarize_pair_candidate_iter`], with the template lengths at IGV's insert-size
+/// percentiles; see `rgv_model::PairSummaryBuilder::finish_with_percentile_bounds`.
+pub(crate) fn summarize_pair_candidates_with_percentiles(
+    candidates: impl IntoIterator<Item = PairCandidateEvent>,
+    all_eligible_records: bool,
+) -> (PairSummary, Option<rgv_model::TemplateLengthBounds>) {
     let mut builder = PairSummaryBuilder::new();
     let mut count = 0_usize;
     for candidate in candidates {
@@ -254,7 +263,7 @@ pub(crate) fn summarize_pair_candidate_iter(
         builder.add_precomputed_sample(candidate.score, candidate.template_length);
     }
     builder.add_precomputed_eligible_count(count);
-    builder.finish(all_eligible_records)
+    builder.finish_with_percentile_bounds(all_eligible_records)
 }
 
 #[derive(Clone, Copy, Debug, Error, Eq, PartialEq)]

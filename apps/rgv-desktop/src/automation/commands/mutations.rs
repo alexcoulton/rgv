@@ -42,6 +42,9 @@ pub(crate) fn workspace_alignment_option(
         "show_coverage" => AlignmentOption::ShowCoverage(automation_bool(value, key)?),
         "show_junctions" => AlignmentOption::ShowJunctions(automation_bool(value, key)?),
         "show_junction_labels" => AlignmentOption::ShowJunctionLabels(automation_bool(value, key)?),
+        "auto_template_length_bounds" => {
+            AlignmentOption::AutoTemplateLengthBounds(automation_bool(value, key)?)
+        }
         "quick_consensus" => AlignmentOption::QuickConsensus(automation_bool(value, key)?),
         "one_alignment_per_row" => {
             AlignmentOption::OneAlignmentPerRow(automation_bool(value, key)?)

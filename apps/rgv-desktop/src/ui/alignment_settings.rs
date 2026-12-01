@@ -148,6 +148,105 @@ impl Viewer {
     }
 }
 
+/// Stores IGV's insert-size percentile bounds as the track's expected template length when the
+/// track asks for that and has none, and says whether it did. Bounds a user or a session set
+/// are never replaced, and the request is cleared so that it happens once.
+pub(crate) fn latch_template_length_bounds(
+    filters: &mut rgv_core::SessionFilters,
+    percentiles: Option<rgv_hts::TemplateLengthBounds>,
+) -> bool {
+    if !filters.auto_template_length_bounds
+        || filters.minimum_template_length.is_some()
+        || filters.maximum_template_length.is_some()
+    {
+        return false;
+    }
+    let Some(bounds) = percentiles else {
+        return false;
+    };
+    filters.minimum_template_length = bounds.minimum;
+    filters.maximum_template_length = bounds.maximum;
+    filters.auto_template_length_bounds = false;
+    true
+}
+
+impl Viewer {
+    /// The template lengths at IGV's insert-size percentiles for the track's presented data.
+    pub(crate) fn alignment_template_length_percentiles_for_track(
+        &self,
+        track_id: TrackId,
+    ) -> Option<rgv_hts::TemplateLengthBounds> {
+        let panel_id = self.session.panels.active().id;
+        let track = self
+            .session
+            .alignment_tracks
+            .iter()
+            .find(|track| track.config.id == track_id)?;
+        track.scene_engine.as_ref()?;
+        let presented = self.presented_alignment_lane(panel_id, track_id)?;
+        if !presented.lane.summary_current() || !presented.source.semantic_target_complete {
+            return None;
+        }
+        presented
+            .lane
+            .snapshot
+            .as_ref()?
+            .summaries()
+            .prepared_template_length_percentiles()
+    }
+
+    /// Fixes the expected template length of every alignment track that asks for it, from the
+    /// first region with enough proper pairs. Called before layout; the bounds then stay where
+    /// they are as the view moves, since they are stored and no longer inferred.
+    pub(crate) fn latch_alignment_template_length_bounds(&mut self) {
+        let waiting = self
+            .session
+            .alignment_tracks
+            .iter()
+            .filter(|track| {
+                let filters = &track.config.filters;
+                filters.auto_template_length_bounds
+                    && filters.minimum_template_length.is_none()
+                    && filters.maximum_template_length.is_none()
+            })
+            .map(|track| track.config.id)
+            .collect::<Vec<_>>();
+        for track_id in waiting {
+            let percentiles = self.alignment_template_length_percentiles_for_track(track_id);
+            let Some(track) = self
+                .session
+                .alignment_tracks
+                .iter_mut()
+                .find(|track| track.config.id == track_id)
+            else {
+                continue;
+            };
+            if !latch_template_length_bounds(&mut track.config.filters, percentiles) {
+                continue;
+            }
+            // The bounds are part of the layout and colouring contract: ask for a new scene.
+            let panel_ids = self
+                .session
+                .panels
+                .iter()
+                .map(|panel| panel.id)
+                .collect::<Vec<_>>();
+            for panel_id in panel_ids {
+                if let Some(track) = self
+                    .session
+                    .alignment_tracks
+                    .iter_mut()
+                    .find(|track| track.config.id == track_id)
+                {
+                    track.projection_mut(panel_id).advance_scene_generation();
+                }
+                self.request_alignment_scene_camera_update(panel_id, track_id);
+            }
+            self.bump_workspace_revision();
+        }
+    }
+}
+
 #[allow(clippy::too_many_lines)]
 pub(crate) fn alignment_style_controls(
     ui: &mut egui::Ui,

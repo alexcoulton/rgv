@@ -2804,3 +2804,64 @@ fn the_centre_line_is_one_point_wide_at_the_middle_of_the_panel() {
     assert!(line.color.alpha < 1.0);
     assert_eq!(line.object_id, 0);
 }
+
+#[test]
+fn template_length_bounds_are_latched_once_from_the_percentiles() {
+    use crate::ui::alignment_settings::latch_template_length_bounds;
+    let percentiles = Some(rgv_hts::TemplateLengthBounds {
+        minimum: Some(180),
+        maximum: Some(520),
+    });
+    // A new track asks for it and has no bounds: they are stored, and the request is spent.
+    let mut filters = rgv_core::SessionFilters::default();
+    assert!(filters.auto_template_length_bounds);
+    // Nothing to latch until enough proper pairs have been seen.
+    assert!(!latch_template_length_bounds(&mut filters, None));
+    assert!(filters.auto_template_length_bounds);
+    assert!(latch_template_length_bounds(&mut filters, percentiles));
+    assert_eq!(
+        (
+            filters.minimum_template_length,
+            filters.maximum_template_length
+        ),
+        (Some(180), Some(520))
+    );
+    assert!(!filters.auto_template_length_bounds);
+    // A later view with a different distribution changes nothing: the bounds do not drift.
+    let other = Some(rgv_hts::TemplateLengthBounds {
+        minimum: Some(90),
+        maximum: Some(900),
+    });
+    assert!(!latch_template_length_bounds(&mut filters, other));
+    assert_eq!(filters.maximum_template_length, Some(520));
+    // Nor are they re-latched after the user clears them.
+    filters.minimum_template_length = None;
+    filters.maximum_template_length = None;
+    assert!(!latch_template_length_bounds(&mut filters, other));
+    assert_eq!(filters.maximum_template_length, None);
+
+    // Bounds a user or a session already set are never replaced.
+    let mut chosen = rgv_core::SessionFilters {
+        maximum_template_length: Some(1_000),
+        ..rgv_core::SessionFilters::default()
+    };
+    assert!(!latch_template_length_bounds(&mut chosen, percentiles));
+    assert_eq!(
+        (
+            chosen.minimum_template_length,
+            chosen.maximum_template_length
+        ),
+        (None, Some(1_000))
+    );
+    // A session saved before the setting never asks.
+    let mut legacy = rgv_core::SessionFilters::legacy();
+    assert!(!legacy.auto_template_length_bounds);
+    assert!(!latch_template_length_bounds(&mut legacy, percentiles));
+    let mut value = serde_json::to_value(rgv_core::SessionFilters::default()).unwrap();
+    value
+        .as_object_mut()
+        .unwrap()
+        .remove("auto_template_length_bounds");
+    let old: rgv_core::SessionFilters = serde_json::from_value(value).unwrap();
+    assert!(!old.auto_template_length_bounds);
+}

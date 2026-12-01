@@ -409,7 +409,11 @@ unless noted.
 - Sort, group and colour actions can target the clicked track, the selection, or all alignment
   tracks. `Ctrl-S` repeats the last sort at the current position. Optional auto-sort.
 
-### [ ] C4 — Insert-size settings (**S**) *(was T3.3)*
+### [x] C4 — Insert-size settings (**S**) *(was T3.3)*
+- **Status.** Done differently from the wording below. There is no whole-file pair summary to
+  read, so the bounds are taken from the first view with at least 100 proper pairs and then
+  stored with the track, which gives the same stability. They are IGV's 0.5 and 99.5
+  percentiles, per track (IGV computes per library), and the percentiles are not adjustable.
 - Percentile-based bounds as well as fixed ones, computed from the whole-file pair summary rather
   than the loaded region so they do not shift with the view.
 

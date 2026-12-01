@@ -655,6 +655,25 @@ impl Viewer {
                 );
             });
         }
+        if let Some(percentiles) = st.align.template_length_percentiles {
+            let (minimum, maximum) = (
+                percentiles.minimum.unwrap_or_default(),
+                percentiles.maximum.unwrap_or_default(),
+            );
+            if ui
+                .button(format!(
+                    "Use this view's 0.5–99.5 percentiles ({minimum}–{maximum} bp)"
+                ))
+                .on_hover_text(
+                    "Store the template lengths at IGV's insert-size percentiles as this track's expected bounds. They then stay fixed as you navigate.",
+                )
+                .clicked()
+            {
+                st.align.override_pair_bounds = true;
+                st.align.minimum_template_length = minimum;
+                st.align.maximum_template_length = maximum;
+            }
+        }
         if let Some(bounds) = st.align.pair_summary.inferred_bounds {
             ui.small(format!(
                 "Inferred from {} of {} proper templates: median {} bp, expected {}–{} bp{}",

@@ -1342,6 +1342,7 @@ impl Viewer {
     pub(crate) fn rebuild_all_panel_displays(&mut self) {
         // Before layout, so a sort anchor or colour range fixed here is what gets drawn.
         self.latch_variant_track_state();
+        self.latch_alignment_template_length_bounds();
         let panel_ids = self
             .session
             .panels

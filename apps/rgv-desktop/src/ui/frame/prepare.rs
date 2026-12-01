@@ -201,6 +201,8 @@ impl Viewer {
         let settings_alignment_id = editing_alignment_id.unwrap_or(primary_alignment_id);
         let pair_summary_started = Instant::now();
         let settings_pair_summary = self.alignment_pair_summary_for_track(settings_alignment_id);
+        let template_length_percentiles =
+            self.alignment_template_length_percentiles_for_track(settings_alignment_id);
         self.diagnostics.frame_phase(
             ManualDiagnosticFramePhase::ShellPairSummary,
             pair_summary_started.elapsed(),
@@ -455,6 +457,7 @@ impl Viewer {
             one_alignment_per_row,
             quick_consensus,
             pair_summary,
+            template_length_percentiles,
             override_pair_bounds,
             minimum_template_length,
             maximum_template_length,
