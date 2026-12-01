@@ -446,7 +446,13 @@ unless noted.
 - **Better than IGV.** Presets are user-editable, exportable files rather than a fixed set of
   three, and "apply compatible appearance" already exists to spread one across tracks.
 
-### [ ] C7 — Selection and base-level picking (**S**)
+### [x] C7 — Selection and base-level picking (**S**)
+- **Status.** Done as marked reads: modifier-click, by name (automation takes a list), and by
+  base at a position including reference-matching reads. Marked reads share one emphasis
+  colour rather than one colour each (the read instance has no spare bits for a colour index),
+  and marks are not saved in sessions. The insertion view at a position was already covered:
+  the coverage inspector lists the inserted sequences at a position with their read counts.
+  Open: a comma-separated list in the Find read window.
 - Multi-read selection (modifier-click and comma-separated names) with distinct selection
   colours; select reads by base at a position including reference-matching reads; expanded
   insertion view at a position.

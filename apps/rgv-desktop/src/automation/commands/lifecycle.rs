@@ -629,7 +629,17 @@ impl Viewer {
                     .clone_into(&mut self.session.data_status);
             } else {
                 self.session.data_status = if succeeded {
-                    "Authenticated local-control batch completed".to_owned()
+                    // A command's own status line (what it marked, applied or saved) says more
+                    // than "completed" does, so it is kept.
+                    if self
+                        .session
+                        .data_status
+                        .starts_with("Running authenticated local-control batch")
+                    {
+                        "Authenticated local-control batch completed".to_owned()
+                    } else {
+                        std::mem::take(&mut self.session.data_status)
+                    }
                 } else {
                     "Authenticated local-control batch failed; a structured result was returned"
                         .to_owned()

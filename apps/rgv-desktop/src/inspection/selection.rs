@@ -97,6 +97,15 @@ impl Viewer {
             return;
         }
         let scene_selection = self.alignment_scene_hit_at_cursor(self.session.panels.active().id);
+        // A modifier-click marks or unmarks the read and leaves the selection as it is.
+        if (self.modifiers.control_key() || self.modifiers.super_key())
+            && let Some(hit) = scene_selection
+            && let Some(record) =
+                self.alignment_scene_record_for_hit(self.session.panels.active().id, hit)
+        {
+            self.toggle_marked_read(hit.track, &record.read_name);
+            return;
+        }
         let scene_selected_chain = scene_selection.and_then(|hit| {
             let record =
                 self.alignment_scene_record_for_hit(self.session.panels.active().id, hit)?;

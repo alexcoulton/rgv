@@ -1505,6 +1505,8 @@ struct Viewer {
     alignment_actions_apply_to_all: bool,
     /// Tracks whose header has already been looked at for a matching preset.
     alignment_preset_suggested: std::collections::HashSet<TrackId>,
+    /// Reads marked alongside the selected one, by name, per alignment track.
+    marked_reads: app::marked_reads::MarkedReads,
     index_build_tasks: Vec<crate::app::tasks::IndexBuildTask>,
     genome_tasks: Vec<crate::workspace::genomes::GenomeTask>,
     /// The most recent landmark install request; older completions are stale.

@@ -349,6 +349,37 @@ impl Viewer {
                 }])?;
                 self.rebuild_all_panel_displays();
             }
+            // Marked reads are view state, not a setting.
+            AutomationOptionScope::Workspace if key == "marked_reads" => {
+                let names = match value {
+                    serde_json::Value::Null => Vec::new(),
+                    serde_json::Value::String(names) => {
+                        crate::app::marked_reads::parse_read_names(names)
+                    }
+                    serde_json::Value::Array(names) => names
+                        .iter()
+                        .map(|name| automation_name(name, key).map(String::into_bytes))
+                        .collect::<Result<_>>()?,
+                    _ => anyhow::bail!("{key} must be a string, a list of strings or null"),
+                };
+                self.set_marked_reads(alignment_track, names);
+            }
+            AutomationOptionScope::Workspace if key == "mark_reads_with_base" => {
+                let position = value
+                    .get("position")
+                    .and_then(serde_json::Value::as_u64)
+                    .filter(|position| *position > 0)
+                    .ok_or_else(|| {
+                        anyhow::anyhow!("mark_reads_with_base needs a 1-based position")
+                    })?;
+                let base = value
+                    .get("base")
+                    .and_then(serde_json::Value::as_str)
+                    .and_then(|base| base.bytes().next())
+                    .ok_or_else(|| anyhow::anyhow!("mark_reads_with_base needs a base"))?;
+                let panel_id = self.session.panels.active().id;
+                self.mark_reads_with_base(panel_id, alignment_track, position - 1, Some(base))?;
+            }
             // Presets are not single settings: they replace a track's settings, or are app
             // preferences.
             AutomationOptionScope::Workspace if key == "alignment_preset" => {

@@ -1,0 +1,276 @@
+//! Marked reads: a set of read names per alignment track that stays emphasised alongside the
+//! one selected read.
+//!
+//! IGV selects several reads with a modifier-click and colours each. Here the selected read
+//! keeps its inspector and its own emphasis, and any number of other reads can be marked: by
+//! modifier-click, by name, or by the base they carry at a position (reads matching the
+//! reference there included, which a mismatch filter cannot pick). A mark is a read name, so
+//! every alignment of that name is marked and the mark survives reloading the region.
+
+use crate::Viewer;
+use anyhow::{Context as _, Result};
+use rgv_alignment_scene::{AlignmentHandle, SceneRevision};
+use rgv_core::{PanelId, TrackId};
+use rgv_hts::{AlignmentRecord, CigarOpKind, SequenceData};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
+
+/// Most read names one track may have marked.
+pub(crate) const MAXIMUM_MARKED_READS: usize = 10_000;
+
+/// The marks, and the handles they resolve to in each presented scene.
+#[derive(Default)]
+pub(crate) struct MarkedReads {
+    names: BTreeMap<TrackId, BTreeSet<Vec<u8>>>,
+    /// Changes whenever `names` does.
+    revision: u64,
+    resolved: HashMap<(PanelId, TrackId), (SceneRevision, u64, Arc<[AlignmentHandle]>)>,
+}
+
+impl MarkedReads {
+    pub(crate) fn names(&self, track_id: TrackId) -> impl Iterator<Item = &[u8]> {
+        self.names
+            .get(&track_id)
+            .into_iter()
+            .flatten()
+            .map(Vec::as_slice)
+    }
+
+    pub(crate) fn count(&self, track_id: TrackId) -> usize {
+        self.names.get(&track_id).map_or(0, BTreeSet::len)
+    }
+
+    pub(crate) fn contains(&self, track_id: TrackId, name: &[u8]) -> bool {
+        self.names
+            .get(&track_id)
+            .is_some_and(|names| names.contains(name))
+    }
+
+    /// Replaces the marks of `track_id`. Returns how many names are marked.
+    pub(crate) fn set(
+        &mut self,
+        track_id: TrackId,
+        names: impl IntoIterator<Item = Vec<u8>>,
+    ) -> usize {
+        let names = names
+            .into_iter()
+            .filter(|name| !name.is_empty())
+            .take(MAXIMUM_MARKED_READS)
+            .collect::<BTreeSet<_>>();
+        let count = names.len();
+        if names.is_empty() {
+            self.names.remove(&track_id);
+        } else {
+            self.names.insert(track_id, names);
+        }
+        self.revision = self.revision.wrapping_add(1);
+        count
+    }
+
+    /// Marks `name` if it is not marked, and unmarks it if it is. Returns whether it is now
+    /// marked.
+    pub(crate) fn toggle(&mut self, track_id: TrackId, name: &[u8]) -> bool {
+        let names = self.names.entry(track_id).or_default();
+        let marked = if names.remove(name) {
+            false
+        } else if names.len() < MAXIMUM_MARKED_READS && !name.is_empty() {
+            names.insert(name.to_vec())
+        } else {
+            false
+        };
+        if names.is_empty() {
+            self.names.remove(&track_id);
+        }
+        self.revision = self.revision.wrapping_add(1);
+        marked
+    }
+}
+
+/// Splits a list of read names written with commas or whitespace between them.
+pub(crate) fn parse_read_names(text: &str) -> Vec<Vec<u8>> {
+    text.split(|character: char| character == ',' || character.is_whitespace())
+        .filter(|name| !name.is_empty())
+        .map(|name| name.as_bytes().to_vec())
+        .collect()
+}
+
+/// The base `record` carries at reference `position`: `None` where the read does not cover it,
+/// has it deleted or skipped, or holds no sequence.
+pub(crate) fn read_base_at(record: &AlignmentRecord, position: u64) -> Option<u8> {
+    let SequenceData::Present { bases, .. } = &record.sequence else {
+        return None;
+    };
+    if position < record.start || position >= record.end {
+        return None;
+    }
+    let (mut reference, mut read) = (record.start, 0_usize);
+    for operation in &record.cigar {
+        let length = u64::from(operation.len);
+        match operation.kind {
+            CigarOpKind::Match | CigarOpKind::SequenceMatch | CigarOpKind::SequenceMismatch => {
+                if position < reference + length {
+                    let offset = usize::try_from(position - reference).ok()?;
+                    return bases.get(read + offset).map(u8::to_ascii_uppercase);
+                }
+                reference += length;
+                read += operation.len as usize;
+            }
+            CigarOpKind::Insertion | CigarOpKind::SoftClip => read += operation.len as usize,
+            CigarOpKind::Deletion | CigarOpKind::ReferenceSkip => {
+                if position < reference + length {
+                    return None;
+                }
+                reference += length;
+            }
+            CigarOpKind::HardClip | CigarOpKind::Padding => {}
+        }
+    }
+    None
+}
+
+impl Viewer {
+    /// The handles of the marked reads of `track_id` in the scene `panel_id` presents.
+    pub(crate) fn marked_read_handles(
+        &mut self,
+        panel_id: PanelId,
+        track_id: TrackId,
+    ) -> Arc<[AlignmentHandle]> {
+        if self.marked_reads.count(track_id) == 0 {
+            return Arc::from([]);
+        }
+        let Some(snapshot) = self
+            .session
+            .alignment_tracks
+            .iter()
+            .find(|track| track.config.id == track_id)
+            .and_then(|track| track.projection(panel_id))
+            .and_then(|projection| projection.scene_frame.as_ref())
+            .and_then(|frame| frame.snapshot.as_ref())
+            .cloned()
+        else {
+            return Arc::from([]);
+        };
+        let key = (snapshot.revision(), self.marked_reads.revision);
+        if let Some((revision, marks, handles)) =
+            self.marked_reads.resolved.get(&(panel_id, track_id))
+            && (*revision, *marks) == key
+        {
+            return Arc::clone(handles);
+        }
+        let mut handles = Vec::new();
+        let marked = &self.marked_reads;
+        // Names only: no sequence, quality or tag is materialised.
+        let _ =
+            snapshot
+                .reads()
+                .for_each_identity(snapshot.prepared_interval(), |handle, name, _| {
+                    if marked.contains(track_id, name) {
+                        handles.push(handle);
+                    }
+                });
+        let handles: Arc<[AlignmentHandle]> = handles.into();
+        self.marked_reads
+            .resolved
+            .insert((panel_id, track_id), (key.0, key.1, Arc::clone(&handles)));
+        handles
+    }
+
+    fn marked_reads_changed(&mut self) {
+        let panel_ids = self
+            .session
+            .panels
+            .iter()
+            .map(|panel| panel.id)
+            .collect::<Vec<_>>();
+        for panel_id in panel_ids {
+            self.synchronize_alignment_scene_interactions(panel_id);
+        }
+        self.prepare_alignment_scene_frame();
+        self.mark_display_dirty("marked reads changed");
+    }
+
+    /// Replaces the marked reads of `track_id` with `names`.
+    pub(crate) fn set_marked_reads(&mut self, track_id: TrackId, names: Vec<Vec<u8>>) {
+        let count = self.marked_reads.set(track_id, names);
+        self.session.data_status = match count {
+            0 => "No reads are marked".to_owned(),
+            1 => "1 read name is marked".to_owned(),
+            count => format!("{count} read names are marked"),
+        };
+        self.marked_reads_changed();
+    }
+
+    /// Marks or unmarks one read name.
+    pub(crate) fn toggle_marked_read(&mut self, track_id: TrackId, name: &[u8]) {
+        let marked = self.marked_reads.toggle(track_id, name);
+        self.session.data_status = format!(
+            "{} {} ({} marked)",
+            if marked { "Marked" } else { "Unmarked" },
+            String::from_utf8_lossy(name),
+            self.marked_reads.count(track_id)
+        );
+        self.marked_reads_changed();
+    }
+
+    /// Marks every read of `track_id` in the scene `panel_id` presents that carries `base` at
+    /// `position`, whether or not that is the reference base. `base` of `None` takes the base
+    /// of `like`. Returns how many read names were marked.
+    pub(crate) fn mark_reads_with_base(
+        &mut self,
+        panel_id: PanelId,
+        track_id: TrackId,
+        position: u64,
+        base: Option<u8>,
+    ) -> Result<usize> {
+        let snapshot = self
+            .alignment_scene_snapshot_for_panel_track(panel_id, track_id)
+            .cloned()
+            .context("individual reads are not available at this zoom")?;
+        let interval = snapshot.prepared_interval();
+        anyhow::ensure!(
+            interval.contains(position),
+            "the position is outside the loaded region"
+        );
+        let base = base
+            .map(|base| base.to_ascii_uppercase())
+            .context("a base (A, C, G, T or N) is needed")?;
+        let mut names = Vec::new();
+        snapshot.reads().for_each_full(interval, |exported| {
+            if read_base_at(&exported.record, position) == Some(base) {
+                names.push(exported.record.read_name);
+            }
+            names.len() < MAXIMUM_MARKED_READS
+        })?;
+        let count = self.marked_reads.set(track_id, names);
+        self.session.data_status = format!(
+            "{count} read name{} marked with {} at {}",
+            if count == 1 { "" } else { "s" },
+            char::from(base),
+            crate::inspection::inspector_controller::grouped_position(position + 1)
+        );
+        self.marked_reads_changed();
+        Ok(count)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn marks_are_a_set_of_names_per_track() {
+        let track = TrackId::new(1);
+        let mut marks = MarkedReads::default();
+        assert_eq!(marks.set(track, parse_read_names("a, b\tc,,a")), 3);
+        assert!(marks.contains(track, b"b"));
+        assert!(!marks.contains(TrackId::new(2), b"b"));
+        assert!(!marks.toggle(track, b"b"));
+        assert!(marks.toggle(track, b"d"));
+        assert_eq!(
+            marks.names(track).collect::<Vec<_>>(),
+            [&b"a"[..], b"c", b"d"]
+        );
+        assert_eq!(marks.set(track, Vec::new()), 0);
+        assert_eq!(marks.count(track), 0);
+    }
+}

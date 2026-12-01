@@ -5,6 +5,12 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Marked reads.** Any number of reads can be marked alongside the selected one and stay
+  emphasised: Ctrl- or Cmd-click a read, **Mark this read** in the read context menu, a list of
+  names by automation (`marked_reads`), or every read carrying a given base at a position,
+  reads that match the reference there included (**Mark reads with this base here**,
+  `mark_reads_with_base`). A mark is a read name, so all alignments of that read are marked and
+  marks survive moving away and back. Marks are view state and are not saved in the session.
 - **Alignment presets.** A preset is a named copy of a track's whole display settings. Three
   are built in with IGV's per-experiment values (Short reads, RNA, Long reads); any track's
   settings can be saved as another, and one can be chosen as the starting point for new tracks.

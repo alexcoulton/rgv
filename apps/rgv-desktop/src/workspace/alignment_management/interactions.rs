@@ -31,6 +31,7 @@ impl Viewer {
             .collect::<Vec<_>>();
         for track_id in track_ids {
             let highlighted = self.alignment_highlight_handles(panel_id, track_id);
+            let marked = self.marked_read_handles(panel_id, track_id);
             let Some(track) = self
                 .session
                 .alignment_tracks
@@ -46,7 +47,7 @@ impl Viewer {
                 .filter(|hit| hit.track == track.config.id)
                 .map(|hit| hit.handle);
             track.projection_mut(panel_id).scene_interaction =
-                AlignmentInteractionState::new(hovered, selected, std::iter::empty())
+                AlignmentInteractionState::new(hovered, selected, marked.iter().copied())
                     .with_highlighted(highlighted.iter().copied());
         }
     }

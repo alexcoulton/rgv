@@ -62,6 +62,10 @@ pub(crate) struct AlignmentContextMenuView {
     /// Whether colour, display and arrangement choices go to every alignment track; `None`
     /// when there is only one, and nothing to choose.
     pub(crate) apply_to_all_tracks: Option<bool>,
+    /// Whether the read under the pointer is marked, and how many read names the track has
+    /// marked.
+    pub(crate) read_marked: bool,
+    pub(crate) marked_reads: usize,
     /// Every preset on offer, built-in ones first, and the one new tracks start with.
     pub(crate) presets: Vec<String>,
     pub(crate) default_preset: Option<String>,
@@ -128,6 +132,11 @@ pub(crate) enum AlignmentContextAction {
     /// Send colour, display and arrangement choices to every alignment track, or only to the
     /// one clicked.
     ToggleApplyToAllTracks,
+    /// Mark or unmark the read under the pointer.
+    ToggleMarkedRead,
+    /// Mark every read carrying the base this read has at the clicked position.
+    MarkReadsWithBaseHere,
+    ClearMarkedReads,
     /// Give the track the settings of the preset at this place in the preset list.
     ApplyPreset(u16),
     /// Save the track's settings as a preset named after the track.
@@ -373,6 +382,9 @@ impl AlignmentContextAction {
             | Self::OpenTrackSettings
             | Self::ToggleApplyToAllTracks
             | Self::ApplyPreset(_)
+            | Self::ToggleMarkedRead
+            | Self::MarkReadsWithBaseHere
+            | Self::ClearMarkedReads
             | Self::SavePreset
             | Self::SetDefaultPreset(_)
             | Self::ToggleShowAllJunctions
@@ -939,6 +951,40 @@ impl Viewer {
             AlignmentContextAction::ToggleApplyToAllTracks => {
                 self.alignment_actions_apply_to_all = !self.alignment_actions_apply_to_all;
             }
+            AlignmentContextAction::ClearMarkedReads => {
+                self.set_marked_reads(target.track_id, Vec::new());
+            }
+            AlignmentContextAction::ToggleMarkedRead
+            | AlignmentContextAction::MarkReadsWithBaseHere => {
+                let record = target
+                    .hit
+                    .and_then(|hit| self.alignment_scene_record_for_hit(target.panel_id, hit));
+                match (action, record) {
+                    (AlignmentContextAction::ToggleMarkedRead, Some(record)) => {
+                        self.toggle_marked_read(target.track_id, &record.read_name);
+                    }
+                    (_, Some(record)) => {
+                        let base = crate::app::marked_reads::read_base_at(
+                            &record,
+                            target.genomic_position,
+                        );
+                        if let Err(error) = self.mark_reads_with_base(
+                            target.panel_id,
+                            target.track_id,
+                            target.genomic_position,
+                            base,
+                        ) {
+                            self.session.data_status = format!("No reads marked: {error}");
+                            action_outcome = "no_op";
+                            action_reason = Some("no_base_at_target");
+                        }
+                    }
+                    (_, None) => {
+                        action_outcome = "no_op";
+                        action_reason = Some("no_read_at_target");
+                    }
+                }
+            }
             AlignmentContextAction::ApplyPreset(_)
             | AlignmentContextAction::SavePreset
             | AlignmentContextAction::SetDefaultPreset(_) => {
@@ -1176,6 +1222,9 @@ impl Viewer {
                     | AlignmentContextAction::LeaveChimericSplit
                     | AlignmentContextAction::OpenTrackSettings
                     | AlignmentContextAction::ApplyPreset(_)
+                    | AlignmentContextAction::ToggleMarkedRead
+                    | AlignmentContextAction::MarkReadsWithBaseHere
+                    | AlignmentContextAction::ClearMarkedReads
                     | AlignmentContextAction::SavePreset
                     | AlignmentContextAction::SetDefaultPreset(_)
                     | AlignmentContextAction::ToggleApplyToAllTracks
@@ -1581,6 +1630,30 @@ pub(crate) fn show_alignment_context_menu(
             }
             if context_button(
                 ui,
+                if view.read_marked {
+                    "Unmark this read"
+                } else {
+                    "Mark this read"
+                },
+                AlignmentContextAction::ToggleMarkedRead,
+                action,
+                menu.target,
+            ) {
+                return;
+            }
+            if view.sequence_available
+                && context_button(
+                    ui,
+                    "Mark reads with this base here",
+                    AlignmentContextAction::MarkReadsWithBaseHere,
+                    action,
+                    menu.target,
+                )
+            {
+                return;
+            }
+            if context_button(
+                ui,
                 "Copy read details",
                 AlignmentContextAction::CopyReadDetails,
                 action,
@@ -1717,6 +1790,15 @@ pub(crate) fn show_alignment_context_menu(
                 "Apply to all alignment tracks",
                 all,
                 AlignmentContextAction::ToggleApplyToAllTracks,
+                action,
+                menu.target,
+            );
+        }
+        if view.marked_reads > 0 {
+            context_button(
+                ui,
+                &format!("Clear marked reads ({})", view.marked_reads),
+                AlignmentContextAction::ClearMarkedReads,
                 action,
                 menu.target,
             );

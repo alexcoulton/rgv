@@ -1382,6 +1382,11 @@ impl Viewer {
             Some(AlignmentContextMenuView {
                 apply_to_all_tracks: (self.session.alignment_tracks.len() > 1)
                     .then_some(self.alignment_actions_apply_to_all),
+                read_marked: read_name.as_deref().is_some_and(|name| {
+                    self.marked_reads
+                        .contains(menu.target.track_id, name.as_bytes())
+                }),
+                marked_reads: self.marked_reads.count(menu.target.track_id),
                 presets: self.alignment_preset_names(),
                 default_preset: self.session.settings.default_alignment_preset.clone(),
                 filters: track.config.filters.clone(),
