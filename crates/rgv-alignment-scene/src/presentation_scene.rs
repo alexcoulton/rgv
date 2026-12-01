@@ -54,6 +54,19 @@ struct AlignmentPresentationScenePins {
     _metadata: PinnedAllocationLease,
 }
 
+/// Where a page comes in the order pages are painted, picked and hovered: by place, then by
+/// family (reads, specialist overlays, labels), then by key so the order is total.
+fn page_paint_order(
+    key: AlignmentPageKey,
+) -> (
+    crate::CanonicalGenomicTile,
+    crate::CanonicalRowBlock,
+    AlignmentPageFamily,
+    AlignmentPageKey,
+) {
+    (key.genomic_tile(), key.row_block(), key.family(), key)
+}
+
 impl AlignmentPresentationScene {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
@@ -395,7 +408,11 @@ impl AlignmentPresentationScene {
                 }
             }
         }
-        visible.sort_unstable_by_key(|page| page.key());
+        // Paint order: by place, then reads, then specialist overlays, then labels. Sorting by
+        // the whole key alone put a hash (the family's page fingerprint) ahead of the family,
+        // so whether an overlay was drawn over its reads or under them depended on the colour
+        // mode: some modes drew their overlay first and the reads covered it.
+        visible.sort_unstable_by_key(|page| page_paint_order(page.key()));
         visible
     }
 
@@ -944,4 +961,58 @@ pub enum AlignmentExportError {
     EvidenceSelection(#[from] EvidenceSelectionError),
     #[error(transparent)]
     PackedRecord(#[from] PackedRecordError),
+}
+
+#[cfg(test)]
+mod paint_order_tests {
+    use super::*;
+    use crate::{
+        AlignmentSourceRevision, CanonicalGenomicTile, CanonicalRowBlock, ContractFingerprint,
+        EvidenceRevision, GeometryLod, RevisionFingerprint, RowAtlasRevision, SourceFingerprint,
+    };
+    use rgv_core::ContigId;
+    use std::num::{NonZeroU32, NonZeroU64};
+
+    /// A specialist overlay was drawn under its reads, and so hidden, whenever its page
+    /// fingerprint happened to sort before the read page's: the order compared that hash before
+    /// the family.
+    #[test]
+    fn overlays_are_painted_after_the_reads_they_lie_on_whatever_their_fingerprints() {
+        let key = |family, presentation: u64, tile: u64| {
+            AlignmentPageKey::new(
+                AlignmentSourceRevision::new(
+                    SourceFingerprint::new(RevisionFingerprint::new(1, 2)),
+                    RevisionFingerprint::new(3, 4),
+                ),
+                EvidenceRevision::new(RevisionFingerprint::new(5, 6)),
+                RowAtlasRevision::new(RevisionFingerprint::new(7, 8)),
+                ContractFingerprint::new(9),
+                ContractFingerprint::new(presentation),
+                CanonicalGenomicTile::new(ContigId::new(0), tile, NonZeroU64::new(32_768).unwrap()),
+                CanonicalRowBlock::new(0, NonZeroU32::new(64).unwrap()),
+                family,
+                GeometryLod::Base,
+            )
+        };
+        for (reads, overlay, labels) in [(1, 2, 3), (3, 2, 1), (2, 1, 3), (u64::MAX, 0, 1)] {
+            let mut keys = [
+                key(AlignmentPageFamily::Labels, labels, 0),
+                key(AlignmentPageFamily::SpecialistOverlay, overlay, 1),
+                key(AlignmentPageFamily::SpecialistOverlay, overlay, 0),
+                key(AlignmentPageFamily::ReadGeometry, reads, 1),
+                key(AlignmentPageFamily::ReadGeometry, reads, 0),
+            ];
+            keys.sort_unstable_by_key(|key| page_paint_order(*key));
+            assert_eq!(
+                keys.map(|key| (key.genomic_tile().coordinate(), key.family())),
+                [
+                    (0, AlignmentPageFamily::ReadGeometry),
+                    (0, AlignmentPageFamily::SpecialistOverlay),
+                    (0, AlignmentPageFamily::Labels),
+                    (1, AlignmentPageFamily::ReadGeometry),
+                    (1, AlignmentPageFamily::SpecialistOverlay),
+                ]
+            );
+        }
+    }
 }
