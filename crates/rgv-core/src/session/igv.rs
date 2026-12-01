@@ -16,6 +16,7 @@ impl SessionDocument {
         struct Resource {
             path: String,
             name: Option<String>,
+            index: Option<String>,
         }
 
         #[derive(Default)]
@@ -24,6 +25,7 @@ impl SessionDocument {
             name: Option<String>,
             visible: Option<bool>,
             height: Option<f32>,
+            display: IgvTrackDisplay,
         }
 
         let mut reader = Reader::from_str(xml);
@@ -31,7 +33,8 @@ impl SessionDocument {
         let mut locus = None;
         let mut genome = None;
         let mut resources = Vec::new();
-        let mut track_states = Vec::new();
+        let mut track_states: Vec<TrackState> = Vec::new();
+        let mut regions = Vec::new();
         let mut report = IgvImportReportBuilder::default();
         loop {
             match reader.read_event() {
@@ -81,9 +84,7 @@ impl SessionDocument {
                                     "name" | "label" if resource.name.is_none() => {
                                         resource.name = Some(value);
                                     }
-                                    "index" => report.ignored(
-                                        "Resource.index is not persisted by the RGV project model",
-                                    ),
+                                    "index" => resource.index = Some(value),
                                     "url" => report.ignored(
                                         "Resource.url feature-link metadata is not imported",
                                     ),
@@ -132,6 +133,25 @@ impl SessionDocument {
                                     "expand" => report.approximated(
                                         "Track.expand was not mapped because IGV and RGV density modes differ",
                                     ),
+                                    "color" => state.display.color = parse_igv_color(&value),
+                                    "altColor" => {
+                                        state.display.alt_color = parse_igv_color(&value);
+                                    }
+                                    "displayMode" => {
+                                        state.display.display_mode = parse_igv_display_mode(&value);
+                                    }
+                                    "autoScale" | "autoscale" => {
+                                        state.display.auto_scale = value.parse().ok();
+                                    }
+                                    "windowFunction" => {
+                                        state.display.window_function = Some(value);
+                                    }
+                                    "renderer" | "graphType" => {
+                                        state.display.renderer = Some(value);
+                                    }
+                                    "siteColorMode" => {
+                                        state.display.site_color_mode = Some(value);
+                                    }
                                     _ => report.ignored(format!(
                                         "Track.{key} has no exact RGV project equivalent"
                                     )),
@@ -139,11 +159,72 @@ impl SessionDocument {
                             }
                             track_states.push(state);
                         }
+                        // Both describe the Track element they sit inside, which is the one most
+                        // recently opened.
                         "DataRange" => {
-                            for (key, _) in attributes {
-                                report.ignored(format!(
-                                    "DataRange.{key} is not yet imported into RGV scales"
-                                ));
+                            let (mut minimum, mut maximum) = (None, None);
+                            for (key, value) in attributes {
+                                match key.as_str() {
+                                    "minimum" => minimum = value.parse::<f32>().ok(),
+                                    "maximum" => maximum = value.parse::<f32>().ok(),
+                                    "type" => {
+                                        if let Some(state) = track_states.last_mut() {
+                                            state.display.log_scale =
+                                                value.eq_ignore_ascii_case("LOG");
+                                        }
+                                    }
+                                    _ => report.ignored(format!(
+                                        "DataRange.{key} has no RGV project equivalent"
+                                    )),
+                                }
+                            }
+                            if let (Some(state), Some(minimum), Some(maximum)) =
+                                (track_states.last_mut(), minimum, maximum)
+                                && minimum.is_finite()
+                                && maximum.is_finite()
+                                && minimum < maximum
+                            {
+                                state.display.data_range = Some((minimum, maximum));
+                            }
+                        }
+                        "RenderOptions" => {
+                            for (key, value) in attributes {
+                                let Some(state) = track_states.last_mut() else {
+                                    break;
+                                };
+                                match key.as_str() {
+                                    "colorOption" => state.display.color_option = Some(value),
+                                    "groupByOption" => state.display.group_by = Some(value),
+                                    "viewPairs" => state.display.view_pairs = value.parse().ok(),
+                                    "duplicatesOption" => {
+                                        state.display.duplicates_option = Some(value);
+                                    }
+                                    _ => report.ignored(format!(
+                                        "RenderOptions.{key} has no exact RGV project equivalent"
+                                    )),
+                                }
+                            }
+                        }
+                        "Regions" => {}
+                        "Region" => {
+                            let (mut contig, mut start, mut end, mut description) =
+                                (None, None, None, None);
+                            for (key, value) in attributes {
+                                match key.as_str() {
+                                    "chromosome" => contig = Some(value),
+                                    "start" => start = value.parse::<u64>().ok(),
+                                    "end" => end = value.parse::<u64>().ok(),
+                                    "description" => description = Some(value),
+                                    _ => {}
+                                }
+                            }
+                            match (contig, start, end) {
+                                (Some(contig), Some(start), Some(end)) if start < end => {
+                                    regions.push((contig, start, end, description));
+                                }
+                                _ => report.ignored(
+                                    "a Region without a chromosome and a non-empty interval was ignored",
+                                ),
                             }
                         }
                         _ => {
@@ -163,8 +244,26 @@ impl SessionDocument {
         }
         // A locus RGV cannot place exactly must not fail the whole import:
         // the sources and track state are still worth opening.
+        let further_loci = additional_igv_loci(locus.as_deref());
         let (locus, locus_resolution) = import_igv_locus(locus.as_deref(), &mut report);
         let mut document = Self::new(locus);
+        add_igv_locus_panels(&mut document, further_loci, &mut report);
+        for (index, (contig, start, end, description)) in regions.into_iter().enumerate() {
+            document.regions_of_interest.push(super::RegionOfInterest {
+                id: index as u64 + 1,
+                name: description
+                    .filter(|description| !description.trim().is_empty())
+                    .unwrap_or_else(|| format!("Region {}", index + 1)),
+                locus: SessionLocus { contig, start, end },
+                color: IMPORTED_REGION_COLOR,
+            });
+        }
+        if !document.regions_of_interest.is_empty() {
+            report.imported(format!(
+                "{} region(s) of interest",
+                document.regions_of_interest.len()
+            ));
+        }
         if let Some(genome) = genome {
             if infer_track_kind(&genome) == TrackKind::Reference {
                 document.reference = Some(source_from_string(genome));
@@ -195,19 +294,30 @@ impl SessionDocument {
                 .unwrap_or(&resource.path)
                 .to_owned();
             let name = resource.name.unwrap_or(default_name);
+            // An explicit index is used where RGV can: over HTTP(S), for a remote source.
+            let index = resource.index.filter(|index| {
+                let usable = matches!(source, TrackSource::Remote { .. })
+                    && (index.starts_with("http://") || index.starts_with("https://"));
+                if usable {
+                    report.imported("Resource.index -> RGV remote index URL");
+                } else {
+                    report.approximated(
+                        "Resource.index could not be used; RGV looks for the index beside the file",
+                    );
+                }
+                usable
+            });
             if kind == TrackKind::Alignment {
-                document.alignment_tracks.push(SessionAlignmentTrack::new(
-                    TrackId::new(next_id),
-                    name,
-                    source,
-                ));
+                let mut track = SessionAlignmentTrack::new(TrackId::new(next_id), name, source);
+                track.remote_index_url = index;
+                document.alignment_tracks.push(track);
                 next_id = next_id.saturating_add(1);
             } else if kind == TrackKind::Reference && document.reference.is_none() {
                 document.reference = Some(source);
             } else {
-                document
-                    .tracks
-                    .push(TrackConfig::new(TrackId::new(next_id), name, kind, source));
+                let mut track = TrackConfig::new(TrackId::new(next_id), name, kind, source);
+                track.remote_index_url = index.filter(|_| kind == TrackKind::Variant);
+                document.tracks.push(track);
                 next_id = next_id.saturating_add(1);
             }
         }
@@ -251,6 +361,7 @@ impl SessionDocument {
                         "Derived IGV coverage/junction name and height were not applied independently",
                     );
                 }
+                state.display.report_unused(&[], &mut report);
                 continue;
             }
             if let Some(track) = document
@@ -258,6 +369,9 @@ impl SessionDocument {
                 .iter_mut()
                 .find(|track| track_source_location(&track.source) == id)
             {
+                state
+                    .display
+                    .apply_to_alignment(&mut track.filters, &mut report);
                 apply_igv_common_track_state(
                     &mut track.name,
                     &mut track.visible,
@@ -274,6 +388,7 @@ impl SessionDocument {
                 .iter_mut()
                 .find(|track| track_source_location(&track.source) == id)
             {
+                state.display.apply_to_track(track, &mut report);
                 apply_igv_common_track_state(
                     &mut track.name,
                     &mut track.visible,
@@ -285,6 +400,7 @@ impl SessionDocument {
                 );
                 continue;
             }
+            state.display.report_unused(&[], &mut report);
             report.ignored("Track configuration did not match a Resource and was ignored");
         }
         document.normalize_presentation();
@@ -295,6 +411,314 @@ impl SessionDocument {
             locus_resolution,
         })
     }
+}
+
+/// Fill of an imported region of interest, RGV's default region colour.
+pub(super) const IMPORTED_REGION_COLOR: [u8; 4] = [45, 92, 175, 48];
+
+/// `r,g,b`, `rgb(r,g,b)` or `#rrggbb`, as IGV writes colours.
+pub(super) fn parse_igv_color(value: &str) -> Option<[u8; 3]> {
+    let value = value.trim();
+    if let Some(hex) = value.strip_prefix('#') {
+        let packed = (hex.len() == 6)
+            .then(|| u32::from_str_radix(hex, 16).ok())
+            .flatten()?;
+        return Some([(packed >> 16) as u8, (packed >> 8) as u8, packed as u8]);
+    }
+    let inner = value
+        .strip_prefix("rgb(")
+        .and_then(|rest| rest.strip_suffix(')'))
+        .unwrap_or(value);
+    let mut parts = inner.split(',').map(|part| part.trim().parse::<u8>());
+    match (parts.next(), parts.next(), parts.next(), parts.next()) {
+        (Some(Ok(red)), Some(Ok(green)), Some(Ok(blue)), None) => Some([red, green, blue]),
+        _ => None,
+    }
+}
+
+pub(super) fn parse_igv_display_mode(value: &str) -> Option<crate::FeatureDisplayMode> {
+    match value.to_ascii_uppercase().as_str() {
+        "COLLAPSED" => Some(crate::FeatureDisplayMode::Collapsed),
+        "SQUISHED" => Some(crate::FeatureDisplayMode::Squished),
+        "EXPANDED" | "FULL" => Some(crate::FeatureDisplayMode::Expanded),
+        _ => None,
+    }
+}
+
+/// The display settings of one IGV track that RGV has an equivalent for, as read from a `Track`
+/// element and the `DataRange` and `RenderOptions` inside it.
+#[derive(Default)]
+struct IgvTrackDisplay {
+    color: Option<[u8; 3]>,
+    alt_color: Option<[u8; 3]>,
+    display_mode: Option<crate::FeatureDisplayMode>,
+    auto_scale: Option<bool>,
+    window_function: Option<String>,
+    renderer: Option<String>,
+    data_range: Option<(f32, f32)>,
+    log_scale: bool,
+    site_color_mode: Option<String>,
+    color_option: Option<String>,
+    group_by: Option<String>,
+    view_pairs: Option<bool>,
+    duplicates_option: Option<String>,
+}
+
+impl IgvTrackDisplay {
+    /// Reports every setting that was read but that the track's kind has no use for, so
+    /// nothing in the session is dropped without a note. `used` names those that were applied.
+    fn report_unused(&self, used: &[&str], report: &mut IgvImportReportBuilder) {
+        for (name, present) in [
+            ("Track.color", self.color.is_some()),
+            ("Track.altColor", self.alt_color.is_some()),
+            ("Track.displayMode", self.display_mode.is_some()),
+            ("Track.autoScale", self.auto_scale.is_some()),
+            ("Track.windowFunction", self.window_function.is_some()),
+            ("Track.renderer", self.renderer.is_some()),
+            ("DataRange.minimum", self.data_range.is_some()),
+            ("DataRange.maximum", self.data_range.is_some()),
+            ("Track.siteColorMode", self.site_color_mode.is_some()),
+            ("RenderOptions.colorOption", self.color_option.is_some()),
+            ("RenderOptions.groupByOption", self.group_by.is_some()),
+            ("RenderOptions.viewPairs", self.view_pairs.is_some()),
+            (
+                "RenderOptions.duplicatesOption",
+                self.duplicates_option.is_some(),
+            ),
+        ] {
+            if present && !used.contains(&name) {
+                report.ignored(format!("{name} does not apply to this kind of RGV track"));
+            }
+        }
+    }
+
+    fn apply_to_alignment(
+        &self,
+        filters: &mut super::SessionFilters,
+        report: &mut IgvImportReportBuilder,
+    ) {
+        use crate::{AlignmentColorMode as Color, AlignmentGroupMode as Group};
+        if let Some(pairs) = self.view_pairs {
+            filters.view_as_pairs = pairs;
+            report.imported("RenderOptions.viewPairs -> RGV view as pairs");
+        }
+        if let Some(option) = &self.color_option {
+            let mode = match option.to_ascii_uppercase().as_str() {
+                "NONE" => Some(Color::None),
+                "READ_STRAND" => Some(Color::Strand),
+                "FIRST_OF_PAIR_STRAND" => Some(Color::FirstOfPairStrand),
+                "INSERT_SIZE" => Some(Color::TemplateLength),
+                "PAIR_ORIENTATION" => Some(Color::PairOrientation),
+                "UNEXPECTED_PAIR" | "INSERT_SIZE_AND_ORIENTATION" => Some(Color::UnexpectedPair),
+                "READ_GROUP" => Some(Color::ReadGroup),
+                _ => None,
+            };
+            match mode {
+                Some(mode) => {
+                    filters.alignment_color_mode = mode;
+                    report.imported("RenderOptions.colorOption -> RGV alignment colour mode");
+                }
+                None => report.ignored(format!(
+                    "RenderOptions.colorOption {option} was not mapped to an RGV colour mode"
+                )),
+            }
+        }
+        if let Some(option) = &self.group_by {
+            let mode = match option.to_ascii_uppercase().as_str() {
+                "NONE" => Some(Group::None),
+                "STRAND" => Some(Group::Strand),
+                "FIRST_OF_PAIR_STRAND" => Some(Group::FirstOfPairStrand),
+                "READ_GROUP" => Some(Group::ReadGroup),
+                "PAIR_ORIENTATION" => Some(Group::PairOrientation),
+                "MATE_CHROMOSOME" => Some(Group::MateContig),
+                "CHIMERIC" => Some(Group::Chimeric),
+                "SUPPLEMENTARY" => Some(Group::Supplementary),
+                "READ_ORDER" => Some(Group::ReadOrder),
+                "PHASE" => Some(Group::Haplotype),
+                _ => None,
+            };
+            match mode {
+                Some(mode) => {
+                    filters.alignment_group_mode = mode;
+                    report.imported("RenderOptions.groupByOption -> RGV alignment grouping");
+                }
+                None => report.ignored(format!(
+                    "RenderOptions.groupByOption {option} was not mapped to an RGV grouping"
+                )),
+            }
+        }
+        if self.duplicates_option.as_deref().is_some_and(|option| {
+            option.eq_ignore_ascii_case("SHOW") || option.eq_ignore_ascii_case("TEXTURE")
+        }) {
+            filters
+                .alignment_view_filter
+                .set_flag_hidden(crate::AlignmentFlagPredicate::Duplicate, false);
+            report.imported("RenderOptions.duplicatesOption -> duplicates shown");
+        }
+        self.report_unused(
+            &[
+                "RenderOptions.colorOption",
+                "RenderOptions.groupByOption",
+                "RenderOptions.viewPairs",
+                "RenderOptions.duplicatesOption",
+            ],
+            report,
+        );
+    }
+
+    fn apply_to_track(&self, track: &mut TrackConfig, report: &mut IgvImportReportBuilder) {
+        use crate::{QuantitativeDisplayMode as Mode, QuantitativeWindowFunction as Window};
+        match track.kind {
+            TrackKind::Quantitative => {
+                let settings = &mut track.quantitative;
+                if let Some([red, green, blue]) = self.color {
+                    settings.positive_color = [red, green, blue, 255];
+                    report.imported("Track.color -> RGV signal colour");
+                }
+                if let Some([red, green, blue]) = self.alt_color {
+                    settings.negative_color = [red, green, blue, 255];
+                }
+                if let Some((minimum, maximum)) = self.data_range {
+                    settings.fixed_minimum = minimum;
+                    settings.fixed_maximum = maximum;
+                    if self.auto_scale != Some(true) {
+                        settings.scale_mode = crate::QuantitativeScaleMode::Fixed;
+                        report.imported("DataRange minimum/maximum -> RGV fixed data range");
+                    }
+                }
+                if self.log_scale {
+                    settings.scale_transform = crate::QuantitativeScaleTransform::SignedLog10;
+                    report.imported("DataRange type LOG -> RGV log scale");
+                }
+                if let Some(renderer) = &self.renderer {
+                    match renderer.to_ascii_uppercase().as_str() {
+                        "BAR_CHART" | "BAR" => settings.display_mode = Mode::Bar,
+                        "LINE_PLOT" | "LINE" => settings.display_mode = Mode::Line,
+                        "SCATTER_PLOT" | "POINTS" => settings.display_mode = Mode::Point,
+                        "HEATMAP" => settings.display_mode = Mode::Heatmap,
+                        _ => report
+                            .ignored(format!("Track.renderer {renderer} has no RGV equivalent")),
+                    }
+                }
+                if let Some(function) = &self.window_function {
+                    match function.to_ascii_lowercase().as_str() {
+                        "mean" => settings.window_function = Window::Mean,
+                        "max" => settings.window_function = Window::Maximum,
+                        "min" => settings.window_function = Window::Minimum,
+                        "none" => settings.window_function = Window::Raw,
+                        _ => report.approximated(format!(
+                            "Track.windowFunction {function} is not available; mean is used"
+                        )),
+                    }
+                }
+            }
+            TrackKind::Variant => {
+                if let Some(mode) = self.display_mode {
+                    track.variant.display_mode = mode;
+                    report.imported("Track.displayMode -> RGV display mode");
+                }
+                match self
+                    .site_color_mode
+                    .as_deref()
+                    .map(str::to_ascii_uppercase)
+                    .as_deref()
+                {
+                    Some("ALLELE_FREQUENCY") => {
+                        track.variant.color_mode =
+                            crate::VariantColorMode::AlleleFrequency { bars: true };
+                    }
+                    Some("ALLELE_FRACTION") => {
+                        track.variant.color_mode =
+                            crate::VariantColorMode::AlleleFraction { bars: true };
+                    }
+                    _ => {}
+                }
+            }
+            TrackKind::Feature | TrackKind::GeneModel => {
+                if let Some(mode) = self.display_mode {
+                    track.feature.display_mode = mode;
+                    report.imported("Track.displayMode -> RGV display mode");
+                }
+                if self.color.is_some() {
+                    track.feature.color = self.color;
+                    track.feature.negative_strand_color = self.alt_color;
+                    report.imported("Track.color -> RGV track colour");
+                }
+            }
+            _ => {}
+        }
+        let used: &[&str] = match track.kind {
+            TrackKind::Quantitative => &[
+                "Track.color",
+                "Track.altColor",
+                "Track.autoScale",
+                "Track.windowFunction",
+                "Track.renderer",
+                "DataRange.minimum",
+                "DataRange.maximum",
+            ],
+            TrackKind::Variant => &["Track.displayMode", "Track.siteColorMode"],
+            TrackKind::Feature | TrackKind::GeneModel => {
+                &["Track.color", "Track.altColor", "Track.displayMode"]
+            }
+            _ => &[],
+        };
+        self.report_unused(used, report);
+    }
+}
+
+/// The loci after the first of a multi-locus `Session.locus`, for those that are plain
+/// intervals. IGV separates the loci of a multi-locus view with whitespace.
+pub(super) fn additional_igv_loci(raw: Option<&str>) -> Vec<SessionLocus> {
+    let Some(raw) = raw else {
+        return Vec::new();
+    };
+    let tokens = raw.split_whitespace().collect::<Vec<_>>();
+    // `chr1 100 200` is one locus, not three.
+    if matches!(tokens.len(), 2 | 3)
+        && tokens[1..]
+            .iter()
+            .all(|token| crate::locus::is_coordinate(token))
+    {
+        return Vec::new();
+    }
+    tokens
+        .iter()
+        .skip(1)
+        .filter_map(|token| match Locus::parse(token).ok()? {
+            Locus {
+                contig,
+                range: LocusRange::Interval { start, end },
+            } => Some(SessionLocus { contig, start, end }),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Opens each further locus of a multi-locus IGV view as an RGV panel, up to the panel limit.
+pub(super) fn add_igv_locus_panels(
+    document: &mut SessionDocument,
+    loci: Vec<SessionLocus>,
+    report: &mut IgvImportReportBuilder,
+) {
+    if loci.is_empty() {
+        return;
+    }
+    let total = loci.len() + 1;
+    for locus in loci {
+        if document.panels.len() >= super::MAXIMUM_VIEW_PANELS {
+            report.approximated(format!(
+                "the session shows {total} loci; RGV opened the first {}",
+                super::MAXIMUM_VIEW_PANELS
+            ));
+            return;
+        }
+        let id = crate::PanelId::new(document.panels.len() as u64 + 1);
+        document
+            .panels
+            .push(super::SessionViewPanel::new(id, locus));
+    }
+    report.imported(format!("{} loci -> RGV panels", document.panels.len()));
 }
 
 fn track_source_location(source: &TrackSource) -> &str {
@@ -377,7 +801,7 @@ pub(super) fn import_igv_locus(
     };
     if several {
         report.approximated(
-            "Session.locus listed several loci; only the first was imported into the active panel",
+            "Session.locus listed several loci; the first is the active panel, and the others that are plain intervals open as further panels",
         );
     }
     match locus.range {

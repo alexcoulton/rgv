@@ -5,6 +5,10 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **IGV XML sessions import more.** Signal data ranges, log scale, colours, graph type and
+  windowing function; feature and variant display modes and colours; alignment colour mode,
+  grouping, view-as-pairs and the duplicates option; regions of interest; explicit remote index
+  URLs; and a multi-locus view as several panels (this also applies to JSON sessions).
 - **Opening files.** File > Open alignment and Tracks > Add track take several files at once;
   index files selected with their data are skipped. Open URL accepts an explicit tabix or CSI
   index URL for a remote VCF/BCF or bgzipped text track, for indexes that are not beside the

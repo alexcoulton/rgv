@@ -150,8 +150,10 @@ impl SessionDocument {
             ),
             _ => None,
         };
+        let further_loci = super::igv::additional_igv_loci(locus_text.as_deref());
         let (locus, locus_resolution) = import_igv_locus(locus_text.as_deref(), &mut report);
         let mut document = Self::new(locus);
+        super::igv::add_igv_locus_panels(&mut document, further_loci, &mut report);
 
         if let Some(genome) = text(session, "genome") {
             if infer_track_kind(genome) == TrackKind::Reference {

@@ -89,7 +89,10 @@ Sizes: **S** up to a day, **M** two to four days, **L** one to two weeks.
 
 - [~] **Phase A** — Finish Phase 1 and Phase 2 properly (`A1`–`A9`): implemented 1 December 2026
   except the items listed under [Phase A status](#phase-a-status)
-- [~] **Phase B** — Everyday correctness gaps (`B1`–`B9`): B1, B3, B4, B5 and B8 done; B2 and B7 partly. B7
+- [~] **Phase B** — Everyday correctness gaps (`B1`–`B9`): B1, B3, B4, B5, B8 and B9 done; B2 and B7
+  partly. B9 was checked against the 51 sessions in IGV's `test/sessions`, all of which import;
+  not imported: sort options, panel assignment, attribute visibility, and bisulfite or tag
+  colour modes. B7
   has the explicit index URL and multi-file open; an unindexed remote VCF and the offer to build
   a missing index are not done. B8 was
   checked against the 36 valid JSON sessions in IGV's own test suite, all of which import; XML
@@ -346,7 +349,7 @@ unless noted.
   model, then convert once. The import report lists every attribute that was understood and
   every one that was dropped.
 
-### [ ] B9 — Deeper IGV session import (**M**) *(was T5.5)*
+### [x] B9 — Deeper IGV session import (**M**) *(was T5.5)*
 - Using B8's intermediate model: multi-locus sessions into panels, `Resource.index`, track order
   and panel assignment, colour and altColor, `DataRange` and autoscale, display mode, window
   function, renderer, alignment `RenderOptions`, variant display state, regions of interest, and

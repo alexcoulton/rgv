@@ -2305,9 +2305,16 @@ fn igv_import_applies_supported_track_state_and_reports_every_semantic_category(
             .iter()
             .any(|notice| notice.contains("panel placement"))
     );
+    // A local index path is reported as unusable rather than silently dropped.
+    assert!(
+        imported
+            .report
+            .approximated
+            .iter()
+            .any(|notice| notice.contains("Resource.index"))
+    );
     for ignored in [
         "Session.custom",
-        "Resource.index",
         "Resource.url",
         "Resource.type",
         "Panel.height",
@@ -3518,4 +3525,146 @@ fn a_tracks_explicit_index_url_round_trips_and_is_omitted_when_absent() {
         restored.tracks[0].remote_index_url.as_deref(),
         Some("https://example.org/idx/calls.tbi")
     );
+}
+
+#[test]
+fn an_igv_xml_session_imports_display_settings_regions_and_every_locus() {
+    let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<Session genome="hg19" locus="chr1:1,000-2,000 chr2:500-900 EGFR" version="8">
+  <Resources>
+    <Resource path="https://example.org/tumour.bam" index="https://example.org/idx/tumour.bai"/>
+    <Resource path="https://example.org/signal.bw"/>
+    <Resource path="/data/genes.bed" index="/data/genes.bed.idx"/>
+  </Resources>
+  <Panel name="DataPanel">
+    <Track id="https://example.org/tumour.bam" name="Tumour">
+      <RenderOptions colorOption="READ_STRAND" groupByOption="PHASE" viewPairs="true"
+                     duplicatesOption="SHOW" sortOption="NUCLEOTIDE"/>
+    </Track>
+    <Track id="https://example.org/signal.bw" name="Signal" color="200,0,0" altColor="0,0,200"
+           autoScale="false" renderer="LINE_PLOT" windowFunction="max">
+      <DataRange baseline="0.0" maximum="17.0" minimum="-2.0" type="LOG"/>
+    </Track>
+    <Track id="/data/genes.bed" name="Genes" color="10,20,30" displayMode="SQUISHED"/>
+  </Panel>
+  <Regions>
+    <Region chromosome="chr8" start="100" end="200" description="Promoter"/>
+    <Region chromosome="chr8" start="5" end="5"/>
+  </Regions>
+</Session>"#;
+    let imported = SessionDocument::import_igv_any_with_report(xml).unwrap();
+    let document = &imported.document;
+
+    // Each locus that is a plain interval is a panel; the gene name is not resolvable here.
+    assert_eq!(document.panels.len(), 2);
+    assert_eq!(
+        (
+            document.panels[1].locus.contig.as_str(),
+            document.panels[1].locus.start
+        ),
+        ("chr2", 499)
+    );
+    assert_eq!(document.regions_of_interest.len(), 1);
+    assert_eq!(document.regions_of_interest[0].name, "Promoter");
+
+    let tumour = &document.alignment_tracks[0];
+    assert_eq!(
+        tumour.remote_index_url.as_deref(),
+        Some("https://example.org/idx/tumour.bai")
+    );
+    assert!(tumour.filters.view_as_pairs);
+    assert_eq!(
+        tumour.filters.alignment_color_mode,
+        crate::AlignmentColorMode::Strand
+    );
+    assert_eq!(
+        tumour.filters.alignment_group_mode,
+        crate::AlignmentGroupMode::Haplotype
+    );
+    assert!(
+        !tumour
+            .filters
+            .alignment_view_filter
+            .hides_flag(crate::AlignmentFlagPredicate::Duplicate)
+    );
+
+    let signal = document
+        .tracks
+        .iter()
+        .find(|track| track.name == "Signal")
+        .unwrap();
+    assert_eq!(signal.quantitative.positive_color, [200, 0, 0, 255]);
+    assert_eq!(signal.quantitative.negative_color, [0, 0, 200, 255]);
+    assert_eq!(
+        signal.quantitative.scale_mode,
+        crate::QuantitativeScaleMode::Fixed
+    );
+    assert_eq!(
+        (
+            signal.quantitative.fixed_minimum,
+            signal.quantitative.fixed_maximum
+        ),
+        (-2.0, 17.0)
+    );
+    assert_eq!(
+        signal.quantitative.scale_transform,
+        crate::QuantitativeScaleTransform::SignedLog10
+    );
+    assert_eq!(
+        signal.quantitative.display_mode,
+        crate::QuantitativeDisplayMode::Line
+    );
+    assert_eq!(
+        signal.quantitative.window_function,
+        crate::QuantitativeWindowFunction::Maximum
+    );
+
+    let genes = document
+        .tracks
+        .iter()
+        .find(|track| track.name == "Genes")
+        .unwrap();
+    assert_eq!(genes.feature.color, Some([10, 20, 30]));
+    assert_eq!(
+        genes.feature.display_mode,
+        crate::FeatureDisplayMode::Squished
+    );
+    // A local index path is not an index RGV can be told to use.
+    assert_eq!(genes.remote_index_url, None);
+
+    let summary = format!("{:?}", imported.report);
+    for expected in ["sortOption", "2 loci -> RGV panels", "could not be used"] {
+        assert!(
+            summary.contains(expected),
+            "report lacks {expected}: {summary}"
+        );
+    }
+}
+
+/// Imports every IGV session (`.xml` or `.json`) in a directory, such as IGV's `test/sessions`.
+/// Run with `RGV_IGV_SESSIONS=<dir> cargo test -p rgv-core -- --ignored igv_session_examples`.
+#[test]
+#[ignore = "needs RGV_IGV_SESSIONS to point at a directory of IGV sessions"]
+fn igv_session_examples_import_without_error() {
+    let directory = std::env::var("RGV_IGV_SESSIONS").expect("RGV_IGV_SESSIONS");
+    let (mut imported, mut failures) = (0, Vec::new());
+    for entry in std::fs::read_dir(directory).unwrap() {
+        let path = entry.unwrap().path();
+        let is_session = path
+            .extension()
+            .is_some_and(|extension| extension == "xml" || extension == "json");
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        if !is_session || !(text.contains("<Session") || crate::is_igv_json_session(&text)) {
+            continue;
+        }
+        match SessionDocument::import_igv_any_with_report(&text) {
+            Ok(_) => imported += 1,
+            Err(error) => failures.push(format!("{}: {error:?}", path.display())),
+        }
+    }
+    eprintln!("imported {imported} sessions; {} failed", failures.len());
+    assert!(failures.is_empty(), "{failures:#?}");
+    assert!(imported > 0);
 }
