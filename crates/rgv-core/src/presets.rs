@@ -117,6 +117,48 @@ pub fn save_alignment_preset(
     Ok(())
 }
 
+/// Removes the saved preset called `name`. Returns whether there was one.
+pub fn delete_alignment_preset(user: &mut Vec<AlignmentPreset>, name: &str) -> bool {
+    let before = user.len();
+    user.retain(|preset| preset.name != name);
+    user.len() != before
+}
+
+/// A preset as a file: JSON holding its name and settings, readable by any later version.
+pub fn alignment_preset_to_file(preset: &AlignmentPreset) -> String {
+    serde_json::to_string_pretty(&serde_json::json!({
+        "rgv_alignment_preset": 1,
+        "name": preset.name,
+        "settings": preset.settings,
+    }))
+    .unwrap_or_default()
+}
+
+/// Reads a preset file written by [`alignment_preset_to_file`]. The settings must still parse.
+pub fn alignment_preset_from_file(text: &str) -> Result<AlignmentPreset, String> {
+    let value: serde_json::Value =
+        serde_json::from_str(text).map_err(|error| format!("not a preset file: {error}"))?;
+    if value.get("rgv_alignment_preset").is_none() {
+        return Err("not an RGV alignment preset file".to_owned());
+    }
+    let preset = AlignmentPreset {
+        name: value
+            .get("name")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+            .trim()
+            .to_owned(),
+        settings: value
+            .get("settings")
+            .cloned()
+            .unwrap_or(serde_json::Value::Null),
+    };
+    if preset.filters().is_none() {
+        return Err("the preset's settings could not be read".to_owned());
+    }
+    Ok(preset)
+}
+
 /// The built-in preset the sequencing platforms of a file's read groups (`@RG PL`) point to,
 /// when they all agree on one that is not the default.
 #[must_use]
@@ -204,6 +246,16 @@ mod tests {
             built_in_alignment_preset("RNA")
         );
         assert_eq!(resolve_alignment_preset("Missing", &user), None);
+
+        // A preset travels as a file and comes back the same; other JSON is refused.
+        let file = alignment_preset_to_file(&user[0]);
+        assert_eq!(alignment_preset_from_file(&file).as_ref(), Ok(&user[0]));
+        assert!(alignment_preset_from_file("{}").is_err());
+        assert!(alignment_preset_from_file("not json").is_err());
+        assert!(delete_alignment_preset(&mut user, "Tumour review"));
+        assert!(!delete_alignment_preset(&mut user, "Tumour review"));
+        assert!(user.is_empty());
+        save_alignment_preset(&mut user, alignment_preset_from_file(&file).unwrap()).unwrap();
 
         // A preset saved by an older version still loads: missing fields take their defaults.
         let old = AlignmentPreset {

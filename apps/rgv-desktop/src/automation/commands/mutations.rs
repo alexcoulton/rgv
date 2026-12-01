@@ -419,6 +419,9 @@ impl Viewer {
             AutomationOptionScope::Workspace if key == "save_alignment_preset" => {
                 self.save_alignment_preset(alignment_track, &automation_name(value, key)?)?;
             }
+            AutomationOptionScope::Workspace if key == "delete_alignment_preset" => {
+                self.delete_alignment_preset(&automation_name(value, key)?)?;
+            }
             AutomationOptionScope::Workspace if key == "default_alignment_preset" => {
                 let name = (!value.is_null())
                     .then(|| automation_name(value, key))

@@ -52,6 +52,50 @@ impl Viewer {
         Ok(())
     }
 
+    /// Deletes a saved preset. A built-in one cannot be deleted. If it was the default for new
+    /// tracks, they go back to the standard settings.
+    pub(crate) fn delete_alignment_preset(&mut self, name: &str) -> Result<()> {
+        anyhow::ensure!(
+            rgv_core::delete_alignment_preset(&mut self.session.settings.alignment_presets, name),
+            "{name} is not a saved preset"
+        );
+        if self.session.settings.default_alignment_preset.as_deref() == Some(name) {
+            self.session.settings.default_alignment_preset = None;
+        }
+        self.session.submit_settings();
+        self.session.data_status = format!("Deleted the preset {name}");
+        Ok(())
+    }
+
+    /// Writes a preset (built-in or saved) to `path` as a preset file.
+    pub(crate) fn export_alignment_preset(
+        &mut self,
+        name: &str,
+        path: &std::path::Path,
+    ) -> Result<()> {
+        let filters =
+            rgv_core::resolve_alignment_preset(name, &self.session.settings.alignment_presets)
+                .with_context(|| format!("there is no alignment preset called {name}"))?;
+        let preset = rgv_core::AlignmentPreset::capture(name, &filters);
+        std::fs::write(path, rgv_core::alignment_preset_to_file(&preset))
+            .with_context(|| format!("could not write {}", path.display()))?;
+        self.session.data_status = format!("Exported the preset {name} to {}", path.display());
+        Ok(())
+    }
+
+    /// Adds the preset in the file at `path` to the saved presets, replacing one of its name.
+    pub(crate) fn import_alignment_preset(&mut self, path: &std::path::Path) -> Result<()> {
+        let text = std::fs::read_to_string(path)
+            .with_context(|| format!("could not read {}", path.display()))?;
+        let preset = rgv_core::alignment_preset_from_file(&text).map_err(anyhow::Error::msg)?;
+        let name = preset.name.clone();
+        rgv_core::save_alignment_preset(&mut self.session.settings.alignment_presets, preset)
+            .map_err(anyhow::Error::msg)?;
+        self.session.submit_settings();
+        self.session.data_status = format!("Imported the preset {name}");
+        Ok(())
+    }
+
     /// Chooses the preset new alignment tracks start with, or none.
     pub(crate) fn set_default_alignment_preset(&mut self, name: Option<&str>) -> Result<()> {
         if let Some(name) = name {

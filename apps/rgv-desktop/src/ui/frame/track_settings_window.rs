@@ -104,11 +104,95 @@ impl Viewer {
     /// Settings for the alignment track being edited; the sections run in display order.
     pub(super) fn alignment_track_settings_ui(&self, ui: &mut egui::Ui, st: &mut ShellFrame) {
         Self::alignment_identity_settings_ui(ui, st);
+        Self::alignment_preset_settings_ui(ui, st);
         Self::alignment_subtrack_settings_ui(ui, st);
         self.alignment_display_settings_ui(ui, st);
         Self::alignment_read_layout_settings_ui(ui, st);
         Self::alignment_base_settings_ui(ui, st);
         self.alignment_filter_settings_ui(ui, st);
+    }
+
+    /// Presets: apply one to this track, save this track's settings under a name, choose the
+    /// default for new tracks, delete a saved one, and move presets between machines as files.
+    pub(super) fn alignment_preset_settings_ui(ui: &mut egui::Ui, st: &mut ShellFrame) {
+        use super::state::PresetRequest;
+        egui::CollapsingHeader::new("Presets")
+            .id_salt("alignment-presets")
+            .show(ui, |ui| {
+                let built_in = |name: &str| rgv_core::BUILT_IN_ALIGNMENT_PRESETS.contains(&name);
+                let chosen_id = ui.id().with("chosen-preset");
+                let mut chosen = ui
+                    .data_mut(|data| data.get_temp::<String>(chosen_id))
+                    .filter(|name| st.align.preset_names.contains(name))
+                    .or_else(|| st.align.preset_names.first().cloned())
+                    .unwrap_or_default();
+                ui.horizontal(|ui| {
+                    egui::ComboBox::from_id_salt("alignment-preset-choice")
+                        .selected_text(chosen.clone())
+                        .show_ui(ui, |ui| {
+                            for name in &st.align.preset_names {
+                                ui.selectable_value(&mut chosen, name.clone(), name);
+                            }
+                        });
+                    if ui.button("Apply to this track").clicked() {
+                        st.align.preset_request = Some(PresetRequest::Apply(chosen.clone()));
+                    }
+                    if ui.button("Export").clicked() {
+                        st.align.preset_request = Some(PresetRequest::Export(chosen.clone()));
+                    }
+                    if ui
+                        .add_enabled(!built_in(&chosen), egui::Button::new("Delete"))
+                        .clicked()
+                    {
+                        st.align.preset_request = Some(PresetRequest::Delete(chosen.clone()));
+                    }
+                });
+                ui.data_mut(|data| data.insert_temp(chosen_id, chosen));
+                let name_id = ui.id().with("new-preset-name");
+                let mut name = ui
+                    .data_mut(|data| data.get_temp::<String>(name_id))
+                    .unwrap_or_default();
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut name)
+                            .hint_text("Name for a new preset")
+                            .desired_width(180.0),
+                    );
+                    let usable = !name.trim().is_empty() && !built_in(name.trim());
+                    if ui
+                        .add_enabled(usable, egui::Button::new("Save this track's settings"))
+                        .clicked()
+                    {
+                        st.align.preset_request = Some(PresetRequest::Save(name.trim().to_owned()));
+                        name.clear();
+                    }
+                    if ui.button("Import").clicked() {
+                        st.align.preset_request = Some(PresetRequest::Import);
+                    }
+                });
+                ui.data_mut(|data| data.insert_temp(name_id, name));
+                ui.horizontal(|ui| {
+                    let label = ui.label("New tracks start with");
+                    let mut default = st.align.default_preset.clone();
+                    egui::ComboBox::from_id_salt("alignment-preset-default")
+                        .selected_text(
+                            default
+                                .clone()
+                                .unwrap_or_else(|| "Standard settings".to_owned()),
+                        )
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut default, None, "Standard settings");
+                            for name in &st.align.preset_names {
+                                ui.selectable_value(&mut default, Some(name.clone()), name);
+                            }
+                        })
+                        .response
+                        .labelled_by(label.id);
+                    if default != st.align.default_preset {
+                        st.align.preset_request = Some(PresetRequest::SetDefault(default));
+                    }
+                });
+            });
     }
 
     /// Sample association, bulk-selection actions, name, read lookup, visibility and height.

@@ -367,6 +367,30 @@ impl Viewer {
         if st.align.compact_repack_requested {
             self.query_options_changed();
         }
+        if let Some(request) = st.align.preset_request.take() {
+            use super::state::PresetRequest;
+            let track_id = st.align.settings_alignment_id;
+            let result = match request {
+                PresetRequest::Apply(name) => self.apply_alignment_preset(track_id, &name),
+                PresetRequest::Save(name) => self.save_alignment_preset(track_id, &name),
+                PresetRequest::Delete(name) => self.delete_alignment_preset(&name),
+                PresetRequest::SetDefault(name) => {
+                    self.set_default_alignment_preset(name.as_deref())
+                }
+                PresetRequest::Export(name) => rfd::FileDialog::new()
+                    .set_file_name(format!("{name}.rgv-preset.json"))
+                    .add_filter("RGV alignment preset", &["json"])
+                    .save_file()
+                    .map_or(Ok(()), |path| self.export_alignment_preset(&name, &path)),
+                PresetRequest::Import => rfd::FileDialog::new()
+                    .add_filter("RGV alignment preset", &["json"])
+                    .pick_file()
+                    .map_or(Ok(()), |path| self.import_alignment_preset(&path)),
+            };
+            if let Err(error) = result {
+                self.report_error(error.to_string());
+            }
+        }
         if st.align.apply_bulk_alignment_appearance
             && let Err(error) = self.apply_bulk_alignment_appearance(
                 st.align.settings_alignment_id,

@@ -52,8 +52,10 @@ pub use lod::{DetailLevel, MAXIMUM_BASE_MARK_BASES_PER_PIXEL, RenderBudget};
 pub use navigation::{NamedNavigationHistory, NavigationEntry, NavigationHistory};
 pub use panel::{PanelGeneration, PanelId, PanelTrackId};
 pub use presets::{
-    AlignmentPreset, BUILT_IN_ALIGNMENT_PRESETS, alignment_preset_names, built_in_alignment_preset,
-    resolve_alignment_preset, save_alignment_preset, suggested_alignment_preset,
+    AlignmentPreset, BUILT_IN_ALIGNMENT_PRESETS, alignment_preset_from_file,
+    alignment_preset_names, alignment_preset_to_file, built_in_alignment_preset,
+    delete_alignment_preset, resolve_alignment_preset, save_alignment_preset,
+    suggested_alignment_preset,
 };
 pub use sample_metadata::{
     MAXIMUM_SAMPLE_KEY_BYTES, MAXIMUM_SAMPLE_METADATA_BYTES, MAXIMUM_SAMPLE_METADATA_CELLS,

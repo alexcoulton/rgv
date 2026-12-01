@@ -5,6 +5,11 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Presets can be named, deleted, exported and imported.** Track settings → Presets: apply
+  a preset to the track, save the track's settings under a name you type, choose the preset
+  new tracks start with, delete a saved preset, and export or import a preset as a small JSON
+  file to move it between machines. The read context menu's quick save still names the preset
+  after the track.
 - **Base modifications: CpG-only and strand split.** Two display options for modification
   calls on the reads. *Cytosine modifications in CpG context only* hides cytosine calls that
   are not in a `CG` of the sequenced molecule. *Split modification cells by strand* draws a

@@ -311,7 +311,7 @@ pub enum AutomationCommand {
         /// `marked_reads` (read names as a list or a comma-separated string; null clears),
         /// `mark_reads_with_base` (`{"position": 1-based, "base": "A"}`),
         /// `alignment_preset` (a preset name, applied to the track), `save_alignment_preset`
-        /// (a name to save the track's settings under), `default_alignment_preset` (a preset
+        /// (a name to save the track's settings under), `delete_alignment_preset` (the name of a saved preset), `default_alignment_preset` (a preset
         /// name for new tracks, or null),
         /// `quality_weighted_alleles`,
         /// `shade_read_bases_by_quality`, `base_quality_shading_minimum`, `base_quality_shading_maximum`,

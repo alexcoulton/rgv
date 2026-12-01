@@ -78,6 +78,17 @@ pub(super) struct InspectorDraft {
 
 /// Editable copy of the alignment (and reference) track settings shown in "Track settings".
 #[allow(clippy::struct_excessive_bools)]
+/// A preset command from the track settings window.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum PresetRequest {
+    Apply(String),
+    Save(String),
+    Delete(String),
+    SetDefault(Option<String>),
+    Export(String),
+    Import,
+}
+
 pub(super) struct AlignmentSettingsFrame {
     pub(super) primary_alignment_id: TrackId,
     pub(super) editing_alignment_id: Option<TrackId>,
@@ -152,6 +163,10 @@ pub(super) struct AlignmentSettingsFrame {
     pub(super) read_stacking_mode: ReadStackingMode,
     pub(super) read_sampling: AlignmentReadSampling,
     pub(super) compact_repack_requested: bool,
+    /// Every preset on offer, the one new tracks start with, and a preset command to run.
+    pub(super) preset_names: Vec<String>,
+    pub(super) default_preset: Option<String>,
+    pub(super) preset_request: Option<PresetRequest>,
     pub(super) view_as_pairs: bool,
     pub(super) one_alignment_per_row: bool,
     pub(super) quick_consensus: bool,
