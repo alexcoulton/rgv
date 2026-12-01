@@ -1886,11 +1886,7 @@ fn random_ordered_layout(rng: &mut XorShift, world: &World) -> LayoutContract {
             AlignmentOrderDirection::Reverse
         }
     };
-    let needs_anchor = sorting == AlignmentSortMode::Base
-        || matches!(
-            grouping,
-            AlignmentGroupMode::Base | AlignmentGroupMode::Insertion
-        );
+    let needs_anchor = sorting == AlignmentSortMode::Base || grouping.uses_position();
     LayoutContract {
         stacking: if rng.chance(1, 2) {
             ReadStackingMode::Compact

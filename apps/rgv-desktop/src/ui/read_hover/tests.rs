@@ -259,6 +259,7 @@ fn every_component() -> Vec<AlignmentComponent> {
             | AlignmentComponent::ModifiedBase { .. }
             | AlignmentComponent::BisulfiteBase { .. }
             | AlignmentComponent::SmrtKinetics { .. }
+            | AlignmentComponent::MolecularAnnotation { .. }
             | AlignmentComponent::UltimaIndel { .. }
             | AlignmentComponent::SbxInsertion { .. }
             | AlignmentComponent::SbxTailBase { .. }
@@ -294,6 +295,10 @@ fn every_component() -> Vec<AlignmentComponent> {
             length: 2,
         },
         AlignmentComponent::DirectionTerminal,
+        AlignmentComponent::MolecularAnnotation {
+            kind: rgv_alignment_scene::MolecularAnnotationKind::Fire,
+            quality: 200,
+        },
         AlignmentComponent::PairConnector {
             template: 1,
             mate: None,

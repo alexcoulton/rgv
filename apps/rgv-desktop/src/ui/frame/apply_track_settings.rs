@@ -33,12 +33,7 @@ fn drafted_alignment_settings(
             align.sort_mode = AlignmentSortMode::Tag(tag);
         }
     }
-    let position_grouping = |mode| {
-        matches!(
-            mode,
-            AlignmentGroupMode::Base | AlignmentGroupMode::Insertion
-        )
-    };
+    let position_grouping = |mode: AlignmentGroupMode| mode.uses_position();
     let previous = &align.settings_filters;
     // A base sort or position grouping keeps the anchor it started with; a new one anchors at
     // the centre of the focused view.

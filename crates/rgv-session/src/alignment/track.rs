@@ -1313,6 +1313,12 @@ pub fn alignment_scene_source_query_options(
     if let AlignmentColorMode::Tag(tag) = filters.alignment_color_mode {
         retained_auxiliary_tags.push(tag);
     }
+    if filters.alignment_color_mode == AlignmentColorMode::MolecularAnnotations
+        || filters.alignment_group_mode == AlignmentGroupMode::MolecularAnnotation
+        || filters.alignment_sort_mode == AlignmentSortMode::MolecularAnnotation
+    {
+        retained_auxiliary_tags.extend(rgv_model::FIBERSEQ_TAGS);
+    }
     retained_auxiliary_tags.sort_unstable();
     retained_auxiliary_tags.dedup();
     QueryOptions {
@@ -1605,10 +1611,7 @@ pub fn alignment_scene_build_contract(
             group_order: filters.alignment_group_order,
             sorting: filters.alignment_sort_mode,
             sort_order: filters.alignment_sort_order,
-            sort_anchor: if matches!(
-                filters.alignment_group_mode,
-                AlignmentGroupMode::Base | AlignmentGroupMode::Insertion
-            ) {
+            sort_anchor: if filters.alignment_group_mode.uses_position() {
                 filters.alignment_sort_anchor
             } else {
                 alignment_sort_position(
@@ -2098,7 +2101,7 @@ pub fn alignment_sort_position(
     fixed_anchor: Option<u64>,
     viewport: Viewport,
 ) -> Option<u64> {
-    if mode != AlignmentSortMode::Base {
+    if !mode.uses_position() {
         return None;
     }
     let interval = viewport.interval();

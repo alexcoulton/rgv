@@ -283,6 +283,12 @@ pub enum AlignmentComponent {
         tag: [u8; 2],
         value: u64,
     },
+    /// A Fiber-seq nucleosome, MSP or FIRE element over part of a read. `quality` is the FIRE
+    /// quality (0 otherwise).
+    MolecularAnnotation {
+        kind: rgv_model::MolecularAnnotationKind,
+        quality: u8,
+    },
     UltimaIndel {
         cigar_index: u32,
         kind: UltimaIndelToken,
@@ -1200,7 +1206,7 @@ impl AlignmentSemanticPage {
                 None
             };
             let overlays = if key.family == AlignmentPageFamily::SpecialistOverlay
-                && matches!(key.lod, GeometryLod::Read | GeometryLod::Base)
+                && presentation.style.specialist_overlay_at(key.lod)
             {
                 prepare_specialist_overlays(
                     &selection,
@@ -1813,7 +1819,9 @@ fn body_color_token(
 ) -> Result<AlignmentBodyColorToken, SemanticPageError> {
     let pair = || pair_evidence_view(record, visible_interval, pair_bounds);
     Ok(match mode {
-        AlignmentColorMode::None => AlignmentBodyColorToken::Neutral,
+        AlignmentColorMode::None | AlignmentColorMode::MolecularAnnotations => {
+            AlignmentBodyColorToken::Neutral
+        }
         AlignmentColorMode::Strand => AlignmentBodyColorToken::Strand {
             reverse: record.flags().is_reverse(),
         },
@@ -2029,6 +2037,18 @@ fn prepare_specialist_overlays(
         }
         AlignmentColorMode::Sbx(options) => {
             prepare_sbx_overlays(selection, index, record, options, tile, &mut output);
+        }
+        AlignmentColorMode::MolecularAnnotations => {
+            prepare_molecular_annotation_overlays(
+                selection,
+                index,
+                record,
+                // Where deletions are drawn, an annotation leaves them visible.
+                matches!(lod, GeometryLod::Read | GeometryLod::Base)
+                    .then_some(style.minimum_indel_size),
+                tile,
+                &mut output,
+            )?;
         }
         _ => {}
     }
@@ -2354,6 +2374,93 @@ fn prepare_smrt_overlays(
             });
         }
     });
+    Ok(())
+}
+
+/// Fiber-seq nucleosomes and MSPs of one read as overlays. Nucleosomes are emitted first and
+/// MSPs after, so an MSP is drawn over a nucleosome it overlaps. With `deletion_threshold`, an
+/// annotation is cut at every deletion or skip the read draws (one at least that long), which
+/// stays visible through it.
+fn prepare_molecular_annotation_overlays(
+    selection: &crate::EvidenceSelection,
+    index: usize,
+    record: rgv_model::AlignmentRecordView<'_>,
+    deletion_threshold: Option<u32>,
+    tile: GenomicInterval,
+    output: &mut Vec<PreparedOverlay>,
+) -> Result<(), SemanticPageError> {
+    let Some(annotations) =
+        crate::fiberseq::record_molecular_annotations(selection, index, record)?
+    else {
+        return Ok(());
+    };
+    // The gaps the read draws inside the tile, in reference order.
+    let mut gaps = Vec::<(u64, u64)>::new();
+    if let Some(threshold) = deletion_threshold {
+        let mut reference = record.start();
+        for operation in record.cigar() {
+            let length = u64::from(operation.len);
+            match operation.kind {
+                CigarOpKind::Deletion | CigarOpKind::ReferenceSkip => {
+                    if (operation.kind == CigarOpKind::ReferenceSkip
+                        || operation.len >= threshold.max(1))
+                        && reference < tile.end()
+                        && reference + length > tile.start()
+                    {
+                        gaps.push((reference, reference + length));
+                    }
+                    reference += length;
+                }
+                CigarOpKind::Match | CigarOpKind::SequenceMatch | CigarOpKind::SequenceMismatch => {
+                    reference += length
+                }
+                CigarOpKind::Insertion
+                | CigarOpKind::SoftClip
+                | CigarOpKind::HardClip
+                | CigarOpKind::Padding => {}
+            }
+        }
+    }
+    let mut push = |interval: rgv_model::MolecularInterval,
+                    kind: rgv_model::MolecularAnnotationKind| {
+        let (mut start, end) = (
+            interval.start.max(tile.start()),
+            interval.end.min(tile.end()),
+        );
+        let component = AlignmentComponent::MolecularAnnotation {
+            kind,
+            quality: interval.quality,
+        };
+        let first_gap = gaps.partition_point(|(_, gap_end)| *gap_end <= start);
+        for (gap_start, gap_end) in &gaps[first_gap..] {
+            if *gap_start >= end {
+                break;
+            }
+            if start < *gap_start {
+                output.push(PreparedOverlay {
+                    start,
+                    end: *gap_start,
+                    component,
+                    end_anchored: false,
+                });
+            }
+            start = start.max(*gap_end);
+        }
+        if start < end {
+            output.push(PreparedOverlay {
+                start,
+                end,
+                component,
+                end_anchored: false,
+            });
+        }
+    };
+    for interval in &annotations.nucleosomes {
+        push(*interval, rgv_model::MolecularAnnotationKind::Nucleosome);
+    }
+    for interval in &annotations.msps {
+        push(*interval, interval.msp_kind());
+    }
     Ok(())
 }
 
@@ -4002,6 +4109,7 @@ fn geometry_for(
         | AlignmentComponent::ModifiedBase { .. }
         | AlignmentComponent::BisulfiteBase { .. }
         | AlignmentComponent::SmrtKinetics { .. }
+        | AlignmentComponent::MolecularAnnotation { .. }
         | AlignmentComponent::SbxTailBase { .. }
         | AlignmentComponent::SpecialistUnavailable { .. }
         | AlignmentComponent::Base { .. } => AlignmentGeometryToken::Rectangle,
@@ -4117,6 +4225,7 @@ fn validate_style_capabilities(
                 tags.push(smrt_kinetics_tag(mode, true));
             }
             AlignmentColorMode::Ultima(_) => tags.extend([*b"tp", *b"t0"]),
+            AlignmentColorMode::MolecularAnnotations => tags.extend(rgv_model::FIBERSEQ_TAGS),
             _ => {}
         }
     }

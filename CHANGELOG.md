@@ -5,6 +5,14 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Fiber-seq.** The nucleosomes, methylation-sensitive patches (MSPs) and FIRE elements
+  fibertools calls on a read (`Ma`/`Aq` tags, the upper-case `MA`/`AQ`, or the legacy
+  `ns`/`nl`/`as`/`al`/`aq`) can be drawn over the reads: Colour by → Fiber-seq annotations.
+  A FIRE is stronger the higher its quality. Reads can be grouped or sorted by what they carry
+  at the clicked position (FIRE, MSP, nucleosome, none), hovering an annotation names it with
+  its extent and quality, and the read inspector counts them. Unlike the per-base overlays,
+  annotations stay drawn one zoom level further out (to 1,000 bases per pixel). Automation:
+  colour mode `molecular_annotations`, group and sort mode `molecular_annotation`.
 - **Export the reads of a region to BAM or SAM.** Read context menu → Export region writes
   the records of the shown region under the source file's own header, either every record of
   the file or only the reads passing the track's filters. Records are read from the source on

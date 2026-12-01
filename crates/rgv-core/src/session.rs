@@ -511,6 +511,9 @@ pub enum AlignmentColorMode {
     Split,
     /// The read's own colour: the `YC` tag, written `r,g,b`. Reads without it are neutral.
     RgbTag,
+    /// Fiber-seq: nucleosomes, methylation-sensitive patches (MSPs) and FIRE elements drawn
+    /// over each read, from the fibertools `Ma`/`Aq` tags or the legacy `ns`/`nl`/`as`/`al`/`aq`.
+    MolecularAnnotations,
     /// Bisulfite-conversion colouring for the given cytosine context, e.g.
     /// `{"bisulfite": "cg"}`.
     Bisulfite(BisulfiteContext),
@@ -580,6 +583,9 @@ pub enum AlignmentGroupMode {
     /// Group into reads that are linked to another read on their row (see `ReadLinking`) and
     /// reads that are not.
     Linked,
+    /// Group by the Fiber-seq annotation each read carries at the anchor position: FIRE, MSP,
+    /// nucleosome, or none.
+    MolecularAnnotation,
     /// Group by the value of a SAM auxiliary tag, given as its two ASCII byte values, e.g.
     /// `{"tag": [72, 80]}` for `HP`. Reads without the tag form their own group.
     Tag([u8; 2]),
@@ -655,6 +661,9 @@ pub enum AlignmentSortMode {
     Library,
     /// Primary and secondary alignments before supplementary ones.
     Supplementary,
+    /// By the Fiber-seq annotation at the anchor position: FIRE elements first (highest
+    /// quality first), then other MSPs, nucleosomes, and reads with none.
+    MolecularAnnotation,
     /// By the value of a SAM auxiliary tag, given as its two ASCII byte values, e.g.
     /// `{"tag": [72, 80]}` for `HP`; reads without the tag last.
     Tag([u8; 2]),
@@ -922,6 +931,25 @@ pub enum AlignmentReadSampling {
         window_bases: u32,
         maximum_reads: u32,
     },
+}
+
+impl AlignmentGroupMode {
+    /// Whether the groups depend on a position (the layout's anchor).
+    #[must_use]
+    pub const fn uses_position(self) -> bool {
+        matches!(
+            self,
+            Self::Base | Self::Insertion | Self::MolecularAnnotation
+        )
+    }
+}
+
+impl AlignmentSortMode {
+    /// Whether the order depends on a position (the layout's anchor).
+    #[must_use]
+    pub const fn uses_position(self) -> bool {
+        matches!(self, Self::Base | Self::MolecularAnnotation)
+    }
 }
 
 impl AlignmentReadSampling {

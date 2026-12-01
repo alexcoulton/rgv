@@ -547,12 +547,13 @@ impl Viewer {
             .iter()
             .filter(|track| track_ids.contains(&track.config.id))
             .map(|track| {
-                let anchor = matches!(
-                    track.config.filters.alignment_group_mode,
-                    AlignmentGroupMode::Base | AlignmentGroupMode::Insertion
-                )
-                .then_some(track.config.filters.alignment_sort_anchor)
-                .flatten();
+                let anchor = track
+                    .config
+                    .filters
+                    .alignment_group_mode
+                    .uses_position()
+                    .then_some(track.config.filters.alignment_sort_anchor)
+                    .flatten();
                 serde_json::json!({
                     "track_id": track.config.id.get(),
                     "mode": track.config.filters.alignment_group_mode,
@@ -572,7 +573,11 @@ impl Viewer {
             .iter()
             .filter(|track| track_ids.contains(&track.config.id))
             .map(|track| {
-                let anchor = (track.config.filters.alignment_sort_mode == AlignmentSortMode::Base)
+                let anchor = track
+                    .config
+                    .filters
+                    .alignment_sort_mode
+                    .uses_position()
                     .then_some(track.config.filters.alignment_sort_anchor)
                     .flatten();
                 serde_json::json!({

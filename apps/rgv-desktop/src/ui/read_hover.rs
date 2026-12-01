@@ -627,6 +627,7 @@ pub(crate) const fn hover_kind_name(component: AlignmentComponent) -> &'static s
         AlignmentComponent::ModifiedBase { .. } => "Modification call",
         AlignmentComponent::BisulfiteBase { .. } => "Bisulfite call",
         AlignmentComponent::SmrtKinetics { .. } => "SMRT kinetics",
+        AlignmentComponent::MolecularAnnotation { kind, .. } => kind.label(),
         AlignmentComponent::UltimaIndel { .. } => "Ultima indel",
         AlignmentComponent::SbxInsertion { .. } => "SBX insertion",
         AlignmentComponent::SbxTailBase { .. } => "SBX simplex tail base",
@@ -925,6 +926,25 @@ pub(crate) fn tooltip_lines(
                 },
                 locus(span.start)
             ))]
+        }
+        AlignmentComponent::MolecularAnnotation { kind, quality } => {
+            vec![TooltipLine::text(if quality > 0 {
+                format!(
+                    "{} · quality {quality} · {}-{} ({} bp)",
+                    kind.label(),
+                    locus(span.start),
+                    span.end,
+                    span.end - span.start
+                )
+            } else {
+                format!(
+                    "{} · {}-{} ({} bp)",
+                    kind.label(),
+                    locus(span.start),
+                    span.end,
+                    span.end - span.start
+                )
+            })]
         }
         AlignmentComponent::SmrtKinetics { tag, value, .. } => vec![TooltipLine::text(format!(
             "SMRT kinetics · {}{} {value} · {}",

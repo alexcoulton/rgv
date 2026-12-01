@@ -284,6 +284,7 @@ fn diagnostic_alignment_component(component: AlignmentComponent) -> &'static str
         AlignmentComponent::ModifiedBase { .. } => "modified_base",
         AlignmentComponent::BisulfiteBase { .. } => "bisulfite_base",
         AlignmentComponent::SmrtKinetics { .. } => "smrt_kinetics",
+        AlignmentComponent::MolecularAnnotation { .. } => "molecular_annotation",
         AlignmentComponent::UltimaIndel { .. } => "ultima_indel",
         AlignmentComponent::SbxInsertion { .. } => "sbx_insertion",
         AlignmentComponent::SbxTailBase { .. } => "sbx_tail_base",

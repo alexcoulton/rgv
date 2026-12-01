@@ -14,6 +14,7 @@ mod cpu_projector;
 mod cpu_summary_projector;
 mod depth_pyramid;
 mod evidence;
+mod fiberseq;
 mod filter_summary;
 mod fingerprint;
 mod hover;
@@ -163,6 +164,7 @@ pub use revision::{
     RevisionFingerprint, RowAtlasRevision, RowCoordinateSpaceRevision, SceneRevision,
     SourceFingerprint, SummaryRevision,
 };
+pub use rgv_model::MolecularAnnotationKind;
 pub use row_atlas::{
     AlignmentRowActivityBin, AlignmentRowActivityCursor, AlignmentRowActivityProfile,
     AlignmentRowActivityUpdateStats, AlignmentRowAtlas, AlignmentRowAtlasConstructionWork,

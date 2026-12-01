@@ -468,7 +468,11 @@ unless noted.
 - **Better than IGV.** Export reads directly from the source, so it is exact and not limited to
   what was downsampled for display.
 
-### [ ] C9 — Fiber-seq (**M**) *(was T3.5)*
+### [x] C9 — Fiber-seq (**M**) *(was T3.5)*
+- **Status.** Done: both tag encodings, a colour mode drawn through the specialist overlay
+  page (kept one level further out than the per-base overlays), group and sort by annotation
+  at a position, hover text and inspector counts. Colours are IGV's defaults and are not yet
+  user-editable. Checked on synthetic fibertools-style reads, not on a real Fiber-seq BAM.
 - Decode `Ma`/`Aq` and the legacy `ns`/`nl`/`as`/`al`/`aq` tags; colour, group and sort by
   nucleosome, MSP and FIRE; inspector breakdown.
 

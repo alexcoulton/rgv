@@ -3690,6 +3690,17 @@ pub(crate) fn legacy_semantic_alignment_color(
         }
         AlignmentComponent::DirectionTerminal => style_color(style),
         AlignmentComponent::SmrtKinetics { .. } => [0.10, 0.63, 0.56, 1.0],
+        // IGV's Fiber-seq colours; a FIRE's opacity runs from 100 to 255 with its quality.
+        AlignmentComponent::MolecularAnnotation { kind, quality } => match kind {
+            rgv_alignment_scene::MolecularAnnotationKind::Nucleosome => [0.706, 0.667, 0.588, 1.0],
+            rgv_alignment_scene::MolecularAnnotationKind::Msp => [0.576, 0.439, 0.859, 1.0],
+            rgv_alignment_scene::MolecularAnnotationKind::Fire => [
+                0.545,
+                0.0,
+                0.0,
+                f32::from(100 + (155 * u16::from(quality) / 255) as u8) / 255.0,
+            ],
+        },
         AlignmentComponent::SbxTailBase { .. } => [0.86, 0.52, 0.12, 1.0],
         AlignmentComponent::SpecialistUnavailable { .. } => [0.52, 0.52, 0.54, 0.8],
         AlignmentComponent::Label { .. }
@@ -3867,6 +3878,18 @@ fn light_palette_reproduces_every_legacy_baked_colour() {
             read_index: 0,
             tag: *b"ip",
             value: 3,
+        },
+        AlignmentComponent::MolecularAnnotation {
+            kind: rgv_alignment_scene::MolecularAnnotationKind::Nucleosome,
+            quality: 0,
+        },
+        AlignmentComponent::MolecularAnnotation {
+            kind: rgv_alignment_scene::MolecularAnnotationKind::Msp,
+            quality: 0,
+        },
+        AlignmentComponent::MolecularAnnotation {
+            kind: rgv_alignment_scene::MolecularAnnotationKind::Fire,
+            quality: 128,
         },
         AlignmentComponent::SbxTailBase { read_index: 0 },
         AlignmentComponent::SpecialistUnavailable {

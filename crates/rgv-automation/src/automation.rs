@@ -796,13 +796,7 @@ impl AutomationCommand {
             } => {
                 validate_track_selection(track_ids)?;
                 validate_optional_sam_tag(tag.as_deref())?;
-                if anchor_position.is_some()
-                    && (tag.is_some()
-                        || !matches!(
-                            mode,
-                            AlignmentGroupMode::Base | AlignmentGroupMode::Insertion
-                        ))
-                {
+                if anchor_position.is_some() && (tag.is_some() || !mode.uses_position()) {
                     return Err(
                         "anchor_position is only valid for base or insertion grouping".to_owned(),
                     );
@@ -818,8 +812,7 @@ impl AutomationCommand {
             } => {
                 validate_track_selection(track_ids)?;
                 validate_optional_sam_tag(tag.as_deref())?;
-                if anchor_position.is_some() && (tag.is_some() || *mode != AlignmentSortMode::Base)
-                {
+                if anchor_position.is_some() && (tag.is_some() || !mode.uses_position()) {
                     return Err("anchor_position is only valid for base sorting".to_owned());
                 }
                 Ok(())

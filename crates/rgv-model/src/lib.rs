@@ -12,6 +12,7 @@ pub mod alignment;
 pub mod bisulfite;
 pub mod coverage_pyramid;
 pub mod exact_depth;
+pub mod fiberseq;
 pub mod filter;
 pub mod junction;
 pub mod modification_summary;
@@ -53,6 +54,10 @@ pub use coverage_pyramid::{
     derive_coarser_tiles,
 };
 pub use exact_depth::{ExactDepthRun, ExactDepthTile, ExactDepthTileBuilder};
+pub use fiberseq::{
+    FIBERSEQ_TAGS, MAX_MOLECULAR_ANNOTATIONS_PER_RECORD, MolecularAnnotationKind,
+    MolecularAnnotations, MolecularInterval, decode_molecular_annotations,
+};
 pub use filter::{AlignmentFilter, AuxComparison, AuxPredicate, FilterParseError, FilterValue};
 pub use junction::{
     JunctionEvidence, JunctionObservation, JunctionProvenance, JunctionStrand, JunctionStrandInput,

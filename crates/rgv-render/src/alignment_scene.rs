@@ -4354,6 +4354,16 @@ pub fn semantic_alignment_color(
             T::SKIP
         }
         AlignmentComponent::SmrtKinetics { .. } => T::SMRT_KINETICS,
+        AlignmentComponent::MolecularAnnotation { kind, quality } => {
+            use rgv_alignment_scene::MolecularAnnotationKind as Kind;
+            return match kind {
+                Kind::Nucleosome => PaletteColor::Token(T::FIBERSEQ_NUCLEOSOME),
+                Kind::Msp => PaletteColor::Token(T::FIBERSEQ_MSP),
+                // As IGV: opacity from 100 to 255 with the FIRE quality.
+                Kind::Fire => PaletteColor::Token(T::FIBERSEQ_FIRE)
+                    .with_opacity(100 + (155 * u16::from(quality) / 255) as u8),
+            };
+        }
         AlignmentComponent::SbxTailBase { .. } => T::SBX_TAIL,
         AlignmentComponent::SpecialistUnavailable { .. } => T::SPECIALIST_UNAVAILABLE,
         // A ghost base carries its read's colour; the ghost shape (14) tints it.

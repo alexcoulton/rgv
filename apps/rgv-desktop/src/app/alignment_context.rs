@@ -183,6 +183,7 @@ fn alignment_context_component_kind(component: AlignmentComponent) -> &'static s
         AlignmentComponent::ModifiedBase { .. } => "modified_base",
         AlignmentComponent::BisulfiteBase { .. } => "bisulfite_base",
         AlignmentComponent::SmrtKinetics { .. } => "smrt_kinetics",
+        AlignmentComponent::MolecularAnnotation { .. } => "molecular_annotation",
         AlignmentComponent::UltimaIndel { .. } => "ultima_indel",
         AlignmentComponent::SbxInsertion { .. } => "sbx_insertion",
         AlignmentComponent::SbxTailBase { .. } => "sbx_tail_base",
@@ -1160,21 +1161,15 @@ impl Viewer {
                     AlignmentContextAction::SetColor(mode) => filters.alignment_color_mode = mode,
                     AlignmentContextAction::SetGroup(mode) => {
                         filters.alignment_group_mode = mode;
-                        if matches!(
-                            mode,
-                            AlignmentGroupMode::Base | AlignmentGroupMode::Insertion
-                        ) {
+                        if mode.uses_position() {
                             filters.alignment_sort_anchor = Some(target.genomic_position);
                         }
                     }
                     AlignmentContextAction::SetSort(mode) => {
                         filters.alignment_sort_mode = mode;
-                        if mode == AlignmentSortMode::Base {
+                        if mode.uses_position() {
                             filters.alignment_sort_anchor = Some(target.genomic_position);
-                        } else if !matches!(
-                            filters.alignment_group_mode,
-                            AlignmentGroupMode::Base | AlignmentGroupMode::Insertion
-                        ) {
+                        } else if !filters.alignment_group_mode.uses_position() {
                             filters.alignment_sort_anchor = None;
                         }
                     }
@@ -1966,6 +1961,10 @@ pub(crate) fn show_alignment_context_menu(
                     ("Pair status", AlignmentSortMode::PairStatus),
                     ("Read order", AlignmentSortMode::ReadOrder),
                     ("Base at clicked position", AlignmentSortMode::Base),
+                    (
+                        "Fiber-seq annotation at clicked position",
+                        AlignmentSortMode::MolecularAnnotation,
+                    ),
                 ]
                 .into_iter()
                 .chain(crate::ui::alignment_settings::NEW_READ_SORT_MODES)
@@ -2013,6 +2012,10 @@ pub(crate) fn show_alignment_context_menu(
                     (
                         "Insertion at clicked position",
                         AlignmentGroupMode::Insertion,
+                    ),
+                    (
+                        "Fiber-seq annotation at clicked position",
+                        AlignmentGroupMode::MolecularAnnotation,
                     ),
                 ]
                 .into_iter()

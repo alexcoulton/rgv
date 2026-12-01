@@ -183,6 +183,8 @@ struct Candidate<'a> {
     has_sa: bool,
     pair: PairEvidence,
     base_sort: (u8, u8),
+    /// The Fiber-seq annotation at the anchor; see [`crate::fiberseq::annotation_sort_key`].
+    annotation_sort: (u8, u8),
     position_group: Option<String>,
 }
 
@@ -532,7 +534,21 @@ fn build_candidates<'a>(
             } else {
                 (7, 0)
             };
+            let annotation_sort = if contract.sorting == AlignmentSortMode::MolecularAnnotation
+                || contract.grouping == AlignmentGroupMode::MolecularAnnotation
+            {
+                crate::fiberseq::annotation_sort_key(
+                    crate::fiberseq::record_molecular_annotations(selection, index, record)?
+                        .as_ref(),
+                    contract.sort_anchor,
+                )
+            } else {
+                (3, 0)
+            };
             let position_group = match contract.grouping {
+                AlignmentGroupMode::MolecularAnnotation => {
+                    Some(crate::fiberseq::annotation_group_label(annotation_sort).to_owned())
+                }
                 AlignmentGroupMode::Base => {
                     Some(alignment_base_group_label(position_base_key).to_owned())
                 }
@@ -561,6 +577,7 @@ fn build_candidates<'a>(
                 has_sa,
                 pair: pair_evidence_view(record, interval, contract.pair_length_bounds),
                 base_sort: position_base_key,
+                annotation_sort,
                 position_group,
             })
         })
@@ -615,6 +632,11 @@ fn validate_capabilities(
     }
     if contract.grouping == AlignmentGroupMode::Chimeric {
         tags.push(*b"SA");
+    }
+    if contract.grouping == AlignmentGroupMode::MolecularAnnotation
+        || contract.sorting == AlignmentSortMode::MolecularAnnotation
+    {
+        tags.extend(rgv_model::FIBERSEQ_TAGS);
     }
     if let rgv_core::ReadLinking::Tag(tag) = contract.linking {
         tags.push(tag);
@@ -816,7 +838,9 @@ fn group_key(candidate: &Candidate<'_>, mode: AlignmentGroupMode) -> OracleGroup
                 None => "Unknown",
             })
         }
-        AlignmentGroupMode::Base | AlignmentGroupMode::Insertion => candidate
+        AlignmentGroupMode::Base
+        | AlignmentGroupMode::Insertion
+        | AlignmentGroupMode::MolecularAnnotation => candidate
             .position_group
             .as_ref()
             .map_or(OracleGroupKey::Missing, |label| tagged(label)),
@@ -917,6 +941,8 @@ fn compare_units(
         AlignmentSortMode::Base => {
             (left_record.base_sort, left.start).cmp(&(right_record.base_sort, right.start))
         }
+        AlignmentSortMode::MolecularAnnotation => (left_record.annotation_sort, left.start)
+            .cmp(&(right_record.annotation_sort, right.start)),
     };
     ordering.then_with(tie)
 }

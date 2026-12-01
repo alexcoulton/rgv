@@ -500,6 +500,7 @@ fn write_group_mode(hash: &mut StableHasher, mode: AlignmentGroupMode) {
         AlignmentGroupMode::MappingQuality => (20, None),
         AlignmentGroupMode::Duplicate => (21, None),
         AlignmentGroupMode::Linked => (22, None),
+        AlignmentGroupMode::MolecularAnnotation => (23, None),
     };
     hash.write(&[kind]);
     if let Some(tag) = tag {
@@ -529,6 +530,7 @@ fn write_sort_mode(hash: &mut StableHasher, mode: AlignmentSortMode) {
         AlignmentSortMode::Sample => (17, None),
         AlignmentSortMode::Library => (18, None),
         AlignmentSortMode::Supplementary => (19, None),
+        AlignmentSortMode::MolecularAnnotation => (20, None),
     };
     hash.write(&[kind]);
     if let Some(tag) = tag {
@@ -681,6 +683,28 @@ impl AlignmentStyleContract {
     }
 
     /// Whether a specialist-overlay page at `lod` reads the reference slice at all.
+    /// Whether a specialist overlay page is drawn at `lod`. The per-base modes need read
+    /// detail; Fiber-seq annotations span hundreds of bases, so they are also drawn one level
+    /// further out, where reads are plain spans.
+    #[must_use]
+    pub fn specialist_overlay_at(self, lod: GeometryLod) -> bool {
+        match lod {
+            GeometryLod::Read | GeometryLod::Base => {
+                self.show_modified_bases
+                    || matches!(
+                        self.color_mode,
+                        AlignmentColorMode::Bisulfite(_)
+                            | AlignmentColorMode::SmrtKinetics(_)
+                            | AlignmentColorMode::Ultima(_)
+                            | AlignmentColorMode::Sbx(_)
+                            | AlignmentColorMode::MolecularAnnotations
+                    )
+            }
+            GeometryLod::Span => self.color_mode == AlignmentColorMode::MolecularAnnotations,
+            GeometryLod::Overview => false,
+        }
+    }
+
     #[must_use]
     pub fn specialist_overlay_reads_reference(self, lod: GeometryLod) -> bool {
         (matches!(lod, GeometryLod::Read | GeometryLod::Base)
@@ -810,6 +834,7 @@ fn write_color_mode(hash: &mut StableHasher, mode: AlignmentColorMode) {
         AlignmentColorMode::Zmw => hash.write(&[20]),
         AlignmentColorMode::Split => hash.write(&[21]),
         AlignmentColorMode::RgbTag => hash.write(&[22]),
+        AlignmentColorMode::MolecularAnnotations => hash.write(&[23]),
     }
 }
 
@@ -915,6 +940,10 @@ impl PresentationContract {
             }
             AlignmentPageFamily::SpecialistOverlay => {
                 write_specialist_color_mode(&mut hash, self.style.color_mode);
+                if self.style.color_mode == AlignmentColorMode::MolecularAnnotations {
+                    // An annotation is cut where the read draws a deletion.
+                    hash.write(&self.style.minimum_indel_size.to_le_bytes());
+                }
                 hash.write(&[
                     u8::from(self.style.show_modified_bases),
                     self.style.minimum_modification_probability,
@@ -975,18 +1004,10 @@ impl PresentationContract {
     #[must_use]
     pub fn required_page_families(self) -> Vec<AlignmentPageFamily> {
         let mut families = vec![AlignmentPageFamily::ReadGeometry];
+        if self.style.specialist_overlay_at(self.geometry_lod) {
+            families.push(AlignmentPageFamily::SpecialistOverlay);
+        }
         if matches!(self.geometry_lod, GeometryLod::Read | GeometryLod::Base) {
-            if self.style.show_modified_bases
-                || matches!(
-                    self.style.color_mode,
-                    AlignmentColorMode::Bisulfite(_)
-                        | AlignmentColorMode::SmrtKinetics(_)
-                        | AlignmentColorMode::Ultima(_)
-                        | AlignmentColorMode::Sbx(_)
-                )
-            {
-                families.push(AlignmentPageFamily::SpecialistOverlay);
-            }
             families.push(AlignmentPageFamily::Labels);
         }
         families
@@ -998,7 +1019,8 @@ fn write_specialist_color_mode(hash: &mut StableHasher, mode: AlignmentColorMode
         AlignmentColorMode::Bisulfite(_)
         | AlignmentColorMode::SmrtKinetics(_)
         | AlignmentColorMode::Ultima(_)
-        | AlignmentColorMode::Sbx(_) => write_color_mode(hash, mode),
+        | AlignmentColorMode::Sbx(_)
+        | AlignmentColorMode::MolecularAnnotations => write_color_mode(hash, mode),
         _ => hash.write(&[u8::MAX]),
     }
 }

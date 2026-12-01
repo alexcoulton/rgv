@@ -266,8 +266,13 @@ impl PaletteToken {
     /// Every other modification code.
     pub const MODIFICATION_OTHER_FAINT: Self = Self(74);
     pub const MODIFICATION_OTHER: Self = Self(75);
+    /// Fiber-seq: a nucleosome, a methylation-sensitive patch, and a FIRE element (whose
+    /// opacity follows its quality).
+    pub const FIBERSEQ_NUCLEOSOME: Self = Self(76);
+    pub const FIBERSEQ_MSP: Self = Self(77);
+    pub const FIBERSEQ_FIRE: Self = Self(78);
     /// One past the last assigned slot.
-    pub const END: Self = Self(76);
+    pub const END: Self = Self(79);
 
     #[must_use]
     pub const fn index(self) -> u8 {
@@ -553,6 +558,10 @@ impl AlignmentPalette {
         palette.set(T::DELETION, [0.18, 0.18, 0.20, 1.0]);
         palette.set(T::SKIP, [0.38, 0.40, 0.46, 1.0]);
         palette.set(T::SMRT_KINETICS, [0.10, 0.63, 0.56, 1.0]);
+        // IGV's defaults: 180,170,150; 147,112,219; 139,0,0.
+        palette.set(T::FIBERSEQ_NUCLEOSOME, [0.706, 0.667, 0.588, 1.0]);
+        palette.set(T::FIBERSEQ_MSP, [0.576, 0.439, 0.859, 1.0]);
+        palette.set(T::FIBERSEQ_FIRE, [0.545, 0.0, 0.0, 1.0]);
         palette.set(T::SBX_TAIL, [0.86, 0.52, 0.12, 1.0]);
         palette.set(T::SPECIALIST_UNAVAILABLE, [0.52, 0.52, 0.54, 0.8]);
         palette.set(T::INTERACTION_SELECTED, [0.16, 0.42, 0.92, 1.0]);
@@ -662,6 +671,9 @@ impl AlignmentPalette {
             [[0.24, 0.46, 0.56, 1.0], [0.56, 0.48, 0.32, 1.0]],
         ]);
         palette.set(T::INSERTION, [0.74, 0.42, 0.90, 1.0]);
+        // On a dark canvas the nucleosome is dimmer than the read and the FIRE red brighter.
+        palette.set(T::FIBERSEQ_NUCLEOSOME, [0.56, 0.52, 0.44, 1.0]);
+        palette.set(T::FIBERSEQ_FIRE, [0.90, 0.22, 0.18, 1.0]);
         palette.set(T::DELETION, [0.88, 0.88, 0.90, 1.0]);
         palette.set(T::SKIP, [0.62, 0.64, 0.70, 1.0]);
         palette.set(T::INTERACTION_SELECTED, [0.40, 0.62, 1.00, 1.0]);

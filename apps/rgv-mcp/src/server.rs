@@ -2320,6 +2320,8 @@ pub enum ToolGroupMode {
     Duplicate,
     /// Group into reads linked to another read on their row and reads that are not.
     Linked,
+    /// Group by the Fiber-seq annotation at `anchor_position`: FIRE, MSP, nucleosome or none.
+    MolecularAnnotation,
     /// Group by the value of the SAM auxiliary tag named in the `tag` argument.
     Tag,
 }
@@ -2347,6 +2349,7 @@ impl ToolGroupMode {
             Self::MappingQuality => AlignmentGroupMode::MappingQuality,
             Self::Duplicate => AlignmentGroupMode::Duplicate,
             Self::Linked => AlignmentGroupMode::Linked,
+            Self::MolecularAnnotation => AlignmentGroupMode::MolecularAnnotation,
             Self::Base => AlignmentGroupMode::Base,
             Self::Insertion => AlignmentGroupMode::Insertion,
             Self::Tag => {
@@ -2432,6 +2435,9 @@ pub enum ToolSortMode {
     Library,
     /// Primary and secondary alignments before supplementary ones.
     Supplementary,
+    /// By the Fiber-seq annotation at `anchor_position`: FIRE elements first (highest quality
+    /// first), then other MSPs, nucleosomes, and reads with none.
+    MolecularAnnotation,
     /// By the value of the SAM auxiliary tag named in the `tag` argument; reads without it last.
     Tag,
 }
@@ -2457,6 +2463,7 @@ impl ToolSortMode {
             Self::Sample => AlignmentSortMode::Sample,
             Self::Library => AlignmentSortMode::Library,
             Self::Supplementary => AlignmentSortMode::Supplementary,
+            Self::MolecularAnnotation => AlignmentSortMode::MolecularAnnotation,
             Self::Base => AlignmentSortMode::Base,
             Self::Tag => {
                 let tag = valid_tag(tag?)?;

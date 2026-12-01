@@ -97,6 +97,7 @@ fn alignment_component_event(
             read_event_for_read_index(record, read_index)
         }
         AlignmentComponent::ReadSpan
+        | AlignmentComponent::MolecularAnnotation { .. }
         | AlignmentComponent::AlignedSegment { .. }
         | AlignmentComponent::DirectionTerminal
         | AlignmentComponent::PairConnector { .. }
@@ -426,6 +427,47 @@ impl Viewer {
                     fields.push(("Library".to_owned(), library.clone()));
                 }
             }
+        }
+        // Fiber-seq: present whenever the read's annotation tags are loaded (the annotation
+        // colour, group or sort mode asks for them).
+        let stored_bases = match &record.sequence {
+            rgv_hts::SequenceData::Present { bases, .. } => bases.len(),
+            _ => 0,
+        };
+        if let Some(annotations) = rgv_model::decode_molecular_annotations(
+            |tag| {
+                record
+                    .auxiliary_fields
+                    .iter()
+                    .find(|field| field.tag == tag)
+                    .map(|field| &field.value)
+            },
+            stored_bases,
+            record.flags.is_reverse(),
+            record.start,
+            &record.cigar,
+        ) {
+            let mean = |intervals: &[rgv_model::MolecularInterval]| {
+                let bases: u64 = intervals.iter().map(|i| i.end - i.start).sum();
+                bases.checked_div(intervals.len() as u64).unwrap_or(0)
+            };
+            let fires = annotations.fire_count();
+            fields.push((
+                "Fiber-seq nucleosomes".to_owned(),
+                format!(
+                    "{} · mean {} bp",
+                    annotations.nucleosomes.len(),
+                    mean(&annotations.nucleosomes)
+                ),
+            ));
+            fields.push((
+                "Fiber-seq MSPs".to_owned(),
+                format!(
+                    "{} · mean {} bp · {fires} FIRE",
+                    annotations.msps.len(),
+                    mean(&annotations.msps)
+                ),
+            ));
         }
         if let AlignmentColorMode::Ultima(options) = selected_filters.alignment_color_mode {
             let read_group_id = record.auxiliary_fields.iter().find_map(|field| {

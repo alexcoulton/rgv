@@ -665,7 +665,7 @@ pub(crate) fn alignment_style_controls(
 }
 
 /// The colour modes that read a label off the record, offered in every colour menu.
-pub(crate) const NEW_READ_COLOR_MODES: [AlignmentColorMode; 8] = [
+pub(crate) const NEW_READ_COLOR_MODES: [AlignmentColorMode; 9] = [
     AlignmentColorMode::Sample,
     AlignmentColorMode::Library,
     AlignmentColorMode::ReadOrder,
@@ -674,6 +674,7 @@ pub(crate) const NEW_READ_COLOR_MODES: [AlignmentColorMode; 8] = [
     AlignmentColorMode::Zmw,
     AlignmentColorMode::Split,
     AlignmentColorMode::RgbTag,
+    AlignmentColorMode::MolecularAnnotations,
 ];
 
 /// Likewise for grouping.
@@ -714,6 +715,9 @@ pub(crate) fn alignment_color_mode_label(mode: AlignmentColorMode) -> String {
         AlignmentColorMode::Zmw => "PacBio ZMW".to_owned(),
         AlignmentColorMode::Split => "Split reads (SA)".to_owned(),
         AlignmentColorMode::RgbTag => "Read's own colour (YC)".to_owned(),
+        AlignmentColorMode::MolecularAnnotations => {
+            "Fiber-seq annotations (nucleosome, MSP, FIRE)".to_owned()
+        }
         AlignmentColorMode::Bisulfite(context) => {
             format!("Bisulfite · {}", bisulfite_context_label(context))
         }

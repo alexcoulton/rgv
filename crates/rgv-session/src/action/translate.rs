@@ -650,11 +650,9 @@ fn group_alignments<P: Panel>(
 ) -> Result<Vec<Action>> {
     ensure_alignment_tracks(session, track_ids)?;
     let mode = tag.map_or(Ok(mode), |tag| sam_tag(tag).map(AlignmentGroupMode::Tag))?;
-    let captured_anchor = matches!(
-        mode,
-        AlignmentGroupMode::Base | AlignmentGroupMode::Insertion
-    )
-    .then(|| anchor_position.unwrap_or_else(|| focused_centre(session)));
+    let captured_anchor = mode
+        .uses_position()
+        .then(|| anchor_position.unwrap_or_else(|| focused_centre(session)));
     edit_alignment_tracks(
         session,
         &open_alignment_tracks(session, track_ids),
@@ -679,7 +677,7 @@ fn sort_alignments<P: Panel>(
 ) -> Result<Vec<Action>> {
     ensure_alignment_tracks(session, track_ids)?;
     let mode = tag.map_or(Ok(mode), |tag| sam_tag(tag).map(AlignmentSortMode::Tag))?;
-    let captured_anchor = if mode == AlignmentSortMode::Base {
+    let captured_anchor = if mode.uses_position() {
         anchor_position.or_else(|| {
             alignment_sort_position(mode, None, session.panels.active().state().viewport)
         })
@@ -695,10 +693,7 @@ fn sort_alignments<P: Panel>(
             filters.alignment_sort_order = direction;
             if captured_anchor.is_some() {
                 filters.alignment_sort_anchor = captured_anchor;
-            } else if !matches!(
-                filters.alignment_group_mode,
-                AlignmentGroupMode::Base | AlignmentGroupMode::Insertion
-            ) {
+            } else if !filters.alignment_group_mode.uses_position() {
                 filters.alignment_sort_anchor = None;
             }
             Ok(())
