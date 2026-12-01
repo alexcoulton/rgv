@@ -892,6 +892,7 @@ pub(crate) struct AlignmentPageInputs {
     key: AlignmentPageKey,
     identity: AlignmentPageIdentity,
     interval: GenomicInterval,
+    contig_length: u64,
     rows: std::ops::Range<u32>,
     atlas_records: Vec<RowAtlasRecordHit>,
     pair_connectors: Vec<AlignmentRowConnector>,
@@ -1006,6 +1007,7 @@ impl AlignmentSemanticPage {
             key,
             identity,
             interval,
+            contig_length,
             rows,
             atlas_records,
             pair_connectors,
@@ -1067,6 +1069,7 @@ impl AlignmentSemanticPage {
             key,
             identity,
             interval,
+            contig_length,
             rows,
             atlas_records,
             pair_connectors,
@@ -1086,6 +1089,24 @@ impl AlignmentSemanticPage {
         for (index, record) in selection.records().iter().enumerate() {
             by_handle.insert(record.handle, index);
         }
+        // Quick consensus is judged from every eligible read of the tile, as coverage is, not
+        // from the reads of this page's rows.
+        let consensus = match (
+            presentation.style.quick_consensus_for(key.family, key.lod),
+            reference,
+        ) {
+            (Some(rule), Some(reference)) => Some(crate::ConsensusSites::build(
+                evidence,
+                key.genomic_tile,
+                contig_length,
+                rule,
+                reference,
+                ledger,
+                reservation_kind,
+                publication_revision,
+            )?),
+            _ => None,
+        };
 
         let dynamic_scratch_bytes = semantic_page_dynamic_scratch_bytes(
             &selection,
@@ -1293,6 +1314,7 @@ impl AlignmentSemanticPage {
                 prepared.read_label.as_ref(),
                 key.family,
                 prepared.hidden_sbx_tail,
+                consensus.as_ref(),
             )?;
             let overlay_style = AlignmentStyleToken {
                 flags: record.flags().bits(),
@@ -2568,6 +2590,7 @@ fn emit_record_primitives(
     read_label: Option<&(AlignmentLabelKind, String)>,
     family: AlignmentPageFamily,
     hidden_sbx_tail: Option<SbxTailBounds>,
+    consensus: Option<&crate::ConsensusSites>,
 ) -> Result<(), SemanticPageError> {
     let emit_geometry = family == AlignmentPageFamily::ReadGeometry;
     let emit_labels = family == AlignmentPageFamily::Labels;
@@ -2797,6 +2820,7 @@ fn emit_record_primitives(
                             .shade_bases_by_quality
                             .then_some(style_contract.base_quality_shading),
                         hidden_sbx_tail,
+                        consensus,
                         operation_style,
                         &mut draw_order,
                     )?;
@@ -3333,6 +3357,8 @@ fn emit_bases(
     // The range base cells are shaded over, or `None` to draw every base solid.
     quality_shading: Option<rgv_core::BaseQualityShading>,
     hidden_sbx_tail: Option<SbxTailBounds>,
+    // Positions whose mismatches quick consensus shows; `None` shows every mismatch.
+    consensus: Option<&crate::ConsensusSites>,
     style: AlignmentStyleToken,
     draw_order: &mut u32,
 ) -> Result<(), SemanticPageError> {
@@ -3371,10 +3397,12 @@ fn emit_bases(
         let visible = match base_display {
             ReadBaseDisplayMode::All => true,
             ReadBaseDisplayMode::Hidden => false,
-            ReadBaseDisplayMode::Mismatches => !matches!(
-                classification,
-                AlignedBaseClassification::Match | AlignedBaseClassification::Unknown
-            ),
+            ReadBaseDisplayMode::Mismatches => {
+                !matches!(
+                    classification,
+                    AlignedBaseClassification::Match | AlignedBaseClassification::Unknown
+                ) && consensus.is_none_or(|sites| sites.passes(position))
+            }
         };
         if !visible {
             continue;
@@ -4425,6 +4453,8 @@ const fn semantic_page_spatial_directory_bytes(layer_offsets: usize, long: usize
 pub enum SemanticPageError {
     #[error(transparent)]
     Ledger(#[from] LedgerError),
+    #[error("quick consensus could not count alleles: {0}")]
+    Consensus(#[from] crate::ExactAlleleSummaryError),
     #[error(transparent)]
     Tile(#[from] CanonicalTileError),
     #[error(transparent)]
@@ -5753,6 +5783,106 @@ mod tests {
         }
     }
 
+    /// Quick consensus draws a mismatch only where the whole pileup's alternate alleles reach
+    /// the threshold, judged from every read of the tile and not only the page's own rows.
+    #[test]
+    fn quick_consensus_hides_isolated_mismatches_and_keeps_shared_ones() {
+        let ledger = AllocationLedger::new(8 << 20, 0);
+        // Ten reads over 20..30 on an all-A reference. Read 0 alone differs at 22 (one in ten);
+        // reads 0 to 4 differ at 26 (five in ten).
+        let records = (0..10)
+            .map(|index| {
+                let mut bases = *b"AAAAAAAAAA";
+                if index == 0 {
+                    bases[2] = b'C';
+                }
+                if index < 5 {
+                    bases[6] = b'G';
+                }
+                record(
+                    format!("read{index}").as_bytes(),
+                    20,
+                    30,
+                    &[(CigarOpKind::Match, 10)],
+                    &bases,
+                )
+            })
+            .collect::<Vec<_>>();
+        let (evidence, atlas) =
+            evidence_and_atlas_for_records(&ledger, &records, layout_contract());
+        let reference = ReferenceSlice {
+            interval: GenomicInterval::new(ContigId::new(0), 0, 300).unwrap(),
+            bases: vec![b'A'; 300],
+        };
+        let rule = |fraction: f32| {
+            Some(crate::QuickConsensus::new(
+                crate::AlleleSummaryContract::new(
+                    rgv_core::OverlappingMatePolicy::CountOnce,
+                    0,
+                    crate::AlleleSummaryDetail::Counts,
+                ),
+                fraction,
+            ))
+        };
+        let mismatches = |style: crate::AlignmentStyleContract| {
+            let page = page_with_style(
+                &ledger,
+                &evidence,
+                &atlas,
+                0,
+                GeometryLod::Base,
+                Some(&reference),
+                style,
+                AlignmentPageFamily::ReadGeometry,
+            );
+            let mut positions = page
+                .primitives()
+                .iter()
+                .filter(|primitive| matches!(primitive.component, AlignmentComponent::Base { .. }))
+                .map(|primitive| primitive.start_offset)
+                .collect::<Vec<_>>();
+            positions.sort_unstable();
+            positions
+        };
+        let default = crate::AlignmentStyleContract::default();
+        // Off: the lone mismatch at 22 and the five at 26.
+        assert_eq!(mismatches(default), [22, 26, 26, 26, 26, 26]);
+        // On at 20%: 22 (10%) is hidden, 26 (50%) stays.
+        assert_eq!(
+            mismatches(crate::AlignmentStyleContract {
+                quick_consensus: rule(0.2),
+                ..default
+            }),
+            [26, 26, 26, 26, 26]
+        );
+        // The threshold is the rule's: just under 10% both show, above 50% neither.
+        assert_eq!(
+            mismatches(crate::AlignmentStyleContract {
+                quick_consensus: rule(0.09),
+                ..default
+            })
+            .len(),
+            6
+        );
+        assert!(
+            mismatches(crate::AlignmentStyleContract {
+                quick_consensus: rule(0.6),
+                ..default
+            })
+            .is_empty()
+        );
+        // Drawing every base is not filtered: all hundred bases are there.
+        assert_eq!(
+            mismatches(crate::AlignmentStyleContract {
+                quick_consensus: rule(0.2),
+                base_display: ReadBaseDisplayMode::All,
+                ..default
+            })
+            .len(),
+            100
+        );
+    }
+
     #[test]
     fn every_standard_read_colour_mode_produces_a_typed_body_token() {
         let ledger = AllocationLedger::new(8 << 20, 0);
@@ -6760,6 +6890,7 @@ mod tests {
                                 style,
                                 Some(&label),
                                 family,
+                                None,
                                 None,
                             )
                             .unwrap();

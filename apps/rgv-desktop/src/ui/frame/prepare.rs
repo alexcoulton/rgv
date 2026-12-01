@@ -340,6 +340,7 @@ impl Viewer {
         let compact_repack_requested = false;
         let view_as_pairs = settings_filters.view_as_pairs;
         let one_alignment_per_row = settings_filters.one_alignment_per_row;
+        let quick_consensus = settings_filters.quick_consensus;
         let pair_summary = settings_pair_summary.unwrap_or_default();
         let inferred_pair_bounds = pair_summary.inferred_bounds.unwrap_or_default();
         let override_pair_bounds = settings_filters.minimum_template_length.is_some()
@@ -452,6 +453,7 @@ impl Viewer {
             compact_repack_requested,
             view_as_pairs,
             one_alignment_per_row,
+            quick_consensus,
             pair_summary,
             override_pair_bounds,
             minimum_template_length,

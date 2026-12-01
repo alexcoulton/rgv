@@ -63,6 +63,7 @@ fn drafted_alignment_settings(
     filters.read_sampling = align.read_sampling.normalized();
     filters.view_as_pairs = align.view_as_pairs;
     filters.one_alignment_per_row = align.one_alignment_per_row;
+    filters.quick_consensus = align.quick_consensus;
     filters.minimum_template_length = align
         .override_pair_bounds
         .then_some(align.minimum_template_length);

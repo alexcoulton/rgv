@@ -557,6 +557,9 @@ pub struct AlignmentStyleContract {
     pub minimum_clip_size: u32,
     /// Draw soft-clipped bases beyond the cut edge at base-level detail.
     pub show_soft_clip_bases: bool,
+    /// Quick consensus: draw a mismatch only where its position's alternate alleles reach the
+    /// coverage lane's threshold. `None` draws every mismatch.
+    pub quick_consensus: Option<crate::QuickConsensus>,
     pub minimum_event_label_size: u32,
     pub read_labels: AlignmentReadLabelMode,
     pub show_direction_terminals: bool,
@@ -583,6 +586,7 @@ impl Default for AlignmentStyleContract {
             minimum_indel_size: 1,
             minimum_clip_size: 1,
             show_soft_clip_bases: true,
+            quick_consensus: None,
             minimum_event_label_size: 1,
             read_labels: AlignmentReadLabelMode::Hidden,
             show_direction_terminals: true,
@@ -596,6 +600,22 @@ impl Default for AlignmentStyleContract {
 }
 
 impl AlignmentStyleContract {
+    /// The quick-consensus rule a page of this family and detail applies, if any: read geometry
+    /// at base detail showing mismatches only. (Drawing every base shows mismatches as it shows
+    /// matches, and there is nothing to filter.)
+    #[must_use]
+    pub fn quick_consensus_for(
+        self,
+        family: AlignmentPageFamily,
+        lod: GeometryLod,
+    ) -> Option<crate::QuickConsensus> {
+        self.quick_consensus.filter(|_| {
+            family == AlignmentPageFamily::ReadGeometry
+                && lod == GeometryLod::Base
+                && self.base_display == ReadBaseDisplayMode::Mismatches
+        })
+    }
+
     /// Whether a read with these flags and this mapping quality is drawn with an outline: its
     /// mate is unmapped and that is flagged, or its body is faint (see
     /// [`rgv_core::MappingQualityDisplay::outlines`]).
@@ -669,6 +689,9 @@ impl AlignmentStyleContract {
         hash.write(&self.minimum_event_label_size.to_le_bytes());
         hash.write(&self.minimum_clip_size.to_le_bytes());
         hash.write(&[u8::from(self.show_soft_clip_bases)]);
+        if let Some(rule) = self.quick_consensus {
+            rule.write_fingerprint(&mut hash);
+        }
         hash.write(&[
             u8::from(self.mapping_quality_display.flag_zero),
             match self.mapping_quality_display.shading {
@@ -841,6 +864,12 @@ impl PresentationContract {
                     u8::from(self.style.show_soft_clip_bases),
                 ]);
                 hash.write(&self.style.minimum_clip_size.to_le_bytes());
+                // Only base-level pages draw the mismatches quick consensus filters.
+                if self.geometry_lod == GeometryLod::Base
+                    && let Some(rule) = self.style.quick_consensus
+                {
+                    rule.write_fingerprint(&mut hash);
+                }
                 if self.geometry_lod == GeometryLod::Base {
                     write_optional_revision(
                         &mut hash,
@@ -1208,6 +1237,34 @@ mod tests {
                 "soft-clipped bases",
                 AlignmentStyleContract {
                     show_soft_clip_bases: false,
+                    ..base.style
+                },
+            ),
+            (
+                "quick consensus",
+                AlignmentStyleContract {
+                    quick_consensus: Some(crate::QuickConsensus::new(
+                        AlleleSummaryContract::new(
+                            OverlappingMatePolicy::CountOnce,
+                            0,
+                            AlleleSummaryDetail::Counts,
+                        ),
+                        0.2,
+                    )),
+                    ..base.style
+                },
+            ),
+            (
+                "quick consensus threshold",
+                AlignmentStyleContract {
+                    quick_consensus: Some(crate::QuickConsensus::new(
+                        AlleleSummaryContract::new(
+                            OverlappingMatePolicy::CountOnce,
+                            0,
+                            AlleleSummaryDetail::Counts,
+                        ),
+                        0.4,
+                    )),
                     ..base.style
                 },
             ),

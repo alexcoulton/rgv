@@ -732,6 +732,10 @@ impl Viewer {
             &mut st.align.shade_read_bases_by_quality,
             "Shade read bases by quality",
         );
+        ui.checkbox(&mut st.align.quick_consensus, "Quick consensus")
+            .on_hover_text(
+                "On the reads, show a mismatch only where its position's alternate alleles reach the coverage allele-fraction threshold. Isolated sequencing errors are hidden.",
+            );
         if st.align.shade_read_bases_by_quality {
             let shading = &mut st.align.base_quality_shading;
             ui.horizontal(|ui| {

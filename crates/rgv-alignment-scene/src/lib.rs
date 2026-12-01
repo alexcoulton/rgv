@@ -7,6 +7,7 @@
 mod acquisition;
 mod allele_summary;
 mod chunk;
+mod consensus;
 mod contract;
 mod coverage;
 mod cpu_projector;
@@ -48,6 +49,7 @@ mod view_filter;
 pub use acquisition::{EvidenceAcquisition, EvidenceAcquisitionError};
 pub use allele_summary::{ExactAlleleSummaryError, ExactAlleleSummaryKey, ExactAlleleSummaryTile};
 pub use chunk::{CanonicalRecordChunk, ChunkError, SourceChunkId};
+pub use consensus::{ConsensusSites, QuickConsensus, alternate_fraction_passes};
 pub use contract::{
     AdmissionPolicy, AlignmentPageFamily, AlignmentReadLabelMode, AlignmentStyleContract,
     AlleleSummaryContract, AlleleSummaryDetail, CapabilityRequirement, DepthSummaryContract,

@@ -1638,6 +1638,20 @@ pub fn alignment_scene_build_contract(
                 minimum_indel_size: filters.minimum_indel_size,
                 minimum_clip_size: filters.minimum_clip_size.max(1),
                 show_soft_clip_bases: filters.show_soft_clipped_bases,
+                // Judged from the coverage lane's own allele counts and threshold, so it needs
+                // them to be available: a reference, and a view narrow enough for alleles.
+                quick_consensus: (filters.quick_consensus
+                    && allele_detail != AlleleSummaryDetail::None)
+                    .then(|| {
+                        rgv_alignment_scene::QuickConsensus::new(
+                            rgv_alignment_scene::AlleleSummaryContract::new(
+                                filters.overlapping_mate_policy,
+                                filters.minimum_base_quality,
+                                allele_detail,
+                            ),
+                            filters.minimum_allele_fraction,
+                        )
+                    }),
                 minimum_event_label_size: filters.minimum_event_label_size,
                 read_labels: AlignmentReadLabelMode::Hidden,
                 show_direction_terminals: true,
@@ -1879,6 +1893,7 @@ pub fn copy_compatible_alignment_appearance(target: &mut SessionFilters, source:
     target.read_sampling = source.read_sampling;
     target.view_as_pairs = source.view_as_pairs;
     target.one_alignment_per_row = source.one_alignment_per_row;
+    target.quick_consensus = source.quick_consensus;
     target.minimum_template_length = source.minimum_template_length;
     target.maximum_template_length = source.maximum_template_length;
     target.show_reference = source.show_reference;

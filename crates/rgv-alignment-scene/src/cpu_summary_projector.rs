@@ -835,11 +835,14 @@ fn project_generic_allele_bin(
         };
         (allele, observations)
     });
-    let alternate_observations = alternates.iter().fold(0_u64, |total, (_, observations)| {
-        total.saturating_add(*observations)
-    });
-    let alternate_fraction = alternate_observations as f64 / denominator as f64;
-    if alternate_observations == 0 || alternate_fraction < options.minimum_fraction {
+    // The one rule for "this column carries an alternate allele", shared with quick consensus
+    // on the reads.
+    if !crate::alternate_fraction_passes(
+        &bin,
+        reference_base,
+        options.quality_weighted,
+        options.minimum_fraction,
+    ) {
         return;
     }
 

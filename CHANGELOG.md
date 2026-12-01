@@ -5,6 +5,11 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Quick consensus.** On the reads, a mismatch can be shown only where its position's
+  alternate alleles reach the coverage allele-fraction threshold, so isolated sequencing errors
+  are hidden and likely variants stand out. It uses the coverage lane's own rule and counts, so
+  a column coloured in coverage is exactly a column whose mismatches are drawn. Off by default:
+  read context menu → Display, the track settings window, or automation (`quick_consensus`).
 - **Soft-clipped bases read as part of their own read.** Where clipped bases are drawn beyond
   a read's arrow end, the arrowhead is now on the outermost of them, so the read is one shape
   from body to tip; a clip on the other end stops just short of the next read on the row.

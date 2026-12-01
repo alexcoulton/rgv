@@ -117,6 +117,7 @@ pub(crate) enum AlignmentContextAction {
     ToggleReadCenterLine,
     ToggleUnmappedMateFlag,
     ToggleSoftClippedBases,
+    ToggleQuickConsensus,
     SetMappingQualityShading(rgv_core::MappingQualityShading),
     /// Send colour, display and arrangement choices to every alignment track, or only to the
     /// one clicked.
@@ -193,6 +194,9 @@ pub(crate) fn copy_context_choice(
         AlignmentContextAction::ToggleSoftClippedBases => {
             to.show_soft_clipped_bases = from.show_soft_clipped_bases;
         }
+        AlignmentContextAction::ToggleQuickConsensus => {
+            to.quick_consensus = from.quick_consensus;
+        }
         AlignmentContextAction::SetGroup(_) => {
             to.alignment_group_mode = from.alignment_group_mode;
             to.alignment_sort_anchor = from.alignment_sort_anchor;
@@ -237,6 +241,7 @@ impl AlignmentContextAction {
             | Self::ToggleReadCenterLine
             | Self::ToggleUnmappedMateFlag
             | Self::ToggleSoftClippedBases
+            | Self::ToggleQuickConsensus
             | Self::SetMappingQualityShading(_) => AlignmentContextEffect::Appearance,
             Self::SetGroup(_)
             | Self::SetSort(_)
@@ -957,6 +962,9 @@ impl Viewer {
                     }
                     AlignmentContextAction::ToggleSoftClippedBases => {
                         filters.show_soft_clipped_bases = !filters.show_soft_clipped_bases;
+                    }
+                    AlignmentContextAction::ToggleQuickConsensus => {
+                        filters.quick_consensus = !filters.quick_consensus;
                     }
                     AlignmentContextAction::AddFilter(predicate) => {
                         add_quick_alignment_filter(
@@ -1726,6 +1734,14 @@ pub(crate) fn show_alignment_context_menu(
                 "Shade bases by quality",
                 view.filters.shade_read_bases_by_quality,
                 AlignmentContextAction::ToggleBaseQualityShading,
+                action,
+                menu.target,
+            );
+            context_check(
+                ui,
+                "Quick consensus",
+                view.filters.quick_consensus,
+                AlignmentContextAction::ToggleQuickConsensus,
                 action,
                 menu.target,
             );

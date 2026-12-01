@@ -383,6 +383,12 @@ pub(crate) fn page_identity(
             }
         }
     }
+    // Under quick consensus a page shows mismatches by what every read of the tile says, not
+    // only the reads in its own rows, so it is a page of this evidence root and no other.
+    if style.quick_consensus_for(key.family(), key.lod()).is_some() {
+        digest.write_u64(1);
+        digest.write_fingerprint(evidence.revision().fingerprint());
+    }
     digest.write_u64(connectors.len() as u64);
     for connector in connectors {
         digest.write_u64(connector.template());
