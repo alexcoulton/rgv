@@ -570,6 +570,8 @@ impl Viewer {
                 (true, ",") => self.open_panel = Some(UiPanel::Settings),
                 (false, "+" | "=") => self.keyboard_zoom(0.8),
                 (false, "-" | "_") => self.keyboard_zoom(1.25),
+                // IGV's Ctrl-S; that chord saves the session here.
+                (false, "s") => self.sort_alignments_by_base_at_view_center(),
                 (false, "n") => self.select_visible_read(true),
                 (false, "p") => self.select_visible_read(false),
                 (false, "]") => self.select_loaded_track_evidence(true),

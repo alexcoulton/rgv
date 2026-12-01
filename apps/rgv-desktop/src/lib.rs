@@ -1500,6 +1500,9 @@ struct Viewer {
     session_save_tasks: Vec<SessionSaveTask>,
     session_load_tasks: Vec<SessionLoadTask>,
     workspace_list_import_tasks: Vec<WorkspaceListImportTask>,
+    /// Colour, display and arrangement choices made from a read's context menu are applied to
+    /// every alignment track, not only the one clicked.
+    alignment_actions_apply_to_all: bool,
     index_build_tasks: Vec<crate::app::tasks::IndexBuildTask>,
     genome_tasks: Vec<crate::workspace::genomes::GenomeTask>,
     /// The most recent landmark install request; older completions are stale.

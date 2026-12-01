@@ -1363,6 +1363,8 @@ impl Viewer {
                 .and_then(|presented| presented.lane.snapshot.as_ref())
                 .map(|snapshot| snapshot.reads().evidence().view_filter());
             Some(AlignmentContextMenuView {
+                apply_to_all_tracks: (self.session.alignment_tracks.len() > 1)
+                    .then_some(self.alignment_actions_apply_to_all),
                 filters: track.config.filters.clone(),
                 contig_name: self
                     .session

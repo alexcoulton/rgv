@@ -391,7 +391,11 @@ unless noted.
 - **Better than IGV.** Categorical colours use the same value-hash palette as A2, so a read group
   has the same colour in every track and session. No 1,000-read limit on read-name colouring.
 
-### [ ] C3 — Apply to all alignment tracks (**S**)
+### [x] C3 — Apply to all alignment tracks (**S**)
+- **Status.** Done as "Apply to all alignment tracks" in the read context menu (there is no
+  track multi-selection to target) and the `S` key, which sorts every track by base at the view
+  centre: IGV's Ctrl-S, whose chord saves the session here. The switch is not saved with the
+  session. Optional auto-sort is not done.
 - Sort, group and colour actions can target the clicked track, the selection, or all alignment
   tracks. `Ctrl-S` repeats the last sort at the current position. Optional auto-sort.
 

@@ -569,6 +569,9 @@ members. If parent columns are unavailable, RGV states that it is retaining VCF 
   generation is capped at 120 bases; copying is capped at one million bases and the inspector
   reports when a separate full export is required. Reverse-strand event sequence and quality order
   match the displayed read.
+- `S` sorts every alignment track by the base at the centre of the view. With more than one
+  alignment track, **Apply to all alignment tracks** in the read context menu sends colour,
+  display and arrangement choices to every track.
 - `N` and `P` select the next or previous visible read without using the pointer. Select a track in
   the label gutter and press Enter to open its settings.
 - **Open inspectors on** chooses the default locked click behavior or semantic hover activation.

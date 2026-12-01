@@ -59,6 +59,9 @@ pub(crate) struct AlignmentContextMenuView {
     pub(crate) junction_filter_active: bool,
     /// The selected transcript whose introns the Sashimi lane can be limited to.
     pub(crate) selected_transcript: Option<String>,
+    /// Whether colour, display and arrangement choices go to every alignment track; `None`
+    /// when there is only one, and nothing to choose.
+    pub(crate) apply_to_all_tracks: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -111,6 +114,9 @@ pub(crate) enum AlignmentContextAction {
     ToggleBaseQualityShading,
     ToggleZeroMappingQualityFlag,
     SetMappingQualityShading(rgv_core::MappingQualityShading),
+    /// Send colour, display and arrangement choices to every alignment track, or only to the
+    /// one clicked.
+    ToggleApplyToAllTracks,
     AddFilter(AlignmentQuickPredicate),
     RemoveFilter(AlignmentQuickPredicate),
     AddHighlight(AlignmentQuickPredicate),
@@ -151,6 +157,58 @@ fn alignment_context_component_kind(component: AlignmentComponent) -> &'static s
     }
 }
 
+/// Gives `to` the value `from` holds for whatever `action` sets, and says whether `to` changed.
+/// Only colour, display and arrangement choices are copied; filters and highlights stay with
+/// the track they were made on.
+pub(crate) fn copy_context_choice(
+    action: AlignmentContextAction,
+    from: &SessionFilters,
+    to: &mut SessionFilters,
+) -> bool {
+    let before = to.clone();
+    match action {
+        AlignmentContextAction::SetColor(_) => to.alignment_color_mode = from.alignment_color_mode,
+        AlignmentContextAction::SetBaseDisplay(_) => {
+            to.read_base_display_mode = from.read_base_display_mode;
+        }
+        AlignmentContextAction::ToggleBaseQualityShading => {
+            to.shade_read_bases_by_quality = from.shade_read_bases_by_quality;
+        }
+        AlignmentContextAction::ToggleZeroMappingQualityFlag => {
+            to.mapping_quality_display.flag_zero = from.mapping_quality_display.flag_zero;
+        }
+        AlignmentContextAction::SetMappingQualityShading(_) => {
+            to.mapping_quality_display.shading = from.mapping_quality_display.shading;
+        }
+        AlignmentContextAction::SetGroup(_) => {
+            to.alignment_group_mode = from.alignment_group_mode;
+            to.alignment_sort_anchor = from.alignment_sort_anchor;
+        }
+        AlignmentContextAction::SetSort(_) => {
+            to.alignment_sort_mode = from.alignment_sort_mode;
+            to.alignment_sort_anchor = from.alignment_sort_anchor;
+        }
+        AlignmentContextAction::ReverseGroupOrder => {
+            to.alignment_group_order = from.alignment_group_order;
+        }
+        AlignmentContextAction::ReverseSortOrder => {
+            to.alignment_sort_order = from.alignment_sort_order;
+        }
+        AlignmentContextAction::SetStacking(_) => to.read_stacking_mode = from.read_stacking_mode,
+        AlignmentContextAction::TogglePairs => to.view_as_pairs = from.view_as_pairs,
+        AlignmentContextAction::ResetArrangement => {
+            to.alignment_group_mode = from.alignment_group_mode;
+            to.alignment_group_order = from.alignment_group_order;
+            to.alignment_sort_mode = from.alignment_sort_mode;
+            to.alignment_sort_order = from.alignment_sort_order;
+            to.alignment_sort_anchor = from.alignment_sort_anchor;
+            to.view_as_pairs = from.view_as_pairs;
+        }
+        _ => {}
+    }
+    *to != before
+}
+
 impl AlignmentContextAction {
     #[must_use]
     pub(crate) const fn effect(self) -> AlignmentContextEffect {
@@ -186,6 +244,7 @@ impl AlignmentContextAction {
             | Self::ShowSupplementaryDiagram
             | Self::LeaveChimericSplit
             | Self::OpenTrackSettings
+            | Self::ToggleApplyToAllTracks
             | Self::ToggleShowAllJunctions
             | Self::ShowTranscriptJunctions
             | Self::ClearJunctionFilters => AlignmentContextEffect::ReadAction,
@@ -427,6 +486,35 @@ impl Viewer {
         self.prepare_alignment_scene_frame();
         self.mark_display_dirty("explicit display invalidation");
         true
+    }
+
+    /// Sorts every alignment track by the base at the centre of the active panel (the `S`
+    /// key). This is IGV's repeat-sort: the one sort that depends on where you are looking.
+    pub(crate) fn sort_alignments_by_base_at_view_center(&mut self) {
+        let viewport = self.session.panels.active().viewport;
+        // The base under the centre line, zero-based.
+        let center = (viewport.exact_start() + viewport.span() / 2.0)
+            .floor()
+            .max(0.0) as u64;
+        let mut changed = Vec::new();
+        for track in &mut self.session.alignment_tracks {
+            let filters = &mut track.config.filters;
+            if filters.alignment_sort_mode != AlignmentSortMode::Base
+                || filters.alignment_sort_anchor != Some(center)
+            {
+                filters.alignment_sort_mode = AlignmentSortMode::Base;
+                filters.alignment_sort_anchor = Some(center);
+                changed.push(track.config.id);
+            }
+        }
+        if changed.is_empty() {
+            return;
+        }
+        for track_id in changed {
+            self.refresh_alignment_context_track(track_id, "alignment arrangement changed");
+        }
+        self.session.data_status = format!("Sorted reads by base at {}", center + 1);
+        self.window.request_redraw();
     }
 
     fn refresh_alignment_context_track(&mut self, track_id: TrackId, reason: &'static str) {
@@ -702,6 +790,9 @@ impl Viewer {
                     action_reason = Some("no_read_at_target");
                 }
             }
+            AlignmentContextAction::ToggleApplyToAllTracks => {
+                self.alignment_actions_apply_to_all = !self.alignment_actions_apply_to_all;
+            }
             AlignmentContextAction::LeaveChimericSplit => {
                 if let Err(error) = self.leave_chimeric_split() {
                     self.report_error(error.to_string());
@@ -893,6 +984,7 @@ impl Viewer {
                     | AlignmentContextAction::ShowSupplementaryDiagram
                     | AlignmentContextAction::LeaveChimericSplit
                     | AlignmentContextAction::OpenTrackSettings
+                    | AlignmentContextAction::ToggleApplyToAllTracks
                     | AlignmentContextAction::ToggleShowAllJunctions
                     | AlignmentContextAction::ShowTranscriptJunctions
                     | AlignmentContextAction::ClearJunctionFilters => unreachable!(),
@@ -951,7 +1043,32 @@ impl Viewer {
                     AlignmentContextEffect::ViewFilter => "alignment view filter changed",
                     AlignmentContextEffect::ReadAction => "alignment read action",
                 };
-                self.refresh_alignment_context_track(target.track_id, reason);
+                // The same choice for every other alignment track when asked for: each takes
+                // the value the clicked track ended with, so a toggle cannot leave them apart.
+                let mut changed = vec![target.track_id];
+                if self.alignment_actions_apply_to_all
+                    && matches!(
+                        action.effect(),
+                        AlignmentContextEffect::Appearance | AlignmentContextEffect::Arrangement
+                    )
+                    && let Some(source) = self
+                        .session
+                        .alignment_tracks
+                        .iter()
+                        .find(|track| track.config.id == target.track_id)
+                        .map(|track| track.config.filters.clone())
+                {
+                    for track in &mut self.session.alignment_tracks {
+                        if track.config.id != target.track_id
+                            && copy_context_choice(action, &source, &mut track.config.filters)
+                        {
+                            changed.push(track.config.id);
+                        }
+                    }
+                }
+                for track_id in changed {
+                    self.refresh_alignment_context_track(track_id, reason);
+                }
             }
         }
         self.record_alignment_context_action_result(target, action, action_outcome, action_reason);
@@ -1383,6 +1500,16 @@ pub(crate) fn show_alignment_context_menu(
             ui.separator();
         }
 
+        if let Some(all) = view.apply_to_all_tracks {
+            context_check(
+                ui,
+                "Apply to all alignment tracks",
+                all,
+                AlignmentContextAction::ToggleApplyToAllTracks,
+                action,
+                menu.target,
+            );
+        }
         ui.menu_button("Arrange reads", |ui| {
             ui.menu_button("Sort by", |ui| {
                 for (label, mode) in [
@@ -1952,5 +2079,67 @@ mod tests {
             "chr7",
             100,
         ));
+    }
+
+    #[test]
+    fn a_choice_copied_to_another_track_carries_only_what_the_action_set() {
+        let clicked = SessionFilters {
+            alignment_color_mode: AlignmentColorMode::Strand,
+            alignment_sort_mode: AlignmentSortMode::Base,
+            alignment_sort_anchor: Some(1_234),
+            view_as_pairs: true,
+            minimum_mapping_quality: Some(30),
+            ..SessionFilters::default()
+        };
+
+        let mut other = SessionFilters {
+            alignment_group_mode: AlignmentGroupMode::Strand,
+            ..SessionFilters::default()
+        };
+        // A sort brings its anchor with it and leaves colour, grouping and filters alone.
+        assert!(copy_context_choice(
+            AlignmentContextAction::SetSort(AlignmentSortMode::Base),
+            &clicked,
+            &mut other
+        ));
+        assert_eq!(other.alignment_sort_mode, AlignmentSortMode::Base);
+        assert_eq!(other.alignment_sort_anchor, Some(1_234));
+        assert_eq!(other.alignment_group_mode, AlignmentGroupMode::Strand);
+        assert_eq!(
+            other.alignment_color_mode,
+            SessionFilters::default().alignment_color_mode
+        );
+        assert!(!other.view_as_pairs);
+        assert_eq!(other.minimum_mapping_quality, None);
+        // Copying again changes nothing.
+        assert!(!copy_context_choice(
+            AlignmentContextAction::SetSort(AlignmentSortMode::Base),
+            &clicked,
+            &mut other
+        ));
+        // A toggle takes the clicked track's resulting value, not the other track's opposite.
+        other.view_as_pairs = true;
+        assert!(!copy_context_choice(
+            AlignmentContextAction::TogglePairs,
+            &clicked,
+            &mut other
+        ));
+        assert!(other.view_as_pairs);
+        assert!(copy_context_choice(
+            AlignmentContextAction::SetColor(AlignmentColorMode::Strand),
+            &clicked,
+            &mut other
+        ));
+        // Filters, highlights and read actions are never copied.
+        for action in [
+            AlignmentContextAction::ClearFilters,
+            AlignmentContextAction::ClearHighlights,
+            AlignmentContextAction::InspectRead,
+            AlignmentContextAction::ToggleApplyToAllTracks,
+        ] {
+            let before = other.clone();
+            assert!(!copy_context_choice(action, &clicked, &mut other));
+            assert_eq!(other, before);
+        }
     }
 }

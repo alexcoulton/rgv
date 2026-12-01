@@ -1067,6 +1067,7 @@ impl Viewer {
             session_save_tasks: Vec::new(),
             session_load_tasks: Vec::new(),
             workspace_list_import_tasks: Vec::new(),
+            alignment_actions_apply_to_all: false,
             index_build_tasks: Vec::new(),
             genome_tasks: Vec::new(),
             landmark_install_ticket: 0,

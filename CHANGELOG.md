@@ -5,6 +5,10 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Read choices for every alignment track at once.** With more than one alignment track, the
+  read context menu has "Apply to all alignment tracks": colour, display and arrangement
+  choices then go to every track (filters and highlights stay with the track clicked). `S`
+  sorts every alignment track by the base at the centre of the view.
 - **Reads faded by mapping quality.** Reads of mapping quality 0 are drawn faint on new
   alignment tracks, as in IGV, and any track can shade every read by mapping quality between
   two thresholds (fading either the low or the high end). This is independent of the colour
