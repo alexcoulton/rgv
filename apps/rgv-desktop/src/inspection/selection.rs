@@ -458,10 +458,12 @@ impl Viewer {
             .iter()
             .enumerate()
             .filter_map(|(record_index, record)| {
-                let distance = genomic_distance_to_interval(position, record.start, record.end);
+                // Hit-tested where it is drawn: after an indel's padding base, and so on.
+                let (start, end) = rgv_layout::variant_display_interval(record);
+                let distance = genomic_distance_to_interval(position, start, end);
                 (distance <= tolerance).then_some((
                     distance,
-                    record.end.saturating_sub(record.start),
+                    end.saturating_sub(start),
                     record_index,
                 ))
             })
@@ -511,7 +513,8 @@ impl Viewer {
             panel_rect.left()
                 + ((position as f64 - interval.start() as f64) / viewport.bases_per_pixel()) as f32
         };
-        let (mut left, mut right) = (pixel(record.start), pixel(record.end));
+        let (display_start, display_end) = rgv_layout::variant_display_interval(record);
+        let (mut left, mut right) = (pixel(display_start), pixel(display_end));
         if right - left < 4.0 {
             let centre = f32::midpoint(left, right);
             (left, right) = (centre - 2.0, centre + 2.0);

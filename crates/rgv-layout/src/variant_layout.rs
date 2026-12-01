@@ -209,6 +209,94 @@ pub fn variant_passes_filters(record: &VariantRecord) -> bool {
     record.filters.is_empty() || record.filters.iter().all(|filter| filter == "PASS")
 }
 
+/// A gVCF "any other allele" placeholder: `<NON_REF>` or `<*>`. It stands for no sequence.
+fn is_non_ref_allele(allele: &[u8]) -> bool {
+    allele == b"<NON_REF>" || allele == b"<*>"
+}
+
+/// A symbolic or breakend allele: not literal sequence.
+fn is_symbolic_allele(allele: &[u8]) -> bool {
+    allele.first() == Some(&b'<')
+        || allele.contains(&b'[')
+        || allele.contains(&b']')
+        || allele == b"*"
+}
+
+/// Whether the record is a gVCF reference block: every alternate allele is `<NON_REF>` or
+/// `<*>`, so it asserts "no variant seen here" over its span rather than a variant.
+#[must_use]
+pub fn variant_is_reference_block(record: &VariantRecord) -> bool {
+    !record.alternates.is_empty()
+        && record
+            .alternates
+            .iter()
+            .all(|alternate| is_non_ref_allele(alternate))
+}
+
+/// The interval a variant is drawn over, which is where it differs from the reference, as IGV
+/// draws it. `record.start` stays the VCF `POS`; this only moves the picture:
+///
+/// - an indel is drawn after the bases its alleles share with the reference (VCF pads an
+///   indel with the base before it), so a deletion `AT>A` at POS 100 is drawn at 101;
+/// - a symbolic allele (`<DEL>`, `<DUP>`) is drawn from the base after `POS`, which the VCF
+///   specification defines as the base preceding the event;
+/// - a structural variant whose `CHR2` is another contig is drawn as a single base at its
+///   breakpoint here, not as a span to an `END` that lies on that other contig.
+#[must_use]
+pub fn variant_display_interval(record: &VariantRecord) -> (u64, u64) {
+    let sequence_alternates = record
+        .alternates
+        .iter()
+        .filter(|alternate| !is_symbolic_allele(alternate))
+        .collect::<Vec<_>>();
+    // Angle-bracket alleles only. A breakend (`A[chr2:5[`) is not literal sequence either, but
+    // it stays at `POS`: its marker already states on which side of that base the join lies.
+    let symbolic = record
+        .alternates
+        .iter()
+        .any(|alternate| alternate.first() == Some(&b'<') && !is_non_ref_allele(alternate));
+    let is_indel = sequence_alternates
+        .iter()
+        .any(|alternate| alternate.len() != record.reference.len());
+    let offset = if sequence_alternates.is_empty() && symbolic {
+        1
+    } else if is_indel {
+        record
+            .reference
+            .iter()
+            .enumerate()
+            .take_while(|(index, base)| {
+                sequence_alternates.iter().all(|alternate| {
+                    alternate
+                        .get(*index)
+                        .is_some_and(|other| other.eq_ignore_ascii_case(base))
+                })
+            })
+            .count() as u64
+    } else {
+        0
+    };
+    let start = record.start.saturating_add(offset);
+    let other_contig = info_field(record, "CHR2").is_some_and(|field| match &field.value {
+        VariantValue::Strings(values) => values
+            .first()
+            .is_some_and(|contig| !rgv_core::contig_names_match(contig, &record.contig)),
+        _ => false,
+    });
+    let end = if other_contig {
+        start.saturating_add(1)
+    } else {
+        record.end.max(start.saturating_add(1))
+    };
+    (start, end)
+}
+
+/// Screen geometry of a variant's display interval.
+fn variant_geometry(record: &VariantRecord, viewport: Viewport) -> (f32, f32) {
+    let (start, end) = variant_display_interval(record);
+    clipped_geometry(start, end, viewport)
+}
+
 /// Where an allele frequency or fraction came from. Shown beside the value so an annotated
 /// population frequency is not mistaken for one derived from the loaded cohort.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -824,6 +912,7 @@ pub fn layout_variant_query_in_view(
         .iter()
         .enumerate()
         .filter_map(|(index, record)| {
+            // `record.start` (POS) bounds the test: the display interval never starts before it.
             (record.end > interval.start() && record.start < interval.end()).then_some(index)
         })
         .collect::<Vec<_>>();
@@ -848,8 +937,8 @@ pub fn layout_variant_query_in_view(
     let mut rendered = 0_usize;
     for (&record_index, &row_index) in visible_variant_indices.iter().zip(&site_rows) {
         let variant = &query.records[record_index];
-        let start_visible = variant.start >= interval.start();
-        let (x, span_width) = clipped_geometry(variant.start, variant.end, viewport);
+        let start_visible = variant_display_interval(variant).0 >= interval.start();
+        let (x, span_width) = variant_geometry(variant, viewport);
         let right = x + span_width;
         let object_id = crate::offset_object_id(options.object_id_base, record_index);
         let band_top = options.top + row_index as f32 * sub_band_height;
@@ -1138,7 +1227,7 @@ pub fn layout_variant_query_in_view(
         let mut column_start = 0;
         while column_start < in_view.len() {
             let first = &query.records[in_view[column_start]];
-            let (x, span_width) = clipped_geometry(first.start, first.end, viewport);
+            let (x, span_width) = variant_geometry(first, viewport);
             let mut column_end = column_start + 1;
             let (cell_x, cell_width) = if span_width >= VARIANT_GENOTYPE_COLUMN_WIDTH {
                 (x, span_width)
@@ -1147,7 +1236,7 @@ pub fn layout_variant_query_in_view(
                 // most notable call among them rather than whichever happened to draw last.
                 while column_end < in_view.len() {
                     let next = &query.records[in_view[column_end]];
-                    let (next_x, next_span) = clipped_geometry(next.start, next.end, viewport);
+                    let (next_x, next_span) = variant_geometry(next, viewport);
                     if next_span >= VARIANT_GENOTYPE_COLUMN_WIDTH
                         || next_x >= x + VARIANT_GENOTYPE_COLUMN_WIDTH
                     {
@@ -1418,6 +1507,8 @@ pub(crate) fn site_color_for_standalone_variant(
 }
 
 const NO_VALUE_COLOR: Rgba = Rgba::new(0.56, 0.58, 0.62, 0.78);
+/// A gVCF reference block (`<NON_REF>` only): present, but not a variant.
+const REFERENCE_BLOCK_COLOR: Rgba = Rgba::new(0.62, 0.66, 0.72, 0.38);
 const NO_CALL_COLOR: Rgba = Rgba::new(0.80, 0.82, 0.85, 0.68);
 /// A genotype the reader did not load. Deliberately unlike the no-call grey: it means "unknown
 /// here", not "the caller made no call".
@@ -1935,6 +2026,9 @@ fn site_color_for_variant(
         })
     };
     match &settings.color_mode {
+        // A gVCF reference block is not a variant: it is drawn muted, not in the colour of the
+        // symbolic structural variants its `<NON_REF>` allele would otherwise be taken for.
+        VariantColorMode::Type if variant_is_reference_block(variant) => REFERENCE_BLOCK_COLOR,
         VariantColorMode::Type => variant_color(
             variant
                 .variant_types
@@ -2193,7 +2287,7 @@ fn pack_site_band_rows(
     let mut assignments = Vec::with_capacity(visible_indices.len());
     for &record_index in visible_indices {
         let variant = &records[record_index];
-        let (x, span_width) = clipped_geometry(variant.start, variant.end, viewport);
+        let (x, span_width) = variant_geometry(variant, viewport);
         let width = span_width.max(4.0);
         let right = x + width + 2.0;
         let placed_row = row_ends
@@ -3295,6 +3389,118 @@ mod tests {
             site_color_for_standalone_variant(&record, &settings),
             sequential_numeric_color(0.2)
         );
+    }
+
+    #[test]
+    fn variants_are_drawn_where_they_differ_from_the_reference() {
+        let record = |start: u64, reference: &str, alternates: &[&str], end: Option<u64>| {
+            let mut record = bare_record(start, Vec::new());
+            record.reference = reference.as_bytes().to_vec();
+            record.alternates = alternates
+                .iter()
+                .map(|allele| allele.as_bytes().to_vec())
+                .collect();
+            record.end = end.unwrap_or(start + reference.len() as u64);
+            record
+        };
+        // A SNV and an MNV are drawn at POS.
+        assert_eq!(
+            variant_display_interval(&record(100, "A", &["G"], None)),
+            (100, 101)
+        );
+        assert_eq!(
+            variant_display_interval(&record(100, "AC", &["GT"], None)),
+            (100, 102)
+        );
+        // A deletion AT>A is drawn over the deleted T, after the padding base.
+        assert_eq!(
+            variant_display_interval(&record(100, "AT", &["A"], None)),
+            (101, 102)
+        );
+        // An insertion A>ATG has no reference width of its own: one base after the padding.
+        assert_eq!(
+            variant_display_interval(&record(100, "A", &["ATG"], None)),
+            (101, 102)
+        );
+        // Several alternates: only the prefix every one of them shares is trimmed.
+        assert_eq!(
+            variant_display_interval(&record(100, "ATG", &["A", "ATGC"], None)),
+            (101, 103)
+        );
+        assert_eq!(
+            variant_display_interval(&record(100, "AT", &["A", "GT"], None)),
+            (100, 102)
+        );
+        // A gVCF deletion with <NON_REF> is still an indel; the placeholder shares no prefix.
+        assert_eq!(
+            variant_display_interval(&record(100, "AT", &["A", "<NON_REF>"], None)),
+            (101, 102)
+        );
+        // A symbolic allele starts at the base after POS and runs to END.
+        assert_eq!(
+            variant_display_interval(&record(100, "A", &["<DEL>"], Some(600))),
+            (101, 600)
+        );
+        // A breakend stays at POS; its marker carries the join side.
+        assert_eq!(
+            variant_display_interval(&record(100, "A", &["A[chr2:500["], None)),
+            (100, 101)
+        );
+        // A gVCF reference block is not symbolic in that sense: it covers its bases from POS.
+        let block = record(100, "A", &["<NON_REF>"], Some(250));
+        assert_eq!(variant_display_interval(&block), (100, 250));
+        assert!(variant_is_reference_block(&block));
+        assert!(!variant_is_reference_block(&record(
+            100,
+            "A",
+            &["G", "<NON_REF>"],
+            None
+        )));
+        assert!(!variant_is_reference_block(&record(100, "A", &[], None)));
+
+        // CHR2 on another contig: one base at the breakpoint here, not a span to a foreign END.
+        let mut translocation = record(100, "A", &["<TRA>"], Some(9_000_000));
+        translocation.info = vec![info("CHR2", VariantValue::Strings(vec!["chr5".to_owned()]))];
+        assert_eq!(variant_display_interval(&translocation), (101, 102));
+        // CHR2 naming this contig, under either spelling, keeps the span.
+        translocation.info = vec![info("CHR2", VariantValue::Strings(vec!["1".to_owned()]))];
+        assert_eq!(variant_display_interval(&translocation), (101, 9_000_000));
+    }
+
+    #[test]
+    fn a_gvcf_reference_block_is_drawn_muted_and_a_deletion_after_its_padding_base() {
+        let mut query = sample_query();
+        // rs1 becomes a reference block spanning 120..160; rs2 a deletion CT>C at 160.
+        query.records[0].alternates = vec![b"<NON_REF>".to_vec()];
+        query.records[0].end = 160;
+        query.records[1].reference = b"CT".to_vec();
+        query.records[1].alternates = vec![b"C".to_vec()];
+        query.records[1].end = 162;
+        let settings = VariantTrackSettings {
+            show_genotypes: false,
+            ..VariantTrackSettings::default()
+        };
+        let layout = layout_for(&query, &settings);
+        let block = site_rectangles(&layout, 0);
+        // In the muted reference-block colour, and never in the colour of the symbolic
+        // structural variant its `<NON_REF>` allele would otherwise be classified as.
+        let symbolic = variant_color(&rgv_model::VariantType::Symbolic(String::new()));
+        assert!(
+            block
+                .iter()
+                .any(|rectangle| rectangle.color == REFERENCE_BLOCK_COLOR)
+        );
+        assert!(block.iter().all(|rectangle| {
+            (rectangle.color.red - symbolic.red).abs() > 0.01
+                || (rectangle.color.blue - symbolic.blue).abs() > 0.01
+        }));
+        // 10 px per base from 100: the deletion's marker sits at base 161, not 160.
+        let deletion = site_rectangles(&layout, 1);
+        let left = deletion
+            .iter()
+            .map(|rectangle| rectangle.x + rectangle.width * 0.5)
+            .fold(f32::INFINITY, f32::min);
+        assert!(left >= 610.0 - 4.5, "deletion drawn at x {left}");
     }
 
     #[test]

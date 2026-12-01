@@ -89,7 +89,9 @@ Sizes: **S** up to a day, **M** two to four days, **L** one to two weeks.
 
 - [~] **Phase A** — Finish Phase 1 and Phase 2 properly (`A1`–`A9`): implemented 1 December 2026
   except the items listed under [Phase A status](#phase-a-status)
-- [~] **Phase B** — Everyday correctness gaps (`B1`–`B9`): B1, B3 and B4 done; B2 partly. In B2 the `chr`
+- [~] **Phase B** — Everyday correctness gaps (`B1`–`B9`): B1, B3, B4 and B5 done; B2 partly. B5 leaves one
+  item: a "go to mate" action for `CHR2`/`END` structural variants (breakends already have
+  one). In B2 the `chr`
   prefix and mitochondrial spellings are reconciled for every local and HTTP track kind, verified
   by reproducing the empty track first. Still open in B2: using the genome's alias table and
   `chromAliasBbURL` (RefSeq/GenBank accessions), telling the user on the track when none of a
@@ -302,7 +304,7 @@ unless noted.
 - Implement `adjacent_feature` for local and remote variant sources using the tabix/CSI index.
   Bind plain `F`/`B` and scope the jump to the selected track when one is selected.
 
-### [ ] B5 — VCF coordinate and record semantics (**M**)
+### [x] B5 — VCF coordinate and record semantics (**M**)
 - **Changes.** Trim the shared padding base so indels start where IGV draws them; symbolic
   alleles start at POS+1. Recognise gVCF `<NON_REF>` and `<*>` reference blocks and draw them as
   a muted band rather than as structural variants. Handle inter-chromosomal SVs through `CHR2`

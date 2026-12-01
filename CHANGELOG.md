@@ -5,6 +5,12 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Variants are drawn where they differ from the reference**, as in IGV. An indel is drawn
+  after the padding base VCF puts before it (a deletion `AT>A` at POS 100 is drawn at 101), and
+  a symbolic allele such as `<DEL>` from the base after POS. A gVCF reference block
+  (`<NON_REF>` only) is drawn muted rather than as a structural variant. A structural variant
+  whose `CHR2` is another contig is drawn at its breakpoint, not as a span to an `END` on that
+  other contig. The inspector and exports still report the VCF `POS`.
 - **Tracks that name contigs differently now show their data.** A BED, GFF, VCF/BCF, bigWig,
   bigBed, bedGraph/WIG, BEDPE, SEG, MAF or GWAS file that says `1` where the genome says `chr1`
   (or `MT` for `chrM`) is queried under its own spelling instead of appearing empty.

@@ -471,8 +471,10 @@ pub fn layout_variants(
         // Geometry is clipped to the viewport before the cast to `f32`: a
         // long variant whose start lies far off-screen would otherwise lose
         // pixel precision or overflow the renderer's coordinate range.
-        let start_visible = variant.start >= viewport.interval().start();
-        let (x, span_width) = clipped_geometry(variant.start, variant.end, viewport);
+        let start_visible = crate::variant_layout::variant_display_interval(variant).0
+            >= viewport.interval().start();
+        let (display_start, display_end) = crate::variant_layout::variant_display_interval(variant);
+        let (x, span_width) = clipped_geometry(display_start, display_end, viewport);
         let right = x + span_width;
         let object_id = crate::offset_object_id(options.object_id_base, index);
         let color = crate::variant_layout::site_color_for_standalone_variant(variant, settings);

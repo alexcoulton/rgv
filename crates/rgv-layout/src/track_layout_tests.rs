@@ -1533,14 +1533,17 @@ fn variants_extending_beyond_the_viewport_use_clipped_geometry() {
         .iter()
         .find(|rectangle| (rectangle.y - (options.top + 1.0)).abs() < 1e-3)
         .unwrap();
-    assert!((head.x - 496.0).abs() < 1e-3);
+    // A symbolic `<DEL>` is drawn from the base after POS (the VCF specification makes POS
+    // the base preceding the event), so its head is at base 151: x = 510, less the 4 px
+    // half-width of the marker.
+    assert!((head.x - 506.0).abs() < 1e-3);
     let span = display
         .rectangles
         .iter()
         .find(|rectangle| (rectangle.y - baseline).abs() < 1e-3)
         .unwrap();
-    assert!((span.x - 500.0).abs() < 1e-3);
-    assert!((span.width - 500.0).abs() < 1e-3);
+    assert!((span.x - 510.0).abs() < 1e-3);
+    assert!((span.width - 490.0).abs() < 1e-3);
 }
 
 #[test]

@@ -71,8 +71,9 @@ pub use variant_layout::{
     effective_variant_genotype_row_height, find_sample_genotype, layout_variant_query,
     layout_variant_query_in_view, variant_allele_fraction, variant_allele_fraction_detail,
     variant_allele_frequency, variant_allele_frequency_detail, variant_carrier_fraction,
-    variant_category_color, variant_color_legends, variant_genotype_category,
-    variant_genotype_is_phased, variant_passes_filters, variant_record_at_sort_locus,
-    variant_sample_order, variant_site_band_height, variant_sort_anchor_snapshot,
-    variant_track_height, variant_unstored_color_ranges,
+    variant_category_color, variant_color_legends, variant_display_interval,
+    variant_genotype_category, variant_genotype_is_phased, variant_is_reference_block,
+    variant_passes_filters, variant_record_at_sort_locus, variant_sample_order,
+    variant_site_band_height, variant_sort_anchor_snapshot, variant_track_height,
+    variant_unstored_color_ranges,
 };
