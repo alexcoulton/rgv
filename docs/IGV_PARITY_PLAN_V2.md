@@ -89,8 +89,10 @@ Sizes: **S** up to a day, **M** two to four days, **L** one to two weeks.
 
 - [~] **Phase A** — Finish Phase 1 and Phase 2 properly (`A1`–`A9`): implemented 1 December 2026
   except the items listed under [Phase A status](#phase-a-status)
-- [~] **Phase B** — Everyday correctness gaps (`B1`–`B9`): B1 and B4 done. B1's third
-  duplicate state ("Mark", a hatch on duplicates left visible) is not done.
+- [~] **Phase B** — Everyday correctness gaps (`B1`–`B9`): B1, B3 and B4 done. Not done within those: B1's
+  third duplicate state ("Mark", a hatch on duplicates left visible); in B3, adjusting a file's
+  colours for contrast against the theme, `track` lines of remote files, and the less common
+  directives (`useScore`, `yLineMark`, `gffTags`, `featureVisibilityWindow`).
 - [ ] **Phase C** — Alignment tracks (`C1`–`C10`)
 - [ ] **Phase D** — Annotation, quantitative, interaction and copy-number tracks (`D1`–`D8`)
 - [ ] **Phase E** — Navigation, whole-genome view, regions and sample attributes (`E1`–`E8`)
@@ -280,7 +282,7 @@ unless noted.
 - **Done when.** `1`-named BED, VCF, bigWig and BEDPE fixtures render on a `chr1` genome, and a
   file with no matching contigs says so on the track.
 
-### [ ] B3 — Feature colours and UCSC `track` lines (**M**) *(was T4.2, extended)*
+### [x] B3 — Feature colours and UCSC `track` lines (**M**) *(was T4.2, extended)*
 - **Problem.** BED column 9 (`itemRgb`) and GFF `color=` are never read; `track` and `browser`
   lines are discarded; feature tracks have no user colour.
 - **Approach.** Carry an optional colour on `FeatureRecord`. Parse `track` lines and `#`

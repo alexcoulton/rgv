@@ -390,7 +390,10 @@ fn tile_feature(
         },
         name: record.display_label().map(Arc::from),
         score: record.score,
-        color: None,
+        // The file's own colour for the feature; `None` leaves the palette's strand colours.
+        color: record
+            .item_color()
+            .map(|[red, green, blue]| rgv_model::TrackColor::Inline([red, green, blue, 230])),
         row_hint,
         labelable,
     }

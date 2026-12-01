@@ -99,6 +99,14 @@ pub struct FeatureTrackSettings {
     /// while `transcripts` is one per gene.
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub expanded_genes: std::collections::BTreeSet<String>,
+    /// Track colour as red, green, blue. `None` colours features by strand. A feature that
+    /// carries its own colour (BED `itemRgb`, GFF `color`) keeps it either way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<[u8; 3]>,
+    /// Colour of reverse-strand features when a track colour is set (UCSC `altColor`). `None`
+    /// uses the track colour for both strands.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub negative_strand_color: Option<[u8; 3]>,
 }
 
 impl FeatureTrackSettings {

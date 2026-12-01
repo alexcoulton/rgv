@@ -5,6 +5,11 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Feature colours from the file.** BED `itemRgb` and a GFF/GTF `color` attribute colour each
+  feature. A UCSC `track` line at the top of a local BED, bedGraph, WIG or GFF sets a newly added
+  track's name, colour and reverse-strand colour, and for signal tracks its range, autoscale,
+  graph type and windowing function. Feature tracks gain a track colour and an optional
+  reverse-strand colour in track settings.
 - **New alignment tracks hide duplicates and reads that failed quality checks**, as IGV does.
   This applies to coverage and summaries as well as to the reads drawn, so coverage on a newly
   opened BAM can be lower than before. Track settings has **Show duplicate reads** and **Show

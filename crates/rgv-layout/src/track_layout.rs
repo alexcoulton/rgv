@@ -40,6 +40,10 @@ pub struct TrackLayoutOptions {
     pub object_id_base: u32,
     pub selected_record: Option<usize>,
     pub feature_display_mode: FeatureDisplayMode,
+    /// The feature track's own colour, and its reverse-strand colour; see
+    /// `FeatureTrackSettings`. `None` colours by strand.
+    pub feature_color: Option<[u8; 3]>,
+    pub feature_alt_color: Option<[u8; 3]>,
 }
 
 impl Default for TrackLayoutOptions {
@@ -51,6 +55,8 @@ impl Default for TrackLayoutOptions {
             object_id_base: 1_000_000,
             selected_record: None,
             feature_display_mode: FeatureDisplayMode::Expanded,
+            feature_color: None,
+            feature_alt_color: None,
         }
     }
 }
@@ -317,6 +323,7 @@ pub fn layout_presented_features(
             object_id,
             selected,
             &mut direction_marker_budget,
+            feature_base_color(feature, &options),
         );
     }
     for label in accepted {
@@ -2265,6 +2272,36 @@ fn format_quantitative_value(value: f32) -> String {
     }
 }
 
+/// The colour a feature is drawn in, most specific first: the feature's own (BED `itemRgb`, GFF
+/// `color`), then the track's colour (with its reverse-strand colour when one is set), then the
+/// default strand colours.
+#[must_use]
+pub fn feature_base_color(feature: &FeatureRecord, options: &TrackLayoutOptions) -> Rgba {
+    let opaque = |[red, green, blue]: [u8; 3]| {
+        Rgba::new(
+            f32::from(red) / 255.0,
+            f32::from(green) / 255.0,
+            f32::from(blue) / 255.0,
+            0.9,
+        )
+    };
+    if let Some(color) = feature.item_color() {
+        return opaque(color);
+    }
+    if let Some(color) = options.feature_color {
+        return opaque(match (feature.strand, options.feature_alt_color) {
+            (Strand::Reverse, Some(alternate)) => alternate,
+            _ => color,
+        });
+    }
+    match feature.strand {
+        Strand::Forward => Rgba::new(0.25, 0.70, 0.94, 0.88),
+        Strand::Reverse => Rgba::new(0.94, 0.38, 0.44, 0.88),
+        Strand::Unstranded => Rgba::new(0.64, 0.58, 0.90, 0.86),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn add_feature(
     display: &mut DisplayList,
     feature: &FeatureRecord,
@@ -2274,12 +2311,8 @@ fn add_feature(
     object_id: u32,
     selected: bool,
     direction_marker_budget: &mut usize,
+    base_color: Rgba,
 ) {
-    let base_color = match feature.strand {
-        Strand::Forward => Rgba::new(0.25, 0.70, 0.94, 0.88),
-        Strand::Reverse => Rgba::new(0.94, 0.38, 0.44, 0.88),
-        Strand::Unstranded => Rgba::new(0.64, 0.58, 0.90, 0.86),
-    };
     let (x, width) = clipped_geometry(feature.start, feature.end, viewport);
     if let Some(peak) = feature.peak {
         let score_opacity = feature.score.map_or(0.72, |score| {

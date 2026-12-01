@@ -346,6 +346,8 @@ impl Viewer {
                         .filter(|selection| selection.track_id == config.id)
                         .map(|selection| selection.record_index),
                     feature_display_mode: config.feature.display_mode,
+                    feature_color: config.feature.color,
+                    feature_alt_color: config.feature.negative_strand_color,
                     ..TrackLayoutOptions::default()
                 };
                 let (options, object_id_range) =

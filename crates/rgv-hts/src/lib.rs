@@ -163,6 +163,10 @@ pub use tracks::{
     VariantIdSearchHit, VariantIdSearchResults, VariantQuery, VariantQueryProvenance,
     VariantRecord, VariantType, VariantValue, VariantValueType, variant_record_matches,
 };
+pub use tracks::{
+    TrackHeaderHints, apply_track_header_hints, parse_track_line, read_track_header_hints,
+    track_header_hints_from,
+};
 pub use ultima::{
     MAX_ULTIMA_VALUES_PER_RECORD, UltimaEventUnavailable, UltimaEvidenceError, UltimaIndelEvidence,
     UltimaIndelKind, UltimaQualitySource, UltimaRecordAnalysis, UltimaSummary,

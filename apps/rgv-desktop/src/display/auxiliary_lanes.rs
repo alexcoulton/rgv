@@ -239,6 +239,8 @@ impl Viewer {
                         height,
                         selected_record: self.selected_auxiliary_record(panel_id, member.id),
                         feature_display_mode: member.feature.display_mode,
+                        feature_color: member.feature.color,
+                        feature_alt_color: member.feature.negative_strand_color,
                         ..TrackLayoutOptions::default()
                     };
                     let track_display = self.layout_auxiliary_member(

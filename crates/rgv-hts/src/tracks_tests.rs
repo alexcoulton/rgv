@@ -2128,6 +2128,32 @@ fn remote_text_annotations_are_downloaded_and_read_like_local_files() {
 }
 
 #[test]
+fn bed_item_rgb_becomes_the_features_colour_and_zero_means_none() {
+    let coloured = parse_bed("chr1\t100\t200\ttx\t0\t+\t100\t200\t255,128,0").unwrap();
+    assert_eq!(coloured.item_color(), Some([255, 128, 0]));
+    // `0` is how BED writes "no colour"; a packed integer and a hex value are colours.
+    for none in ["0", ".", "", "not,a,colour", "1,2", "300,0,0"] {
+        let record = parse_bed(&format!("chr1\t100\t200\ttx\t0\t+\t100\t200\t{none}")).unwrap();
+        assert_eq!(record.item_color(), None, "{none:?}");
+        assert!(record.attributes.is_empty(), "{none:?}");
+    }
+    assert_eq!(
+        rgv_model::parse_feature_color("16711680"),
+        Some([255, 0, 0])
+    );
+    assert_eq!(
+        rgv_model::parse_feature_color("#0A141E"),
+        Some([10, 20, 30])
+    );
+    assert_eq!(
+        rgv_model::parse_feature_color("\"1, 2, 3\""),
+        Some([1, 2, 3])
+    );
+    // BED with fewer than nine columns has no colour.
+    assert_eq!(parse_bed("chr1\t10\t50\tplain").unwrap().item_color(), None);
+}
+
+#[test]
 fn bed_accepts_space_separated_columns_and_empty_thick_intervals() {
     let spaced = parse_bed("chr1 100   200 tx 42 -").unwrap();
     assert_eq!((spaced.start, spaced.end), (100, 200));

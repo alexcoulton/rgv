@@ -93,7 +93,51 @@ impl<'a> FeaturePresentationIdentity<'a> {
     }
 }
 
+/// Attribute holding a feature's own colour as `R,G,B`: BED column 9 and bigBed `reserved`.
+pub const FEATURE_ITEM_RGB_ATTRIBUTE: &str = "item_rgb";
+
+/// Parses a colour as files write it: `R,G,B` with each part 0 to 255, `#RRGGBB`, or the packed
+/// decimal integer some BED writers use. `0` and `.` mean "no colour of its own" in BED, and
+/// are `None`.
+#[must_use]
+pub fn parse_feature_color(text: &str) -> Option<[u8; 3]> {
+    let text = text.trim().trim_matches('"');
+    if text.is_empty() || text == "." || text == "0" {
+        return None;
+    }
+    if let Some(hex) = text.strip_prefix('#') {
+        let value = (hex.len() == 6)
+            .then(|| u32::from_str_radix(hex, 16).ok())
+            .flatten()?;
+        return Some([(value >> 16) as u8, (value >> 8) as u8, value as u8]);
+    }
+    let mut parts = text.split(',').map(|part| part.trim().parse::<u8>());
+    match (parts.next(), parts.next(), parts.next(), parts.next()) {
+        (Some(Ok(red)), Some(Ok(green)), Some(Ok(blue)), None) => Some([red, green, blue]),
+        (Some(_), None, None, None) => {
+            let value = text
+                .parse::<u32>()
+                .ok()
+                .filter(|value| *value <= 0x00FF_FFFF)?;
+            Some([(value >> 16) as u8, (value >> 8) as u8, value as u8])
+        }
+        _ => None,
+    }
+}
+
 impl FeatureRecord {
+    /// The colour the file gives this feature: BED `itemRgb`, or a GFF/GTF `color` attribute.
+    #[must_use]
+    pub fn item_color(&self) -> Option<[u8; 3]> {
+        self.attributes.iter().find_map(|(key, value)| {
+            (key == FEATURE_ITEM_RGB_ATTRIBUTE
+                || key.eq_ignore_ascii_case("color")
+                || key.eq_ignore_ascii_case("colour"))
+            .then(|| parse_feature_color(value))
+            .flatten()
+        })
+    }
+
     #[must_use]
     pub fn presentation_identity(&self) -> FeaturePresentationIdentity<'_> {
         let attribute = |keys: &[&str]| {

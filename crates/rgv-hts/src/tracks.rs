@@ -51,6 +51,9 @@ pub use gwas::*;
 mod copy_number;
 pub use copy_number::*;
 
+mod track_line;
+pub use track_line::*;
+
 mod mutations;
 pub use mutations::*;
 
@@ -297,7 +300,18 @@ fn parse_bed(line: &str) -> Result<FeatureRecord, String> {
         blocks,
         coding_interval,
         peak: None,
-        attributes: Vec::new(),
+        // Column 9, itemRgb. Kept only when it names a colour: `0` is BED's "none".
+        attributes: fields
+            .get(8)
+            .filter(|value| rgv_model::parse_feature_color(value).is_some())
+            .map(|value| {
+                (
+                    rgv_model::FEATURE_ITEM_RGB_ATTRIBUTE.to_owned(),
+                    (*value).to_owned(),
+                )
+            })
+            .into_iter()
+            .collect(),
     })
 }
 

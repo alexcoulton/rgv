@@ -1205,6 +1205,7 @@ impl Viewer {
                     })
                     .response
                     .labelled_by(label.id);
+                feature_color_settings_ui(ui, settings, id);
                 if st.tracks.gene_model_tracks.contains(&id) {
                     gene_model_transcript_settings_ui(ui, settings, id);
                 }
@@ -1390,4 +1391,42 @@ const fn modification_display_label(two_colour: bool) -> &'static str {
     } else {
         "Modified only"
     }
+}
+
+/// Track colour and reverse-strand colour of a feature track. Unticked, features are coloured
+/// by strand. A feature that carries its own colour in the file keeps it either way.
+fn feature_color_settings_ui(
+    ui: &mut egui::Ui,
+    settings: &mut rgv_core::FeatureTrackSettings,
+    id: rgv_core::TrackId,
+) {
+    ui.push_id(("feature-colors", id.get()), |ui| {
+        ui.horizontal(|ui| {
+            let mut custom = settings.color.is_some();
+            if ui.checkbox(&mut custom, "Track colour").changed() {
+                settings.color = custom.then_some([64, 110, 200]);
+                if !custom {
+                    settings.negative_strand_color = None;
+                }
+            }
+            if let Some(color) = &mut settings.color {
+                ui.color_edit_button_srgb(color);
+            }
+        });
+        if let Some(color) = settings.color {
+            ui.horizontal(|ui| {
+                let mut separate = settings.negative_strand_color.is_some();
+                if ui
+                    .checkbox(&mut separate, "Different colour for the reverse strand")
+                    .changed()
+                {
+                    settings.negative_strand_color = separate.then_some(color);
+                }
+                if let Some(alternate) = &mut settings.negative_strand_color {
+                    ui.color_edit_button_srgb(alternate);
+                }
+            });
+        }
+        ui.small("Features with their own colour in the file (BED itemRgb, GFF color) keep it.");
+    });
 }

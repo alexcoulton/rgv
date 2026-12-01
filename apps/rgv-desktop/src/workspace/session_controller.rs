@@ -208,6 +208,11 @@ impl Viewer {
         let id = self.allocate_track_id();
         let mut config = TrackConfig::new(id, name, track_kind, track_source(path));
         config.format = format;
+        // A UCSC `track` line in a local text file sets the new track's name, colours and
+        // scale, as its author described them. Read from a bounded prefix of the file.
+        if !path.to_string_lossy().contains("://") {
+            rgv_hts::apply_track_header_hints(&mut config, &rgv_hts::read_track_header_hints(path));
+        }
         self.add_preconfigured_track_source(path, kind, config)
     }
 

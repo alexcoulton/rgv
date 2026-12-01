@@ -1938,3 +1938,66 @@ fn feature_layout_cost() {
         );
     }
 }
+
+#[test]
+fn a_feature_takes_its_own_colour_then_the_tracks_then_the_strand_default() {
+    let feature = |strand: Strand, attributes: Vec<(String, String)>| FeatureRecord {
+        contig: "chr1".to_owned(),
+        start: 110,
+        end: 190,
+        name: None,
+        feature_type: None,
+        score: None,
+        strand,
+        blocks: Vec::new(),
+        coding_interval: None,
+        peak: None,
+        attributes,
+    };
+    let rgb = |color: Rgba| {
+        [color.red, color.green, color.blue].map(|channel| (channel * 255.0).round() as u8)
+    };
+    let plain = TrackLayoutOptions::default();
+    let coloured = TrackLayoutOptions {
+        feature_color: Some([10, 20, 30]),
+        feature_alt_color: Some([200, 100, 0]),
+        ..TrackLayoutOptions::default()
+    };
+    let forward = feature(Strand::Forward, Vec::new());
+    let reverse = feature(Strand::Reverse, Vec::new());
+
+    // No track colour: the two strands differ.
+    assert_ne!(
+        feature_base_color(&forward, &plain),
+        feature_base_color(&reverse, &plain)
+    );
+    // Track colour, with the alternate for the reverse strand only.
+    assert_eq!(rgb(feature_base_color(&forward, &coloured)), [10, 20, 30]);
+    assert_eq!(rgb(feature_base_color(&reverse, &coloured)), [200, 100, 0]);
+    let single = TrackLayoutOptions {
+        feature_alt_color: None,
+        ..coloured
+    };
+    assert_eq!(rgb(feature_base_color(&reverse, &single)), [10, 20, 30]);
+
+    // The file's colour for a feature wins over both: BED itemRgb and a GFF colour attribute.
+    let item = feature(
+        Strand::Reverse,
+        vec![("item_rgb".to_owned(), "255,0,128".to_owned())],
+    );
+    assert_eq!(rgb(feature_base_color(&item, &coloured)), [255, 0, 128]);
+    let gff = feature(
+        Strand::Forward,
+        vec![("Color".to_owned(), "#00FF80".to_owned())],
+    );
+    assert_eq!(rgb(feature_base_color(&gff, &plain)), [0, 255, 128]);
+
+    // And it is what gets drawn.
+    let (display, _) = layout_features(&[item], viewport(), coloured);
+    assert!(
+        display
+            .rectangles
+            .iter()
+            .any(|rectangle| rgb(rectangle.color) == [255, 0, 128])
+    );
+}
