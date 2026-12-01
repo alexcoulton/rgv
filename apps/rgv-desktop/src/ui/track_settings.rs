@@ -64,6 +64,80 @@ pub(crate) fn interaction_track_settings_ui(
         );
     }
     ui.checkbox(&mut settings.show_labels, "Show bounded interaction labels");
+    ui.horizontal(|ui| {
+        egui::ComboBox::from_label("Arc height")
+            .selected_text(match settings.arc_height {
+                rgv_core::InteractionArcHeight::Proportional => "By score (proportional)",
+                rgv_core::InteractionArcHeight::Nested => "By span (nested)",
+            })
+            .show_ui(ui, |ui| {
+                ui.selectable_value(
+                    &mut settings.arc_height,
+                    rgv_core::InteractionArcHeight::Proportional,
+                    "By score (proportional)",
+                );
+                ui.selectable_value(
+                    &mut settings.arc_height,
+                    rgv_core::InteractionArcHeight::Nested,
+                    "By span (nested)",
+                );
+            });
+    });
+    ui.horizontal(|ui| {
+        egui::ComboBox::from_label("Show interactions")
+            .selected_text(match settings.endpoint_filter {
+                rgv_core::InteractionEndpointFilter::All => "All reaching the view",
+                rgv_core::InteractionEndpointFilter::OneEndInView => "With an end in view",
+                rgv_core::InteractionEndpointFilter::BothEndsInView => "With both ends in view",
+            })
+            .show_ui(ui, |ui| {
+                ui.selectable_value(
+                    &mut settings.endpoint_filter,
+                    rgv_core::InteractionEndpointFilter::All,
+                    "All reaching the view",
+                );
+                ui.selectable_value(
+                    &mut settings.endpoint_filter,
+                    rgv_core::InteractionEndpointFilter::OneEndInView,
+                    "With an end in view",
+                );
+                ui.selectable_value(
+                    &mut settings.endpoint_filter,
+                    rgv_core::InteractionEndpointFilter::BothEndsInView,
+                    "With both ends in view",
+                );
+            });
+    });
+    let mut down = settings.arc_direction == rgv_core::InteractionArcDirection::Down;
+    if ui.checkbox(&mut down, "Arcs hang downwards").changed() {
+        settings.arc_direction = if down {
+            rgv_core::InteractionArcDirection::Down
+        } else {
+            rgv_core::InteractionArcDirection::Up
+        };
+    }
+    ui.checkbox(&mut settings.show_blocks, "Show endpoint blocks under arcs");
+    ui.horizontal(|ui| {
+        let label = ui.label("Line thickness");
+        ui.add(egui::Slider::new(
+            &mut settings.line_thickness,
+            1..=InteractionTrackSettings::MAX_LINE_THICKNESS,
+        ))
+        .labelled_by(label.id);
+    });
+    ui.horizontal(|ui| {
+        let mut custom = settings.color.is_some();
+        if ui.checkbox(&mut custom, "Track colour").changed() {
+            settings.color = custom.then_some([122, 77, 194]);
+        }
+        if let Some(color) = &mut settings.color {
+            ui.color_edit_button_srgb(color);
+        }
+        let label = ui.label("Opacity");
+        ui.add(egui::Slider::new(&mut settings.opacity, 0.05..=1.0))
+            .labelled_by(label.id);
+    });
+    ui.small("Interactions with a colour of their own in the file keep it.");
     ui.small(
         "Minimum score is applied before the query cap. Cross-chromosome endpoints are shown as labelled vertical markers and can open linked panels.",
     );

@@ -342,7 +342,13 @@ pub enum AutomationCommand {
         /// `quantitative_guide_lines` (a list of values; null for none),
         /// `quantitative_heatmap_mid_color`, `quantitative_positive_color`,
         /// `quantitative_negative_color` (`[red, green, blue]`) and
-        /// `quantitative_normalize_coverage`. Panel keys: `vertical_scroll_points`, `annotation_scroll_points`. An
+        /// `quantitative_normalize_coverage`; on an interaction track
+        /// `interaction_display_mode`, `interaction_arc_height` (`proportional` or `nested`),
+        /// `interaction_endpoint_filter` (`all`, `one_end_in_view`, `both_ends_in_view`),
+        /// `interaction_arc_direction` (`up` or `down`), `interaction_show_blocks`,
+        /// `interaction_show_labels`, `interaction_line_thickness` (1 to 5),
+        /// `interaction_color` (`[red, green, blue]` or null) and `interaction_opacity`
+        /// (0.05 to 1). Panel keys: `vertical_scroll_points`, `annotation_scroll_points`. An
         /// unknown key fails with `invalid_command`.
         key: String,
         /// The option value as JSON (boolean, number, string, or null, depending on the key);

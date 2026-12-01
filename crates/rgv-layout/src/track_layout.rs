@@ -3,8 +3,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rgv_core::{
     CopyNumberSortMode, CopyNumberTrackSettings, CopyNumberValueMode, FeatureDisplayMode,
-    GwasColorMode, GwasTrackSettings, InteractionDisplayMode, InteractionTrackSettings,
-    MutationColorMode, MutationTrackSettings, QuantitativeArithmetic, QuantitativeDisplayMode,
+    GwasColorMode, GwasTrackSettings, InteractionArcDirection, InteractionArcHeight,
+    InteractionDisplayMode, InteractionEndpointFilter, InteractionTrackSettings, MutationColorMode,
+    MutationTrackSettings, QuantitativeArithmetic, QuantitativeDisplayMode,
     QuantitativeMissingMode, QuantitativeScaleMode, QuantitativeScaleTransform,
     QuantitativeTrackSettings, QuantitativeWindowFunction, VariantTrackSettings, Viewport,
 };
@@ -1123,17 +1124,32 @@ pub fn layout_interactions(
         // The file may spell this contig differently from the workspace (`1` for `chr1`).
         let source_here = rgv_core::contig_names_match(&record.source.contig, contig);
         let target_here = rgv_core::contig_names_match(&record.target.contig, contig);
+        let in_view = |endpoint: &rgv_model::InteractionEndpoint| {
+            endpoint.end > interval.start() && endpoint.start < interval.end()
+        };
         if source_here && target_here {
             let source = endpoint_center(record.source.start, record.source.end);
             let target = endpoint_center(record.target.start, record.target.end);
-            source.max(target) >= interval.start() && source.min(target) < interval.end()
+            let reaches =
+                source.max(target) >= interval.start() && source.min(target) < interval.end();
+            reaches
+                && match settings.endpoint_filter {
+                    InteractionEndpointFilter::All => true,
+                    InteractionEndpointFilter::OneEndInView => {
+                        in_view(&record.source) || in_view(&record.target)
+                    }
+                    InteractionEndpointFilter::BothEndsInView => {
+                        in_view(&record.source) && in_view(&record.target)
+                    }
+                }
         } else if source_here || target_here {
-            let local = if source_here {
-                &record.source
-            } else {
-                &record.target
-            };
-            local.end > interval.start() && local.start < interval.end()
+            // The other end is on another contig: never both ends in view.
+            settings.endpoint_filter != InteractionEndpointFilter::BothEndsInView
+                && in_view(if source_here {
+                    &record.source
+                } else {
+                    &record.target
+                })
         } else {
             false
         }
@@ -1146,6 +1162,22 @@ pub fn layout_interactions(
         .map(interaction_magnitude)
         .fold(0.0_f32, f32::max)
         .max(1.0);
+    // Likewise the longest loaded interaction on this contig, which nested arcs are
+    // measured against: the longest is the tallest.
+    let longest_span = interactions
+        .iter()
+        .filter(|record| {
+            passes_score(record)
+                && rgv_core::contig_names_match(&record.source.contig, contig)
+                && rgv_core::contig_names_match(&record.target.contig, contig)
+        })
+        .map(|record| {
+            endpoint_center(record.source.start, record.source.end)
+                .abs_diff(endpoint_center(record.target.start, record.target.end))
+        })
+        .max()
+        .unwrap_or(1)
+        .max(1);
     let eligible = interactions
         .iter()
         .enumerate()
@@ -1156,7 +1188,16 @@ pub fn layout_interactions(
         .fixed_maximum_score
         .unwrap_or(automatic_maximum)
         .max(f32::EPSILON);
-    let baseline = options.top + options.height - 5.0;
+    // Arcs rise from a baseline at the bottom of the lane, or hang from one at its top.
+    let arcs_down = settings.arc_direction == InteractionArcDirection::Down;
+    let baseline = if arcs_down {
+        options.top + 6.0
+    } else {
+        options.top + options.height - 5.0
+    };
+    let show_blocks =
+        settings.show_blocks || settings.display_mode == InteractionDisplayMode::Blocks;
+    let opacity = settings.opacity.clamp(0.05, 1.0);
     let mut rendered = 0_usize;
     let mut labels = 0_usize;
     let eligible_count = eligible.len();
@@ -1168,9 +1209,15 @@ pub fn layout_interactions(
             continue;
         }
         let object_id = crate::offset_object_id(options.object_id_base, index);
-        let color = record
-            .color
-            .map_or(Rgba::new(0.48, 0.30, 0.76, 0.86), rgba_from_bytes);
+        // A record's own colour, else the track's, else the standard one.
+        let color = record.color.map(rgba_from_bytes).unwrap_or_else(|| {
+            settings
+                .color
+                .map_or(Rgba::new(0.48, 0.30, 0.76, 0.86), |[red, green, blue]| {
+                    rgba_from_bytes([red, green, blue, 219])
+                })
+        });
+        let color = with_opacity(color, opacity);
         let magnitude = (interaction_magnitude(record) / scale_maximum).clamp(0.05, 1.0);
         if options.selected_record == Some(index) {
             display.rectangles.push(RectPrimitive {
@@ -1203,15 +1250,27 @@ pub fn layout_interactions(
             };
             let left_x = bounded_x(left);
             let right_x = bounded_x(right);
+            // Nested arcs take their height from their span, so a short interaction sits
+            // inside a long one whatever their scores.
+            let arc_height = options.height
+                * 0.82
+                * match settings.arc_height {
+                    InteractionArcHeight::Proportional => magnitude,
+                    InteractionArcHeight::Nested => {
+                        ((right - left) as f64 / longest_span as f64).clamp(0.05, 1.0) as f32
+                    }
+                };
             match settings.display_mode {
                 InteractionDisplayMode::Arcs => add_interaction_arc(
                     &mut display,
                     left_x,
                     right_x,
                     baseline,
-                    options.height * 0.82 * magnitude,
+                    arc_height,
                     color,
                     object_id,
+                    arcs_down,
+                    settings.line_thickness,
                 ),
                 InteractionDisplayMode::Blocks => {
                     let line_start = left_x.max(0.0);
@@ -1243,17 +1302,21 @@ pub fn layout_interactions(
             } else {
                 strand_terminal_shape(record.target.strand)
             };
-            add_interaction_endpoint(
-                &mut display,
-                record.source.start,
-                record.source.end,
-                viewport,
-                baseline,
-                color,
-                object_id,
-                source_shape,
-            );
-            if record.directional {
+            if show_blocks {
+                add_interaction_endpoint(
+                    &mut display,
+                    record.source.start,
+                    record.source.end,
+                    viewport,
+                    baseline,
+                    color,
+                    object_id,
+                    source_shape,
+                );
+            }
+            if !show_blocks {
+                // Arcs alone.
+            } else if record.directional {
                 add_directed_interaction_target(
                     &mut display,
                     &record.source,
@@ -1286,7 +1349,11 @@ pub fn layout_interactions(
                         viewport.pixel_width() as f32,
                         40.0,
                     ),
-                    y: (baseline - options.height * 0.82 * magnitude - 7.0).max(options.top + 7.0),
+                    y: if arcs_down {
+                        (baseline + arc_height + 7.0).min(options.top + options.height - 7.0)
+                    } else {
+                        (baseline - arc_height - 7.0).max(options.top + 7.0)
+                    },
                     text: bounded_interaction_label(label),
                     font_size: 10.5,
                     color: Rgba::new(0.18, 0.16, 0.22, 0.92),
@@ -1364,17 +1431,32 @@ fn add_interaction_arc(
     height: f32,
     color: Rgba,
     object_id: u32,
+    down: bool,
+    thickness: u8,
 ) {
     let height = height.max(MINIMUM_INTERACTION_ARC_HEIGHT);
-    display.rectangles.push(RectPrimitive {
-        x: left,
-        y: baseline - height,
-        width: (right - left).max(1.0),
-        height,
-        color,
-        object_id,
-        shape: RectShape::JunctionArcUp,
-    });
+    // The arc's own line widens with its height; a thicker setting adds copies of it a
+    // point apart, away from the baseline, which read as one heavier line.
+    for copy in 0..thickness.clamp(1, 5) {
+        let shift = f32::from(copy);
+        display.rectangles.push(RectPrimitive {
+            x: left,
+            y: if down {
+                baseline + shift
+            } else {
+                baseline - height - shift
+            },
+            width: (right - left).max(1.0),
+            height,
+            color,
+            object_id,
+            shape: if down {
+                RectShape::JunctionArcDown
+            } else {
+                RectShape::JunctionArcUp
+            },
+        });
+    }
 }
 
 fn add_interaction_endpoint(

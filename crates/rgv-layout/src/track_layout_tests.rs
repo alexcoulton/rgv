@@ -2569,3 +2569,160 @@ fn dyn_seq_colours_and_letters_each_base_at_base_resolution_only() {
         layout_quantitative_with_context(&records, distant, options, &settings, None, context);
     assert!(far.texts.is_empty());
 }
+
+fn loop_record(source: (u64, u64), target: (u64, u64), score: f32) -> InteractionRecord {
+    let endpoint = |(start, end): (u64, u64)| rgv_model::InteractionEndpoint {
+        contig: "chr1".to_owned(),
+        start,
+        end,
+        name: None,
+        strand: Strand::Unstranded,
+    };
+    InteractionRecord {
+        source: endpoint(source),
+        target: endpoint(target),
+        name: None,
+        score: Some(score),
+        value: None,
+        experiment: None,
+        color: None,
+        directional: false,
+    }
+}
+
+fn arcs(display: &DisplayList) -> Vec<&RectPrimitive> {
+    display
+        .rectangles
+        .iter()
+        .filter(|rectangle| {
+            matches!(
+                rectangle.shape,
+                RectShape::JunctionArcUp | RectShape::JunctionArcDown
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn interaction_arcs_nest_by_span_hang_downwards_and_thicken() {
+    // A long weak loop and a short strong one inside it.
+    let records = [
+        loop_record((110, 112), (190, 192), 1.0),
+        loop_record((140, 142), (160, 162), 10.0),
+    ];
+    let options = TrackLayoutOptions {
+        top: 0.0,
+        height: 100.0,
+        ..TrackLayoutOptions::default()
+    };
+    let layout = |settings: &InteractionTrackSettings| {
+        layout_interactions(&records, "chr1", viewport(), options, settings).0
+    };
+    let quiet = InteractionTrackSettings {
+        show_labels: false,
+        ..InteractionTrackSettings::default()
+    };
+    // By score, the short strong loop is the taller arc.
+    let proportional = layout(&quiet);
+    let by_score = arcs(&proportional);
+    assert_eq!(by_score.len(), 2);
+    assert!(by_score[1].height > by_score[0].height);
+    assert!(
+        by_score
+            .iter()
+            .all(|arc| arc.shape == RectShape::JunctionArcUp)
+    );
+
+    // Nested, the long loop is taller and the short one sits inside it.
+    let nested = layout(&InteractionTrackSettings {
+        arc_height: InteractionArcHeight::Nested,
+        ..quiet.clone()
+    });
+    let by_span = arcs(&nested);
+    assert!(by_span[0].height > by_span[1].height);
+    assert!(by_span[0].x < by_span[1].x);
+    assert!(by_span[0].x + by_span[0].width > by_span[1].x + by_span[1].width);
+
+    // Downwards, arcs start at a baseline near the top of the lane.
+    let down = layout(&InteractionTrackSettings {
+        arc_direction: InteractionArcDirection::Down,
+        ..quiet.clone()
+    });
+    let hanging = arcs(&down);
+    assert!(
+        hanging
+            .iter()
+            .all(|arc| arc.shape == RectShape::JunctionArcDown)
+    );
+    assert!(hanging.iter().all(|arc| (arc.y - 6.0).abs() < 0.01));
+
+    // Thickness three draws each arc three times, a point apart.
+    let thick = layout(&InteractionTrackSettings {
+        line_thickness: 3,
+        ..quiet.clone()
+    });
+    let lines = arcs(&thick);
+    assert_eq!(lines.len(), 6);
+    assert!((lines[0].y - lines[1].y - 1.0).abs() < 0.01);
+
+    // Without blocks only arcs are drawn for the records.
+    let bare = layout(&InteractionTrackSettings {
+        show_blocks: false,
+        ..quiet
+    });
+    assert!(
+        bare.rectangles
+            .iter()
+            .all(|rectangle| rectangle.shape == RectShape::JunctionArcUp)
+    );
+}
+
+#[test]
+fn interactions_are_filtered_by_which_ends_are_in_view_and_take_the_track_colour() {
+    // The view is 100 to 200: one loop inside it, one with an end in it, one passing over it.
+    let mut own = loop_record((120, 122), (180, 182), 1.0);
+    own.color = Some([255, 0, 0, 255]);
+    let records = [
+        own,
+        loop_record((150, 152), (400, 402), 1.0),
+        loop_record((10, 12), (400, 402), 1.0),
+    ];
+    let count = |filter| {
+        layout_interactions(
+            &records,
+            "chr1",
+            viewport(),
+            TrackLayoutOptions::default(),
+            &InteractionTrackSettings {
+                endpoint_filter: filter,
+                show_labels: false,
+                ..InteractionTrackSettings::default()
+            },
+        )
+        .1
+        .rendered_records
+    };
+    assert_eq!(count(InteractionEndpointFilter::All), 3);
+    assert_eq!(count(InteractionEndpointFilter::OneEndInView), 2);
+    assert_eq!(count(InteractionEndpointFilter::BothEndsInView), 1);
+
+    let (display, _) = layout_interactions(
+        &records,
+        "chr1",
+        viewport(),
+        TrackLayoutOptions::default(),
+        &InteractionTrackSettings {
+            color: Some([0, 0, 255]),
+            opacity: 0.5,
+            show_labels: false,
+            ..InteractionTrackSettings::default()
+        },
+    );
+    let drawn = arcs(&display);
+    // The record with its own colour keeps it; the others take the track's. Both are
+    // drawn at the track's opacity.
+    assert!(drawn[0].color.red > 0.99 && drawn[0].color.blue < 0.01);
+    assert!(drawn[1].color.blue > 0.99 && drawn[1].color.red < 0.01);
+    assert!((drawn[0].color.alpha - 0.5).abs() < 0.01);
+    assert!(drawn[1].color.alpha < 0.5);
+}

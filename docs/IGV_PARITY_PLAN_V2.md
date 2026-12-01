@@ -525,7 +525,7 @@ both. See §11.
   view fits the query budget, and the track labels the result "approximate" when it has to fall
   back to zoom-level summaries. IGV falls back without saying so.
 
-### [ ] D6 — Interaction tracks (**S/M**) *(was T4.4)*
+### [x] D6 — Interaction tracks (**S/M**) *(was T4.4)*
 - Nested and proportional arcs, endpoint filter (all, one end, both ends in view), arc direction,
   blocks with arcs, line thickness, track colour and transparency.
 

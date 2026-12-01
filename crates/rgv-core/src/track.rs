@@ -382,6 +382,39 @@ pub enum InteractionDisplayMode {
     Blocks,
 }
 
+/// What sets the height of an interaction arc.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InteractionArcHeight {
+    /// By score: a stronger interaction is a taller arc.
+    #[default]
+    Proportional,
+    /// By span: a longer interaction is a taller arc, so short ones nest inside long ones.
+    Nested,
+}
+
+/// Which interactions of those reaching the view are drawn, by where their ends lie.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InteractionEndpointFilter {
+    /// Every interaction that reaches the view, including one passing over it.
+    #[default]
+    All,
+    /// Those with at least one end in view.
+    OneEndInView,
+    /// Those with both ends in view.
+    BothEndsInView,
+}
+
+/// Whether interaction arcs rise from the bottom of the lane or hang from its top.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InteractionArcDirection {
+    #[default]
+    Up,
+    Down,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct InteractionTrackSettings {
     #[serde(default)]
@@ -392,6 +425,32 @@ pub struct InteractionTrackSettings {
     pub fixed_maximum_score: Option<f32>,
     #[serde(default = "default_true")]
     pub show_labels: bool,
+    #[serde(default)]
+    pub arc_height: InteractionArcHeight,
+    #[serde(default)]
+    pub endpoint_filter: InteractionEndpointFilter,
+    #[serde(default)]
+    pub arc_direction: InteractionArcDirection,
+    /// Draw the endpoint blocks under the arcs. The blocks layout always draws them.
+    #[serde(default = "default_true")]
+    pub show_blocks: bool,
+    /// Arc line thickness, 1 (the standard line) to 5.
+    #[serde(default = "default_interaction_line_thickness")]
+    pub line_thickness: u8,
+    /// The colour of interactions the file gives no colour of their own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<[u8; 3]>,
+    /// How opaque interactions are drawn, 0.05 to 1.
+    #[serde(default = "default_interaction_opacity")]
+    pub opacity: f32,
+}
+
+const fn default_interaction_line_thickness() -> u8 {
+    1
+}
+
+const fn default_interaction_opacity() -> f32 {
+    1.0
 }
 
 impl Default for InteractionTrackSettings {
@@ -401,6 +460,13 @@ impl Default for InteractionTrackSettings {
             minimum_score: None,
             fixed_maximum_score: None,
             show_labels: true,
+            arc_height: InteractionArcHeight::Proportional,
+            endpoint_filter: InteractionEndpointFilter::All,
+            arc_direction: InteractionArcDirection::Up,
+            show_blocks: true,
+            line_thickness: 1,
+            color: None,
+            opacity: 1.0,
         }
     }
 }
@@ -413,7 +479,13 @@ impl InteractionTrackSettings {
             && self
                 .fixed_maximum_score
                 .is_none_or(|value| value.is_finite() && value > 0.0)
+            && (1..=Self::MAX_LINE_THICKNESS).contains(&self.line_thickness)
+            && self.opacity.is_finite()
+            && (0.05..=1.0).contains(&self.opacity)
     }
+
+    /// Thickest arc line.
+    pub const MAX_LINE_THICKNESS: u8 = 5;
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

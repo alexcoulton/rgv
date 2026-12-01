@@ -713,6 +713,13 @@ fn interaction_track_state_round_trips_and_is_validated() {
         minimum_score: Some(25.0),
         fixed_maximum_score: Some(1_000.0),
         show_labels: false,
+        arc_height: crate::InteractionArcHeight::Nested,
+        endpoint_filter: crate::InteractionEndpointFilter::BothEndsInView,
+        arc_direction: crate::InteractionArcDirection::Down,
+        show_blocks: false,
+        line_thickness: 3,
+        color: Some([10, 120, 200]),
+        opacity: 0.5,
     };
     document.tracks.push(track);
     document.normalize_presentation();

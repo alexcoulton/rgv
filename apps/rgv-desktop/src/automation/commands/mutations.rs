@@ -32,6 +32,60 @@ pub(crate) fn automation_alignment_target(
     }
 }
 
+/// Sets one `interaction_*` option of an interaction track from its JSON value.
+pub(crate) fn set_interaction_option(
+    settings: &mut rgv_core::InteractionTrackSettings,
+    key: &str,
+    value: &serde_json::Value,
+) -> Result<()> {
+    let parsed = |what: &str| anyhow::anyhow!("{key} is not {what}");
+    match key {
+        "interaction_display_mode" => {
+            settings.display_mode =
+                serde_json::from_value(value.clone()).map_err(|_| parsed("a layout"))?;
+        }
+        "interaction_arc_height" => {
+            settings.arc_height = serde_json::from_value(value.clone())
+                .map_err(|_| parsed("proportional or nested"))?;
+        }
+        "interaction_endpoint_filter" => {
+            settings.endpoint_filter = serde_json::from_value(value.clone())
+                .map_err(|_| parsed("all, one_end_in_view or both_ends_in_view"))?;
+        }
+        "interaction_arc_direction" => {
+            settings.arc_direction =
+                serde_json::from_value(value.clone()).map_err(|_| parsed("up or down"))?;
+        }
+        "interaction_show_blocks" => settings.show_blocks = automation_bool(value, key)?,
+        "interaction_show_labels" => settings.show_labels = automation_bool(value, key)?,
+        "interaction_line_thickness" => {
+            settings.line_thickness = u8::try_from(automation_u64(value, key)?)
+                .map_err(|_| anyhow::anyhow!("{key} must be from 1 to 5"))?;
+        }
+        "interaction_opacity" => settings.opacity = automation_f32(value, key)?,
+        "interaction_color" => {
+            settings.color = if value.is_null() {
+                None
+            } else {
+                let channels = value
+                    .as_array()
+                    .filter(|channels| channels.len() == 3)
+                    .ok_or_else(|| parsed("[red, green, blue]"))?;
+                let mut color = [0_u8; 3];
+                for (slot, channel) in color.iter_mut().zip(channels) {
+                    *slot = channel
+                        .as_u64()
+                        .and_then(|channel| u8::try_from(channel).ok())
+                        .ok_or_else(|| parsed("[red, green, blue] of 0 to 255"))?;
+                }
+                Some(color)
+            };
+        }
+        _ => anyhow::bail!("unknown interaction-track option {key}"),
+    }
+    Ok(())
+}
+
 /// Sets one `quantitative_*` option of a quantitative track from its JSON value.
 pub(crate) fn set_quantitative_option(
     settings: &mut rgv_core::QuantitativeTrackSettings,
@@ -643,6 +697,31 @@ impl Viewer {
                     self.apply_track_intents(&[intent])?;
                     self.rebuild_all_panel_displays();
                     self.mark_display_dirty("explicit display invalidation");
+                    return Ok(());
+                }
+                // An interaction track's own display settings.
+                if key.starts_with("interaction_") {
+                    let track = self
+                        .session
+                        .tracks
+                        .tracks()
+                        .iter()
+                        .find(|track| track.id == track_id)
+                        .ok_or_else(|| anyhow::anyhow!("track {} was not found", track_id.get()))?;
+                    anyhow::ensure!(
+                        track.kind == rgv_core::TrackKind::Interaction,
+                        "track {} is not an interaction track",
+                        track_id.get()
+                    );
+                    let mut config = track.clone();
+                    set_interaction_option(&mut config.interaction, key, value)?;
+                    anyhow::ensure!(config.interaction.is_valid(), "{key} is out of range");
+                    if config != *track {
+                        self.apply_action(crate::action::Action::SetTrackConfigs {
+                            tracks: vec![config],
+                        })?;
+                    }
+                    self.rebuild_all_panel_displays();
                     return Ok(());
                 }
                 // A quantitative track's own display settings.

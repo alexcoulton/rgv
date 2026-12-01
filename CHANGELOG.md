@@ -5,6 +5,12 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Interaction track options.** Arc height by score (as before) or *by span (nested)*, where
+  the longest loaded interaction is the tallest arc and shorter ones sit inside it; show all
+  interactions reaching the view, those *with an end in view*, or those *with both ends in
+  view*; arcs *hanging downwards* from the top of the lane; endpoint blocks under arcs on or
+  off; *line thickness* 1 to 5; a *track colour* for interactions without their own; and
+  *opacity*. Automation: the `interaction_*` track keys of `set_option`.
 - **More window functions for quantitative tracks.** Median, 2nd, 10th, 90th and 98th
   percentile, absolute maximum (the value furthest from zero, with its sign) and count (data
   points per screen window) join mean, minimum and maximum. Percentiles are weighted by the
