@@ -1,5 +1,10 @@
 //! Alignment and reference I/O boundary.
 
+mod alignment_export;
+pub use alignment_export::{
+    AlignmentExportFormat, AlignmentRegionExport, AlignmentRegionExportError,
+    export_alignment_region,
+};
 mod backend_record;
 mod coverage_sidecar;
 mod coverage_stream;

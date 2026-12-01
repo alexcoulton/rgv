@@ -147,6 +147,28 @@ impl Viewer {
                     std::fs::write(path, contents)
                 })
             }
+            AutomationExportKind::SourceAlignments
+            | AutomationExportKind::FilteredSourceAlignments => {
+                let track_id = self
+                    .first_shown_alignment_track()
+                    .context("no alignment track is shown")?;
+                let job = self.alignment_region_export_job(
+                    self.session.panels.active().id,
+                    track_id,
+                    &path,
+                    kind == AutomationExportKind::FilteredSourceAlignments,
+                )?;
+                self.start_automation_export_job(command_index, path, job)
+            }
+            AutomationExportKind::Consensus => {
+                let track_id = self
+                    .first_shown_alignment_track()
+                    .context("no alignment track is shown")?;
+                let contents = self.consensus_fasta(self.session.panels.active().id, track_id)?;
+                self.start_automation_export_job(command_index, path, move |path| {
+                    std::fs::write(path, contents)
+                })
+            }
             AutomationExportKind::Alignments
             | AutomationExportKind::FilteredAlignments
             | AutomationExportKind::EligibleAlignments

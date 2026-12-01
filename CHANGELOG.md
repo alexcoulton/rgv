@@ -5,6 +5,16 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Export the reads of a region to BAM or SAM.** Read context menu → Export region writes
+  the records of the shown region under the source file's own header, either every record of
+  the file or only the reads passing the track's filters. Records are read from the source on
+  a background thread, so the file is exact and is not limited by display downsampling. Local
+  SAM, BAM and CRAM sources. Automation: `export` kinds `source_alignments` and
+  `filtered_source_alignments`.
+- **Copy consensus.** Export region → Copy consensus sequence copies the majority base of
+  each shown position (the IUPAC code on a tie, `-` where a deletion has the majority, `N`
+  without coverage); Copy base counts copies a position frequency matrix. Automation:
+  `export` kind `consensus` writes FASTA.
 - **Marked reads.** Any number of reads can be marked alongside the selected one and stay
   emphasised: Ctrl- or Cmd-click a read, **Mark this read** in the read context menu, a list of
   names by automation (`marked_reads`), or every read carrying a given base at a position,

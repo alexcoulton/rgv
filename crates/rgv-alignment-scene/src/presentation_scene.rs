@@ -506,6 +506,27 @@ impl AlignmentPresentationScene {
         Ok(())
     }
 
+    /// Visits read name, flags and start of every read of the filtered view, without
+    /// materializing sequence, quality or tag payload: what identifies a record in its source
+    /// file.
+    pub fn for_each_placement(
+        &self,
+        interval: GenomicInterval,
+        mut visit: impl FnMut(&[u8], rgv_model::AlignmentFlags, u64),
+    ) -> Result<(), AlignmentExportError> {
+        if !self.prepared_interval.contains_interval(interval) {
+            return Err(AlignmentExportError::UnpreparedInterval(interval));
+        }
+        let selection = self.evidence.select(interval)?;
+        for index in 0..selection.records().len() {
+            let record = selection
+                .record_view(index)
+                .ok_or(AlignmentExportError::InvalidEvidenceRecord)?;
+            visit(record.read_name(), record.flags(), record.start());
+        }
+        Ok(())
+    }
+
     /// Visits stable handle, read name, and flags without materializing sequence/quality/tag
     /// payload. Callers use this bounded view to prepare name/chain counts before one complete
     /// streaming record pass.

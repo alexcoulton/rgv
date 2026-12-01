@@ -132,6 +132,15 @@ pub(crate) enum AlignmentContextAction {
     /// Send colour, display and arrangement choices to every alignment track, or only to the
     /// one clicked.
     ToggleApplyToAllTracks,
+    /// Write the reads of the shown region to a SAM or BAM read from the source file: every
+    /// record, or only those passing the view's filters.
+    ExportReads {
+        honour_filters: bool,
+    },
+    /// Copy the consensus of the shown region: the base string, or the base counts.
+    CopyConsensus {
+        matrix: bool,
+    },
     /// Mark or unmark the read under the pointer.
     ToggleMarkedRead,
     /// Mark every read carrying the base this read has at the clicked position.
@@ -382,6 +391,8 @@ impl AlignmentContextAction {
             | Self::OpenTrackSettings
             | Self::ToggleApplyToAllTracks
             | Self::ApplyPreset(_)
+            | Self::ExportReads { .. }
+            | Self::CopyConsensus { .. }
             | Self::ToggleMarkedRead
             | Self::MarkReadsWithBaseHere
             | Self::ClearMarkedReads
@@ -951,6 +962,63 @@ impl Viewer {
             AlignmentContextAction::ToggleApplyToAllTracks => {
                 self.alignment_actions_apply_to_all = !self.alignment_actions_apply_to_all;
             }
+            AlignmentContextAction::ExportReads { honour_filters } => {
+                let name = format!(
+                    "{}.bam",
+                    self.alignment_track_name_for_id(target.track_id)
+                        .trim_end_matches(".bam")
+                        .trim_end_matches(".cram")
+                        .trim_end_matches(".sam")
+                );
+                if let Some(path) = rfd::FileDialog::new()
+                    .set_file_name(format!("region-{name}"))
+                    .add_filter("BAM", &["bam"])
+                    .add_filter("SAM", &["sam"])
+                    .save_file()
+                {
+                    match self.alignment_region_export_job(
+                        target.panel_id,
+                        target.track_id,
+                        &path,
+                        honour_filters,
+                    ) {
+                        Ok(job) => self.start_export_job(path, job),
+                        Err(error) => {
+                            self.report_error(format!("Could not export the reads: {error}"));
+                            action_outcome = "failed";
+                            action_reason = Some("export_refused");
+                        }
+                    }
+                } else {
+                    action_outcome = "no_op";
+                    action_reason = Some("cancelled");
+                }
+            }
+            AlignmentContextAction::CopyConsensus { matrix } => {
+                let text = if matrix {
+                    self.consensus_matrix(target.panel_id, target.track_id)
+                } else {
+                    self.consensus_sequence(target.panel_id, target.track_id)
+                };
+                match text {
+                    Ok(text) => {
+                        self.session.data_status = if matrix {
+                            format!(
+                                "Copied base counts of {} positions",
+                                text.lines().count() - 1
+                            )
+                        } else {
+                            format!("Copied a consensus of {} bases", text.len())
+                        };
+                        self.egui_context.copy_text(text);
+                    }
+                    Err(error) => {
+                        self.session.data_status = format!("No consensus copied: {error}");
+                        action_outcome = "no_op";
+                        action_reason = Some("consensus_unavailable");
+                    }
+                }
+            }
             AlignmentContextAction::ClearMarkedReads => {
                 self.set_marked_reads(target.track_id, Vec::new());
             }
@@ -1222,6 +1290,8 @@ impl Viewer {
                     | AlignmentContextAction::LeaveChimericSplit
                     | AlignmentContextAction::OpenTrackSettings
                     | AlignmentContextAction::ApplyPreset(_)
+                    | AlignmentContextAction::ExportReads { .. }
+                    | AlignmentContextAction::CopyConsensus { .. }
                     | AlignmentContextAction::ToggleMarkedRead
                     | AlignmentContextAction::MarkReadsWithBaseHere
                     | AlignmentContextAction::ClearMarkedReads
@@ -1803,6 +1873,41 @@ pub(crate) fn show_alignment_context_menu(
                 menu.target,
             );
         }
+        ui.menu_button("Export region", |ui| {
+            context_button(
+                ui,
+                "Every read of the file, as BAM or SAM",
+                AlignmentContextAction::ExportReads {
+                    honour_filters: false,
+                },
+                action,
+                menu.target,
+            );
+            context_button(
+                ui,
+                "Reads passing the filters, as BAM or SAM",
+                AlignmentContextAction::ExportReads {
+                    honour_filters: true,
+                },
+                action,
+                menu.target,
+            );
+            ui.separator();
+            context_button(
+                ui,
+                "Copy consensus sequence",
+                AlignmentContextAction::CopyConsensus { matrix: false },
+                action,
+                menu.target,
+            );
+            context_button(
+                ui,
+                "Copy base counts",
+                AlignmentContextAction::CopyConsensus { matrix: true },
+                action,
+                menu.target,
+            );
+        });
         ui.menu_button("Presets", |ui| {
             for (index, name) in view.presets.iter().enumerate() {
                 context_button(

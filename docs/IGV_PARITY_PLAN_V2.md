@@ -457,7 +457,11 @@ unless noted.
   colours; select reads by base at a position including reference-matching reads; expanded
   insertion view at a position.
 
-### [ ] C8 — Export and consensus (**M**)
+### [x] C8 — Export and consensus (**M**)
+- **Status.** Done for local sources. The filtered export writes the source records whose
+  name, flags and start the committed scene kept, so every filter type is honoured without a
+  second filter implementation; it needs individual reads to be shown. Open: remote and served
+  sources, and export of a typed range other than the shown region.
 - Export the alignments in the visible region to BAM or SAM, streamed off-thread with the
   original header, with the option to honour the current filters. Copy consensus over a range,
   as a base string or a position frequency matrix.

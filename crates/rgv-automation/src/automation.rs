@@ -3506,6 +3506,17 @@ pub enum AutomationExportKind {
     /// including its read name. Fails with `too_dense` when individual reads are not
     /// available at the current zoom.
     EligibleAlignments,
+    /// The records of the first shown alignment track's source file that overlap the
+    /// interval, as SAM or BAM (by the path's extension) under the source's header. Read from
+    /// the file, so it is exact and not limited by display downsampling. Local sources only.
+    SourceAlignments,
+    /// As `source_alignments`, keeping only the reads that pass the view's filters. Fails
+    /// with `too_dense` when individual reads are not available at the current zoom.
+    FilteredSourceAlignments,
+    /// The consensus of the first shown alignment track over the interval as FASTA: the
+    /// majority base per position (the IUPAC code of the tied bases on a tie), `-` where a
+    /// deletion has the majority, `N` without coverage.
+    Consensus,
     /// One row per covered base: depth, strand depths, A/C/G/T/N, insertion and deletion
     /// counts, and mean base and mapping quality. Bases with no coverage are omitted.
     Pileup,
