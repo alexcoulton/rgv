@@ -39,6 +39,11 @@ pub fn decode_supplementary_chain(record: &AlignmentRecord) -> SupplementaryChai
             ..SupplementaryChain::default()
         };
     };
+    decode_supplementary_value(value)
+}
+
+/// Parses the value of an `SA` tag.
+pub fn decode_supplementary_value(value: &str) -> SupplementaryChain {
     let mut chain = SupplementaryChain {
         tag_present: true,
         ..SupplementaryChain::default()
@@ -54,6 +59,68 @@ pub fn decode_supplementary_chain(record: &AlignmentRecord) -> SupplementaryChai
         }
     }
     chain
+}
+
+/// Where an alignment starts in its read, in the read's own orientation: the bases clipped
+/// before it (soft or hard), which are the trailing clip of a reverse-strand alignment.
+#[must_use]
+pub fn split_query_start(cigar: &[CigarOp], reverse: bool) -> u64 {
+    let clip = |operation: Option<&CigarOp>| {
+        operation
+            .filter(|operation| {
+                matches!(
+                    operation.kind,
+                    CigarOpKind::SoftClip | CigarOpKind::HardClip
+                )
+            })
+            .map_or(0, |operation| u64::from(operation.len))
+    };
+    if reverse {
+        clip(cigar.last())
+    } else {
+        clip(cigar.first())
+    }
+}
+
+/// The parts of a split read that come just before and just after one alignment in the read.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct SplitNeighbours {
+    pub previous: Option<SupplementarySegment>,
+    pub next: Option<SupplementarySegment>,
+}
+
+impl SplitNeighbours {
+    /// The neighbour whose join lies at the alignment's start (left) and at its end (right) on
+    /// the reference: the previous part is on the left of a forward alignment and on the right
+    /// of a reverse one.
+    #[must_use]
+    pub fn by_reference_side(self, reverse: bool) -> [Option<SupplementarySegment>; 2] {
+        if reverse {
+            [self.next, self.previous]
+        } else {
+            [self.previous, self.next]
+        }
+    }
+}
+
+/// The neighbours, in read order, of the alignment with `cigar` on strand `reverse`, among the
+/// other alignments its `SA` tag lists.
+#[must_use]
+pub fn split_neighbours(cigar: &[CigarOp], reverse: bool, sa: &str) -> SplitNeighbours {
+    let own = split_query_start(cigar, reverse);
+    let mut neighbours = SplitNeighbours::default();
+    let (mut previous_start, mut next_start) = (None::<u64>, None::<u64>);
+    for segment in decode_supplementary_value(sa).segments {
+        let start = split_query_start(&segment.cigar, segment.reverse);
+        if start < own && previous_start.is_none_or(|best| start > best) {
+            previous_start = Some(start);
+            neighbours.previous = Some(segment);
+        } else if start > own && next_start.is_none_or(|best| start < best) {
+            next_start = Some(start);
+            neighbours.next = Some(segment);
+        }
+    }
+    neighbours
 }
 
 fn parse_segment(raw: &str) -> Option<SupplementarySegment> {
@@ -221,5 +288,48 @@ mod tests {
         assert!(chain.tag_present);
         assert!(chain.invalid_tag_type);
         assert!(chain.segments.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod split_neighbour_tests {
+    use super::*;
+
+    fn cigar(text: &str) -> Vec<CigarOp> {
+        parse_cigar(text).unwrap()
+    }
+
+    #[test]
+    fn neighbours_follow_read_order_and_sides_follow_the_strand() {
+        // A 300-base read in three parts: bases 0-100 on chr1, 100-200 on chr5, 200-300 on chr9.
+        let sa = "chr1,1000,+,100M200S,60,0;chr9,5000,+,200S100M,60,0;";
+        let middle = split_neighbours(&cigar("100S100M100S"), false, sa);
+        assert_eq!(middle.previous.as_ref().unwrap().reference_name, "chr1");
+        assert_eq!(middle.next.as_ref().unwrap().reference_name, "chr9");
+        let [left, right] = middle.clone().by_reference_side(false);
+        assert_eq!(left.unwrap().reference_name, "chr1");
+        assert_eq!(right.unwrap().reference_name, "chr9");
+
+        // The first part has no previous neighbour; its next is the middle, not the last.
+        let first = split_neighbours(
+            &cigar("100M200S"),
+            false,
+            "chr5,2000,+,100S100M100S,60,0;chr9,5000,+,200S100M,60,0;",
+        );
+        assert_eq!(first.previous, None);
+        assert_eq!(first.next.unwrap().reference_name, "chr5");
+
+        // The middle part aligned on the reverse strand stores its clips the other way round
+        // (`100S100M100S` either way here), and the earlier part joins at its right end.
+        let [left, right] = middle.by_reference_side(true);
+        assert_eq!(left.unwrap().reference_name, "chr9");
+        assert_eq!(right.unwrap().reference_name, "chr1");
+        // A reverse-strand part's start in the read is its trailing clip.
+        assert_eq!(split_query_start(&cigar("30S70M200H"), true), 200);
+        assert_eq!(split_query_start(&cigar("30S70M200H"), false), 30);
+        assert_eq!(
+            split_neighbours(&cigar("100M"), false, ""),
+            SplitNeighbours::default()
+        );
     }
 }

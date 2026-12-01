@@ -16,6 +16,8 @@ use crate::EvidenceSelection;
 pub struct ReadGroupLabels {
     /// Sorted by read-group ID.
     groups: Vec<ReadGroupLabel>,
+    /// The header's reference sequence names, by contig index.
+    contig_names: Vec<Arc<str>>,
 }
 
 /// One read group's ID, sample and library.
@@ -39,7 +41,22 @@ impl ReadGroupLabels {
             })
             .collect::<Vec<_>>();
         groups.sort_by(|left, right| left.id.cmp(&right.id));
-        Self { groups }
+        Self {
+            groups,
+            contig_names: header
+                .reference_sequences
+                .iter()
+                .map(|sequence| Arc::from(sequence.name.as_str()))
+                .collect(),
+        }
+    }
+
+    /// The header's name for `contig`.
+    #[must_use]
+    pub fn contig_name(&self, contig: rgv_core::ContigId) -> Option<&str> {
+        self.contig_names
+            .get(usize::try_from(contig.get()).ok()?)
+            .map(AsRef::as_ref)
     }
 
     fn group(&self, id: &[u8]) -> Option<&ReadGroupLabel> {

@@ -427,9 +427,10 @@ unless noted.
 ### [x] C5 — Linked reads (**L**) *(was T3.4)*
 - **Status.** Done in the row oracle: linking by read name or by any tag (menu presets `BX`
   and `MI`), with connectors, and grouping by linked. Reads of one link that overlap each other
-  are drawn over one another on their row, as IGV draws them. Open: IGV's chromosome label and
-  coloured clip arrow for the next segment of a split read (moved here from C1), and linking
-  in the track settings window (it is in the context menu and automation).
+  are drawn over one another on their row, as IGV draws them. A split read's clip label names
+  the contig of the adjoining part when it is another contig. Open: IGV's coloured clip arrow
+  (inversion or not, and a colour per chromosome), and linking in the track settings window
+  (it is in the context menu and automation).
 - Link supplementary alignments by read name, or by tag (`BX`, `MI` presets) onto one row with
   connectors, plus "group by linked". Implemented in the row oracle so stable stacking holds.
 

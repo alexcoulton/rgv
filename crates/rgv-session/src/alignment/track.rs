@@ -1310,6 +1310,8 @@ pub fn alignment_scene_source_query_options(
     let filters = &config.filters;
     let mut retained_auxiliary_tags = alignment_row_policy_auxiliary_tags(filters);
     retained_auxiliary_tags.push(*b"XS");
+    // A split read's clip labels name the contig of the adjoining part.
+    retained_auxiliary_tags.push(*b"SA");
     if let AlignmentColorMode::Tag(tag) = filters.alignment_color_mode {
         retained_auxiliary_tags.push(tag);
     }

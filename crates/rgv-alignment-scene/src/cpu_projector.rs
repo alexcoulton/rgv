@@ -1745,6 +1745,8 @@ const INSERTION_LABEL_GAP: f64 = 1.0;
 const MINIMUM_BASE_GLYPH_WIDTH: f64 = CLIP_GHOST_MINIMUM_POINTS_PER_BASE;
 const LABEL_HORIZONTAL_PADDING: f64 = 2.0;
 const LABEL_GLYPH_ASPECT_RATIO: f64 = 0.56;
+/// Advance of one glyph of the monospace label font, as a share of its size.
+const LABEL_GLYPH_ADVANCE: f64 = 0.6;
 
 /// The label of an insertion of `length` bases: `+` and the inserted read bases (upper case)
 /// when there are at most [`INSERTION_LABEL_MAXIMUM_BASES`] and the record carries them as
@@ -1777,10 +1779,27 @@ fn insertion_length_only(text: &str) -> Option<String> {
         .then(|| format!("+{}", bases.chars().count()))
 }
 
+/// The size a label on a read `height` points tall is written at: two points less than the
+/// read, never under 8 nor over 12. The desktop's `alignment_text_primitive` draws at this size.
+#[must_use]
+pub fn label_font_size(height: f64) -> f64 {
+    (height - 2.0).clamp(8.0, 12.0)
+}
+
 /// Estimated width of `text` laid out on a read `height` points tall, padding included.
 fn label_text_width(text: &str, height: f64) -> f64 {
     text.chars().count().max(1) as f64 * height * LABEL_GLYPH_ASPECT_RATIO
         + LABEL_HORIZONTAL_PADDING * 2.0
+}
+
+/// Width of a clip label, which may carry a contig name after its length. A few digits are
+/// measured well enough by the read's height; a longer text is measured by the size it is
+/// drawn at, which on a short read is larger than the read (the text is never under 8 points)
+/// and would otherwise run over the end of its read.
+fn clip_label_text_width(text: &str, height: f64) -> f64 {
+    let drawn = text.chars().count().max(1) as f64 * label_font_size(height) * LABEL_GLYPH_ADVANCE
+        + LABEL_HORIZONTAL_PADDING * 2.0;
+    label_text_width(text, height).max(drawn)
 }
 
 /// Places an insertion's label (a label whose one-point box is centred on the insertion's
@@ -2030,7 +2049,11 @@ fn reconcile_labels(
             if label.height < MIN_TEXT_HEIGHT {
                 return None;
             }
-            let text_width = label_text_width(text, label.height);
+            let text_width = if matches!(label.geometry, AlignmentGeometryToken::ClipEdge(_)) {
+                clip_label_text_width(text, label.height)
+            } else {
+                label_text_width(text, label.height)
+            };
             if text_width > clip.width {
                 return None;
             }

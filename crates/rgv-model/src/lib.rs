@@ -110,8 +110,9 @@ pub use smrt_kinetics::{
 pub use source_position::AlignmentSourcePosition;
 pub use source_revision::{AlignmentSourceFormat, AlignmentSourceStamp};
 pub use supplementary::{
-    MAX_SUPPLEMENTARY_CIGAR_OPERATIONS, MAX_SUPPLEMENTARY_SEGMENTS, SupplementaryChain,
-    SupplementarySegment, decode_supplementary_chain,
+    MAX_SUPPLEMENTARY_CIGAR_OPERATIONS, MAX_SUPPLEMENTARY_SEGMENTS, SplitNeighbours,
+    SupplementaryChain, SupplementarySegment, decode_supplementary_chain,
+    decode_supplementary_value, split_neighbours, split_query_start,
 };
 pub use track_tile::*;
 pub use tracks::*;

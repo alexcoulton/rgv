@@ -934,6 +934,9 @@ fn push_primitive_range(output: &mut Vec<Range<u32>>, first: usize, range: Range
 struct PreparedRecordSemantics {
     body: AlignmentBodyColorToken,
     read_label: Option<(AlignmentLabelKind, String)>,
+    /// For a split read: the contig the adjoining part aligns to, at the read's start and at
+    /// its end, when that is another contig.
+    clip_partners: [Option<String>; 2],
     overlays: Vec<PreparedOverlay>,
     hidden_sbx_tail: Option<SbxTailBounds>,
 }
@@ -1289,6 +1292,19 @@ impl AlignmentSemanticPage {
             } else {
                 None
             };
+            let clip_partners = if key.family == AlignmentPageFamily::Labels
+                && matches!(key.lod, GeometryLod::Read | GeometryLod::Base)
+                && (evidence.payload().all_auxiliary_tags()
+                    || evidence
+                        .payload()
+                        .auxiliary_tags()
+                        .binary_search(b"SA")
+                        .is_ok())
+            {
+                split_partner_contigs(&selection, selection_index, record)?
+            } else {
+                [None, None]
+            };
             if let Some((_, label)) = &read_label {
                 maximum_labels = maximum_labels.saturating_add(1);
                 maximum_label_bytes = maximum_label_bytes.saturating_add(label.len());
@@ -1312,8 +1328,8 @@ impl AlignmentSemanticPage {
             };
             maximum_labels = maximum_labels.saturating_add(event_labels);
             // A length is at most ten digits plus a hard clip's `H`.
-            maximum_label_bytes =
-                maximum_label_bytes.saturating_add(event_labels.saturating_mul(11));
+            maximum_label_bytes = maximum_label_bytes
+                .saturating_add(event_labels.saturating_mul(MAXIMUM_EVENT_LABEL_BYTES));
             maximum_primitives = maximum_primitives
                 .saturating_add(overlays.len())
                 .saturating_add(event_labels)
@@ -1328,6 +1344,7 @@ impl AlignmentSemanticPage {
                 PreparedRecordSemantics {
                     body,
                     read_label,
+                    clip_partners,
                     overlays,
                     hidden_sbx_tail,
                 },
@@ -1411,6 +1428,7 @@ impl AlignmentSemanticPage {
                 key.family,
                 prepared.hidden_sbx_tail,
                 consensus,
+                &prepared.clip_partners,
             )?;
             let overlay_style = AlignmentStyleToken {
                 flags: record.flags().bits(),
@@ -2044,6 +2062,43 @@ const fn classification_rank(value: PairClassification) -> u8 {
 }
 
 #[allow(clippy::too_many_arguments)]
+/// Most bytes of a contig name shown beside a clip length.
+const MAXIMUM_CLIP_PARTNER_BYTES: usize = 24;
+
+/// A length (ten digits and a hard clip's `H`), a space and a partner contig name.
+const MAXIMUM_EVENT_LABEL_BYTES: usize = 11 + 1 + MAXIMUM_CLIP_PARTNER_BYTES;
+
+/// For a split read (an `SA` tag), the contig its adjoining part aligns to at the read's start
+/// and at its end on the reference, where that is not the read's own contig.
+fn split_partner_contigs(
+    selection: &crate::EvidenceSelection,
+    index: usize,
+    record: rgv_model::AlignmentRecordView<'_>,
+) -> Result<[Option<String>; 2], SemanticPageError> {
+    let Some(field) = selection.auxiliary_field(index, *b"SA")? else {
+        return Ok([None, None]);
+    };
+    let AuxValue::String(sa) = &field.value else {
+        return Ok([None, None]);
+    };
+    let reverse = record.flags().is_reverse();
+    let own = selection.read_groups().contig_name(record.contig());
+    Ok(rgv_model::split_neighbours(record.cigar(), reverse, sa)
+        .by_reference_side(reverse)
+        .map(|segment| {
+            let name = segment?.reference_name;
+            // Without the read's own contig name every partner is named.
+            if own.is_some_and(|own| rgv_core::contig_names_match(own, &name)) {
+                return None;
+            }
+            let mut end = name.len().min(MAXIMUM_CLIP_PARTNER_BYTES);
+            while !name.is_char_boundary(end) {
+                end -= 1;
+            }
+            Some(name[..end].to_owned())
+        }))
+}
+
 fn prepare_specialist_overlays(
     selection: &crate::EvidenceSelection,
     index: usize,
@@ -2933,6 +2988,7 @@ fn emit_record_primitives(
     family: AlignmentPageFamily,
     hidden_sbx_tail: Option<SbxTailBounds>,
     consensus: Option<&crate::ConsensusSites>,
+    clip_partners: &[Option<String>; 2],
 ) -> Result<(), SemanticPageError> {
     let emit_geometry = family == AlignmentPageFamily::ReadGeometry;
     let emit_labels = family == AlignmentPageFamily::Labels;
@@ -3405,11 +3461,16 @@ fn emit_record_primitives(
                 }
                 if emit_labels && marked && operation.len >= style_contract.minimum_event_label_size
                 {
-                    let text = if hard {
+                    let mut text = if hard {
                         format!("{}H", operation.len)
                     } else {
                         operation.len.to_string()
                     };
+                    // A split read says where the adjoining part is, when on another contig.
+                    if let Some(contig) = &clip_partners[usize::from(at_end)] {
+                        text.push(' ');
+                        text.push_str(contig);
+                    }
                     push_clip_length_label(
                         output,
                         labels,
@@ -4526,7 +4587,8 @@ fn semantic_page_dynamic_scratch_bytes(
                 })
                 .count();
             pending_label_slots = pending_label_slots.saturating_add(events);
-            pending_label_bytes = pending_label_bytes.saturating_add(events.saturating_mul(11));
+            pending_label_bytes = pending_label_bytes
+                .saturating_add(events.saturating_mul(MAXIMUM_EVENT_LABEL_BYTES));
         }
 
         if key.family == AlignmentPageFamily::SpecialistOverlay && detailed {
@@ -7478,6 +7540,7 @@ mod tests {
                                 family,
                                 None,
                                 None,
+                                &[None, None],
                             )
                             .unwrap();
                             let reserved = if family == AlignmentPageFamily::ReadGeometry {

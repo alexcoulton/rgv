@@ -5,6 +5,11 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Split reads say where the rest of the read is.** Where a read is clipped because the
+  adjoining part of it aligns to another contig (an `SA` tag), the clip's length label also
+  names that contig, for example `30 chr5`. A split within the same contig keeps the plain
+  length. The label follows read order, so on a reverse-strand alignment the earlier part of
+  the read is named at the right end.
 - **Presets can be named, deleted, exported and imported.** Track settings → Presets: apply
   a preset to the track, save the track's settings under a name you type, choose the preset
   new tracks start with, delete a saved preset, and export or import a preset as a small JSON
