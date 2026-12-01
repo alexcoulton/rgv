@@ -202,7 +202,7 @@ fn clipped_geometry(start: u64, end: u64, viewport: Viewport) -> (f32, f32) {
     (x, right - x)
 }
 
-const fn complement(base: u8) -> u8 {
+pub(crate) const fn complement(base: u8) -> u8 {
     match base.to_ascii_uppercase() {
         b'A' => b'T',
         b'C' => b'G',
@@ -222,41 +222,10 @@ const fn base_color(base: u8) -> Rgba {
     }
 }
 
-const fn translate_codon(codon: &[u8], genetic_code: GeneticCode) -> u8 {
-    const STANDARD: &[u8; 64] = b"FFLLSSSSYY**CC*WLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG";
-    const fn base_index(base: u8) -> Option<usize> {
-        match base.to_ascii_uppercase() {
-            b'T' | b'U' => Some(0),
-            b'C' => Some(1),
-            b'A' => Some(2),
-            b'G' => Some(3),
-            _ => None,
-        }
-    }
-    if codon.len() < 3 {
-        return b'X';
-    }
-    let (Some(first), Some(second), Some(third)) = (
-        base_index(codon[0]),
-        base_index(codon[1]),
-        base_index(codon[2]),
-    ) else {
-        return b'X';
-    };
-    let standard = STANDARD[first * 16 + second * 4 + third];
-    if matches!(genetic_code, GeneticCode::VertebrateMitochondrial) {
-        match [
-            codon[0].to_ascii_uppercase(),
-            codon[1].to_ascii_uppercase(),
-            codon[2].to_ascii_uppercase(),
-        ] {
-            [b'A', b'T', b'A'] => b'M',
-            [b'T', b'G', b'A'] => b'W',
-            [b'A', b'G', b'A' | b'G'] => b'*',
-            _ => standard,
-        }
-    } else {
-        standard
+fn translate_codon(codon: &[u8], genetic_code: GeneticCode) -> u8 {
+    match codon {
+        [first, second, third] => genetic_code.translate([*first, *second, *third]),
+        _ => b'X',
     }
 }
 

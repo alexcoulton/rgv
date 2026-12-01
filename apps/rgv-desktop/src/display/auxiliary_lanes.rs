@@ -19,8 +19,8 @@ use rgv_core::{
 use rgv_engine::TrackSnapshotData;
 use rgv_layout::{
     DisplayList, ObjectIdAllocator, TrackLayoutOptions, layout_copy_number, layout_gwas,
-    layout_interactions, layout_mutations, layout_presented_features, layout_quantitative,
-    layout_variant_query_in_view, variant_sample_order, variant_track_height,
+    layout_interactions, layout_mutations, layout_quantitative, layout_variant_query_in_view,
+    variant_sample_order, variant_track_height,
 };
 use std::collections::BTreeSet;
 
@@ -463,12 +463,19 @@ impl Viewer {
                     presentation.as_ref(),
                     options.feature_font_size,
                 );
-                let (display, stats) = layout_presented_features(
+                let coding = self.feature_coding_reference(panel_id);
+                let (display, stats) = rgv_layout::layout_presented_features_with_coding(
                     records,
                     source_viewport,
                     options,
                     Some(&label_widths),
                     presentation.as_ref(),
+                    coding.as_ref().map(|(reference, genetic_code)| {
+                        rgv_layout::CodingSequenceContext {
+                            reference,
+                            genetic_code: *genetic_code,
+                        }
+                    }),
                 );
                 let rows = self.note_feature_rows(
                     panel_id,

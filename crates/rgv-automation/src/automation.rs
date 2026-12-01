@@ -326,6 +326,7 @@ pub enum AutomationCommand {
         /// `minimum_event_label_size`. Track keys: `visible`, `collapsed`, `height`, `name`,
         /// `sample_key`; on a feature or gene-model track also `feature_hide_names`,
         /// `feature_group_by_strand`, `feature_alternate_exon_colors`, `feature_shade_by_score`,
+        /// `feature_show_amino_acids`,
         /// `feature_label_field` (`name` or an attribute key; null for the usual label),
         /// `feature_font_size` (6 to 18; null for the standard size),
         /// `feature_visibility_window` (bases; null draws features at every zoom) and

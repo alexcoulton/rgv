@@ -83,19 +83,23 @@ impl Viewer {
             }
         });
         egui::ComboBox::from_label("Genetic code")
-            .selected_text(format!("{:?}", st.align.reference_genetic_code))
+            .selected_text(genetic_code_label(st.align.reference_genetic_code))
+            .width(260.0)
             .show_ui(ui, |ui| {
-                ui.selectable_value(
-                    &mut st.align.reference_genetic_code,
-                    GeneticCode::Standard,
-                    "Standard",
-                );
-                ui.selectable_value(
-                    &mut st.align.reference_genetic_code,
-                    GeneticCode::VertebrateMitochondrial,
-                    "Vertebrate mitochondrial",
-                );
-            });
+                for code in GeneticCode::ALL {
+                    ui.selectable_value(
+                        &mut st.align.reference_genetic_code,
+                        code,
+                        genetic_code_label(code),
+                    );
+                }
+            })
+            .response
+            .on_hover_text(
+                "Used for the translation frames and for amino acids in coding exons. With \
+                 the standard code, a mitochondrial contig (chrM, MT) is read with the \
+                 vertebrate mitochondrial code; any other choice applies to every contig.",
+            );
         ui.label(
             "The FASTA is loaded independently of alignment files and stays pinned above the scrollable read stack.",
         );
@@ -1717,6 +1721,18 @@ fn feature_color_settings_ui(
             "Alternate exon shading",
         )
         .on_hover_text("Every second exon of a feature is drawn a little darker.");
+        let mut amino_acids = !settings.hide_amino_acids;
+        if ui
+            .checkbox(&mut amino_acids, "Amino acids in coding exons")
+            .on_hover_text(
+                "At base resolution, coding exons are divided into codons and lettered with \
+                 their residues, read across splice junctions. The genetic code is set on \
+                 the reference sequence track.",
+            )
+            .changed()
+        {
+            settings.hide_amino_acids = !amino_acids;
+        }
         ui.checkbox(&mut settings.group_by_strand, "Group by strand")
             .on_hover_text("Forward-strand features in the upper rows, reverse-strand below.");
         let mut show_names = !settings.hide_names;
@@ -1833,4 +1849,9 @@ fn mapping_quality_display_ui(ui: &mut egui::Ui, display: &mut rgv_core::Mapping
         display.high = display.high.max(1);
         display.low = display.low.min(display.high - 1);
     }
+}
+
+/// A genetic code as the settings list names it: NCBI table number and name.
+fn genetic_code_label(code: GeneticCode) -> String {
+    format!("{}. {}", code.ncbi_id(), code.name())
 }

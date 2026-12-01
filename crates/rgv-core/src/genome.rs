@@ -61,11 +61,404 @@ pub struct GenomeAssetProvenance {
     pub license: String,
 }
 
+/// A genetic code: one of the NCBI translation tables.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq, Serialize, Deserialize)]
 pub enum GeneticCode {
+    /// NCBI translation table 1.
     #[default]
     Standard,
+    /// NCBI translation table 2: vertebrate mitochondrial.
     VertebrateMitochondrial,
+    /// NCBI translation table 3: yeast mitochondrial.
+    YeastMitochondrial,
+    /// NCBI translation table 4: mold, protozoan and coelenterate mitochondrial; mycoplasma.
+    MoldProtozoanMitochondrial,
+    /// NCBI translation table 5: invertebrate mitochondrial.
+    InvertebrateMitochondrial,
+    /// NCBI translation table 6: ciliate, dasycladacean and hexamita nuclear.
+    CiliateNuclear,
+    /// NCBI translation table 9: echinoderm and flatworm mitochondrial.
+    EchinodermMitochondrial,
+    /// NCBI translation table 10: euplotid nuclear.
+    EuplotidNuclear,
+    /// NCBI translation table 11: bacterial, archaeal and plant plastid.
+    Bacterial,
+    /// NCBI translation table 12: alternative yeast nuclear.
+    AlternativeYeastNuclear,
+    /// NCBI translation table 13: ascidian mitochondrial.
+    AscidianMitochondrial,
+    /// NCBI translation table 14: alternative flatworm mitochondrial.
+    AlternativeFlatwormMitochondrial,
+    /// NCBI translation table 15: blepharisma nuclear.
+    BlepharismaNuclear,
+    /// NCBI translation table 16: chlorophycean mitochondrial.
+    ChlorophyceanMitochondrial,
+    /// NCBI translation table 21: trematode mitochondrial.
+    TrematodeMitochondrial,
+    /// NCBI translation table 22: scenedesmus obliquus mitochondrial.
+    ScenedesmusMitochondrial,
+    /// NCBI translation table 23: thraustochytrium mitochondrial.
+    ThraustochytriumMitochondrial,
+    /// NCBI translation table 24: rhabdopleuridae mitochondrial.
+    RhabdopleuridaeMitochondrial,
+    /// NCBI translation table 25: candidate division sr1 and gracilibacteria.
+    CandidateDivisionSr1,
+    /// NCBI translation table 26: pachysolen tannophilus nuclear.
+    PachysolenNuclear,
+    /// NCBI translation table 27: karyorelict nuclear.
+    KaryorelictNuclear,
+    /// NCBI translation table 28: condylostoma nuclear.
+    CondylostomaNuclear,
+    /// NCBI translation table 29: mesodinium nuclear.
+    MesodiniumNuclear,
+    /// NCBI translation table 30: peritrich nuclear.
+    PeritrichNuclear,
+    /// NCBI translation table 31: blastocrithidia nuclear.
+    BlastocrithidiaNuclear,
+    /// NCBI translation table 32: balanophoraceae plastid.
+    BalanophoraceaePlastid,
+    /// NCBI translation table 33: cephalodiscidae mitochondrial.
+    CephalodiscidaeMitochondrial,
+}
+
+impl GeneticCode {
+    /// Every code, by NCBI table number.
+    pub const ALL: [Self; 27] = [
+        Self::Standard,
+        Self::VertebrateMitochondrial,
+        Self::YeastMitochondrial,
+        Self::MoldProtozoanMitochondrial,
+        Self::InvertebrateMitochondrial,
+        Self::CiliateNuclear,
+        Self::EchinodermMitochondrial,
+        Self::EuplotidNuclear,
+        Self::Bacterial,
+        Self::AlternativeYeastNuclear,
+        Self::AscidianMitochondrial,
+        Self::AlternativeFlatwormMitochondrial,
+        Self::BlepharismaNuclear,
+        Self::ChlorophyceanMitochondrial,
+        Self::TrematodeMitochondrial,
+        Self::ScenedesmusMitochondrial,
+        Self::ThraustochytriumMitochondrial,
+        Self::RhabdopleuridaeMitochondrial,
+        Self::CandidateDivisionSr1,
+        Self::PachysolenNuclear,
+        Self::KaryorelictNuclear,
+        Self::CondylostomaNuclear,
+        Self::MesodiniumNuclear,
+        Self::PeritrichNuclear,
+        Self::BlastocrithidiaNuclear,
+        Self::BalanophoraceaePlastid,
+        Self::CephalodiscidaeMitochondrial,
+    ];
+
+    /// The NCBI translation table number (`transl_table`).
+    #[must_use]
+    pub const fn ncbi_id(self) -> u8 {
+        match self {
+            Self::Standard => 1,
+            Self::VertebrateMitochondrial => 2,
+            Self::YeastMitochondrial => 3,
+            Self::MoldProtozoanMitochondrial => 4,
+            Self::InvertebrateMitochondrial => 5,
+            Self::CiliateNuclear => 6,
+            Self::EchinodermMitochondrial => 9,
+            Self::EuplotidNuclear => 10,
+            Self::Bacterial => 11,
+            Self::AlternativeYeastNuclear => 12,
+            Self::AscidianMitochondrial => 13,
+            Self::AlternativeFlatwormMitochondrial => 14,
+            Self::BlepharismaNuclear => 15,
+            Self::ChlorophyceanMitochondrial => 16,
+            Self::TrematodeMitochondrial => 21,
+            Self::ScenedesmusMitochondrial => 22,
+            Self::ThraustochytriumMitochondrial => 23,
+            Self::RhabdopleuridaeMitochondrial => 24,
+            Self::CandidateDivisionSr1 => 25,
+            Self::PachysolenNuclear => 26,
+            Self::KaryorelictNuclear => 27,
+            Self::CondylostomaNuclear => 28,
+            Self::MesodiniumNuclear => 29,
+            Self::PeritrichNuclear => 30,
+            Self::BlastocrithidiaNuclear => 31,
+            Self::BalanophoraceaePlastid => 32,
+            Self::CephalodiscidaeMitochondrial => 33,
+        }
+    }
+
+    /// The code of an NCBI translation table number.
+    #[must_use]
+    pub fn from_ncbi_id(id: u8) -> Option<Self> {
+        Self::ALL.into_iter().find(|code| code.ncbi_id() == id)
+    }
+
+    /// The table's name, as NCBI gives it.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Standard => "Standard",
+            Self::VertebrateMitochondrial => "Vertebrate mitochondrial",
+            Self::YeastMitochondrial => "Yeast mitochondrial",
+            Self::MoldProtozoanMitochondrial => {
+                "Mold, protozoan and coelenterate mitochondrial; Mycoplasma"
+            }
+            Self::InvertebrateMitochondrial => "Invertebrate mitochondrial",
+            Self::CiliateNuclear => "Ciliate, dasycladacean and Hexamita nuclear",
+            Self::EchinodermMitochondrial => "Echinoderm and flatworm mitochondrial",
+            Self::EuplotidNuclear => "Euplotid nuclear",
+            Self::Bacterial => "Bacterial, archaeal and plant plastid",
+            Self::AlternativeYeastNuclear => "Alternative yeast nuclear",
+            Self::AscidianMitochondrial => "Ascidian mitochondrial",
+            Self::AlternativeFlatwormMitochondrial => "Alternative flatworm mitochondrial",
+            Self::BlepharismaNuclear => "Blepharisma nuclear",
+            Self::ChlorophyceanMitochondrial => "Chlorophycean mitochondrial",
+            Self::TrematodeMitochondrial => "Trematode mitochondrial",
+            Self::ScenedesmusMitochondrial => "Scenedesmus obliquus mitochondrial",
+            Self::ThraustochytriumMitochondrial => "Thraustochytrium mitochondrial",
+            Self::RhabdopleuridaeMitochondrial => "Rhabdopleuridae mitochondrial",
+            Self::CandidateDivisionSr1 => "Candidate division SR1 and Gracilibacteria",
+            Self::PachysolenNuclear => "Pachysolen tannophilus nuclear",
+            Self::KaryorelictNuclear => "Karyorelict nuclear",
+            Self::CondylostomaNuclear => "Condylostoma nuclear",
+            Self::MesodiniumNuclear => "Mesodinium nuclear",
+            Self::PeritrichNuclear => "Peritrich nuclear",
+            Self::BlastocrithidiaNuclear => "Blastocrithidia nuclear",
+            Self::BalanophoraceaePlastid => "Balanophoraceae plastid",
+            Self::CephalodiscidaeMitochondrial => "Cephalodiscidae mitochondrial",
+        }
+    }
+
+    /// The codons this code reads differently from the standard code, with their residue.
+    const fn differences(self) -> &'static [([u8; 3], u8)] {
+        match self {
+            Self::Standard => &[],
+            Self::VertebrateMitochondrial => &[
+                ([b'A', b'G', b'A'], b'*'),
+                ([b'A', b'G', b'G'], b'*'),
+                ([b'A', b'T', b'A'], b'M'),
+                ([b'T', b'G', b'A'], b'W'),
+            ],
+            Self::YeastMitochondrial => &[
+                ([b'A', b'T', b'A'], b'M'),
+                ([b'C', b'T', b'T'], b'T'),
+                ([b'C', b'T', b'C'], b'T'),
+                ([b'C', b'T', b'A'], b'T'),
+                ([b'C', b'T', b'G'], b'T'),
+                ([b'T', b'G', b'A'], b'W'),
+            ],
+            Self::MoldProtozoanMitochondrial => &[([b'T', b'G', b'A'], b'W')],
+            Self::InvertebrateMitochondrial => &[
+                ([b'A', b'G', b'A'], b'S'),
+                ([b'A', b'G', b'G'], b'S'),
+                ([b'A', b'T', b'A'], b'M'),
+                ([b'T', b'G', b'A'], b'W'),
+            ],
+            Self::CiliateNuclear => &[([b'T', b'A', b'A'], b'Q'), ([b'T', b'A', b'G'], b'Q')],
+            Self::EchinodermMitochondrial => &[
+                ([b'A', b'A', b'A'], b'N'),
+                ([b'A', b'G', b'A'], b'S'),
+                ([b'A', b'G', b'G'], b'S'),
+                ([b'T', b'G', b'A'], b'W'),
+            ],
+            Self::EuplotidNuclear => &[([b'T', b'G', b'A'], b'C')],
+            Self::Bacterial => &[],
+            Self::AlternativeYeastNuclear => &[([b'C', b'T', b'G'], b'S')],
+            Self::AscidianMitochondrial => &[
+                ([b'A', b'G', b'A'], b'G'),
+                ([b'A', b'G', b'G'], b'G'),
+                ([b'A', b'T', b'A'], b'M'),
+                ([b'T', b'G', b'A'], b'W'),
+            ],
+            Self::AlternativeFlatwormMitochondrial => &[
+                ([b'A', b'A', b'A'], b'N'),
+                ([b'A', b'G', b'A'], b'S'),
+                ([b'A', b'G', b'G'], b'S'),
+                ([b'T', b'A', b'A'], b'Y'),
+                ([b'T', b'G', b'A'], b'W'),
+            ],
+            Self::BlepharismaNuclear => &[([b'T', b'A', b'G'], b'Q')],
+            Self::ChlorophyceanMitochondrial => &[([b'T', b'A', b'G'], b'L')],
+            Self::TrematodeMitochondrial => &[
+                ([b'T', b'G', b'A'], b'W'),
+                ([b'A', b'T', b'A'], b'M'),
+                ([b'A', b'G', b'A'], b'S'),
+                ([b'A', b'G', b'G'], b'S'),
+                ([b'A', b'A', b'A'], b'N'),
+            ],
+            Self::ScenedesmusMitochondrial => {
+                &[([b'T', b'C', b'A'], b'*'), ([b'T', b'A', b'G'], b'L')]
+            }
+            Self::ThraustochytriumMitochondrial => &[([b'T', b'T', b'A'], b'*')],
+            Self::RhabdopleuridaeMitochondrial => &[
+                ([b'A', b'G', b'A'], b'S'),
+                ([b'A', b'G', b'G'], b'K'),
+                ([b'T', b'G', b'A'], b'W'),
+            ],
+            Self::CandidateDivisionSr1 => &[([b'T', b'G', b'A'], b'G')],
+            Self::PachysolenNuclear => &[([b'C', b'T', b'G'], b'A')],
+            Self::KaryorelictNuclear => &[
+                ([b'T', b'A', b'A'], b'Q'),
+                ([b'T', b'A', b'G'], b'Q'),
+                ([b'T', b'G', b'A'], b'W'),
+            ],
+            Self::CondylostomaNuclear => &[
+                ([b'T', b'A', b'A'], b'Q'),
+                ([b'T', b'A', b'G'], b'Q'),
+                ([b'T', b'G', b'A'], b'W'),
+            ],
+            Self::MesodiniumNuclear => &[([b'T', b'A', b'A'], b'Y'), ([b'T', b'A', b'G'], b'Y')],
+            Self::PeritrichNuclear => &[([b'T', b'A', b'A'], b'E'), ([b'T', b'A', b'G'], b'E')],
+            Self::BlastocrithidiaNuclear => &[
+                ([b'T', b'G', b'A'], b'W'),
+                ([b'T', b'A', b'A'], b'E'),
+                ([b'T', b'A', b'G'], b'E'),
+            ],
+            Self::BalanophoraceaePlastid => &[([b'T', b'A', b'G'], b'W')],
+            Self::CephalodiscidaeMitochondrial => &[
+                ([b'T', b'A', b'A'], b'Y'),
+                ([b'T', b'G', b'A'], b'W'),
+                ([b'A', b'G', b'A'], b'S'),
+                ([b'A', b'G', b'G'], b'K'),
+            ],
+        }
+    }
+
+    /// The residue `codon` (read 5' to 3', DNA or RNA, either case) encodes: a one-letter
+    /// amino acid, `*` for a stop, or `X` when a base is not A, C, G, T or U.
+    #[must_use]
+    pub fn translate(self, codon: [u8; 3]) -> u8 {
+        const STANDARD: &[u8; 64] =
+            b"FFLLSSSSYY**CC*WLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG";
+        let mut index = 0;
+        let mut dna = [0_u8; 3];
+        for (slot, base) in codon.into_iter().enumerate() {
+            let (digit, letter) = match base.to_ascii_uppercase() {
+                b'T' | b'U' => (0, b'T'),
+                b'C' => (1, b'C'),
+                b'A' => (2, b'A'),
+                b'G' => (3, b'G'),
+                _ => return b'X',
+            };
+            index = index * 4 + digit;
+            dna[slot] = letter;
+        }
+        self.differences()
+            .iter()
+            .find(|(changed, _)| *changed == dna)
+            .map_or(STANDARD[index], |(_, residue)| *residue)
+    }
+
+    /// Whether `contig` names a mitochondrial genome (`chrM`, `MT`, `chrMT`, `M`,
+    /// `mitochondrion`), without regard to case.
+    #[must_use]
+    pub fn is_mitochondrial_contig(contig: &str) -> bool {
+        [
+            "chrm",
+            "mt",
+            "chrmt",
+            "m",
+            "mitochondrion",
+            "chrmito",
+            "mito",
+        ]
+        .iter()
+        .any(|name| contig.eq_ignore_ascii_case(name))
+    }
+
+    /// The code that applies on `contig`: on a mitochondrial contig the standard code gives
+    /// way to the vertebrate mitochondrial one. Any other choice applies everywhere.
+    #[must_use]
+    pub fn for_contig(self, contig: &str) -> Self {
+        if self == Self::Standard && Self::is_mitochondrial_contig(contig) {
+            Self::VertebrateMitochondrial
+        } else {
+            self
+        }
+    }
+}
+
+#[cfg(test)]
+mod genetic_code_tests {
+    use super::GeneticCode;
+
+    #[test]
+    fn every_ncbi_table_translates_its_own_exceptions_and_the_standard_rest() {
+        assert_eq!(GeneticCode::Standard.translate(*b"ATG"), b'M');
+        assert_eq!(GeneticCode::Standard.translate(*b"uga"), b'*');
+        assert_eq!(GeneticCode::Standard.translate(*b"ANG"), b'X');
+        assert_eq!(GeneticCode::Standard.translate(*b"ATA"), b'I');
+        assert_eq!(
+            GeneticCode::VertebrateMitochondrial.translate(*b"ATA"),
+            b'M'
+        );
+        assert_eq!(
+            GeneticCode::VertebrateMitochondrial.translate(*b"AGA"),
+            b'*'
+        );
+        assert_eq!(
+            GeneticCode::VertebrateMitochondrial.translate(*b"TGA"),
+            b'W'
+        );
+        assert_eq!(GeneticCode::YeastMitochondrial.translate(*b"CTG"), b'T');
+        assert_eq!(GeneticCode::CiliateNuclear.translate(*b"TAA"), b'Q');
+        assert_eq!(GeneticCode::EuplotidNuclear.translate(*b"TGA"), b'C');
+        assert_eq!(
+            GeneticCode::AlternativeYeastNuclear.translate(*b"CTG"),
+            b'S'
+        );
+        assert_eq!(
+            GeneticCode::ScenedesmusMitochondrial.translate(*b"TCA"),
+            b'*'
+        );
+        assert_eq!(GeneticCode::CandidateDivisionSr1.translate(*b"TGA"), b'G');
+        assert_eq!(
+            GeneticCode::CephalodiscidaeMitochondrial.translate(*b"AGG"),
+            b'K'
+        );
+        // The bacterial table reads every codon as the standard one does.
+        for first in *b"TCAG" {
+            for second in *b"TCAG" {
+                for third in *b"TCAG" {
+                    let codon = [first, second, third];
+                    assert_eq!(
+                        GeneticCode::Bacterial.translate(codon),
+                        GeneticCode::Standard.translate(codon)
+                    );
+                }
+            }
+        }
+        // Table numbers are distinct and round-trip.
+        for code in GeneticCode::ALL {
+            assert_eq!(GeneticCode::from_ncbi_id(code.ncbi_id()), Some(code));
+        }
+        assert!(GeneticCode::from_ncbi_id(7).is_none());
+    }
+
+    #[test]
+    fn a_mitochondrial_contig_defaults_to_the_mitochondrial_code() {
+        assert_eq!(
+            GeneticCode::Standard.for_contig("chrM"),
+            GeneticCode::VertebrateMitochondrial
+        );
+        assert_eq!(
+            GeneticCode::Standard.for_contig("MT"),
+            GeneticCode::VertebrateMitochondrial
+        );
+        assert_eq!(
+            GeneticCode::Standard.for_contig("chr1"),
+            GeneticCode::Standard
+        );
+        // A code the user chose applies everywhere.
+        assert_eq!(
+            GeneticCode::YeastMitochondrial.for_contig("chrM"),
+            GeneticCode::YeastMitochondrial
+        );
+        assert_eq!(
+            GeneticCode::Bacterial.for_contig("chrM"),
+            GeneticCode::Bacterial
+        );
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]

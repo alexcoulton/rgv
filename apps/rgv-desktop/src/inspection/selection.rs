@@ -40,7 +40,6 @@ use rgv_engine::{AlignmentIndividualReadCapability, TrackSnapshotData};
 use rgv_layout::{
     COPY_NUMBER_HEADER_HEIGHT, JunctionArcComponent, MUTATION_HEADER_HEIGHT, ObjectIdAllocator,
     TrackLayoutOptions, alignment_read_name_hash, copy_number_sample_order,
-    layout_presented_features,
 };
 use std::sync::Arc;
 
@@ -363,7 +362,8 @@ impl Viewer {
             presentation.as_ref(),
             track.feature.effective_font_size(),
         );
-        let display = layout_presented_features(
+        let coding = self.feature_coding_reference(self.session.panels.active().id);
+        let display = rgv_layout::layout_presented_features_with_coding(
             records,
             self.session.panels.active().viewport,
             TrackLayoutOptions {
@@ -383,6 +383,12 @@ impl Viewer {
             .with_display_mode(display_mode),
             Some(&label_widths),
             presentation.as_ref(),
+            coding.as_ref().map(
+                |(reference, genetic_code)| rgv_layout::CodingSequenceContext {
+                    reference,
+                    genetic_code: *genetic_code,
+                },
+            ),
         )
         .0;
         feature_record_index_at_display_point(

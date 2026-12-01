@@ -509,7 +509,7 @@ both. See §11.
 - Replace the 12/24 row cap and overflow strip with virtualised rows and vertical scrolling
   inside the lane, packing only the visible interval.
 
-### [ ] D3 — Amino acids in coding exons (**S**)
+### [x] D3 — Amino acids in coding exons (**S**)
 - Draw codon blocks and residue letters inside CDS at base resolution, phase-aware across splice
   junctions, reusing the six-frame translation code. All standard NCBI translation tables, with
   a per-contig default (mitochondrial for `chrM`).

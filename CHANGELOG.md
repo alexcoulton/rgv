@@ -5,6 +5,18 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Amino acids in coding exons.** At base resolution (3 pixels a base or more) the coding
+  exons of gene models and of BED features with a thick region are divided into codons, each
+  lettered with its residue, the start codon green and stop codons red. Codons are counted
+  along the spliced coding sequence, so a codon an intron splits is read across the junction
+  and both strands read correctly. Letters need a feature body of 9 points; a lane whose rows
+  cannot hold a name above that leaves the names out while residues show. Per track:
+  *Amino acids in coding exons* (automation `feature_show_amino_acids`). The coding sequence
+  is taken to start in frame; a transcript with an incomplete 5' end is not corrected for it.
+- **Every NCBI genetic code.** The genetic code list now holds all 27 NCBI translation tables
+  (it had two), used by the translation frames and by amino acids in exons. With the standard
+  code, mitochondrial contigs (`chrM`, `MT`) are read with the vertebrate mitochondrial code;
+  any other choice applies to every contig.
 - **Feature tracks show every row.** Features are no longer cut off at 12 rows (24 squished)
   with the rest reduced to a strip. A lane still shows 12 or 24 rows at once, at the same row
   height as before, and the mouse wheel over the lane moves through the rest a row at a time;

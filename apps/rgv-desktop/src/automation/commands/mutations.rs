@@ -45,6 +45,7 @@ pub(crate) fn set_feature_option(
             settings.alternate_exon_colors = automation_bool(value, key)?;
         }
         "feature_shade_by_score" => settings.shade_by_score = automation_bool(value, key)?,
+        "feature_show_amino_acids" => settings.hide_amino_acids = !automation_bool(value, key)?,
         "feature_label_field" => {
             settings.label_field = (!value.is_null())
                 .then(|| automation_name(value, key))

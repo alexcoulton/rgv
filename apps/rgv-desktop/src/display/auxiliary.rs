@@ -92,6 +92,25 @@ pub(crate) fn feature_rows_note(scroll: FeatureRowScroll) -> Option<(String, Str
 }
 
 impl Viewer {
+    /// The reference bases a panel holds and the genetic code of its contig: what drawing
+    /// amino acids in coding exons needs. `None` until the panel's bases are loaded.
+    pub(crate) fn feature_coding_reference(
+        &self,
+        panel_id: PanelId,
+    ) -> Option<(
+        std::sync::Arc<rgv_hts::ReferenceSlice>,
+        rgv_core::GeneticCode,
+    )> {
+        let panel = self.session.panels.panel(panel_id);
+        if panel.reference_slice_revision != self.session.reference_revision {
+            return None;
+        }
+        Some((
+            panel.reference_slice.clone()?,
+            self.reference_genetic_code.for_contig(&panel.contig_name),
+        ))
+    }
+
     /// The row at the top of a feature lane.
     pub(crate) fn feature_first_row(&self, panel_id: PanelId, track_id: TrackId) -> usize {
         self.feature_row_scroll

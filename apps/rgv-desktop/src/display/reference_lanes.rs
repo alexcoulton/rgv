@@ -19,7 +19,7 @@ use rgv_core::{
 use rgv_engine::{MAX_REFERENCE_QUERY_BASES, TrackSnapshot, TrackSnapshotData};
 use rgv_hts::ReferenceSlice;
 use rgv_layout::{
-    DisplayList, MINIMUM_BASE_GLYPH_PIXEL_WIDTH, TrackLayoutOptions, layout_presented_features,
+    DisplayList, MINIMUM_BASE_GLYPH_PIXEL_WIDTH, TrackLayoutOptions,
     layout_reference_slice_with_options, layout_reference_translation_in_contig,
 };
 
@@ -166,7 +166,8 @@ impl Viewer {
                     source_viewport,
                     translation_top,
                     &self.reference_translation_frames,
-                    self.reference_genetic_code,
+                    self.reference_genetic_code
+                        .for_contig(&self.session.panels.panel(panel_id).contig_name),
                     self.session.panels.panel(panel_id).contig_length,
                 );
                 context_lane_drafts.push(ContextLaneDraft {
@@ -215,7 +216,12 @@ impl Viewer {
                         .map(|(index, frame)| TrackSubtrack {
                             alignment_subtrack: None,
                             label: format!("Translation {}", frame.label()),
-                            detail: Some(format!("{:?}", self.reference_genetic_code)),
+                            detail: Some(
+                                self.reference_genetic_code
+                                    .for_contig(&self.session.panels.panel(panel_id).contig_name)
+                                    .name()
+                                    .to_owned(),
+                            ),
                             top: translation_top + index as f32 * 20.0,
                             bottom: translation_top + (index + 1) as f32 * 20.0,
                             collapsed: false,
@@ -361,13 +367,21 @@ impl Viewer {
                     presentation.as_ref(),
                     options.feature_font_size,
                 );
-                let (mut gene_display, gene_stats) = layout_presented_features(
-                    records,
-                    source_viewport,
-                    options,
-                    Some(&label_widths),
-                    presentation.as_ref(),
-                );
+                let coding = self.feature_coding_reference(panel_id);
+                let (mut gene_display, gene_stats) =
+                    rgv_layout::layout_presented_features_with_coding(
+                        records,
+                        source_viewport,
+                        options,
+                        Some(&label_widths),
+                        presentation.as_ref(),
+                        coding.as_ref().map(|(reference, genetic_code)| {
+                            rgv_layout::CodingSequenceContext {
+                                reference,
+                                genetic_code: *genetic_code,
+                            }
+                        }),
+                    );
                 self.note_feature_rows(
                     panel_id,
                     config.id,

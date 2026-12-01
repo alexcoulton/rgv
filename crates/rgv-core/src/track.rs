@@ -137,6 +137,9 @@ pub struct FeatureTrackSettings {
     /// are always shaded by score.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub shade_by_score: bool,
+    /// Do not draw amino acids in coding exons at base resolution.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hide_amino_acids: bool,
     /// The widest view, in bases, in which single features are drawn. A wider view draws how
     /// many features lie where instead. `None` always draws the features.
     #[serde(default, skip_serializing_if = "Option::is_none")]

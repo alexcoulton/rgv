@@ -1,3 +1,4 @@
+use crate::coding_layout::CodingSequenceContext;
 use std::collections::{BTreeMap, BTreeSet};
 
 use rgv_core::{
@@ -57,6 +58,9 @@ pub struct TrackLayoutOptions {
     /// Draw how many features lie where, not the features: the view is wider than the track's
     /// visibility window.
     pub feature_density_view: bool,
+    /// Draw amino acids in coding exons when the layout is given the reference bases and the
+    /// view is at base resolution.
+    pub show_amino_acids: bool,
     /// The packed feature row drawn at the top of the lane. The lane shows `maximum_rows` rows
     /// (twice that squished) of however many the features need; a value past the last full
     /// lane of rows is brought back to it.
@@ -103,6 +107,7 @@ impl TrackLayoutOptions {
             feature_font_size: settings.effective_font_size(),
             shade_features_by_score: settings.shade_by_score,
             feature_density_view: settings.draws_density(visible_bases),
+            show_amino_acids: !settings.hide_amino_acids,
             ..self
         }
     }
@@ -125,6 +130,7 @@ impl Default for TrackLayoutOptions {
             feature_font_size: 9.0,
             shade_features_by_score: false,
             feature_density_view: false,
+            show_amino_acids: true,
             first_feature_row: 0,
         }
     }
@@ -276,13 +282,40 @@ pub fn layout_features_with_label_widths(
 /// [`layout_features_with_label_widths`] for a gene-model track: records the `presentation`
 /// hides take no row and are not drawn, and its labels replace the records' own. Measured label
 /// widths, when given, are of the presented labels.
-#[allow(clippy::too_many_lines)]
 pub fn layout_presented_features(
     features: &[FeatureRecord],
     viewport: Viewport,
     options: TrackLayoutOptions,
     measured_label_widths: Option<&[f32]>,
     presentation: Option<&FeaturePresentation>,
+) -> (DisplayList, TrackLayoutStats) {
+    layout_presented_features_with_coding(
+        features,
+        viewport,
+        options,
+        measured_label_widths,
+        presentation,
+        None,
+    )
+}
+
+/// Fewest pixels per base at which amino acids are drawn in coding exons.
+pub const MINIMUM_AMINO_ACID_PIXELS_PER_BASE: f64 = 3.0;
+/// Shortest feature body, in points, that holds a residue letter.
+const MINIMUM_AMINO_ACID_LETTER_HEIGHT: f32 = 9.0;
+
+/// [`layout_presented_features`] with the reference bases: at base resolution the coding exons
+/// of features with a coding interval are divided into codons, each lettered with its residue
+/// when the feature body is tall enough. A lane whose rows cannot hold both a name and a
+/// lettered body then leaves the names out.
+#[allow(clippy::too_many_lines)]
+pub fn layout_presented_features_with_coding(
+    features: &[FeatureRecord],
+    viewport: Viewport,
+    options: TrackLayoutOptions,
+    measured_label_widths: Option<&[f32]>,
+    presentation: Option<&FeaturePresentation>,
+    coding: Option<CodingSequenceContext<'_>>,
 ) -> (DisplayList, TrackLayoutStats) {
     if options.feature_density_view {
         return layout_feature_density(features, viewport, options, presentation);
@@ -322,6 +355,17 @@ pub fn layout_presented_features(
     let label_band = font_size + 1.0;
     let minimum_labelled_row = label_band + 6.0;
     let hidden = above.len() + below.len();
+    let coding = coding.filter(|_| {
+        options.show_amino_acids
+            && viewport.bases_per_pixel() * MINIMUM_AMINO_ACID_PIXELS_PER_BASE <= 1.0
+            && features
+                .iter()
+                .any(|feature| feature.coding_interval.is_some())
+    });
+    // Rows too short for a name above a lettered body give the room to the residues.
+    let names_give_way = coding.is_some()
+        && row_height - 4.0 >= MINIMUM_AMINO_ACID_LETTER_HEIGHT
+        && row_height - label_band - 4.0 < MINIMUM_AMINO_ACID_LETTER_HEIGHT;
 
     let viewport_width = viewport.pixel_width() as f32;
     let mut candidates = Vec::new();
@@ -337,6 +381,7 @@ pub fn layout_presented_features(
                 .any(|candidate| feature_type.eq_ignore_ascii_case(candidate))
         });
         if !labelable
+            || names_give_way
             || ((row_height < minimum_labelled_row || options.hide_feature_names) && !selected)
         {
             continue;
@@ -423,6 +468,7 @@ pub fn layout_presented_features(
             &mut direction_marker_budget,
             feature_base_color(feature, &options),
             options.alternate_exon_colors,
+            coding,
         );
     }
     for label in accepted {
@@ -2531,6 +2577,7 @@ fn add_feature(
     direction_marker_budget: &mut usize,
     base_color: Rgba,
     alternate_exons: bool,
+    coding: Option<CodingSequenceContext<'_>>,
 ) {
     let (x, width) = clipped_geometry(feature.start, feature.end, viewport);
     if let Some(peak) = feature.peak {
@@ -2661,6 +2708,11 @@ fn add_feature(
             }
         }
     }
+    if let Some(coding) = coding {
+        add_feature_codons(
+            display, feature, viewport, y, height, object_id, base_color, coding,
+        );
+    }
     add_feature_connector_chevrons(
         display,
         feature,
@@ -2684,6 +2736,72 @@ fn add_feature(
     }
     if selected {
         add_feature_selection_outline(display, x, y, width, height, object_id);
+    }
+}
+
+/// Divides the coding exons of `feature` in view into codons: every second codon a shade
+/// darker, the start codon green and a stop codon red, each lettered with its residue where
+/// the body is tall and the codon wide enough.
+#[allow(clippy::too_many_arguments)]
+fn add_feature_codons(
+    display: &mut DisplayList,
+    feature: &FeatureRecord,
+    viewport: Viewport,
+    y: f32,
+    height: f32,
+    object_id: u32,
+    base_color: Rgba,
+    coding: CodingSequenceContext<'_>,
+) {
+    let interval = viewport.interval();
+    let window = (
+        feature.start.max(interval.start()),
+        feature.end.min(interval.end()),
+    );
+    if window.0 >= window.1 {
+        return;
+    }
+    let shade = |factor: f32| {
+        Rgba::new(
+            base_color.red * factor,
+            base_color.green * factor,
+            base_color.blue * factor,
+            base_color.alpha.max(0.9),
+        )
+    };
+    for piece in crate::coding_layout::feature_codon_pieces(feature, coding, window) {
+        let (x, width) = clipped_geometry(piece.start, piece.end, viewport);
+        if width <= 0.0 {
+            continue;
+        }
+        let color = match piece.residue {
+            Some(b'*') => Rgba::new(0.78, 0.18, 0.20, 0.95),
+            Some(b'M') if piece.codon == 0 => Rgba::new(0.16, 0.58, 0.28, 0.95),
+            _ if piece.codon % 2 == 1 => shade(0.72),
+            _ => shade(0.90),
+        };
+        display.rectangles.push(RectPrimitive {
+            x,
+            y,
+            width: width.max(1.0),
+            height,
+            color,
+            object_id,
+            shape: RectShape::Rectangle,
+        });
+        if let Some(residue) = piece.residue
+            && piece.holds_middle
+            && width >= 8.0
+            && height >= MINIMUM_AMINO_ACID_LETTER_HEIGHT
+        {
+            display.texts.push(TextPrimitive {
+                x: x + width * 0.5,
+                y: y + height * 0.5,
+                text: char::from(residue).to_string(),
+                font_size: (height - 1.0).min(11.0),
+                color: Rgba::new(1.0, 1.0, 1.0, 0.98),
+            });
+        }
     }
 }
 
