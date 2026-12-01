@@ -55,6 +55,52 @@ fn expanded_label(record: &FeatureRecord, base: &str) -> Option<String> {
     }
 }
 
+/// What `record` holds in `field`: its own name for `name`, else the attribute of that key
+/// (compared without regard to case). `None` when it has none, or only blank.
+#[must_use]
+pub fn label_field_value<'a>(record: &'a FeatureRecord, field: &str) -> Option<&'a str> {
+    let value = if field.eq_ignore_ascii_case("name") {
+        record.name.as_deref()
+    } else {
+        record
+            .attributes
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(field))
+            .map(|(_, value)| value.as_str())
+    };
+    value.map(str::trim).filter(|value| !value.is_empty())
+}
+
+/// The web address of `record` on a track with `settings`: its own `url` attribute when that
+/// is an http or https address, else the track's template with `$$` replaced by the record's
+/// name (percent-encoded). `None` when it has neither.
+#[must_use]
+pub fn feature_url(record: &FeatureRecord, settings: &FeatureTrackSettings) -> Option<String> {
+    let web = |address: &str| address.starts_with("https://") || address.starts_with("http://");
+    if let Some(own) = label_field_value(record, "url").filter(|address| web(address)) {
+        return Some(own.to_owned());
+    }
+    let template = settings
+        .url_template
+        .as_deref()
+        .filter(|address| web(address))?;
+    let name = record
+        .name
+        .as_deref()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .or_else(|| record.display_label())?;
+    let mut encoded = String::with_capacity(name.len());
+    for byte in name.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            encoded.push(char::from(byte));
+        } else {
+            encoded.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    Some(template.replace("$$", &encoded))
+}
+
 impl FeaturePresentation {
     /// The presentation of a gene-model track's `records` under its `settings`. One per gene is
     /// not applied in the collapsed display mode, which overlays every transcript in one row;
@@ -89,6 +135,41 @@ impl FeaturePresentation {
             }
         }
         presentation
+    }
+
+    /// The presentation of a feature track's records under `settings`: the gene-model rules
+    /// when it is one, and the track's chosen label field. `None` when neither applies and the
+    /// records are drawn as they are.
+    #[must_use]
+    pub fn for_track(
+        records: &[FeatureRecord],
+        settings: &FeatureTrackSettings,
+        gene_model: bool,
+    ) -> Option<Self> {
+        let field = settings
+            .label_field
+            .as_deref()
+            .map(str::trim)
+            .filter(|field| !field.is_empty());
+        if !gene_model && field.is_none() {
+            return None;
+        }
+        let mut presentation = if gene_model {
+            Self::gene_model(records, settings)
+        } else {
+            Self {
+                hidden: vec![false; records.len()],
+                labels: vec![None; records.len()],
+            }
+        };
+        if let Some(field) = field {
+            for (index, record) in records.iter().enumerate() {
+                if let Some(label) = label_field_value(record, field) {
+                    presentation.labels[index] = Some(label.to_owned());
+                }
+            }
+        }
+        Some(presentation)
     }
 
     /// Whether record `index` is left out of the rows and the drawing.

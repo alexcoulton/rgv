@@ -247,11 +247,24 @@ impl Viewer {
                         top,
                         height,
                         selected_record: self.selected_auxiliary_record(panel_id, member.id),
-                        feature_display_mode: member.feature.display_mode,
-                        feature_color: member.feature.color,
-                        feature_alt_color: member.feature.negative_strand_color,
                         ..TrackLayoutOptions::default()
-                    };
+                    }
+                    .with_feature_settings(&member.feature, viewport_interval.len());
+                    if options.feature_density_view
+                        && matches!(snapshot.data, TrackSnapshotData::Features(_))
+                        && let Some(window) = member.feature.visibility_window
+                    {
+                        // Said on the track, so the columns are not mistaken for features.
+                        subtracks.push(TrackSubtrack {
+                            alignment_subtrack: None,
+                            label: "Feature density".to_owned(),
+                            detail: Some(format!("zoom in to {window} bp to see features")),
+                            top,
+                            bottom,
+                            collapsed: false,
+                            composite_member: None,
+                        });
+                    }
                     if snapshot.contig_absent {
                         // Said on the track: an empty lane because the file does not cover
                         // this contig is not the same as nothing lying in view.
@@ -443,6 +456,7 @@ impl Viewer {
                     &self.egui_context,
                     records,
                     presentation.as_ref(),
+                    options.feature_font_size,
                 );
                 layout_presented_features(
                     records,

@@ -498,7 +498,7 @@ unless noted.
 **Decision needed first:** whether new track work targets the legacy path, the tile pipeline, or
 both. See §11.
 
-### [ ] D1 — Feature track controls (**M**) *(was T4.1)*
+### [x] D1 — Feature track controls (**M**) *(was T4.1)*
 - Show/hide names, label field choice, group by strand, alternate exon colouring, per-track font
   size, feature visibility window with a coverage-style density fallback when zoomed out, score
   shading for any scored format, feature URL click-through.

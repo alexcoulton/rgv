@@ -2004,3 +2004,236 @@ fn a_feature_takes_its_own_colour_then_the_tracks_then_the_strand_default() {
             .any(|rectangle| rgb(rectangle.color) == [255, 0, 128])
     );
 }
+
+fn stranded_feature(name: &str, start: u64, end: u64, strand: Strand) -> FeatureRecord {
+    FeatureRecord {
+        contig: "chr1".to_owned(),
+        start,
+        end,
+        name: Some(name.to_owned()),
+        feature_type: None,
+        score: None,
+        strand,
+        blocks: Vec::new(),
+        coding_interval: None,
+        peak: None,
+        attributes: Vec::new(),
+    }
+}
+
+/// The top of the tallest rectangle drawn for each record, in record order.
+fn feature_tops(display: &DisplayList, options: TrackLayoutOptions, count: usize) -> Vec<f32> {
+    (0..count)
+        .map(|index| {
+            let id = crate::offset_object_id(options.object_id_base, index);
+            display
+                .rectangles
+                .iter()
+                .filter(|rectangle| rectangle.object_id == id)
+                .map(|rectangle| rectangle.y)
+                .fold(f32::INFINITY, f32::min)
+        })
+        .collect()
+}
+
+#[test]
+fn features_grouped_by_strand_keep_reverse_features_in_the_lower_rows() {
+    // Three features that do not overlap would all share row 0.
+    let features = [
+        stranded_feature("f1", 110, 120, Strand::Forward),
+        stranded_feature("r1", 130, 140, Strand::Reverse),
+        stranded_feature("u1", 150, 160, Strand::Unstranded),
+        stranded_feature("r2", 135, 170, Strand::Reverse),
+    ];
+    let options = TrackLayoutOptions {
+        top: 0.0,
+        height: 120.0,
+        ..TrackLayoutOptions::default()
+    };
+    let (flat, _) = layout_features(&features, viewport(), options);
+    let flat = feature_tops(&flat, options, features.len());
+    assert!(flat[0] == flat[1] && flat[1] == flat[2], "{flat:?}");
+
+    let grouped = TrackLayoutOptions {
+        group_features_by_strand: true,
+        ..options
+    };
+    let (display, stats) = layout_features(&features, viewport(), grouped);
+    assert_eq!(stats.rendered_records, 4);
+    let tops = feature_tops(&display, grouped, features.len());
+    // Forward and unstranded on the top row; the two overlapping reverse features on the two
+    // rows directly under it.
+    let row = options.height / 12.0;
+    assert!(tops[0] == tops[2], "{tops:?}");
+    assert!((tops[1] - tops[0] - row).abs() < 0.01, "{tops:?}");
+    assert!((tops[3] - tops[0] - 2.0 * row).abs() < 0.01, "{tops:?}");
+    assert!((tops[1] - tops[3]).abs() > 1.0, "{tops:?}");
+}
+
+#[test]
+fn feature_names_can_be_hidden_resized_and_taken_from_another_field() {
+    let mut record = stranded_feature("NAME", 120, 180, Strand::Forward);
+    record.attributes = vec![("gene_id".to_owned(), "ENSG01".to_owned())];
+    let features = [record];
+    let options = TrackLayoutOptions {
+        top: 0.0,
+        height: 480.0,
+        ..TrackLayoutOptions::default()
+    };
+    let texts = |options: TrackLayoutOptions, presentation: Option<&FeaturePresentation>| {
+        layout_presented_features(&features, viewport(), options, None, presentation)
+            .0
+            .texts
+            .into_iter()
+            .map(|text| (text.text, text.font_size))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(texts(options, None), [("NAME".to_owned(), 9.0)]);
+    let hidden = TrackLayoutOptions {
+        hide_feature_names: true,
+        ..options
+    };
+    assert!(texts(hidden, None).is_empty());
+    // A selected feature is still named.
+    let selected = TrackLayoutOptions {
+        selected_record: Some(0),
+        ..hidden
+    };
+    assert_eq!(texts(selected, None).len(), 1);
+    let large = TrackLayoutOptions {
+        feature_font_size: 14.0,
+        ..options
+    };
+    assert_eq!(texts(large, None), [("NAME".to_owned(), 14.0)]);
+
+    let settings = |field: &str| rgv_core::FeatureTrackSettings {
+        label_field: Some(field.to_owned()),
+        ..rgv_core::FeatureTrackSettings::default()
+    };
+    let by_gene = FeaturePresentation::for_track(&features, &settings("GENE_ID"), false).unwrap();
+    assert_eq!(texts(options, Some(&by_gene))[0].0, "ENSG01");
+    // A record without the field keeps its usual label.
+    let missing = FeaturePresentation::for_track(&features, &settings("biotype"), false).unwrap();
+    assert_eq!(texts(options, Some(&missing))[0].0, "NAME");
+    // No gene model and no field: nothing to present.
+    assert!(
+        FeaturePresentation::for_track(
+            &features,
+            &rgv_core::FeatureTrackSettings::default(),
+            false
+        )
+        .is_none()
+    );
+}
+
+#[test]
+fn exons_alternate_in_shade_and_a_low_score_is_paler() {
+    let mut record = stranded_feature("tx", 110, 190, Strand::Forward);
+    record.blocks = vec![(110, 125), (140, 155), (170, 190)];
+    record.score = Some(200.0);
+    let features = [record];
+    let options = TrackLayoutOptions::default();
+    let id = crate::offset_object_id(options.object_id_base, 0);
+    // The exon blocks (each 150 points or more wide here), left to right.
+    let exons = |options: TrackLayoutOptions| {
+        let (display, _) = layout_features(&features, viewport(), options);
+        let mut blocks = display
+            .rectangles
+            .into_iter()
+            .filter(|rectangle| {
+                rectangle.object_id == id && rectangle.width >= 100.0 && rectangle.height > 2.5
+            })
+            .collect::<Vec<_>>();
+        blocks.sort_by(|left, right| left.x.total_cmp(&right.x));
+        blocks
+    };
+    let plain = exons(options);
+    assert_eq!(plain.len(), 3);
+    assert!(plain.iter().all(|block| block.color == plain[0].color));
+
+    let alternate = exons(TrackLayoutOptions {
+        alternate_exon_colors: true,
+        ..options
+    });
+    assert_eq!(alternate[0].color, plain[0].color);
+    assert_eq!(alternate[2].color, plain[0].color);
+    assert!(alternate[1].color.red < plain[0].color.red);
+
+    let shaded = exons(TrackLayoutOptions {
+        shade_features_by_score: true,
+        ..options
+    });
+    assert!(shaded[0].color.alpha < plain[0].color.alpha);
+    assert_eq!(shaded[0].color.red, plain[0].color.red);
+}
+
+#[test]
+fn a_view_wider_than_the_visibility_window_draws_density_and_nothing_pickable() {
+    let features = [
+        stranded_feature("a", 110, 130, Strand::Forward),
+        stranded_feature("b", 120, 140, Strand::Reverse),
+        stranded_feature("c", 180, 190, Strand::Forward),
+    ];
+    let settings = rgv_core::FeatureTrackSettings {
+        visibility_window: Some(50),
+        ..rgv_core::FeatureTrackSettings::default()
+    };
+    let base = TrackLayoutOptions {
+        height: 60.0,
+        ..TrackLayoutOptions::default()
+    };
+    // A view of 100 bases is wider than the window, whatever interval is laid out.
+    let options = base.with_feature_settings(&settings, 100);
+    assert!(options.feature_density_view);
+    let (display, stats) = layout_features(&features, viewport(), options);
+    assert_eq!(stats.rendered_records, 0);
+    assert!(display.texts.is_empty());
+    assert!(!display.rectangles.is_empty());
+    assert!(
+        display
+            .rectangles
+            .iter()
+            .all(|rectangle| rectangle.object_id == crate::NO_OBJECT_ID)
+    );
+    // The tallest column is where two features overlap (bases 120 to 130).
+    let tallest = display
+        .rectangles
+        .iter()
+        .max_by(|left, right| left.height.total_cmp(&right.height))
+        .unwrap();
+    assert!(tallest.x >= 199.0 && tallest.x + tallest.width <= 301.0);
+    // A view the window holds draws the features, over the same laid-out interval.
+    let narrow = base.with_feature_settings(&settings, 50);
+    assert!(!narrow.feature_density_view);
+    assert_eq!(
+        layout_features(&features, viewport(), narrow)
+            .1
+            .rendered_records,
+        3
+    );
+}
+
+#[test]
+fn a_feature_link_is_its_own_url_or_the_track_template() {
+    let settings = rgv_core::FeatureTrackSettings {
+        url_template: Some("https://example.org/gene/$$?x=1".to_owned()),
+        ..rgv_core::FeatureTrackSettings::default()
+    };
+    let mut record = stranded_feature("A B/1", 1, 2, Strand::Forward);
+    assert_eq!(
+        crate::feature_url(&record, &settings).as_deref(),
+        Some("https://example.org/gene/A%20B%2F1?x=1")
+    );
+    assert!(crate::feature_url(&record, &rgv_core::FeatureTrackSettings::default()).is_none());
+    record.attributes = vec![("URL".to_owned(), "https://own.example/1".to_owned())];
+    assert_eq!(
+        crate::feature_url(&record, &settings).as_deref(),
+        Some("https://own.example/1")
+    );
+    // Only web addresses are offered.
+    record.attributes = vec![("url".to_owned(), "file:///etc/passwd".to_owned())];
+    assert_eq!(
+        crate::feature_url(&record, &settings).as_deref(),
+        Some("https://example.org/gene/A%20B%2F1?x=1")
+    );
+}

@@ -1403,15 +1403,15 @@ impl Viewer {
         let selection = self
             .track_tiles
             .selection(panel.id, panel.selected_feature)?;
-        let track_name = self
+        let track = self
             .session
             .tracks
             .tracks()
             .iter()
-            .find(|track| track.id == selection.track_id)?
-            .name
-            .clone();
+            .find(|track| track.id == selection.track_id)?;
+        let track_name = track.name.clone();
         Some(FeatureInspectorSnapshot {
+            url: rgv_layout::feature_url(&selection.record, &track.feature),
             track_name,
             record: selection.record.clone(),
             gene_transcripts: GeneTranscriptsSummary::default(),

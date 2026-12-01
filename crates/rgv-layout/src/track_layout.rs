@@ -44,6 +44,53 @@ pub struct TrackLayoutOptions {
     /// `FeatureTrackSettings`. `None` colours by strand.
     pub feature_color: Option<[u8; 3]>,
     pub feature_alt_color: Option<[u8; 3]>,
+    /// Draw no feature names except a selected feature's.
+    pub hide_feature_names: bool,
+    /// Forward and unstranded features in the upper rows, reverse-strand features below.
+    pub group_features_by_strand: bool,
+    /// Every second exon of a feature a little darker.
+    pub alternate_exon_colors: bool,
+    /// Size of feature names, in points.
+    pub feature_font_size: f32,
+    /// Shade features by score, a low score paler.
+    pub shade_features_by_score: bool,
+    /// Draw how many features lie where, not the features: the view is wider than the track's
+    /// visibility window.
+    pub feature_density_view: bool,
+}
+
+impl TrackLayoutOptions {
+    /// These options under another feature display mode.
+    #[must_use]
+    pub const fn with_display_mode(self, mode: FeatureDisplayMode) -> Self {
+        Self {
+            feature_display_mode: mode,
+            ..self
+        }
+    }
+
+    /// These options with a feature track's own display settings applied, for a view showing
+    /// `visible_bases` bases. That is the view on screen, which a layout over a wider loaded
+    /// interval cannot tell from its own viewport.
+    #[must_use]
+    pub fn with_feature_settings(
+        self,
+        settings: &rgv_core::FeatureTrackSettings,
+        visible_bases: u64,
+    ) -> Self {
+        Self {
+            feature_display_mode: settings.display_mode,
+            feature_color: settings.color,
+            feature_alt_color: settings.negative_strand_color,
+            hide_feature_names: settings.hide_names,
+            group_features_by_strand: settings.group_by_strand,
+            alternate_exon_colors: settings.alternate_exon_colors,
+            feature_font_size: settings.effective_font_size(),
+            shade_features_by_score: settings.shade_by_score,
+            feature_density_view: settings.draws_density(visible_bases),
+            ..self
+        }
+    }
 }
 
 impl Default for TrackLayoutOptions {
@@ -57,6 +104,12 @@ impl Default for TrackLayoutOptions {
             feature_display_mode: FeatureDisplayMode::Expanded,
             feature_color: None,
             feature_alt_color: None,
+            hide_feature_names: false,
+            group_features_by_strand: false,
+            alternate_exon_colors: false,
+            feature_font_size: 9.0,
+            shade_features_by_score: false,
+            feature_density_view: false,
         }
     }
 }
@@ -211,6 +264,9 @@ pub fn layout_presented_features(
     measured_label_widths: Option<&[f32]>,
     presentation: Option<&FeaturePresentation>,
 ) -> (DisplayList, TrackLayoutStats) {
+    if options.feature_density_view {
+        return layout_feature_density(features, viewport, options, presentation);
+    }
     let mut display = DisplayList::default();
     let row_count = match options.feature_display_mode {
         FeatureDisplayMode::Collapsed => 1,
@@ -223,8 +279,13 @@ pub fn layout_presented_features(
         viewport,
         row_count,
         options.feature_display_mode == FeatureDisplayMode::Collapsed,
+        options.group_features_by_strand,
         |index| presentation.is_some_and(|presentation| presentation.is_hidden(index)),
     );
+    // A name needs a band its own size above the feature, and a row tall enough to hold it.
+    let font_size = options.feature_font_size.clamp(6.0, 18.0);
+    let label_band = font_size + 1.0;
+    let minimum_labelled_row = label_band + 6.0;
     let hidden = overflow.len();
 
     let viewport_width = viewport.pixel_width() as f32;
@@ -240,7 +301,9 @@ pub fn layout_presented_features(
                 .iter()
                 .any(|candidate| feature_type.eq_ignore_ascii_case(candidate))
         });
-        if !labelable || (row_height < 16.0 && !selected) {
+        if !labelable
+            || ((row_height < minimum_labelled_row || options.hide_feature_names) && !selected)
+        {
             continue;
         }
         let text = FeaturePresentation::label_text(presentation, features, placement.record_index);
@@ -251,7 +314,7 @@ pub fn layout_presented_features(
             .and_then(|widths| widths.get(placement.record_index))
             .copied()
             .filter(|width| width.is_finite() && *width >= 0.0)
-            .unwrap_or_else(|| text.chars().count() as f32 * 9.0 * 0.62);
+            .unwrap_or_else(|| text.chars().count() as f32 * font_size * 0.62);
         if text_width + 4.0 > viewport_width {
             continue;
         }
@@ -311,7 +374,7 @@ pub fn layout_presented_features(
         let row = placement.row;
         let row_top = options.top + row as f32 * row_height;
         let selected = options.selected_record == Some(index);
-        let label_band = if row_has_label[row] { 10.0 } else { 0.0 };
+        let label_band = if row_has_label[row] { label_band } else { 0.0 };
         let y = row_top + label_band + 2.0;
         let object_id = crate::offset_object_id(options.object_id_base, index);
         add_feature(
@@ -324,14 +387,15 @@ pub fn layout_presented_features(
             selected,
             &mut direction_marker_budget,
             feature_base_color(feature, &options),
+            options.alternate_exon_colors,
         );
     }
     for label in accepted {
         display.texts.push(TextPrimitive {
             x: label.center,
-            y: options.top + label.row as f32 * row_height + 5.5,
+            y: options.top + label.row as f32 * row_height + label_band * 0.5 + 0.5,
             text: label.text,
-            font_size: 9.0,
+            font_size,
             color: Rgba::new(0.16, 0.18, 0.22, 0.96),
         });
     }
@@ -343,6 +407,78 @@ pub fn layout_presented_features(
             input_records: features.len(),
             rendered_records: placed.len(),
             hidden_records: hidden,
+            primitive_count,
+            ..TrackLayoutStats::default()
+        },
+    )
+}
+
+/// Width of one column of the feature density view, in pixels.
+const FEATURE_DENSITY_COLUMN_PIXELS: f64 = 4.0;
+
+/// Beyond a track's visibility window: how many features overlap each few pixels, as columns
+/// scaled to the fullest one laid out. Columns are not pickable.
+fn layout_feature_density(
+    features: &[FeatureRecord],
+    viewport: Viewport,
+    options: TrackLayoutOptions,
+    presentation: Option<&FeaturePresentation>,
+) -> (DisplayList, TrackLayoutStats) {
+    let mut display = DisplayList::default();
+    let interval = viewport.interval();
+    let width = viewport.pixel_width();
+    let columns = ((width / FEATURE_DENSITY_COLUMN_PIXELS).ceil() as usize).max(1);
+    let mut counts = vec![0_u32; columns];
+    let column_of = |position: u64| {
+        let pixel = viewport.pixel_at_genomic(position.clamp(interval.start(), interval.end()));
+        ((pixel / FEATURE_DENSITY_COLUMN_PIXELS).floor().max(0.0) as usize).min(columns - 1)
+    };
+    for (index, feature) in features.iter().enumerate() {
+        if presentation.is_some_and(|presentation| presentation.is_hidden(index))
+            || feature.end <= interval.start()
+            || feature.start >= interval.end()
+        {
+            continue;
+        }
+        let last = column_of(feature.end.saturating_sub(1).max(feature.start));
+        for count in &mut counts[column_of(feature.start)..=last] {
+            *count = count.saturating_add(1);
+        }
+    }
+    let fullest = counts.iter().copied().max().unwrap_or(0);
+    if fullest > 0 {
+        let base = options.top + options.height - 2.0;
+        let room = (options.height - 6.0).max(4.0);
+        // Neighbouring columns of one count merge into one rectangle.
+        let mut column = 0;
+        while column < columns {
+            let count = counts[column];
+            let mut end = column + 1;
+            while end < columns && counts[end] == count {
+                end += 1;
+            }
+            if count > 0 {
+                let height = (room * count as f32 / fullest as f32).max(1.5);
+                display.rectangles.push(RectPrimitive {
+                    x: (column as f64 * FEATURE_DENSITY_COLUMN_PIXELS) as f32,
+                    y: base - height,
+                    width: ((end - column) as f64 * FEATURE_DENSITY_COLUMN_PIXELS) as f32,
+                    height,
+                    color: Rgba::new(0.42, 0.50, 0.66, 0.85),
+                    object_id: crate::NO_OBJECT_ID,
+                    shape: RectShape::Rectangle,
+                });
+            }
+            column = end;
+        }
+    }
+    let primitive_count = display.rectangles.len();
+    (
+        display,
+        TrackLayoutStats {
+            input_records: features.len(),
+            rendered_records: 0,
+            hidden_records: 0,
             primitive_count,
             ..TrackLayoutStats::default()
         },
@@ -369,6 +505,7 @@ fn pack_feature_rows(
     viewport: Viewport,
     row_count: usize,
     collapsed: bool,
+    by_strand: bool,
     hidden: impl Fn(usize) -> bool,
 ) -> (Vec<PlacedFeature>, Vec<usize>) {
     let interval = viewport.interval();
@@ -393,23 +530,36 @@ fn pack_feature_rows(
     order.sort_by_key(|index| (features[*index].start, features[*index].end, *index));
     // Exclusive end of the last feature on each row, including its padding.
     let mut row_ends = vec![0_u64; row_count];
+    // Grouped by strand, forward and unstranded features are packed first, from the top; the
+    // reverse-strand features then start on the row under the last one those used.
     let mut placed = Vec::new();
     let mut overflow = Vec::new();
-    for index in order {
-        let feature = &features[index];
-        let row = row_ends.iter().position(|end| *end <= feature.start);
-        if let Some(row) = row {
-            row_ends[row] = row_ends[row].max(feature.end.saturating_add(padding));
+    let reverse = |index: &usize| by_strand && features[*index].strand == Strand::Reverse;
+    let (lower, upper): (Vec<usize>, Vec<usize>) = order.into_iter().partition(reverse);
+    let mut first_row = 0;
+    for (group, is_lower) in [(upper, false), (lower, true)] {
+        if is_lower {
+            first_row = row_ends
+                .iter()
+                .rposition(|end| *end > 0)
+                .map_or(0, |row| row + 1);
         }
-        if !visible(feature) {
-            continue;
-        }
-        match row {
-            Some(row) => placed.push(PlacedFeature {
-                record_index: index,
-                row,
-            }),
-            None => overflow.push(index),
+        for index in group {
+            let feature = &features[index];
+            let row = (first_row..row_count).find(|row| row_ends[*row] <= feature.start);
+            if let Some(row) = row {
+                row_ends[row] = row_ends[row].max(feature.end.saturating_add(padding).max(1));
+            }
+            if !visible(feature) {
+                continue;
+            }
+            match row {
+                Some(row) => placed.push(PlacedFeature {
+                    record_index: index,
+                    row,
+                }),
+                None => overflow.push(index),
+            }
         }
     }
     // Draw order (and therefore overlap and marker budgets) follows the input.
@@ -2281,6 +2431,18 @@ fn format_quantitative_value(value: f32) -> String {
 /// default strand colours.
 #[must_use]
 pub fn feature_base_color(feature: &FeatureRecord, options: &TrackLayoutOptions) -> Rgba {
+    let color = feature_unshaded_color(feature, options);
+    // UCSC `useScore`: 0 to 1000, a low score paler. Peaks shade by score themselves.
+    match (options.shade_features_by_score, feature.score, feature.peak) {
+        (true, Some(score), None) if score.is_finite() => with_alpha(
+            color,
+            color.alpha * (0.25 + score.clamp(0.0, 1000.0) / 1000.0 * 0.75),
+        ),
+        _ => color,
+    }
+}
+
+fn feature_unshaded_color(feature: &FeatureRecord, options: &TrackLayoutOptions) -> Rgba {
     let opaque = |[red, green, blue]: [u8; 3]| {
         Rgba::new(
             f32::from(red) / 255.0,
@@ -2316,6 +2478,7 @@ fn add_feature(
     selected: bool,
     direction_marker_budget: &mut usize,
     base_color: Rgba,
+    alternate_exons: bool,
 ) {
     let (x, width) = clipped_geometry(feature.start, feature.end, viewport);
     if let Some(peak) = feature.peak {
@@ -2393,11 +2556,22 @@ fn add_feature(
         }
         return;
     }
-    for &(start, end) in blocks {
+    for (block_index, &(start, end)) in blocks.iter().enumerate() {
         let (x, width) = clipped_geometry(start, end, viewport);
         if width <= 0.0 {
             continue;
         }
+        // Every second exon a little darker, counted along the feature, not the view.
+        let base_color = if alternate_exons && block_index % 2 == 1 {
+            Rgba::new(
+                base_color.red * 0.68,
+                base_color.green * 0.68,
+                base_color.blue * 0.68,
+                base_color.alpha,
+            )
+        } else {
+            base_color
+        };
         let (block_y, block_height) = if transcript_model {
             (y + height * 0.3, (height * 0.4).max(2.0))
         } else {

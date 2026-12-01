@@ -5,6 +5,22 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Feature track controls.** A feature or gene-model track's settings now offer: hide feature
+  names (a selected feature is still named); label features with the record's name or any
+  attribute (`gene_id`, `transcript_id`, `ID`, a bigBed extra field), falling back to the usual
+  label where a feature lacks it; name size (6 to 18 points); group by strand (forward and
+  unstranded features on the upper rows, reverse-strand features directly under them);
+  alternate exon shading; and shade by score for any scored format (0 to 1000, low is paler).
+  Automation: the `feature_*` track keys of `set_option`.
+- **Feature visibility window, with density instead of a blank lane.** A track can draw single
+  features only in views up to a chosen width. In a wider view it draws how many features
+  overlap each few pixels, so it stays visible where the features are (IGV shows "zoom in").
+  The features are still read from the file at every zoom, so this changes what is drawn, not
+  how much is loaded.
+- **Feature links.** A selected feature offers *Open this feature's link* in the inspector: the
+  feature's own `url` attribute, or the track's link template with `$$` replaced by the
+  feature's name. Only http and https addresses are offered.
+
 - **More ways to group reads.** *Reference concordance* separates reads that sit on the
   reference as expected from discordant ones (soft-clipped, supplementary, or paired without
   the proper-pair flag; unlike IGV an unpaired read is not discordant for lacking that flag).

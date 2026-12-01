@@ -72,18 +72,20 @@ pub(crate) fn feature_presentation(
     config: &TrackConfig,
     records: &[rgv_hts::FeatureRecord],
 ) -> Option<FeaturePresentation> {
-    (config.kind == TrackKind::GeneModel)
-        .then(|| FeaturePresentation::gene_model(records, &config.feature))
+    FeaturePresentation::for_track(
+        records,
+        &config.feature,
+        config.kind == TrackKind::GeneModel,
+    )
 }
 
-/// Size of feature labels as `rgv_layout` emits them (`TextPrimitive::font_size`).
-const FEATURE_LABEL_FONT_SIZE: f32 = 9.0;
-
-/// The drawn width of each record's label, as `presentation` labels it.
+/// The drawn width of each record's label, as `presentation` labels it, at `font_size` (the
+/// size `rgv_layout` emits the track's labels at).
 pub(crate) fn measured_feature_label_widths(
     context: &egui::Context,
     records: &[rgv_hts::FeatureRecord],
     presentation: Option<&FeaturePresentation>,
+    font_size: f32,
 ) -> Vec<f32> {
     context.fonts_mut(|fonts| {
         (0..records.len())
@@ -94,7 +96,7 @@ pub(crate) fn measured_feature_label_widths(
                 fonts
                     .layout_no_wrap(
                         label,
-                        egui::FontId::monospace(FEATURE_LABEL_FONT_SIZE),
+                        egui::FontId::monospace(font_size),
                         egui::Color32::WHITE,
                     )
                     .size()
@@ -621,12 +623,13 @@ mod label_width_tests {
             peak: None,
             attributes: Vec::new(),
         };
-        let widths = measured_feature_label_widths(&context, std::slice::from_ref(&record), None);
+        let widths =
+            measured_feature_label_widths(&context, std::slice::from_ref(&record), None, 9.0);
         let painted = context.fonts_mut(|fonts| {
             fonts
                 .layout_no_wrap(
                     "LINC01811".to_owned(),
-                    egui::FontId::monospace(FEATURE_LABEL_FONT_SIZE),
+                    egui::FontId::monospace(9.0),
                     egui::Color32::WHITE,
                 )
                 .size()

@@ -907,6 +907,10 @@ pub(crate) fn show_properties(
     if let Some(inspector) = &feature_inspector {
         let document = feature_inspector_document(inspector);
         let response = show_inspector_document(ui, &document, None);
+        if let Some(url) = &inspector.url {
+            ui.hyperlink_to("Open this feature's link", url)
+                .on_hover_text(url);
+        }
         for action in response.actions {
             match action {
                 InspectorActionId::AddFeatureToReview => {

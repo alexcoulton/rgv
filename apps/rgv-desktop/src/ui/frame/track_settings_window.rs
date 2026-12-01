@@ -1710,6 +1710,94 @@ fn feature_color_settings_ui(
             });
         }
         ui.small("Features with their own colour in the file (BED itemRgb, GFF color) keep it.");
+        ui.checkbox(&mut settings.shade_by_score, "Shade by score")
+            .on_hover_text("A feature with a low score (0 to 1000) is drawn paler.");
+        ui.checkbox(
+            &mut settings.alternate_exon_colors,
+            "Alternate exon shading",
+        )
+        .on_hover_text("Every second exon of a feature is drawn a little darker.");
+        ui.checkbox(&mut settings.group_by_strand, "Group by strand")
+            .on_hover_text("Forward-strand features in the upper rows, reverse-strand below.");
+        let mut show_names = !settings.hide_names;
+        if ui.checkbox(&mut show_names, "Show feature names").changed() {
+            settings.hide_names = !show_names;
+        }
+        ui.horizontal(|ui| {
+            let label = ui.label("Name size");
+            let mut size = settings
+                .font_size
+                .unwrap_or(rgv_core::FeatureTrackSettings::DEFAULT_FONT_SIZE);
+            if ui
+                .add(egui::Slider::new(
+                    &mut size,
+                    rgv_core::FeatureTrackSettings::FONT_SIZE_RANGE,
+                ))
+                .labelled_by(label.id)
+                .changed()
+            {
+                settings.font_size =
+                    (size != rgv_core::FeatureTrackSettings::DEFAULT_FONT_SIZE).then_some(size);
+            }
+        });
+        ui.horizontal(|ui| {
+            let label = ui.label("Label features with");
+            let mut field = settings.label_field.clone().unwrap_or_default();
+            if ui
+                .add(
+                    egui::TextEdit::singleline(&mut field)
+                        .hint_text("usual label")
+                        .desired_width(120.0),
+                )
+                .labelled_by(label.id)
+                .on_hover_text(
+                    "`name` for the record's own name, or an attribute key such as gene_id, \
+                     transcript_id or ID. Empty uses the usual label.",
+                )
+                .changed()
+            {
+                let field = field.trim();
+                settings.label_field = (!field.is_empty()).then(|| field.to_owned());
+            }
+        });
+        ui.horizontal(|ui| {
+            let mut limited = settings.visibility_window.is_some();
+            if ui
+                .checkbox(&mut limited, "Draw features only in views up to")
+                .on_hover_text("A wider view shows how many features lie where, not the features.")
+                .changed()
+            {
+                settings.visibility_window = limited.then_some(1_000_000);
+            }
+            if let Some(window) = &mut settings.visibility_window {
+                ui.add(
+                    egui::DragValue::new(window)
+                        .range(1_u64..=1_000_000_000)
+                        .speed(1_000.0)
+                        .suffix(" bp"),
+                );
+            }
+        });
+        ui.horizontal(|ui| {
+            let label = ui.label("Feature link");
+            let mut template = settings.url_template.clone().unwrap_or_default();
+            if ui
+                .add(
+                    egui::TextEdit::singleline(&mut template)
+                        .hint_text("https://example.org/gene/$$")
+                        .desired_width(220.0),
+                )
+                .labelled_by(label.id)
+                .on_hover_text(
+                    "A web address opened from a selected feature. $$ stands for the \
+                     feature's name. A feature with a url attribute of its own uses that.",
+                )
+                .changed()
+            {
+                let template = template.trim();
+                settings.url_template = (!template.is_empty()).then(|| template.to_owned());
+            }
+        });
     });
 }
 

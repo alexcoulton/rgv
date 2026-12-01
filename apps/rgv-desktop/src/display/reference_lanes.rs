@@ -345,11 +345,9 @@ impl Viewer {
                         .selected_feature
                         .filter(|selection| selection.track_id == config.id)
                         .map(|selection| selection.record_index),
-                    feature_display_mode: config.feature.display_mode,
-                    feature_color: config.feature.color,
-                    feature_alt_color: config.feature.negative_strand_color,
                     ..TrackLayoutOptions::default()
-                };
+                }
+                .with_feature_settings(&config.feature, target_viewport.interval().len());
                 let (options, object_id_range) =
                     track_options_with_object_ids(object_ids, records.len(), options);
                 let presentation = feature_presentation(&config, records);
@@ -357,6 +355,7 @@ impl Viewer {
                     &self.egui_context,
                     records,
                     presentation.as_ref(),
+                    options.feature_font_size,
                 );
                 let mut gene_display = layout_presented_features(
                     records,

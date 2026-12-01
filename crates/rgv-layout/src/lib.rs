@@ -20,7 +20,8 @@ pub use display::{
     junction_arc_geometry_at_point, junction_arc_stroke_width, read_arrow_head_width,
 };
 pub use feature_presentation::{
-    FeaturePresentation, MAX_FEATURE_LABEL_CHARACTERS, representative_label,
+    FeaturePresentation, MAX_FEATURE_LABEL_CHARACTERS, feature_url, label_field_value,
+    representative_label,
 };
 pub use genome_context::{
     ContigAxis, CoordinateRulerLayout, CoordinateRulerOptions, IdeogramCentromere, IdeogramLayout,

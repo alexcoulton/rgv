@@ -357,8 +357,12 @@ impl Viewer {
         let object_ids = ObjectIdAllocator::new().allocate(records.len())?;
         // The same presentation the lane was drawn with, so a click lands on what is drawn.
         let presentation = feature_presentation(track, records);
-        let label_widths =
-            measured_feature_label_widths(&self.egui_context, records, presentation.as_ref());
+        let label_widths = measured_feature_label_widths(
+            &self.egui_context,
+            records,
+            presentation.as_ref(),
+            track.feature.effective_font_size(),
+        );
         let display = layout_presented_features(
             records,
             self.session.panels.active().viewport,
@@ -367,9 +371,14 @@ impl Viewer {
                 height: frame.bottom - frame.top,
                 maximum_rows: layout_maximum_rows,
                 object_id_base: object_ids.base(),
-                feature_display_mode: display_mode,
                 ..TrackLayoutOptions::default()
-            },
+            }
+            // The lane's own settings, so a click lands on what is drawn.
+            .with_feature_settings(
+                &track.feature,
+                self.session.panels.active().viewport.interval().len(),
+            )
+            .with_display_mode(display_mode),
             Some(&label_widths),
             presentation.as_ref(),
         )
@@ -906,6 +915,13 @@ impl Viewer {
                     let mut record = records[selection.record_index].clone();
                     self.enrich_builtin_feature_record(selection.track_id, &mut record);
                     Some(FeatureInspectorSnapshot {
+                        url: self
+                            .session
+                            .tracks
+                            .tracks()
+                            .iter()
+                            .find(|track| track.id == selection.track_id)
+                            .and_then(|track| rgv_layout::feature_url(&record, &track.feature)),
                         track_name: snapshot.name.clone(),
                         gene_transcripts: GeneTranscriptsSummary {
                             transcripts: gene_transcript_identifiers(records, &record),

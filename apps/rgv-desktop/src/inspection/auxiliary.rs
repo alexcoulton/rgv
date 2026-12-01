@@ -681,6 +681,9 @@ fn feature_inspector_legacy_fields(inspector: &FeatureInspectorSnapshot) -> Vec<
                 .map_or_else(|| "not supplied".to_owned(), |score| score.to_string()),
         ),
     ];
+    if let Some(url) = &inspector.url {
+        fields.push(("Link".to_owned(), url.clone()));
+    }
     if let Some((start, end)) = record.coding_interval {
         fields.push((
             "Coding sequence".to_owned(),

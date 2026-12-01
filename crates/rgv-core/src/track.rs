@@ -114,9 +114,62 @@ pub struct FeatureTrackSettings {
     /// uses the track colour for both strands.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub negative_strand_color: Option<[u8; 3]>,
+    /// Do not draw feature names. A selected feature is still named.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hide_names: bool,
+    /// What a feature is labelled with: `name` for the record's own name, or the key of an
+    /// attribute (a GFF or GTF attribute, a bigBed extra field). `None` uses RGV's usual
+    /// label; a feature without the field also falls back to it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label_field: Option<String>,
+    /// Pack forward-strand (and unstranded) features in the upper rows and reverse-strand
+    /// features in the lower rows.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub group_by_strand: bool,
+    /// Draw every second exon of a feature a little darker, so neighbouring exons can be told
+    /// apart.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub alternate_exon_colors: bool,
+    /// Size of feature names, in points (6 to 18). `None` is the standard 9.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_size: Option<u8>,
+    /// Shade features by score (0 to 1000, as UCSC `useScore`): a low score is paler. Peaks
+    /// are always shaded by score.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shade_by_score: bool,
+    /// The widest view, in bases, in which single features are drawn. A wider view draws how
+    /// many features lie where instead. `None` always draws the features.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visibility_window: Option<u64>,
+    /// A web address for each feature, with `$$` standing for the feature's name
+    /// (`https://example.org/gene/$$`). A feature with a `url` attribute of its own uses that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url_template: Option<String>,
 }
 
 impl FeatureTrackSettings {
+    /// Smallest and largest feature name size, and the standard one.
+    pub const FONT_SIZE_RANGE: std::ops::RangeInclusive<u8> = 6..=18;
+    pub const DEFAULT_FONT_SIZE: u8 = 9;
+
+    /// Whether a view of `visible_bases` bases is wider than the visibility window, and so
+    /// draws the density of features in place of the features.
+    #[must_use]
+    pub fn draws_density(&self, visible_bases: u64) -> bool {
+        self.visibility_window
+            .is_some_and(|window| visible_bases > window)
+    }
+
+    /// The size feature names are drawn at.
+    #[must_use]
+    pub fn effective_font_size(&self) -> f32 {
+        f32::from(
+            self.font_size
+                .unwrap_or(Self::DEFAULT_FONT_SIZE)
+                .clamp(*Self::FONT_SIZE_RANGE.start(), *Self::FONT_SIZE_RANGE.end()),
+        )
+    }
+
     /// Whether one gene, by its transcript-choice gene key, is drawn with every transcript.
     #[must_use]
     pub fn shows_all_transcripts_of(&self, gene_key: &str) -> bool {

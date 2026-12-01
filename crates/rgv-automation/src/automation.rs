@@ -324,7 +324,13 @@ pub enum AutomationCommand {
         /// `coverage_scale_maximum`, `coverage_scale_transform`, `minimum_indel_size`,
         /// `minimum_clip_size`, `show_soft_clipped_bases`,
         /// `minimum_event_label_size`. Track keys: `visible`, `collapsed`, `height`, `name`,
-        /// `sample_key`. Panel keys: `vertical_scroll_points`, `annotation_scroll_points`. An
+        /// `sample_key`; on a feature or gene-model track also `feature_hide_names`,
+        /// `feature_group_by_strand`, `feature_alternate_exon_colors`, `feature_shade_by_score`,
+        /// `feature_label_field` (`name` or an attribute key; null for the usual label),
+        /// `feature_font_size` (6 to 18; null for the standard size),
+        /// `feature_visibility_window` (bases; null draws features at every zoom) and
+        /// `feature_url_template` (an http or https address with `$$` for the feature's
+        /// name; null for none). Panel keys: `vertical_scroll_points`, `annotation_scroll_points`. An
         /// unknown key fails with `invalid_command`.
         key: String,
         /// The option value as JSON (boolean, number, string, or null, depending on the key);

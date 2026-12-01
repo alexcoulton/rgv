@@ -32,6 +32,60 @@ pub(crate) fn automation_alignment_target(
     }
 }
 
+/// Sets one `feature_*` option of a feature track from its JSON value.
+pub(crate) fn set_feature_option(
+    settings: &mut rgv_core::FeatureTrackSettings,
+    key: &str,
+    value: &serde_json::Value,
+) -> Result<()> {
+    match key {
+        "feature_hide_names" => settings.hide_names = automation_bool(value, key)?,
+        "feature_group_by_strand" => settings.group_by_strand = automation_bool(value, key)?,
+        "feature_alternate_exon_colors" => {
+            settings.alternate_exon_colors = automation_bool(value, key)?;
+        }
+        "feature_shade_by_score" => settings.shade_by_score = automation_bool(value, key)?,
+        "feature_label_field" => {
+            settings.label_field = (!value.is_null())
+                .then(|| automation_name(value, key))
+                .transpose()?;
+        }
+        "feature_font_size" => {
+            settings.font_size = if value.is_null() {
+                None
+            } else {
+                let size = u8::try_from(automation_u64(value, key)?)
+                    .ok()
+                    .filter(|size| rgv_core::FeatureTrackSettings::FONT_SIZE_RANGE.contains(size));
+                Some(size.ok_or_else(|| anyhow::anyhow!("{key} must be from 6 to 18"))?)
+            };
+        }
+        "feature_visibility_window" => {
+            settings.visibility_window = if value.is_null() {
+                None
+            } else {
+                let window = automation_u64(value, key)?;
+                anyhow::ensure!(window > 0, "{key} must be at least 1");
+                Some(window)
+            };
+        }
+        "feature_url_template" => {
+            settings.url_template = if value.is_null() {
+                None
+            } else {
+                let template = automation_name(value, key)?;
+                anyhow::ensure!(
+                    template.starts_with("https://") || template.starts_with("http://"),
+                    "{key} must be an http or https address"
+                );
+                Some(template)
+            };
+        }
+        _ => anyhow::bail!("unknown feature-track option {key}"),
+    }
+    Ok(())
+}
+
 /// Reads the JSON value of a `set_option` workspace key other than `show_reads`.
 pub(crate) fn workspace_alignment_option(
     key: &str,
@@ -497,6 +551,18 @@ impl Viewer {
                     self.mark_display_dirty("explicit display invalidation");
                     return Ok(());
                 }
+                // A feature track's own display settings.
+                if key.starts_with("feature_") {
+                    let key = key.to_owned();
+                    let value = value.clone();
+                    let mut failure = None;
+                    self.apply_automation_feature_setting(track_id, |settings| {
+                        if let Err(error) = set_feature_option(settings, &key, &value) {
+                            failure = Some(error);
+                        }
+                    })?;
+                    return failure.map_or(Ok(()), Err);
+                }
                 // A thin translation: a rename or sample association is a label edit.
                 let alignment = self
                     .session
@@ -594,6 +660,39 @@ impl Viewer {
         anyhow::ensure!(
             track.kind == rgv_core::TrackKind::GeneModel,
             "track {} is not a gene-model track",
+            track_id.get()
+        );
+        let mut config = track.clone();
+        edit(&mut config.feature);
+        if config != *track {
+            self.apply_action(crate::action::Action::SetTrackConfigs {
+                tracks: vec![config],
+            })?;
+        }
+        self.rebuild_all_panel_displays();
+        Ok(())
+    }
+
+    /// Edits one feature or gene-model track's settings as an undoable action, as the settings
+    /// panel does.
+    fn apply_automation_feature_setting(
+        &mut self,
+        track_id: TrackId,
+        edit: impl FnOnce(&mut rgv_core::FeatureTrackSettings),
+    ) -> Result<()> {
+        let track = self
+            .session
+            .tracks
+            .tracks()
+            .iter()
+            .find(|track| track.id == track_id)
+            .ok_or_else(|| anyhow::anyhow!("track {} was not found", track_id.get()))?;
+        anyhow::ensure!(
+            matches!(
+                track.kind,
+                rgv_core::TrackKind::Feature | rgv_core::TrackKind::GeneModel
+            ),
+            "track {} is not a feature track",
             track_id.get()
         );
         let mut config = track.clone();
