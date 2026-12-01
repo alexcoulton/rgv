@@ -1212,6 +1212,7 @@ mod tests {
             pair_length_bounds: TemplateLengthBounds::default(),
             promoted_template: None,
             sampling: crate::ReadSampling::Complete,
+            one_per_row: false,
         };
         let atlas = AlignmentRowAtlas::build(
             RowAtlasRevision::new(RevisionFingerprint::new(90, 91)),
@@ -1712,6 +1713,7 @@ mod tests {
             pair_length_bounds: TemplateLengthBounds::default(),
             promoted_template: None,
             sampling: crate::ReadSampling::Complete,
+            one_per_row: false,
         };
         AlignmentRowAtlas::build(
             RowAtlasRevision::new(RevisionFingerprint::new(97, 98)),
@@ -2463,6 +2465,7 @@ mod tests {
             pair_length_bounds: TemplateLengthBounds::default(),
             promoted_template: None,
             sampling: crate::ReadSampling::Complete,
+            one_per_row: false,
         };
         let atlas = AlignmentRowAtlas::build(
             RowAtlasRevision::new(RevisionFingerprint::new(20, 21)),
@@ -2942,6 +2945,7 @@ mod tests {
             pair_length_bounds: TemplateLengthBounds::default(),
             promoted_template: None,
             sampling: crate::ReadSampling::Complete,
+            one_per_row: false,
         };
         let atlas = AlignmentRowAtlas::build(
             RowAtlasRevision::new(RevisionFingerprint::new(30, 31)),
@@ -3049,6 +3053,7 @@ mod tests {
             pair_length_bounds: TemplateLengthBounds::default(),
             promoted_template: None,
             sampling: crate::ReadSampling::Complete,
+            one_per_row: false,
         };
         let atlas = AlignmentRowAtlas::build(
             RowAtlasRevision::new(RevisionFingerprint::new(40, 41)),

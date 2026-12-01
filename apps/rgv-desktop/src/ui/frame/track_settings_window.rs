@@ -632,6 +632,10 @@ impl Viewer {
             .on_hover_text(
                 "Pack primary ends with the same read name on one row and select them as one template",
             );
+        ui.checkbox(&mut st.align.one_alignment_per_row, "One alignment per row")
+            .on_hover_text(
+                "Every read (or pair) gets a row of its own instead of sharing rows end to end.",
+            );
         ui.checkbox(
             &mut st.align.override_pair_bounds,
             "Override inferred template-length bounds",

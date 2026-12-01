@@ -118,6 +118,7 @@ fn test_coordinator_over(
             pair_length_bounds: TemplateLengthBounds::default(),
             promoted_template: None,
             sampling: rgv_alignment_scene::ReadSampling::Complete,
+            one_per_row: false,
         },
         presentation: PresentationContract {
             geometry_lod: GeometryLod::Read,

@@ -507,6 +507,7 @@ fn layout(stacking: ReadStackingMode, sampling: ReadSampling) -> LayoutContract 
         pair_length_bounds: TemplateLengthBounds::default(),
         promoted_template: None,
         sampling,
+        one_per_row: false,
     }
 }
 
@@ -1907,6 +1908,7 @@ fn random_ordered_layout(rng: &mut XorShift, world: &World) -> LayoutContract {
             rgv_model::template_id(&record.read_name).get()
         }),
         sampling: ReadSampling::Complete,
+        one_per_row: false,
     }
 }
 

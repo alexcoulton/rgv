@@ -639,6 +639,7 @@ fn build_contract(
             pair_length_bounds: TemplateLengthBounds::default(),
             promoted_template: None,
             sampling,
+            one_per_row: false,
         },
         presentation: PresentationContract {
             geometry_lod: GeometryLod::Span,

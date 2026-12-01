@@ -1230,7 +1230,12 @@ impl AlignmentRowAtlas {
         }
 
         let mut extents = self.row_extents.to_vec();
-        let records = assign_extension_rows(&novel, &mut extents, self.interval)?;
+        let records = assign_extension_rows(
+            &novel,
+            &mut extents,
+            self.interval,
+            self.layout_contract.one_per_row,
+        )?;
         let mut layers = self.layers.to_vec();
         if !records.is_empty() {
             layers.push(RowAtlasLayer::new(
@@ -1999,6 +2004,7 @@ fn assign_extension_rows(
     records: &[RowInput],
     extents: &mut Vec<RowExtent>,
     incumbent: GenomicInterval,
+    one_per_row: bool,
 ) -> Result<Vec<RowAtlasRecord>, AlignmentRowAtlasError> {
     let split = records.partition_point(|record| record.start < incumbent.start());
     let (left, right) = records.split_at(split);
@@ -2025,7 +2031,7 @@ fn assign_extension_rows(
             validate_record(*record)?;
             while active_by_end
                 .peek()
-                .is_some_and(|Reverse((end, _))| row_accepts(*end, record.start))
+                .is_some_and(|Reverse((end, _))| row_accepts(*end, record.start, one_per_row))
             {
                 let Reverse((_, row)) = active_by_end
                     .pop()
@@ -2037,7 +2043,11 @@ fn assign_extension_rows(
             while let Some(Reverse(row)) = available_rows.pop() {
                 // The new read lies left of the row's first incumbent read: the same spacing
                 // applies with the roles of the two reads swapped.
-                if row_accepts(record.end, incumbent_minimum_starts[row as usize]) {
+                if row_accepts(
+                    record.end,
+                    incumbent_minimum_starts[row as usize],
+                    one_per_row,
+                ) {
                     compatible = Some(row);
                     break;
                 }
@@ -2079,7 +2089,7 @@ fn assign_extension_rows(
             validate_record(*record)?;
             while active_by_end
                 .peek()
-                .is_some_and(|Reverse((end, _))| row_accepts(*end, record.start))
+                .is_some_and(|Reverse((end, _))| row_accepts(*end, record.start, one_per_row))
             {
                 let Reverse((_, row)) = active_by_end
                     .pop()
@@ -2356,6 +2366,7 @@ mod tests {
             pair_length_bounds: TemplateLengthBounds::default(),
             promoted_template: None,
             sampling: crate::ReadSampling::Complete,
+            one_per_row: false,
         }
     }
 
@@ -3571,6 +3582,91 @@ mod tests {
                 let shared = gap >= crate::row_oracle::READ_ROW_SPACING_BASES;
                 assert_eq!(left == right, shared, "gap {gap} {layout:?}");
                 assert_eq!(atlas.row_count(), if shared { 1 } else { 2 });
+            }
+        }
+    }
+
+    /// With one alignment per row no two reads share a row however far apart they are, in a
+    /// clean build and when the atlas is extended in either direction, in every packing path.
+    #[test]
+    fn one_alignment_per_row_never_shares_a_row() {
+        for packed in spacing_layouts() {
+            let layout = LayoutContract {
+                one_per_row: true,
+                ..packed
+            };
+            assert_ne!(layout.fingerprint(), packed.fingerprint(), "{layout:?}");
+            for gap in [0_u64, 3, 10, 40] {
+                let ledger = AllocationLedger::new(8 << 20, 0);
+                let chunk = evidence_chunk(
+                    &ledger,
+                    &[(b"left", 10, 20, 1), (b"right", 20 + gap, 30 + gap, 2)],
+                );
+                let wide_interval = GenomicInterval::new(ContigId::new(0), 0, 80).unwrap();
+                let wide = evidence_root(&ledger, Arc::clone(&chunk), wide_interval, 11);
+                let clean = AlignmentRowAtlas::build(
+                    revision(30),
+                    &wide,
+                    wide_interval,
+                    layout,
+                    &ledger,
+                    ReservationKind::Normal,
+                    30,
+                )
+                .unwrap();
+                let (left, right) = spaced_pair_rows(&clean, &wide);
+                assert_ne!(left, right, "clean gap {gap} {layout:?}");
+                assert_eq!(clean.row_count(), 2);
+
+                // Rightwards: the incumbent holds `left`; `right` arrives in the new strip.
+                let narrow_interval = GenomicInterval::new(ContigId::new(0), 0, 20).unwrap();
+                let narrow = evidence_root(&ledger, Arc::clone(&chunk), narrow_interval, 10);
+                let extended = AlignmentRowAtlas::build(
+                    revision(20),
+                    &narrow,
+                    narrow_interval,
+                    layout,
+                    &ledger,
+                    ReservationKind::Normal,
+                    20,
+                )
+                .unwrap()
+                .extend(
+                    revision(21),
+                    &wide,
+                    wide_interval,
+                    &ledger,
+                    ReservationKind::Normal,
+                    21,
+                )
+                .unwrap();
+                let (left, right) = spaced_pair_rows(&extended, &wide);
+                assert_ne!(left, right, "right extension gap {gap} {layout:?}");
+
+                // Leftwards: the incumbent holds `right`; `left` arrives before it.
+                let middle_interval = GenomicInterval::new(ContigId::new(0), 20, 80).unwrap();
+                let middle = evidence_root(&ledger, Arc::clone(&chunk), middle_interval, 12);
+                let extended = AlignmentRowAtlas::build(
+                    revision(22),
+                    &middle,
+                    middle_interval,
+                    layout,
+                    &ledger,
+                    ReservationKind::Normal,
+                    22,
+                )
+                .unwrap()
+                .extend(
+                    revision(23),
+                    &wide,
+                    wide_interval,
+                    &ledger,
+                    ReservationKind::Normal,
+                    23,
+                )
+                .unwrap();
+                let (left, right) = spaced_pair_rows(&extended, &wide);
+                assert_ne!(left, right, "left extension gap {gap} {layout:?}");
             }
         }
     }

@@ -151,6 +151,7 @@ pub(super) struct AlignmentSettingsFrame {
     pub(super) read_sampling: AlignmentReadSampling,
     pub(super) compact_repack_requested: bool,
     pub(super) view_as_pairs: bool,
+    pub(super) one_alignment_per_row: bool,
     pub(super) pair_summary: rgv_hts::PairSummary,
     pub(super) override_pair_bounds: bool,
     pub(super) minimum_template_length: u64,

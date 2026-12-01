@@ -394,6 +394,7 @@ fn test_snapshot_from_authority(
         pair_length_bounds: TemplateLengthBounds::default(),
         promoted_template: None,
         sampling: rgv_alignment_scene::ReadSampling::Complete,
+        one_per_row: false,
     };
     let atlas = AlignmentRowAtlas::build(
         RowAtlasRevision::new(RevisionFingerprint::new(20, 21)),

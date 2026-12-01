@@ -2694,6 +2694,7 @@ mod tests {
             pair_length_bounds: TemplateLengthBounds::default(),
             promoted_template: None,
             sampling: crate::ReadSampling::Complete,
+            one_per_row: false,
         }
     }
 

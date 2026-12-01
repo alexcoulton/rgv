@@ -393,6 +393,9 @@ impl DepthSummaryContract {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct LayoutContract {
     pub stacking: ReadStackingMode,
+    /// Give every read (or pair, when viewed as pairs) a row of its own instead of packing
+    /// reads end to end.
+    pub one_per_row: bool,
     pub grouping: AlignmentGroupMode,
     pub group_order: AlignmentOrderDirection,
     pub sorting: AlignmentSortMode,
@@ -442,6 +445,10 @@ impl LayoutContract {
                 .to_le_bytes(),
         );
         hash.write(&self.promoted_template.unwrap_or(u64::MAX).to_le_bytes());
+        // Packed rows add nothing, preserving every fingerprint issued before the option.
+        if self.one_per_row {
+            hash.write(b"one-per-row");
+        }
         // Complete sampling adds nothing, preserving every fingerprint issued before sampling.
         if self.sampling.is_downsampled() {
             self.sampling.write_fingerprint(&mut hash);

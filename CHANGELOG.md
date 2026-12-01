@@ -5,6 +5,9 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **One alignment per row.** Every read (or pair, when viewed as pairs) can be given a row of
+  its own instead of sharing rows end to end: read context menu → Arrange reads, the track
+  settings window, or automation (`one_alignment_per_row`).
 - **Base-quality shading now works.** "Shade read bases by quality" had no visible effect on
   the read stack; base cells are now shaded by their base quality, with IGV's thresholds (faint
   below 5, solid from 20) adjustable in the track settings window and automation

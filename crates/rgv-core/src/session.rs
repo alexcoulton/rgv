@@ -1098,6 +1098,9 @@ pub struct SessionFilters {
     pub read_sampling: AlignmentReadSampling,
     #[serde(default)]
     pub view_as_pairs: bool,
+    /// Give every read (or pair) a row of its own instead of packing reads end to end.
+    #[serde(default)]
+    pub one_alignment_per_row: bool,
     #[serde(default)]
     pub minimum_template_length: Option<u64>,
     #[serde(default)]
@@ -1276,6 +1279,7 @@ impl Default for SessionFilters {
             show_coverage_center_line: true,
             show_read_center_line: true,
             flag_unmapped_mate: false,
+            one_alignment_per_row: false,
             alignment_density: default_alignment_density(),
             inspector_activation: InspectorActivation::default(),
             read_base_display_mode: ReadBaseDisplayMode::default(),

@@ -29,8 +29,10 @@ pub(crate) const READ_ROW_SPACING_BASES: u64 = 3;
 
 /// Whether a row whose last read ends at `row_end` (exclusive) can take a read starting at
 /// `start`. Every packing path (clean build, ordered and layered extension) asks this.
-pub(crate) const fn row_accepts(row_end: u64, start: u64) -> bool {
-    row_end.saturating_add(READ_ROW_SPACING_BASES) <= start
+///
+/// With `one_per_row` no row ever takes a second read: each read (or pair) gets its own.
+pub(crate) const fn row_accepts(row_end: u64, start: u64, one_per_row: bool) -> bool {
+    !one_per_row && row_end.saturating_add(READ_ROW_SPACING_BASES) <= start
 }
 
 /// Stable semantic identity for a contiguous row group. Dynamic tag values are retained as
@@ -234,7 +236,7 @@ pub(crate) fn build_row_oracle(
         AlignmentOrderDirection::Natural => grouped.into_iter().collect::<Vec<_>>(),
         AlignmentOrderDirection::Reverse => grouped.into_iter().rev().collect::<Vec<_>>(),
     };
-    let mut output = pack_groups(&candidates, &units, ordered_groups)?;
+    let mut output = pack_groups(&candidates, &units, ordered_groups, contract.one_per_row)?;
     output.eligible_records = selection.records().len();
     Ok(output)
 }
@@ -383,10 +385,9 @@ pub(crate) fn extend_row_order(
             u32::try_from(group_rows.len()).map_err(|_| RowOracleError::IndexOverflow)?;
         for index in members {
             let unit = &units[index];
-            while active
-                .peek()
-                .is_some_and(|Reverse((end, _, _))| row_accepts(*end, unit.start))
-            {
+            while active.peek().is_some_and(|Reverse((end, _, _))| {
+                row_accepts(*end, unit.start, contract.one_per_row)
+            }) {
                 let Reverse((_, packing, row)) = active.pop().expect("observed reusable row");
                 available.push(Reverse((packing, row)));
             }
@@ -886,6 +887,7 @@ fn pack_groups(
     candidates: &[Candidate<'_>],
     units: &[RowUnit],
     groups: Vec<(OracleGroupKey, Vec<usize>)>,
+    one_per_row: bool,
 ) -> Result<RowOracleOutput, RowOracleError> {
     let mut rows_by_unit = vec![0_u32; units.len()];
     let mut extents = Vec::<OracleRowExtent>::new();
@@ -909,7 +911,7 @@ fn pack_groups(
             let unit = &units[unit_index];
             while active
                 .peek()
-                .is_some_and(|Reverse((end, _))| row_accepts(*end, unit.start))
+                .is_some_and(|Reverse((end, _))| row_accepts(*end, unit.start, one_per_row))
             {
                 let Reverse((_, row)) = active.pop().expect("observed reusable row");
                 available.push(Reverse(row));

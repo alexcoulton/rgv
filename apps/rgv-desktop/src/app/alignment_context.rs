@@ -109,6 +109,7 @@ pub(crate) enum AlignmentContextAction {
     ReverseSortOrder,
     SetStacking(ReadStackingMode),
     TogglePairs,
+    ToggleOnePerRow,
     ResetArrangement,
     SetBaseDisplay(ReadBaseDisplayMode),
     ToggleBaseQualityShading,
@@ -204,6 +205,9 @@ pub(crate) fn copy_context_choice(
         }
         AlignmentContextAction::SetStacking(_) => to.read_stacking_mode = from.read_stacking_mode,
         AlignmentContextAction::TogglePairs => to.view_as_pairs = from.view_as_pairs,
+        AlignmentContextAction::ToggleOnePerRow => {
+            to.one_alignment_per_row = from.one_alignment_per_row;
+        }
         AlignmentContextAction::ResetArrangement => {
             to.alignment_group_mode = from.alignment_group_mode;
             to.alignment_group_order = from.alignment_group_order;
@@ -211,6 +215,7 @@ pub(crate) fn copy_context_choice(
             to.alignment_sort_order = from.alignment_sort_order;
             to.alignment_sort_anchor = from.alignment_sort_anchor;
             to.view_as_pairs = from.view_as_pairs;
+            to.one_alignment_per_row = from.one_alignment_per_row;
         }
         _ => {}
     }
@@ -234,6 +239,7 @@ impl AlignmentContextAction {
             | Self::ReverseSortOrder
             | Self::SetStacking(_)
             | Self::TogglePairs
+            | Self::ToggleOnePerRow
             | Self::ResetArrangement => AlignmentContextEffect::Arrangement,
             Self::AddFilter(_)
             | Self::RemoveFilter(_)
@@ -913,6 +919,9 @@ impl Viewer {
                     AlignmentContextAction::TogglePairs => {
                         filters.view_as_pairs = !filters.view_as_pairs
                     }
+                    AlignmentContextAction::ToggleOnePerRow => {
+                        filters.one_alignment_per_row = !filters.one_alignment_per_row;
+                    }
                     AlignmentContextAction::ResetArrangement => {
                         filters.alignment_group_mode = AlignmentGroupMode::None;
                         filters.alignment_group_order = AlignmentOrderDirection::Natural;
@@ -920,6 +929,7 @@ impl Viewer {
                         filters.alignment_sort_order = AlignmentOrderDirection::Natural;
                         filters.alignment_sort_anchor = None;
                         filters.view_as_pairs = false;
+                        filters.one_alignment_per_row = false;
                     }
                     AlignmentContextAction::SetBaseDisplay(mode) => {
                         filters.read_base_display_mode = mode;
@@ -1634,6 +1644,14 @@ pub(crate) fn show_alignment_context_menu(
                 "View as pairs",
                 view.filters.view_as_pairs,
                 AlignmentContextAction::TogglePairs,
+                action,
+                menu.target,
+            );
+            context_check(
+                ui,
+                "One alignment per row",
+                view.filters.one_alignment_per_row,
+                AlignmentContextAction::ToggleOnePerRow,
                 action,
                 menu.target,
             );

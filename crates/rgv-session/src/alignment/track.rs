@@ -1624,6 +1624,7 @@ pub fn alignment_scene_build_contract(
             },
             promoted_template,
             sampling: scene_read_sampling(filters.read_sampling),
+            one_per_row: filters.one_alignment_per_row,
         },
         presentation: PresentationContract {
             geometry_lod,
@@ -1875,6 +1876,7 @@ pub fn copy_compatible_alignment_appearance(target: &mut SessionFilters, source:
     target.read_stacking_mode = source.read_stacking_mode;
     target.read_sampling = source.read_sampling;
     target.view_as_pairs = source.view_as_pairs;
+    target.one_alignment_per_row = source.one_alignment_per_row;
     target.minimum_template_length = source.minimum_template_length;
     target.maximum_template_length = source.maximum_template_length;
     target.show_reference = source.show_reference;
