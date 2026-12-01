@@ -8,7 +8,13 @@ pub struct AlignmentInteractionToken {
     pub selected: bool,
     pub selected_chain: bool,
     pub highlighted: bool,
+    /// For a read in the selected chain: which of the mark colours it takes, from 1, or 0 for
+    /// the plain chain colour. Marked reads use it to tell one read from another.
+    pub mark_color: u8,
 }
+
+/// How many mark colours there are; a mark colour index is `1..=MARK_COLORS`.
+pub const MARK_COLORS: u8 = 8;
 
 /// Camera- and page-independent interaction state keyed only by stable source handles.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -16,6 +22,9 @@ pub struct AlignmentInteractionState {
     hovered: Option<AlignmentHandle>,
     selected: Option<AlignmentHandle>,
     selected_chain: Arc<[AlignmentHandle]>,
+    /// The mark colour of each handle of `selected_chain`, in the same order; empty when none
+    /// has one.
+    chain_colors: Arc<[u8]>,
     highlighted: Arc<[AlignmentHandle]>,
 }
 
@@ -41,8 +50,24 @@ impl AlignmentInteractionState {
             hovered,
             selected,
             selected_chain: selected_chain.into(),
+            chain_colors: Arc::from([]),
             highlighted: Arc::from([]),
         }
+    }
+
+    /// Replaces the selected chain with `marked`, each handle with its mark colour (`0` for
+    /// none, otherwise `1..=MARK_COLORS`).
+    #[must_use]
+    pub fn with_marked(mut self, marked: impl IntoIterator<Item = (AlignmentHandle, u8)>) -> Self {
+        let mut marked = marked.into_iter().collect::<Vec<_>>();
+        marked.sort_unstable();
+        marked.dedup_by_key(|(handle, _)| *handle);
+        self.selected_chain = marked.iter().map(|(handle, _)| *handle).collect();
+        self.chain_colors = marked
+            .iter()
+            .map(|(_, color)| (*color).min(MARK_COLORS))
+            .collect();
+        self
     }
 
     #[must_use]
@@ -87,11 +112,16 @@ impl AlignmentInteractionState {
 
     #[must_use]
     pub fn token(&self, handle: AlignmentHandle) -> AlignmentInteractionToken {
+        let chain = self.selected_chain.binary_search(&handle).ok();
         AlignmentInteractionToken {
             hovered: self.hovered == Some(handle),
             selected: self.selected == Some(handle),
-            selected_chain: self.selected_chain.binary_search(&handle).is_ok(),
+            selected_chain: chain.is_some(),
             highlighted: self.highlighted.binary_search(&handle).is_ok(),
+            mark_color: chain
+                .and_then(|index| self.chain_colors.get(index))
+                .copied()
+                .unwrap_or(0),
         }
     }
 }
@@ -127,6 +157,7 @@ mod tests {
                 selected: false,
                 selected_chain: true,
                 highlighted: false,
+                mark_color: 0,
             }
         );
     }

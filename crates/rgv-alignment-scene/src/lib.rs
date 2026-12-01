@@ -106,7 +106,7 @@ pub use hover::{
     hover_captured_scene, hover_outline, is_hover_event,
 };
 pub use identity::AlignmentHandle;
-pub use interaction::{AlignmentInteractionState, AlignmentInteractionToken};
+pub use interaction::{AlignmentInteractionState, AlignmentInteractionToken, MARK_COLORS};
 pub use junction_annotation::{
     JunctionAnnotationEvent, JunctionAnnotationIndex, JunctionAnnotationIndexError,
     JunctionAnnotationInput, JunctionAnnotationPins, JunctionAnnotationStatus,

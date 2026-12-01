@@ -5,6 +5,11 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Marked reads each take their own colour.** Marked read names take eight colours in turn
+  (in name order), and every alignment of a name shares its colour, so several marked reads
+  can be told apart and followed across a split. The colour rides in the interaction buffer
+  that is only built while something is marked, hovered or selected; the per-read record is
+  unchanged.
 - **Export a region's reads from a URL or a served file.** The BAM/SAM region export now
   works for alignment files opened by URL and for files on a server reached over `ssh`. These
   are read through RGV's own source layer with every field and tag kept and written out

@@ -449,8 +449,8 @@ unless noted.
 
 ### [x] C7 — Selection and base-level picking (**S**)
 - **Status.** Done as marked reads: modifier-click, by name (automation takes a list), and by
-  base at a position including reference-matching reads. Marked reads share one emphasis
-  colour rather than one colour each (the read instance has no spare bits for a colour index),
+  base at a position including reference-matching reads. Marked reads take eight colours in
+  turn by name (carried in the interaction buffer, not the read instance),
   and marks are saved with the project. The insertion view at a position was already covered:
   the coverage inspector lists the inserted sequences at a position with their read counts.
   Open: a comma-separated list in the Find read window.

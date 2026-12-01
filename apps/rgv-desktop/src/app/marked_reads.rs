@@ -31,7 +31,7 @@ pub(crate) struct MarkedReads {
 struct ResolvedMarks {
     scene: SceneRevision,
     marks: u64,
-    handles: Arc<[AlignmentHandle]>,
+    handles: Arc<[(AlignmentHandle, u8)]>,
 }
 
 impl MarkedReads {
@@ -46,6 +46,23 @@ impl MarkedReads {
 
     pub(crate) fn count(&self, track_id: TrackId) -> usize {
         self.names.get(&track_id).map_or(0, BTreeSet::len)
+    }
+
+    /// Every marked name of `track_id` with its mark colour (from 1): the names take the
+    /// colours in turn, in name order.
+    pub(crate) fn colors(&self, track_id: TrackId) -> HashMap<&[u8], u8> {
+        self.names
+            .get(&track_id)
+            .into_iter()
+            .flatten()
+            .enumerate()
+            .map(|(place, name)| {
+                (
+                    name.as_slice(),
+                    (place % usize::from(rgv_alignment_scene::MARK_COLORS)) as u8 + 1,
+                )
+            })
+            .collect()
     }
 
     pub(crate) fn contains(&self, track_id: TrackId, name: &[u8]) -> bool {
@@ -163,12 +180,14 @@ pub(crate) fn read_base_at(record: &AlignmentRecord, position: u64) -> Option<u8
 }
 
 impl Viewer {
-    /// The handles of the marked reads of `track_id` in the scene `panel_id` presents.
+    /// The handles of the marked reads of `track_id` in the scene `panel_id` presents, each
+    /// with its mark colour: names take the colours in turn in name order, and every alignment
+    /// of a name shares its colour.
     pub(crate) fn marked_read_handles(
         &mut self,
         panel_id: PanelId,
         track_id: TrackId,
-    ) -> Arc<[AlignmentHandle]> {
+    ) -> Arc<[(AlignmentHandle, u8)]> {
         // The track's settings hold the marks, so a session that is opened brings its own.
         if let Some(track) = self
             .session
@@ -201,17 +220,17 @@ impl Viewer {
             return Arc::clone(&resolved.handles);
         }
         let mut handles = Vec::new();
-        let marked = &self.marked_reads;
+        let colors = self.marked_reads.colors(track_id);
         // Names only: no sequence, quality or tag is materialised.
         let _ =
             snapshot
                 .reads()
                 .for_each_identity(snapshot.prepared_interval(), |handle, name, _| {
-                    if marked.contains(track_id, name) {
-                        handles.push(handle);
+                    if let Some(color) = colors.get(name) {
+                        handles.push((handle, *color));
                     }
                 });
-        let handles: Arc<[AlignmentHandle]> = handles.into();
+        let handles: Arc<[(AlignmentHandle, u8)]> = handles.into();
         self.marked_reads.resolved.insert(
             (panel_id, track_id),
             ResolvedMarks {
@@ -329,6 +348,12 @@ mod tests {
         let mut marks = MarkedReads::default();
         assert_eq!(marks.set(track, parse_read_names("a, b\tc,,a")), 3);
         assert!(marks.contains(track, b"b"));
+        // Names take the colours in name order.
+        let colors = marks.colors(track);
+        assert_eq!(
+            [&b"a"[..], b"b", b"c", b"z"].map(|name| colors.get(name).copied()),
+            [Some(1), Some(2), Some(3), None]
+        );
         assert!(!marks.contains(TrackId::new(2), b"b"));
         assert!(!marks.toggle(track, b"b"));
         assert!(marks.toggle(track, b"d"));

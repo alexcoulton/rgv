@@ -47,7 +47,8 @@ impl Viewer {
                 .filter(|hit| hit.track == track.config.id)
                 .map(|hit| hit.handle);
             track.projection_mut(panel_id).scene_interaction =
-                AlignmentInteractionState::new(hovered, selected, marked.iter().copied())
+                AlignmentInteractionState::new(hovered, selected, std::iter::empty())
+                    .with_marked(marked.iter().copied())
                     .with_highlighted(highlighted.iter().copied());
         }
     }

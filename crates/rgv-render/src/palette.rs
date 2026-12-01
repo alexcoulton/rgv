@@ -277,8 +277,11 @@ impl PaletteToken {
     pub const NOME_HCG_CONVERTED: Self = Self(80);
     pub const NOME_GCH_PROTECTED: Self = Self(81);
     pub const NOME_GCH_CONVERTED: Self = Self(82);
+    /// The first of the eight colours that tell marked reads apart
+    /// (`rgv_alignment_scene::MARK_COLORS` of them, in order).
+    pub const MARK_FIRST: Self = Self(83);
     /// One past the last assigned slot.
-    pub const END: Self = Self(83);
+    pub const END: Self = Self(91);
 
     #[must_use]
     pub const fn index(self) -> u8 {
@@ -492,6 +495,12 @@ impl AlignmentPalette {
             (PaletteToken::INTERACTION_SELECTED, 0.58)
         } else if token.hovered {
             (PaletteToken::INTERACTION_HOVERED, 0.32)
+        } else if token.selected_chain && token.mark_color > 0 {
+            // A marked read takes its own colour, a little stronger so the hues stay apart.
+            (
+                PaletteToken(PaletteToken::MARK_FIRST.0 + token.mark_color - 1),
+                0.55,
+            )
         } else if token.selected_chain {
             (PaletteToken::INTERACTION_SELECTED_CHAIN, 0.38)
         } else if token.highlighted {
@@ -573,6 +582,20 @@ impl AlignmentPalette {
         palette.set(T::NOME_HCG_CONVERTED, [1.0, 1.0, 1.0, 1.0]);
         palette.set(T::NOME_GCH_PROTECTED, [0.0, 0.8, 0.6, 1.0]);
         palette.set(T::NOME_GCH_CONVERTED, [1.0, 0.498, 0.749, 1.0]);
+        // Eight hues that stay apart from each other and from the selection blue.
+        palette.set_run(
+            T::MARK_FIRST,
+            [
+                [0.90, 0.62, 0.16, 1.0],
+                [0.17, 0.63, 0.17, 1.0],
+                [0.84, 0.15, 0.16, 1.0],
+                [0.58, 0.40, 0.74, 1.0],
+                [0.09, 0.75, 0.81, 1.0],
+                [0.89, 0.47, 0.76, 1.0],
+                [0.55, 0.34, 0.29, 1.0],
+                [0.74, 0.74, 0.13, 1.0],
+            ],
+        );
         palette.set(T::SBX_TAIL, [0.86, 0.52, 0.12, 1.0]);
         palette.set(T::SPECIALIST_UNAVAILABLE, [0.52, 0.52, 0.54, 0.8]);
         palette.set(T::INTERACTION_SELECTED, [0.16, 0.42, 0.92, 1.0]);
@@ -1140,6 +1163,7 @@ mod tests {
             ("BISULFITE_CONVERTED", T::BISULFITE_CONVERTED),
             ("INTERACTION_SELECTED", T::INTERACTION_SELECTED),
             ("INTERACTION_HOVERED", T::INTERACTION_HOVERED),
+            ("MARK_FIRST", T::MARK_FIRST),
             ("INTERACTION_SELECTED_CHAIN", T::INTERACTION_SELECTED_CHAIN),
             ("INTERACTION_HIGHLIGHTED", T::INTERACTION_HIGHLIGHTED),
             ("SUMMARY_DEPTH", T::SUMMARY_DEPTH),

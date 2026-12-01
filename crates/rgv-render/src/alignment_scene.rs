@@ -4477,6 +4477,7 @@ fn interaction_flags(token: rgv_alignment_scene::AlignmentInteractionToken) -> u
         | (u32::from(token.selected) << 1)
         | (u32::from(token.selected_chain) << 2)
         | (u32::from(token.highlighted) << 3)
+        | (u32::from(token.mark_color & 15) << 4)
 }
 
 /// Builds one page's interaction flags and counts its active (non-zero) instances in the same

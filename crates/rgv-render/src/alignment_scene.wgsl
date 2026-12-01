@@ -128,8 +128,15 @@ fn interaction_color(color: vec4<f32>, flags: u32) -> vec4<f32> {
         target_color = palette_slot(TOKEN_INTERACTION_HOVERED).rgb;
         amount = 0.32;
     } else if (flags & 4u) != 0u {
-        target_color = palette_slot(TOKEN_INTERACTION_SELECTED_CHAIN).rgb;
-        amount = 0.38;
+        // Bits 4 to 7 carry a marked read's colour index from 1; zero is the plain chain colour.
+        let mark = (flags >> 4u) & 15u;
+        if mark > 0u {
+            target_color = palette_slot(TOKEN_MARK_FIRST + mark - 1u).rgb;
+            amount = 0.55;
+        } else {
+            target_color = palette_slot(TOKEN_INTERACTION_SELECTED_CHAIN).rgb;
+            amount = 0.38;
+        }
     } else if (flags & 8u) != 0u {
         target_color = palette_slot(TOKEN_INTERACTION_HIGHLIGHTED).rgb;
         amount = 0.46;
