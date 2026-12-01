@@ -577,8 +577,27 @@ pub enum AlignmentGroupMode {
     MappingQuality,
     /// Group into reads flagged as duplicates and the rest.
     Duplicate,
+    /// Group into reads that are linked to another read on their row (see `ReadLinking`) and
+    /// reads that are not.
+    Linked,
     /// Group by the value of a SAM auxiliary tag, given as its two ASCII byte values, e.g.
     /// `{"tag": [72, 80]}` for `HP`. Reads without the tag form their own group.
+    Tag([u8; 2]),
+}
+
+/// Which reads are drawn joined on one row, with a line between them.
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum ReadLinking {
+    /// Reads are not linked (mates still share a row under "view as pairs").
+    #[default]
+    None,
+    /// Every alignment of one read name shares a row: the parts of a split (supplementary)
+    /// alignment, and both mates of a pair.
+    ReadName,
+    /// Reads with the same value of a SAM tag share a row, e.g. `{"tag": [66, 88]}` for the
+    /// linked-read barcode `BX`, or `MI` for the molecule.
     Tag([u8; 2]),
 }
 
@@ -1139,6 +1158,9 @@ pub struct SessionFilters {
     /// Give every read (or pair) a row of its own instead of packing reads end to end.
     #[serde(default)]
     pub one_alignment_per_row: bool,
+    /// Which reads are joined on one row.
+    #[serde(default)]
+    pub read_linking: ReadLinking,
     #[serde(default)]
     pub minimum_template_length: Option<u64>,
     #[serde(default)]
@@ -1331,6 +1353,7 @@ impl Default for SessionFilters {
             show_read_center_line: true,
             flag_unmapped_mate: false,
             one_alignment_per_row: false,
+            read_linking: ReadLinking::None,
             quick_consensus: false,
             auto_template_length_bounds: true,
             alignment_density: default_alignment_density(),

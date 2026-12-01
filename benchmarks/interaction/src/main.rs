@@ -640,6 +640,7 @@ fn build_contract(
             promoted_template: None,
             sampling,
             one_per_row: false,
+            linking: rgv_core::ReadLinking::None,
         },
         presentation: PresentationContract {
             geometry_lod: GeometryLod::Span,

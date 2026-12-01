@@ -302,6 +302,7 @@ pub enum AutomationCommand {
         /// `show_coverage`, `show_reads`, `show_junctions`, `show_junction_labels`,
         /// `show_coverage_center_line`, `show_read_center_line`, `view_as_pairs`,
         /// `one_alignment_per_row`, `quick_consensus`, `auto_template_length_bounds`,
+        /// `read_linking` (`none`, `read_name`, or a two-letter tag such as `BX`),
         /// `quality_weighted_alleles`,
         /// `shade_read_bases_by_quality`, `base_quality_shading_minimum`, `base_quality_shading_maximum`,
         /// `flag_zero_mapping_quality`, `flag_unmapped_mate`, `mapping_quality_shading`

@@ -2151,13 +2151,13 @@ const fn supports_layered_extension(contract: LayoutContract) -> bool {
         && matches!(contract.sorting, AlignmentSortMode::Start)
         && matches!(contract.sort_order, AlignmentOrderDirection::Natural)
         && contract.sort_anchor.is_none()
-        && !contract.view_as_pairs
+        && !contract.joins_reads()
         && contract.promoted_template.is_none()
 }
 
 /// Ordered layouts whose rightward extension is incremental: everything but view-as-pairs.
 const fn retains_row_order(contract: LayoutContract) -> bool {
-    !supports_layered_extension(contract) && !contract.view_as_pairs
+    !supports_layered_extension(contract) && !contract.joins_reads()
 }
 
 /// Reserved per potential new group label. A SAM tag value can be longer; the metadata
@@ -2367,6 +2367,7 @@ mod tests {
             promoted_template: None,
             sampling: crate::ReadSampling::Complete,
             one_per_row: false,
+            linking: rgv_core::ReadLinking::None,
         }
     }
 
@@ -3669,6 +3670,86 @@ mod tests {
                 assert_ne!(left, right, "left extension gap {gap} {layout:?}");
             }
         }
+    }
+
+    /// Linked by read name, every alignment of a read shares a row with a connector across
+    /// each gap; other reads are packed around them as usual, and the linked grouping tells the
+    /// two kinds apart.
+    #[test]
+    fn reads_linked_by_name_share_a_row_with_connectors() {
+        let ledger = AllocationLedger::new(8 << 20, 0);
+        // Three parts of one split read, far enough apart to pack with others in between, and
+        // two unrelated reads: one overlapping the middle part, one clear of everything.
+        let chunk = evidence_chunk(
+            &ledger,
+            &[
+                (b"split", 10, 20, 1),
+                (b"split", 40, 50, 2),
+                (b"split", 70, 80, 3),
+                (b"other", 42, 55, 4),
+                (b"apart", 90, 99, 5),
+            ],
+        );
+        let interval = GenomicInterval::new(ContigId::new(0), 0, 120).unwrap();
+        let evidence = evidence_root(&ledger, chunk, interval, 10);
+        let rows = |layout: LayoutContract| {
+            let atlas = AlignmentRowAtlas::build(
+                revision(20),
+                &evidence,
+                interval,
+                layout,
+                &ledger,
+                ReservationKind::Normal,
+                20,
+            )
+            .unwrap();
+            let selection = evidence.select(interval).unwrap();
+            let mut placed = selection
+                .records()
+                .iter()
+                .map(|reference| {
+                    let hit = atlas.record(reference.handle).unwrap().record;
+                    (hit.start(), hit.row())
+                })
+                .collect::<Vec<_>>();
+            placed.sort_unstable();
+            let connectors = atlas.connectors_for_rows(0..atlas.row_count() as u32, interval);
+            let groups = atlas
+                .groups()
+                .iter()
+                .map(|group| (format!("{:?}", group.key()), group.row_range()))
+                .collect::<Vec<_>>();
+            (placed, connectors.len(), groups)
+        };
+        let packed = contract(ReadStackingMode::Stable);
+        let linked = LayoutContract {
+            linking: rgv_core::ReadLinking::ReadName,
+            ..packed
+        };
+        assert_ne!(linked.fingerprint(), packed.fingerprint());
+        assert!(linked.joins_reads() && !packed.joins_reads());
+
+        // Unlinked: no connectors.
+        assert_eq!(rows(packed).1, 0);
+        // Linked: the three parts on one row, joined across their two gaps; the read that
+        // overlaps the middle part is on another row.
+        let (placed, connectors, _) = rows(linked);
+        let row_of = |start: u64| placed.iter().find(|(at, _)| *at == start).unwrap().1;
+        assert_eq!(row_of(10), row_of(40));
+        assert_eq!(row_of(40), row_of(70));
+        assert_ne!(row_of(42), row_of(40));
+        assert_eq!(connectors, 2);
+
+        // Grouped by linked: the split read's row in one group, the single reads in another.
+        let (placed, _, groups) = rows(LayoutContract {
+            grouping: AlignmentGroupMode::Linked,
+            ..linked
+        });
+        assert_eq!(groups.len(), 2, "{groups:?}");
+        assert!(groups[0].0.contains("Linked") && groups[1].0.contains("Not linked"));
+        let row_of = |start: u64| placed.iter().find(|(at, _)| *at == start).unwrap().1;
+        assert!(groups[0].1.contains(&row_of(10)));
+        assert!(groups[1].1.contains(&row_of(42)) && groups[1].1.contains(&row_of(90)));
     }
 
     #[test]

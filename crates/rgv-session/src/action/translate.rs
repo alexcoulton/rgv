@@ -302,6 +302,7 @@ pub enum AlignmentOption {
     ShowReadCenterLine(bool),
     FlagUnmappedMate(bool),
     OneAlignmentPerRow(bool),
+    ReadLinking(rgv_core::ReadLinking),
     QuickConsensus(bool),
     AutoTemplateLengthBounds(bool),
     BaseQualityShadingMinimum(u8),
@@ -363,6 +364,7 @@ pub fn alignment_option_actions<P: Panel>(
             AlignmentOption::ShowReadCenterLine(value) => filters.show_read_center_line = value,
             AlignmentOption::FlagUnmappedMate(value) => filters.flag_unmapped_mate = value,
             AlignmentOption::OneAlignmentPerRow(value) => filters.one_alignment_per_row = value,
+            AlignmentOption::ReadLinking(value) => filters.read_linking = value,
             AlignmentOption::QuickConsensus(value) => filters.quick_consensus = value,
             AlignmentOption::AutoTemplateLengthBounds(value) => {
                 filters.auto_template_length_bounds = value;

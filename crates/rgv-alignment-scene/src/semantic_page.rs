@@ -4638,6 +4638,7 @@ mod tests {
             promoted_template: None,
             sampling: crate::ReadSampling::Complete,
             one_per_row: false,
+            linking: rgv_core::ReadLinking::None,
         }
     }
 

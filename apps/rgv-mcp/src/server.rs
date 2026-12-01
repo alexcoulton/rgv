@@ -2318,6 +2318,8 @@ pub enum ToolGroupMode {
     MappingQuality,
     /// Group into reads flagged as duplicates and the rest.
     Duplicate,
+    /// Group into reads linked to another read on their row and reads that are not.
+    Linked,
     /// Group by the value of the SAM auxiliary tag named in the `tag` argument.
     Tag,
 }
@@ -2344,6 +2346,7 @@ impl ToolGroupMode {
             Self::Zmw => AlignmentGroupMode::Zmw,
             Self::MappingQuality => AlignmentGroupMode::MappingQuality,
             Self::Duplicate => AlignmentGroupMode::Duplicate,
+            Self::Linked => AlignmentGroupMode::Linked,
             Self::Base => AlignmentGroupMode::Base,
             Self::Insertion => AlignmentGroupMode::Insertion,
             Self::Tag => {

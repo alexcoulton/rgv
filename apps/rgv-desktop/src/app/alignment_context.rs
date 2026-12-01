@@ -112,6 +112,7 @@ pub(crate) enum AlignmentContextAction {
     SetStacking(ReadStackingMode),
     TogglePairs,
     ToggleOnePerRow,
+    SetLinking(rgv_core::ReadLinking),
     ResetArrangement,
     SetBaseDisplay(ReadBaseDisplayMode),
     ToggleBaseQualityShading,
@@ -303,6 +304,7 @@ pub(crate) fn copy_context_choice(
         AlignmentContextAction::ToggleOnePerRow => {
             to.one_alignment_per_row = from.one_alignment_per_row;
         }
+        AlignmentContextAction::SetLinking(_) => to.read_linking = from.read_linking,
         AlignmentContextAction::ResetArrangement => {
             to.alignment_group_mode = from.alignment_group_mode;
             to.alignment_group_order = from.alignment_group_order;
@@ -311,6 +313,7 @@ pub(crate) fn copy_context_choice(
             to.alignment_sort_anchor = from.alignment_sort_anchor;
             to.view_as_pairs = from.view_as_pairs;
             to.one_alignment_per_row = from.one_alignment_per_row;
+            to.read_linking = from.read_linking;
         }
         _ => {}
     }
@@ -337,6 +340,7 @@ impl AlignmentContextAction {
             | Self::SetStacking(_)
             | Self::TogglePairs
             | Self::ToggleOnePerRow
+            | Self::SetLinking(_)
             | Self::ResetArrangement => AlignmentContextEffect::Arrangement,
             Self::AddFilter(_)
             | Self::RemoveFilter(_)
@@ -1036,6 +1040,7 @@ impl Viewer {
                     AlignmentContextAction::ToggleOnePerRow => {
                         filters.one_alignment_per_row = !filters.one_alignment_per_row;
                     }
+                    AlignmentContextAction::SetLinking(linking) => filters.read_linking = linking,
                     AlignmentContextAction::ResetArrangement => {
                         filters.alignment_group_mode = AlignmentGroupMode::None;
                         filters.alignment_group_order = AlignmentOrderDirection::Natural;
@@ -1044,6 +1049,7 @@ impl Viewer {
                         filters.alignment_sort_anchor = None;
                         filters.view_as_pairs = false;
                         filters.one_alignment_per_row = false;
+                        filters.read_linking = rgv_core::ReadLinking::None;
                     }
                     AlignmentContextAction::SetBaseDisplay(mode) => {
                         filters.read_base_display_mode = mode;
@@ -1791,6 +1797,26 @@ pub(crate) fn show_alignment_context_menu(
                 action,
                 menu.target,
             );
+            ui.menu_button("Link reads", |ui| {
+                for (label, linking) in [
+                    ("Not linked", rgv_core::ReadLinking::None),
+                    (
+                        "By read name (split reads)",
+                        rgv_core::ReadLinking::ReadName,
+                    ),
+                    ("By barcode (BX tag)", rgv_core::ReadLinking::Tag(*b"BX")),
+                    ("By molecule (MI tag)", rgv_core::ReadLinking::Tag(*b"MI")),
+                ] {
+                    context_radio(
+                        ui,
+                        label,
+                        view.filters.read_linking == linking,
+                        AlignmentContextAction::SetLinking(linking),
+                        action,
+                        menu.target,
+                    );
+                }
+            });
             context_check(
                 ui,
                 "One alignment per row",

@@ -508,6 +508,7 @@ fn layout(stacking: ReadStackingMode, sampling: ReadSampling) -> LayoutContract 
         promoted_template: None,
         sampling,
         one_per_row: false,
+        linking: rgv_core::ReadLinking::None,
     }
 }
 
@@ -1909,6 +1910,7 @@ fn random_ordered_layout(rng: &mut XorShift, world: &World) -> LayoutContract {
         }),
         sampling: ReadSampling::Complete,
         one_per_row: false,
+        linking: rgv_core::ReadLinking::None,
     }
 }
 

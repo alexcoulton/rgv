@@ -3996,6 +3996,7 @@ mod tests {
                 promoted_template: None,
                 sampling: rgv_alignment_scene::ReadSampling::Complete,
                 one_per_row: false,
+                linking: rgv_core::ReadLinking::None,
             },
             presentation: PresentationContract {
                 geometry_lod: GeometryLod::Read,

@@ -644,6 +644,7 @@ mod tests {
             promoted_template: None,
             sampling: crate::ReadSampling::Complete,
             one_per_row: false,
+            linking: rgv_core::ReadLinking::None,
         };
         let atlas = crate::AlignmentRowAtlas::build(
             RowAtlasRevision::new(RevisionFingerprint::new(seed + 11, seed + 12)),

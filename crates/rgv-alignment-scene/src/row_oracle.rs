@@ -178,6 +178,8 @@ struct Candidate<'a> {
     cigar: &'a [CigarOp],
     group_tag: Option<String>,
     sort_tag: Option<String>,
+    /// The value reads are linked by, when they are linked by a tag.
+    link_tag: Option<String>,
     has_sa: bool,
     pair: PairEvidence,
     base_sort: (u8, u8),
@@ -204,16 +206,20 @@ pub(crate) fn build_row_oracle(
     let selection = evidence.select(interval)?;
     let retained = sampled_selection(&selection, contract.sampling)?;
     let candidates = build_candidates(&selection, interval, contract, retained.as_deref())?;
-    let units = build_units(&candidates, contract.view_as_pairs);
+    let units = build_units(&candidates, contract.view_as_pairs, contract.linking);
     let mut grouped = BTreeMap::<OracleGroupKey, Vec<usize>>::new();
     for (unit_index, unit) in units.iter().enumerate() {
-        grouped
-            .entry(group_key(
-                &candidates[unit.representative],
-                contract.grouping,
-            ))
-            .or_default()
-            .push(unit_index);
+        // Whether a read is linked is a fact about its row unit, not about the read alone.
+        let key = if contract.grouping == AlignmentGroupMode::Linked {
+            tagged(if unit.members.len() > 1 {
+                "Linked"
+            } else {
+                "Not linked"
+            })
+        } else {
+            group_key(&candidates[unit.representative], contract.grouping)
+        };
+        grouped.entry(key).or_default().push(unit_index);
     }
 
     if grouped.is_empty() {
@@ -502,6 +508,12 @@ fn build_candidates<'a>(
                 .map(|key| read_key_label(selection, index, record, key))
                 .transpose()?
                 .flatten();
+            let link_tag = match contract.linking {
+                rgv_core::ReadLinking::Tag(tag) => {
+                    read_key_label(selection, index, record, ReadKey::Tag(tag))?
+                }
+                _ => None,
+            };
             let has_sa = if contract.grouping == AlignmentGroupMode::Chimeric {
                 selection.auxiliary_field(index, *b"SA")?.is_some()
             } else {
@@ -545,6 +557,7 @@ fn build_candidates<'a>(
                 cigar: record.cigar(),
                 group_tag,
                 sort_tag,
+                link_tag,
                 has_sa,
                 pair: pair_evidence_view(record, interval, contract.pair_length_bounds),
                 base_sort: position_base_key,
@@ -603,6 +616,9 @@ fn validate_capabilities(
     if contract.grouping == AlignmentGroupMode::Chimeric {
         tags.push(*b"SA");
     }
+    if let rgv_core::ReadLinking::Tag(tag) = contract.linking {
+        tags.push(tag);
+    }
     if let Some(tag) = sort_read_key(contract.sorting).and_then(ReadKey::required_tag) {
         tags.push(tag);
     }
@@ -653,21 +669,38 @@ const fn sort_read_key(mode: AlignmentSortMode) -> Option<ReadKey> {
     }
 }
 
-fn build_units(candidates: &[Candidate<'_>], view_as_pairs: bool) -> Vec<RowUnit> {
+/// Joins reads into row units: mates under view-as-pairs, every alignment of a read name or
+/// every read with one tag value under linking. A unit's reads share a row, with a connector
+/// across each gap between them.
+fn build_units(
+    candidates: &[Candidate<'_>],
+    view_as_pairs: bool,
+    linking: rgv_core::ReadLinking,
+) -> Vec<RowUnit> {
     let mut units = Vec::<RowUnit>::new();
-    let mut first_by_name = HashMap::<&[u8], usize>::new();
+    let mut first_by_key = HashMap::<&[u8], usize>::new();
     for (index, candidate) in candidates.iter().enumerate() {
         let eligible_pair = view_as_pairs
             && candidate.flags.is_paired()
             && !candidate.flags.is_secondary()
             && !candidate.flags.is_supplementary()
             && !candidate.read_name.is_empty();
-        let unit_index = if eligible_pair {
-            if let Some(unit) = first_by_name.get(candidate.read_name).copied() {
+        // What joins this read to others on its row, if anything.
+        let join_key: Option<&[u8]> = match linking {
+            rgv_core::ReadLinking::ReadName
+                if !candidate.flags.is_secondary() && !candidate.read_name.is_empty() =>
+            {
+                Some(candidate.read_name)
+            }
+            rgv_core::ReadLinking::Tag(_) => candidate.link_tag.as_deref().map(str::as_bytes),
+            _ => eligible_pair.then_some(candidate.read_name),
+        };
+        let unit_index = if let Some(key) = join_key {
+            if let Some(unit) = first_by_key.get(key).copied() {
                 unit
             } else {
                 let unit = units.len();
-                first_by_name.insert(candidate.read_name, unit);
+                first_by_key.insert(key, unit);
                 units.push(RowUnit {
                     representative: index,
                     members: Vec::new(),
@@ -727,6 +760,8 @@ fn group_key(candidate: &Candidate<'_>, mode: AlignmentGroupMode) -> OracleGroup
                 OracleGroupKey::Forward
             }
         }
+        // Decided per row unit by the caller; a read on its own is not linked.
+        AlignmentGroupMode::Linked => tagged("Not linked"),
         AlignmentGroupMode::ReadGroup
         | AlignmentGroupMode::Haplotype
         | AlignmentGroupMode::Tag(_)

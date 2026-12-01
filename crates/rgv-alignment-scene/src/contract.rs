@@ -396,6 +396,8 @@ pub struct LayoutContract {
     /// Give every read (or pair, when viewed as pairs) a row of its own instead of packing
     /// reads end to end.
     pub one_per_row: bool,
+    /// Which reads are joined on one row.
+    pub linking: rgv_core::ReadLinking,
     pub grouping: AlignmentGroupMode,
     pub group_order: AlignmentOrderDirection,
     pub sorting: AlignmentSortMode,
@@ -411,6 +413,13 @@ pub struct LayoutContract {
 }
 
 impl LayoutContract {
+    /// Whether rows are packed in units of several reads (mates, or linked reads) instead of
+    /// read by read. Such layouts are rebuilt whole when the evidence grows.
+    #[must_use]
+    pub const fn joins_reads(self) -> bool {
+        self.view_as_pairs || !matches!(self.linking, rgv_core::ReadLinking::None)
+    }
+
     #[must_use]
     pub fn fingerprint(self) -> ContractFingerprint {
         let mut hash = StableHasher::default();
@@ -445,6 +454,15 @@ impl LayoutContract {
                 .to_le_bytes(),
         );
         hash.write(&self.promoted_template.unwrap_or(u64::MAX).to_le_bytes());
+        // No linking adds nothing, preserving every fingerprint issued before the option.
+        match self.linking {
+            rgv_core::ReadLinking::None => {}
+            rgv_core::ReadLinking::ReadName => hash.write(b"link-read-name"),
+            rgv_core::ReadLinking::Tag(tag) => {
+                hash.write(b"link-tag");
+                hash.write(&tag);
+            }
+        }
         // Packed rows add nothing, preserving every fingerprint issued before the option.
         if self.one_per_row {
             hash.write(b"one-per-row");
@@ -481,6 +499,7 @@ fn write_group_mode(hash: &mut StableHasher, mode: AlignmentGroupMode) {
         AlignmentGroupMode::Zmw => (19, None),
         AlignmentGroupMode::MappingQuality => (20, None),
         AlignmentGroupMode::Duplicate => (21, None),
+        AlignmentGroupMode::Linked => (22, None),
     };
     hash.write(&[kind]);
     if let Some(tag) = tag {

@@ -46,6 +46,21 @@ pub(crate) fn workspace_alignment_option(
             AlignmentOption::AutoTemplateLengthBounds(automation_bool(value, key)?)
         }
         "quick_consensus" => AlignmentOption::QuickConsensus(automation_bool(value, key)?),
+        "read_linking" => {
+            let name = automation_name(value, key)?;
+            AlignmentOption::ReadLinking(match name.as_str() {
+                "none" => rgv_core::ReadLinking::None,
+                "read_name" => rgv_core::ReadLinking::ReadName,
+                tag => match tag.as_bytes() {
+                    [first, second]
+                        if first.is_ascii_alphabetic() && second.is_ascii_alphanumeric() =>
+                    {
+                        rgv_core::ReadLinking::Tag([*first, *second])
+                    }
+                    _ => anyhow::bail!("{key} must be none, read_name or a two-character SAM tag"),
+                },
+            })
+        }
         "one_alignment_per_row" => {
             AlignmentOption::OneAlignmentPerRow(automation_bool(value, key)?)
         }

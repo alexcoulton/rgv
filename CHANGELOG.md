@@ -5,6 +5,14 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Linked reads.** Reads can be joined on one row with a line across each gap: by read name
+  (the parts of a split alignment, and both mates) or by a tag such as the barcode `BX` or
+  molecule `MI`. Reads can also be grouped into linked and not linked. Read context menu →
+  Arrange reads → Link reads, or automation (`read_linking`).
+- **Fixed: display settings changed in the track settings window or by automation were not
+  drawn.** Settings such as read base display, shading and the clip and indel thresholds were
+  stored but the reads were not redrawn until something else refreshed them. The read context
+  menu was not affected.
 - **Grouped reads are named.** Each group of a grouped read stack has its name at the top-left
   of its first row (the sample, the strand, the tag value, and so on) and a thin line above
   it. Previously groups were drawn with no indication of what each one was.

@@ -65,6 +65,8 @@ const STYLE_FIELDS: &[&str] = &[
     "read_stacking_mode",
     "read_sampling",
     "view_as_pairs",
+    "one_alignment_per_row",
+    "read_linking",
     "minimum_template_length",
     "maximum_template_length",
     "alignment_highlight_filter",
