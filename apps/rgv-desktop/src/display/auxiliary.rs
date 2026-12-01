@@ -1,5 +1,6 @@
-use crate::MAX_OVERLAY_GUTTER_MEMBERS;
-use crate::ui::TrackSubtrack;
+use crate::ui::{TrackFrameKey, TrackSubtrack};
+use crate::{MAX_OVERLAY_GUTTER_MEMBERS, Viewer};
+use rgv_core::PanelId;
 
 #[cfg(test)]
 use rgv_core::FeatureDisplayMode;
@@ -58,6 +59,132 @@ pub(crate) fn snapshot_data_record_count(data: &TrackSnapshotData) -> usize {
         TrackSnapshotData::Mutations(query) => query.records.len(),
         TrackSnapshotData::Interactions(query) => query.records.len(),
         TrackSnapshotData::Gwas(query) => query.records.len(),
+    }
+}
+
+/// One feature lane's rows: the row at its top, how many rows its features last packed into,
+/// and how many it shows at once.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct FeatureRowScroll {
+    pub(crate) first: usize,
+    pub(crate) rows: usize,
+    pub(crate) shown: usize,
+    /// Wheel travel not yet turned into a whole row.
+    pending_points: f32,
+}
+
+/// Wheel travel, in points, that moves a feature lane by one row.
+const FEATURE_ROW_SCROLL_POINTS: f32 = 18.0;
+
+/// The label-column note of a feature lane showing only some of its rows.
+pub(crate) fn feature_rows_note(scroll: FeatureRowScroll) -> Option<(String, String)> {
+    (scroll.rows > scroll.shown).then(|| {
+        (
+            format!(
+                "Rows {}-{} of {}",
+                scroll.first + 1,
+                (scroll.first + scroll.shown).min(scroll.rows),
+                scroll.rows
+            ),
+            "scroll".to_owned(),
+        )
+    })
+}
+
+impl Viewer {
+    /// The row at the top of a feature lane.
+    pub(crate) fn feature_first_row(&self, panel_id: PanelId, track_id: TrackId) -> usize {
+        self.feature_row_scroll
+            .borrow()
+            .get(&(panel_id, track_id))
+            .map_or(0, |scroll| scroll.first)
+    }
+
+    /// Records what a feature lane's layout found: its rows, and the top row it settled on.
+    pub(crate) fn note_feature_rows(
+        &self,
+        panel_id: PanelId,
+        track_id: TrackId,
+        stats: &rgv_layout::TrackLayoutStats,
+        shown: usize,
+    ) -> FeatureRowScroll {
+        let mut scrolls = self.feature_row_scroll.borrow_mut();
+        let scroll = scrolls.entry((panel_id, track_id)).or_default();
+        scroll.rows = stats.feature_rows;
+        scroll.shown = shown;
+        scroll.first = stats.first_feature_row;
+        *scroll
+    }
+
+    /// Sets the top row of a feature lane; the layout brings it back within the rows there are.
+    pub(crate) fn set_feature_first_row(
+        &mut self,
+        panel_id: PanelId,
+        track_id: TrackId,
+        row: usize,
+    ) {
+        self.feature_row_scroll
+            .borrow_mut()
+            .entry((panel_id, track_id))
+            .or_default()
+            .first = row;
+        self.rebuild_all_panel_displays();
+        self.mark_display_dirty("feature lane rows scrolled");
+        self.window.request_redraw();
+    }
+
+    /// Scrolls a feature lane by wheel travel (positive is down). False when the lane has no
+    /// further rows that way, so the travel belongs to the pane.
+    pub(crate) fn scroll_feature_lane_rows(
+        &mut self,
+        panel_id: PanelId,
+        track_id: TrackId,
+        points: f32,
+    ) -> bool {
+        let next = {
+            let mut scrolls = self.feature_row_scroll.borrow_mut();
+            let Some(scroll) = scrolls.get_mut(&(panel_id, track_id)) else {
+                return false;
+            };
+            let last = scroll.rows.saturating_sub(scroll.shown);
+            if scroll.rows <= scroll.shown
+                || (points > 0.0 && scroll.first >= last)
+                || (points < 0.0 && scroll.first == 0)
+            {
+                scroll.pending_points = 0.0;
+                return false;
+            }
+            scroll.pending_points += points;
+            let rows = (scroll.pending_points / FEATURE_ROW_SCROLL_POINTS).trunc();
+            if rows == 0.0 {
+                return true;
+            }
+            scroll.pending_points -= rows * FEATURE_ROW_SCROLL_POINTS;
+            let next = if rows > 0.0 {
+                scroll.first.saturating_add(rows as usize).min(last)
+            } else {
+                scroll.first.saturating_sub((-rows) as usize)
+            };
+            if next == scroll.first {
+                return true;
+            }
+            next
+        };
+        self.set_feature_first_row(panel_id, track_id, next);
+        true
+    }
+
+    /// The feature or gene-model track whose lane lies at `screen_y` in the active panel.
+    pub(crate) fn feature_lane_at_screen_y(&self, screen_y: f32) -> Option<TrackId> {
+        let (frame, _) = self.visible_track_frame_at_screen_y(screen_y, |frame| {
+            matches!(frame.kind, TrackKind::Feature | TrackKind::GeneModel)
+        })?;
+        match frame.key {
+            TrackFrameKey::Auxiliary(track_id) => Some(track_id),
+            TrackFrameKey::Reference
+            | TrackFrameKey::Group { .. }
+            | TrackFrameKey::Alignment(_) => None,
+        }
     }
 }
 
@@ -641,5 +768,30 @@ mod label_width_tests {
             widths[0]
         );
         let _ = context.end_pass();
+    }
+}
+
+#[cfg(test)]
+mod feature_row_tests {
+    use super::*;
+
+    #[test]
+    fn a_lane_showing_only_some_rows_says_which() {
+        let scroll = FeatureRowScroll {
+            first: 28,
+            rows: 40,
+            shown: 12,
+            ..FeatureRowScroll::default()
+        };
+        assert_eq!(
+            feature_rows_note(scroll).unwrap().0,
+            "Rows 29-40 of 40".to_owned()
+        );
+        let all = FeatureRowScroll {
+            rows: 12,
+            shown: 12,
+            ..FeatureRowScroll::default()
+        };
+        assert!(feature_rows_note(all).is_none());
     }
 }

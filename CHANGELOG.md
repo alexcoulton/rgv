@@ -5,6 +5,13 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Feature tracks show every row.** Features are no longer cut off at 12 rows (24 squished)
+  with the rest reduced to a strip. A lane still shows 12 or 24 rows at once, at the same row
+  height as before, and the mouse wheel over the lane moves through the rest a row at a time;
+  at the first or last row the wheel scrolls the annotation pane as usual. The label column
+  says which rows are showing (`Rows 13-24 of 57`), and strips along the lane's top and bottom
+  edges mark where features lie on rows above and below. Clicks land on the rows as scrolled.
+  Up to 4,096 rows are packed. Automation: track key `feature_first_row`.
 - **Feature track controls.** A feature or gene-model track's settings now offer: hide feature
   names (a selected feature is still named); label features with the record's name or any
   attribute (`gene_id`, `transcript_id`, `ID`, a bigBed extra field), falling back to the usual

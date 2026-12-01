@@ -57,9 +57,24 @@ pub struct TrackLayoutOptions {
     /// Draw how many features lie where, not the features: the view is wider than the track's
     /// visibility window.
     pub feature_density_view: bool,
+    /// The packed feature row drawn at the top of the lane. The lane shows `maximum_rows` rows
+    /// (twice that squished) of however many the features need; a value past the last full
+    /// lane of rows is brought back to it.
+    pub first_feature_row: usize,
 }
 
 impl TrackLayoutOptions {
+    /// How many feature rows the lane shows at once: one collapsed, `maximum_rows` expanded
+    /// and twice that squished.
+    #[must_use]
+    pub fn feature_rows_shown(&self) -> usize {
+        match self.feature_display_mode {
+            FeatureDisplayMode::Collapsed => 1,
+            FeatureDisplayMode::Squished => self.maximum_rows.saturating_mul(2).max(1),
+            FeatureDisplayMode::Expanded => self.maximum_rows.max(1),
+        }
+    }
+
     /// These options under another feature display mode.
     #[must_use]
     pub const fn with_display_mode(self, mode: FeatureDisplayMode) -> Self {
@@ -110,6 +125,7 @@ impl Default for TrackLayoutOptions {
             feature_font_size: 9.0,
             shade_features_by_score: false,
             feature_density_view: false,
+            first_feature_row: 0,
         }
     }
 }
@@ -125,6 +141,10 @@ pub struct TrackLayoutStats {
     pub missing_windows: usize,
     pub non_finite_records: usize,
     pub aggregated: bool,
+    /// Feature lanes: how many rows the features were packed into, and the row drawn at the
+    /// top of the lane.
+    pub feature_rows: usize,
+    pub first_feature_row: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -268,25 +288,40 @@ pub fn layout_presented_features(
         return layout_feature_density(features, viewport, options, presentation);
     }
     let mut display = DisplayList::default();
-    let row_count = match options.feature_display_mode {
-        FeatureDisplayMode::Collapsed => 1,
-        FeatureDisplayMode::Squished => options.maximum_rows.saturating_mul(2).max(1),
-        FeatureDisplayMode::Expanded => options.maximum_rows.max(1),
-    };
+    let row_count = options.feature_rows_shown();
     let row_height = options.height / row_count as f32;
-    let (placed, overflow) = pack_feature_rows(
+    let (packed, overflow, feature_rows) = pack_feature_rows(
         features,
         viewport,
-        row_count,
         options.feature_display_mode == FeatureDisplayMode::Collapsed,
         options.group_features_by_strand,
         |index| presentation.is_some_and(|presentation| presentation.is_hidden(index)),
     );
+    // The lane shows `row_count` of the packed rows, from `first_row`; the rest are reached by
+    // scrolling the lane and are marked along its top and bottom edges meanwhile.
+    let first_row = options
+        .first_feature_row
+        .min(feature_rows.saturating_sub(row_count));
+    let mut above = Vec::new();
+    let mut below = overflow;
+    let mut placed = Vec::with_capacity(packed.len());
+    for placement in packed {
+        if placement.row < first_row {
+            above.push(placement.record_index);
+        } else if placement.row >= first_row + row_count {
+            below.push(placement.record_index);
+        } else {
+            placed.push(PlacedFeature {
+                record_index: placement.record_index,
+                row: placement.row - first_row,
+            });
+        }
+    }
     // A name needs a band its own size above the feature, and a row tall enough to hold it.
     let font_size = options.feature_font_size.clamp(6.0, 18.0);
     let label_band = font_size + 1.0;
     let minimum_labelled_row = label_band + 6.0;
-    let hidden = overflow.len();
+    let hidden = above.len() + below.len();
 
     let viewport_width = viewport.pixel_width() as f32;
     let mut candidates = Vec::new();
@@ -399,7 +434,14 @@ pub fn layout_presented_features(
             color: Rgba::new(0.16, 0.18, 0.22, 0.96),
         });
     }
-    add_feature_overflow_indicator(&mut display, features, &overflow, viewport, options);
+    add_feature_overflow_indicator(&mut display, features, &above, viewport, options.top);
+    add_feature_overflow_indicator(
+        &mut display,
+        features,
+        &below,
+        viewport,
+        options.top + options.height - FEATURE_OVERFLOW_INDICATOR_HEIGHT,
+    );
     let primitive_count = display.rectangles.len();
     (
         display,
@@ -408,6 +450,8 @@ pub fn layout_presented_features(
             rendered_records: placed.len(),
             hidden_records: hidden,
             primitive_count,
+            feature_rows,
+            first_feature_row: first_row,
             ..TrackLayoutStats::default()
         },
     )
@@ -491,8 +535,12 @@ const FEATURE_ROW_PADDING_PIXELS: f64 = 2.0;
 const FEATURE_OVERFLOW_INDICATOR_HEIGHT: f32 = 2.0;
 const MAX_FEATURE_OVERFLOW_INDICATORS: usize = 1_024;
 
-/// Assigns every viewport-intersecting feature a row, returning the placed
-/// features in input order and the indices of those that fit in no row.
+/// Most rows features are packed into. Features that would need a row beyond it are reported
+/// as overflow.
+pub const MAX_FEATURE_ROWS: usize = 4_096;
+
+/// Assigns every viewport-intersecting feature a row, returning the placed features in input
+/// order, the indices of those beyond [`MAX_FEATURE_ROWS`], and how many rows are in use.
 ///
 /// Rows are packed over *all* supplied records in genomic order, not just the
 /// visible ones in input order: a feature's row then depends on the loaded
@@ -503,11 +551,10 @@ const MAX_FEATURE_OVERFLOW_INDICATORS: usize = 1_024;
 fn pack_feature_rows(
     features: &[FeatureRecord],
     viewport: Viewport,
-    row_count: usize,
     collapsed: bool,
     by_strand: bool,
     hidden: impl Fn(usize) -> bool,
-) -> (Vec<PlacedFeature>, Vec<usize>) {
+) -> (Vec<PlacedFeature>, Vec<usize>, usize) {
     let interval = viewport.interval();
     let visible =
         |feature: &FeatureRecord| feature.end > interval.start() && feature.start < interval.end();
@@ -521,15 +568,15 @@ fn pack_feature_rows(
                 row: 0,
             })
             .collect();
-        return (placed, Vec::new());
+        return (placed, Vec::new(), 1);
     }
     let padding = (viewport.bases_per_pixel() * FEATURE_ROW_PADDING_PIXELS).ceil() as u64;
     let mut order = (0..features.len())
         .filter(|index| !hidden(*index))
         .collect::<Vec<_>>();
     order.sort_by_key(|index| (features[*index].start, features[*index].end, *index));
-    // Exclusive end of the last feature on each row, including its padding.
-    let mut row_ends = vec![0_u64; row_count];
+    // Exclusive end of the last feature on each row in use, including its padding.
+    let mut row_ends = Vec::<u64>::new();
     // Grouped by strand, forward and unstranded features are packed first, from the top; the
     // reverse-strand features then start on the row under the last one those used.
     let mut placed = Vec::new();
@@ -539,16 +586,20 @@ fn pack_feature_rows(
     let mut first_row = 0;
     for (group, is_lower) in [(upper, false), (lower, true)] {
         if is_lower {
-            first_row = row_ends
-                .iter()
-                .rposition(|end| *end > 0)
-                .map_or(0, |row| row + 1);
+            first_row = row_ends.len();
         }
         for index in group {
             let feature = &features[index];
-            let row = (first_row..row_count).find(|row| row_ends[*row] <= feature.start);
+            let row = (first_row..row_ends.len())
+                .find(|row| row_ends[*row] <= feature.start)
+                .or_else(|| {
+                    (row_ends.len() < MAX_FEATURE_ROWS).then(|| {
+                        row_ends.push(0);
+                        row_ends.len() - 1
+                    })
+                });
             if let Some(row) = row {
-                row_ends[row] = row_ends[row].max(feature.end.saturating_add(padding).max(1));
+                row_ends[row] = row_ends[row].max(feature.end.saturating_add(padding));
             }
             if !visible(feature) {
                 continue;
@@ -565,18 +616,18 @@ fn pack_feature_rows(
     // Draw order (and therefore overlap and marker budgets) follows the input.
     placed.sort_by_key(|placement| placement.record_index);
     overflow.sort_unstable();
-    (placed, overflow)
+    (placed, overflow, row_ends.len().max(1))
 }
 
-/// Marks the extent of features that fit in no row with a strip along the
-/// bottom edge of the track, so a dense region is visibly incomplete instead
-/// of silently missing records. The strip is not pickable.
+/// Marks the extent of features on rows the lane is not showing with a strip along
+/// the lane's top edge (rows above) or bottom edge (rows below), at `y`, so it is
+/// plain where scrolling the lane finds more. The strip is not pickable.
 fn add_feature_overflow_indicator(
     display: &mut DisplayList,
     features: &[FeatureRecord],
     overflow: &[usize],
     viewport: Viewport,
-    options: TrackLayoutOptions,
+    y: f32,
 ) {
     let mut spans = overflow
         .iter()
@@ -594,7 +645,7 @@ fn add_feature_overflow_indicator(
     for (start, end) in merged.into_iter().take(MAX_FEATURE_OVERFLOW_INDICATORS) {
         display.rectangles.push(RectPrimitive {
             x: start,
-            y: options.top + options.height - FEATURE_OVERFLOW_INDICATOR_HEIGHT,
+            y,
             width: end - start,
             height: FEATURE_OVERFLOW_INDICATOR_HEIGHT,
             color: Rgba::new(0.80, 0.33, 0.20, 0.85),
@@ -1642,6 +1693,7 @@ pub fn layout_quantitative(
             missing_windows: missing,
             non_finite_records,
             aggregated,
+            ..TrackLayoutStats::default()
         },
     )
 }

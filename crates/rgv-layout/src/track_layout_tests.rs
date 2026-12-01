@@ -2237,3 +2237,63 @@ fn a_feature_link_is_its_own_url_or_the_track_template() {
         Some("https://example.org/gene/A%20B%2F1?x=1")
     );
 }
+
+#[test]
+fn features_pack_into_as_many_rows_as_they_need_and_the_lane_scrolls_by_row() {
+    // Thirty features over one another: thirty rows, of which the lane shows twelve.
+    let features = (0..30)
+        .map(|index| stranded_feature(&format!("f{index}"), 120, 180, Strand::Forward))
+        .collect::<Vec<_>>();
+    let options = TrackLayoutOptions {
+        top: 0.0,
+        height: 120.0,
+        ..TrackLayoutOptions::default()
+    };
+    let drawn = |options: TrackLayoutOptions| {
+        let (display, stats) = layout_features(&features, viewport(), options);
+        let tops = feature_tops(&display, options, features.len());
+        let shown = (0..features.len())
+            .filter(|index| tops[*index].is_finite())
+            .collect::<Vec<_>>();
+        (shown, stats, display)
+    };
+    let (shown, stats, display) = drawn(options);
+    assert_eq!(stats.feature_rows, 30);
+    assert_eq!(stats.first_feature_row, 0);
+    assert_eq!(shown, (0..12).collect::<Vec<_>>());
+    assert_eq!(stats.hidden_records, 18);
+    // Rows below are marked along the bottom edge only.
+    let strips = display
+        .rectangles
+        .iter()
+        .filter(|rectangle| rectangle.object_id == crate::NO_OBJECT_ID)
+        .map(|rectangle| rectangle.y)
+        .collect::<Vec<_>>();
+    assert_eq!(strips, [118.0]);
+
+    let (shown, stats, display) = drawn(TrackLayoutOptions {
+        first_feature_row: 10,
+        ..options
+    });
+    assert_eq!(stats.first_feature_row, 10);
+    assert_eq!(shown, (10..22).collect::<Vec<_>>());
+    // Row 10 is drawn where row 0 was, and both edges are marked.
+    let tops = feature_tops(&display, options, features.len());
+    assert!(tops[10] < 10.0, "{tops:?}");
+    let mut strips = display
+        .rectangles
+        .iter()
+        .filter(|rectangle| rectangle.object_id == crate::NO_OBJECT_ID)
+        .map(|rectangle| rectangle.y)
+        .collect::<Vec<_>>();
+    strips.sort_by(f32::total_cmp);
+    assert_eq!(strips, [0.0, 118.0]);
+
+    // A row past the end is brought back to the last full lane of rows.
+    let (shown, stats, _) = drawn(TrackLayoutOptions {
+        first_feature_row: 500,
+        ..options
+    });
+    assert_eq!(stats.first_feature_row, 18);
+    assert_eq!(shown, (18..30).collect::<Vec<_>>());
+}

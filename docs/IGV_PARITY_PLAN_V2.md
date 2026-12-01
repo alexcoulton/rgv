@@ -505,7 +505,7 @@ both. See §11.
 - **Better than IGV.** Instead of a blank "zoom in" message beyond the visibility window, show a
   feature-density summary so the user can see where the features are.
 
-### [ ] D2 — Unlimited feature rows (**M**)
+### [x] D2 — Unlimited feature rows (**M**)
 - Replace the 12/24 row cap and overflow strip with virtualised rows and vertical scrolling
   inside the lane, packing only the visible interval.
 

@@ -551,6 +551,12 @@ impl Viewer {
                     self.mark_display_dirty("explicit display invalidation");
                     return Ok(());
                 }
+                // Where a feature lane is scrolled to, in the active panel.
+                if key == "feature_first_row" {
+                    let row = usize::try_from(automation_u64(value, key)?)?;
+                    self.set_feature_first_row(self.session.panels.active().id, track_id, row);
+                    return Ok(());
+                }
                 // A feature track's own display settings.
                 if key.starts_with("feature_") {
                     let key = key.to_owned();

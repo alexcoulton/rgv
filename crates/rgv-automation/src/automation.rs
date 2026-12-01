@@ -330,7 +330,8 @@ pub enum AutomationCommand {
         /// `feature_font_size` (6 to 18; null for the standard size),
         /// `feature_visibility_window` (bases; null draws features at every zoom) and
         /// `feature_url_template` (an http or https address with `$$` for the feature's
-        /// name; null for none). Panel keys: `vertical_scroll_points`, `annotation_scroll_points`. An
+        /// name; null for none), and `feature_first_row` (the zero-based packed row at the top
+        /// of the lane in the active panel). Panel keys: `vertical_scroll_points`, `annotation_scroll_points`. An
         /// unknown key fails with `invalid_command`.
         key: String,
         /// The option value as JSON (boolean, number, string, or null, depending on the key);

@@ -371,6 +371,8 @@ impl Viewer {
                 height: frame.bottom - frame.top,
                 maximum_rows: layout_maximum_rows,
                 object_id_base: object_ids.base(),
+                first_feature_row: self
+                    .feature_first_row(self.session.panels.active().id, track_id),
                 ..TrackLayoutOptions::default()
             }
             // The lane's own settings, so a click lands on what is drawn.

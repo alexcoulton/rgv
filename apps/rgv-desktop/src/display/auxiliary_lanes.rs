@@ -1,8 +1,8 @@
 use crate::display::auxiliary::{
-    feature_presentation, measured_feature_label_widths, quantitative_display_records,
-    quantitative_object_id_span, quantitative_overlay_members, quantitative_overlay_subtracks,
-    shared_copy_number_range, shared_quantitative_range, snapshot_data_record_count,
-    strip_object_ids, track_options_with_object_ids,
+    feature_presentation, feature_rows_note, measured_feature_label_widths,
+    quantitative_display_records, quantitative_object_id_span, quantitative_overlay_members,
+    quantitative_overlay_subtracks, shared_copy_number_range, shared_quantitative_range,
+    snapshot_data_record_count, strip_object_ids, track_options_with_object_ids,
 };
 use crate::display::{GenomicDisplayPass, primary_pinned_gene_id};
 use crate::ui::gestures::retained_data_overlaps;
@@ -250,6 +250,10 @@ impl Viewer {
                         ..TrackLayoutOptions::default()
                     }
                     .with_feature_settings(&member.feature, viewport_interval.len());
+                    let options = TrackLayoutOptions {
+                        first_feature_row: self.feature_first_row(panel_id, member.id),
+                        ..options
+                    };
                     if options.feature_density_view
                         && matches!(snapshot.data, TrackSnapshotData::Features(_))
                         && let Some(window) = member.feature.visibility_window
@@ -259,7 +263,8 @@ impl Viewer {
                             alignment_subtrack: None,
                             label: "Feature density".to_owned(),
                             detail: Some(format!("zoom in to {window} bp to see features")),
-                            top,
+                            // Under the track's own name.
+                            top: (top + 22.0).min(bottom),
                             bottom,
                             collapsed: false,
                             composite_member: None,
@@ -458,14 +463,34 @@ impl Viewer {
                     presentation.as_ref(),
                     options.feature_font_size,
                 );
-                layout_presented_features(
+                let (display, stats) = layout_presented_features(
                     records,
                     source_viewport,
                     options,
                     Some(&label_widths),
                     presentation.as_ref(),
-                )
-                .0
+                );
+                let rows = self.note_feature_rows(
+                    panel_id,
+                    member.id,
+                    &stats,
+                    options.feature_rows_shown(),
+                );
+                if !options.feature_density_view
+                    && let Some((label, detail)) = feature_rows_note(rows)
+                {
+                    subtracks.push(TrackSubtrack {
+                        alignment_subtrack: None,
+                        label,
+                        detail: Some(detail),
+                        // Under the track's own name.
+                        top: (top + 22.0).min(bottom),
+                        bottom,
+                        collapsed: false,
+                        composite_member: None,
+                    });
+                }
+                display
             }
             TrackSnapshotData::Variants(query) => {
                 let selected_sample = self
