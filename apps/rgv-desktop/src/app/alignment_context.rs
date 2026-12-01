@@ -96,6 +96,8 @@ pub(crate) enum AlignmentContextAction {
     FindReadByName,
     CopyReadDetails,
     CopyReadSequence,
+    /// Copy one part of the read's sequence: a soft clip, or the insertion at the click.
+    CopyReadSequencePart(ReadSequencePart),
     GoToMate,
     OpenMateInNewPanel,
     OpenSupplementarySegments,
@@ -159,6 +161,91 @@ fn alignment_context_component_kind(component: AlignmentComponent) -> &'static s
         AlignmentComponent::SpecialistUnavailable { .. } => "specialist_unavailable",
         AlignmentComponent::Base { .. } => "base",
         AlignmentComponent::ClipGhostBase { .. } => "clip_ghost_base",
+    }
+}
+
+/// A part of a read's sequence that is not aligned to the reference and so cannot be read off
+/// the reference track.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ReadSequencePart {
+    /// The soft-clipped bases at the read's left (lower-coordinate) end.
+    LeftClip,
+    /// The soft-clipped bases at its right end.
+    RightClip,
+    /// The inserted bases at the clicked position.
+    Insertion,
+}
+
+impl ReadSequencePart {
+    const fn menu_label(self) -> &'static str {
+        match self {
+            Self::LeftClip => "Left soft clip",
+            Self::RightClip => "Right soft clip",
+            Self::Insertion => "Insertion here",
+        }
+    }
+
+    const fn description(self) -> &'static str {
+        match self {
+            Self::LeftClip => "left soft clip",
+            Self::RightClip => "right soft clip",
+            Self::Insertion => "insertion at this position",
+        }
+    }
+}
+
+/// The bases of `part` of `record`, as stored (the reference-facing orientation), or `None`
+/// when the read has no such part or its sequence is not held. `position` is the zero-based
+/// reference position clicked; an insertion is found when it lies on either side of that base.
+pub(crate) fn read_sequence_part(
+    record: &rgv_hts::AlignmentRecord,
+    part: ReadSequencePart,
+    position: u64,
+) -> Option<String> {
+    let SequenceData::Present { bases, .. } = &record.sequence else {
+        return None;
+    };
+    let slice = |start: usize, length: u32| {
+        bases
+            .get(start..start.checked_add(length as usize)?)
+            .filter(|bases| !bases.is_empty())
+            .map(|bases| String::from_utf8_lossy(bases).into_owned())
+    };
+    let soft = |operation: Option<&rgv_hts::CigarOp>| {
+        operation
+            .filter(|operation| operation.kind == rgv_hts::CigarOpKind::SoftClip)
+            .map(|operation| operation.len)
+    };
+    let not_hard = |operation: &&rgv_hts::CigarOp| operation.kind != rgv_hts::CigarOpKind::HardClip;
+    match part {
+        ReadSequencePart::LeftClip => slice(0, soft(record.cigar.iter().find(not_hard))?),
+        ReadSequencePart::RightClip => {
+            let length = soft(record.cigar.iter().rev().find(not_hard))?;
+            slice(bases.len().checked_sub(length as usize)?, length)
+        }
+        ReadSequencePart::Insertion => {
+            let (mut reference, mut read) = (record.start, 0_usize);
+            for operation in &record.cigar {
+                use rgv_hts::CigarOpKind as Kind;
+                match operation.kind {
+                    Kind::Insertion => {
+                        // It lies between `reference - 1` and `reference`.
+                        if position == reference || position.checked_add(1) == Some(reference) {
+                            return slice(read, operation.len);
+                        }
+                        read += operation.len as usize;
+                    }
+                    Kind::SoftClip => read += operation.len as usize,
+                    Kind::Match | Kind::SequenceMatch | Kind::SequenceMismatch => {
+                        reference += u64::from(operation.len);
+                        read += operation.len as usize;
+                    }
+                    Kind::Deletion | Kind::ReferenceSkip => reference += u64::from(operation.len),
+                    Kind::HardClip | Kind::Padding => {}
+                }
+            }
+            None
+        }
     }
 }
 
@@ -263,6 +350,7 @@ impl AlignmentContextAction {
             | Self::FindReadByName
             | Self::CopyReadDetails
             | Self::CopyReadSequence
+            | Self::CopyReadSequencePart(_)
             | Self::GoToMate
             | Self::OpenMateInNewPanel
             | Self::OpenSupplementarySegments
@@ -733,6 +821,22 @@ impl Viewer {
                     action_reason = Some("sequence_unavailable");
                 }
             }
+            AlignmentContextAction::CopyReadSequencePart(part) => {
+                let copied = target
+                    .hit
+                    .and_then(|hit| self.alignment_scene_record_for_hit(target.panel_id, hit))
+                    .and_then(|record| read_sequence_part(&record, part, target.genomic_position));
+                if let Some(sequence) = copied {
+                    self.session.data_status =
+                        format!("Copied {} ({} bases)", part.description(), sequence.len());
+                    self.egui_context.copy_text(sequence);
+                } else {
+                    self.session.data_status =
+                        format!("This read has no {} to copy", part.description());
+                    action_outcome = "no_op";
+                    action_reason = Some("sequence_part_unavailable");
+                }
+            }
             AlignmentContextAction::GoToMate => {
                 if self.select_alignment_context_read(target) {
                     if let Err(error) = self.go_to_selected_mate_in_current_panel() {
@@ -1019,6 +1123,7 @@ impl Viewer {
                     | AlignmentContextAction::FindReadByName
                     | AlignmentContextAction::CopyReadDetails
                     | AlignmentContextAction::CopyReadSequence
+                    | AlignmentContextAction::CopyReadSequencePart(_)
                     | AlignmentContextAction::GoToMate
                     | AlignmentContextAction::OpenMateInNewPanel
                     | AlignmentContextAction::OpenSupplementarySegments
@@ -1443,6 +1548,23 @@ pub(crate) fn show_alignment_context_menu(
             {
                 *action = Some((menu.target, AlignmentContextAction::CopyReadSequence));
                 return;
+            }
+            if view.sequence_available {
+                ui.menu_button("Copy part of sequence", |ui| {
+                    for part in [
+                        ReadSequencePart::LeftClip,
+                        ReadSequencePart::RightClip,
+                        ReadSequencePart::Insertion,
+                    ] {
+                        context_button(
+                            ui,
+                            part.menu_label(),
+                            AlignmentContextAction::CopyReadSequencePart(part),
+                            action,
+                            menu.target,
+                        );
+                    }
+                });
             }
             if context_button(
                 ui,
@@ -2239,5 +2361,84 @@ mod tests {
             assert!(!copy_context_choice(action, &clicked, &mut other));
             assert_eq!(other, before);
         }
+    }
+
+    #[test]
+    fn parts_of_a_read_sequence_are_found_from_its_cigar() {
+        use rgv_hts::{CigarOp, CigarOpKind as Kind};
+        let op = |kind, len| CigarOp { kind, len };
+        // 2H 3S 4M 2I 5M 1D 2M 4S: clips TTT and GGGG, insertion CC after reference 103.
+        let read = |cigar: Vec<CigarOp>, sequence: SequenceData| rgv_hts::AlignmentRecord {
+            contig: rgv_core::ContigId::new(0),
+            start: 100,
+            end: 112,
+            flags: rgv_hts::AlignmentFlags::from_bits(0),
+            mapping_quality: Some(60),
+            mate_contig: None,
+            mate_start: None,
+            template_length: 0,
+            read_name: b"read".to_vec(),
+            cigar,
+            sequence,
+            auxiliary_fields: Vec::new(),
+        };
+        let record = read(
+            vec![
+                op(Kind::HardClip, 2),
+                op(Kind::SoftClip, 3),
+                op(Kind::Match, 4),
+                op(Kind::Insertion, 2),
+                op(Kind::Match, 5),
+                op(Kind::Deletion, 1),
+                op(Kind::Match, 2),
+                op(Kind::SoftClip, 4),
+            ],
+            SequenceData::Present {
+                bases: b"TTTAAAACCAAAAAAAGGGG".to_vec(),
+                qualities: None,
+            },
+        );
+        let part = |part, position| read_sequence_part(&record, part, position);
+        assert_eq!(part(ReadSequencePart::LeftClip, 0).as_deref(), Some("TTT"));
+        assert_eq!(
+            part(ReadSequencePart::RightClip, 0).as_deref(),
+            Some("GGGG")
+        );
+        // The insertion sits between 103 and 104: either neighbour finds it, nothing else does.
+        assert_eq!(
+            part(ReadSequencePart::Insertion, 103).as_deref(),
+            Some("CC")
+        );
+        assert_eq!(
+            part(ReadSequencePart::Insertion, 104).as_deref(),
+            Some("CC")
+        );
+        assert_eq!(part(ReadSequencePart::Insertion, 102), None);
+        assert_eq!(part(ReadSequencePart::Insertion, 106), None);
+
+        // A read with no clips or sequence has nothing to copy.
+        let plain = read(
+            vec![op(Kind::Match, 4)],
+            SequenceData::Present {
+                bases: b"ACGT".to_vec(),
+                qualities: None,
+            },
+        );
+        assert_eq!(
+            read_sequence_part(&plain, ReadSequencePart::LeftClip, 0),
+            None
+        );
+        assert_eq!(
+            read_sequence_part(&plain, ReadSequencePart::RightClip, 0),
+            None
+        );
+        let missing = rgv_hts::AlignmentRecord {
+            sequence: SequenceData::Missing,
+            ..record.clone()
+        };
+        assert_eq!(
+            read_sequence_part(&missing, ReadSequencePart::LeftClip, 0),
+            None
+        );
     }
 }

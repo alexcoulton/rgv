@@ -403,6 +403,30 @@ impl Viewer {
                 )),
             }
         }
+        // The read group and, from its header line, the sample and library it belongs to.
+        if let Some(AuxValue::String(group)) = record
+            .auxiliary_fields
+            .iter()
+            .find(|field| field.tag == *b"RG")
+            .map(|field| &field.value)
+        {
+            fields.push(("Read group".to_owned(), group.clone()));
+            let described = self
+                .session
+                .alignment_tracks
+                .iter()
+                .find(|track| track.config.id == track_id)
+                .and_then(|track| track.scene_metadata.as_ref())
+                .and_then(|metadata| metadata.header.read_group(group.as_bytes()));
+            if let Some(read_group) = described {
+                if let Some(sample) = &read_group.sample {
+                    fields.push(("Sample".to_owned(), sample.clone()));
+                }
+                if let Some(library) = &read_group.library {
+                    fields.push(("Library".to_owned(), library.clone()));
+                }
+            }
+        }
         if let AlignmentColorMode::Ultima(options) = selected_filters.alignment_color_mode {
             let read_group_id = record.auxiliary_fields.iter().find_map(|field| {
                 (field.tag == *b"RG")
