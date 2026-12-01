@@ -480,7 +480,7 @@ unless noted.
 - **Status.** Done: coverage log scale; SBX grey discordant insertions; read-group filters
   from the clicked read (an exclusion list is several of them; alignment score and any other
   tag were already filterable as a tag expression such as `AS>=30` in the track's filters).
-  Open: NOMe-seq dual `GCH`/`HCG` classification; bisulfite and strand-split coverage bars;
+  NOMe-seq dual `GCH`/`HCG` classification is done. Open: bisulfite and strand-split coverage bars;
   base-modification cytosine-context restriction and strand toggle (per-modification colours
   exist). Junction strand selection (combined, forward, reverse) is done.
 - NOMe-seq dual `GCH`/`HCG` classification. Coverage log scale and bisulfite/strand-split bars.

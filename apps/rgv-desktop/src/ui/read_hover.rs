@@ -917,12 +917,25 @@ pub(crate) fn tooltip_lines(
             grouped(u64::from(length)),
             locus(span.start)
         ))],
-        AlignmentComponent::BisulfiteBase { observation, .. } => {
+        AlignmentComponent::BisulfiteBase {
+            observation, site, ..
+        } => {
+            use rgv_alignment_scene::BisulfiteSiteToken as Site;
             vec![TooltipLine::text(format!(
-                "Bisulfite · {} · {}",
-                match observation {
-                    BisulfiteObservationToken::Protected => "C kept (protected: methylated)",
-                    BisulfiteObservationToken::Converted => "C read as T (converted: unmethylated)",
+                "{} · {} · {}",
+                match site {
+                    Site::Standard => "Bisulfite",
+                    Site::NomeHcg => "NOMe-seq HCG (methylation)",
+                    Site::NomeGch => "NOMe-seq GCH (accessibility)",
+                },
+                match (site, observation) {
+                    (Site::NomeGch, BisulfiteObservationToken::Protected) =>
+                        "C kept (methylated: accessible)",
+                    (Site::NomeGch, BisulfiteObservationToken::Converted) =>
+                        "C read as T (unmethylated: protected)",
+                    (_, BisulfiteObservationToken::Protected) => "C kept (protected: methylated)",
+                    (_, BisulfiteObservationToken::Converted) =>
+                        "C read as T (converted: unmethylated)",
                 },
                 locus(span.start)
             ))]

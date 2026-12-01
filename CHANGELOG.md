@@ -5,6 +5,15 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Fixed: a colour mode's overlay could be drawn underneath its reads and so not appear.**
+  The order pages are painted in compared an internal hash before the kind of page, so for
+  some modes the per-base overlay (bisulfite, modified bases, SMRT kinetics, SBX, Ultima,
+  Fiber-seq) was painted first and the reads covered it. Pages are now always painted reads
+  first, then overlays, then labels; picking and hover follow the same order.
+- **NOMe-seq.** A bisulfite context that reads `HCG` (endogenous CpG methylation, black for
+  methylated and white for unmethylated) and `GCH` (GpC accessibility, green for methylated and
+  pink for unmethylated) together, in IGV's colours. Colour by → Bisulfite → NOMe-seq, or
+  automation (`{"bisulfite": "nome_seq"}`). The coverage bars count both contexts.
 - Automation: `read_menu_action` runs a read context-menu action on the selected read as the
   menu runs it (marking, read-group filters, presets, consensus copy), so those entries can be
   driven and checked without a pointer.

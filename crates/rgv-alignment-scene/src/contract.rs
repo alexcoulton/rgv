@@ -847,6 +847,7 @@ const fn bisulfite_context_code(context: BisulfiteContext) -> u8 {
         BisulfiteContext::Hcg => 3,
         BisulfiteContext::Gch => 4,
         BisulfiteContext::Wcg => 5,
+        BisulfiteContext::NomeSeq => 6,
     }
 }
 

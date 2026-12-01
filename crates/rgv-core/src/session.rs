@@ -306,6 +306,9 @@ pub enum BisulfiteContext {
     Gch,
     /// `WCG` context (`W` is A or T).
     Wcg,
+    /// NOMe-seq: `HCG` (endogenous methylation) and `GCH` (accessibility, methylated by the
+    /// GpC methyltransferase) read together, each in its own colours.
+    NomeSeq,
 }
 
 /// Per-base SMRT kinetic signal selected for alignment colouring.

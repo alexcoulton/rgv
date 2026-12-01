@@ -3670,10 +3670,28 @@ pub(crate) fn legacy_semantic_alignment_color(
                 0.15 + (1.0 - 0.15) * confidence,
             ]
         }
-        AlignmentComponent::BisulfiteBase { observation, .. } => match observation {
-            rgv_alignment_scene::BisulfiteObservationToken::Protected => [0.86, 0.46, 0.12, 1.0],
-            rgv_alignment_scene::BisulfiteObservationToken::Converted => [0.18, 0.62, 0.78, 1.0],
-        },
+        AlignmentComponent::BisulfiteBase {
+            observation, site, ..
+        } => {
+            use rgv_alignment_scene::BisulfiteObservationToken as Observation;
+            use rgv_alignment_scene::BisulfiteSiteToken as Site;
+            let rgb = |red: u8, green: u8, blue: u8| {
+                [
+                    f32::from(red) / 255.0,
+                    f32::from(green) / 255.0,
+                    f32::from(blue) / 255.0,
+                    1.0,
+                ]
+            };
+            match (site, observation) {
+                (Site::Standard, Observation::Protected) => [0.86, 0.46, 0.12, 1.0],
+                (Site::Standard, Observation::Converted) => [0.18, 0.62, 0.78, 1.0],
+                (Site::NomeHcg, Observation::Protected) => rgb(0, 0, 0),
+                (Site::NomeHcg, Observation::Converted) => rgb(255, 255, 255),
+                (Site::NomeGch, Observation::Protected) => rgb(0, 204, 153),
+                (Site::NomeGch, Observation::Converted) => rgb(255, 127, 191),
+            }
+        }
         // IGV's greys (140 and 180) for discordant SBX insertions when that option is on.
         AlignmentComponent::SbxInsertion {
             grey: true,
@@ -3857,10 +3875,12 @@ fn light_palette_reproduces_every_legacy_baked_colour() {
         AlignmentComponent::BisulfiteBase {
             read_index: 0,
             observation: BisulfiteObservationToken::Protected,
+            site: rgv_alignment_scene::BisulfiteSiteToken::Standard,
         },
         AlignmentComponent::BisulfiteBase {
             read_index: 0,
             observation: BisulfiteObservationToken::Converted,
+            site: rgv_alignment_scene::BisulfiteSiteToken::Standard,
         },
         AlignmentComponent::Insertion {
             cigar_index: 0,

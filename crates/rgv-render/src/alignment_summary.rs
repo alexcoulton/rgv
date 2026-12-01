@@ -5259,6 +5259,8 @@ const fn bisulfite_context_mask(context: BisulfiteContext) -> u8 {
         BisulfiteContext::Hcg => 3,
         BisulfiteContext::Gch => 4,
         BisulfiteContext::Wcg => 5,
+        // Either of its two contexts.
+        BisulfiteContext::NomeSeq => return (1 << 3) | (1 << 4),
     }
 }
 

@@ -4344,10 +4344,22 @@ pub fn semantic_alignment_color(
                 color_by_type,
             );
         }
-        AlignmentComponent::BisulfiteBase { observation, .. } => match observation {
-            rgv_alignment_scene::BisulfiteObservationToken::Protected => T::BISULFITE_PROTECTED,
-            rgv_alignment_scene::BisulfiteObservationToken::Converted => T::BISULFITE_CONVERTED,
-        },
+        AlignmentComponent::BisulfiteBase {
+            observation, site, ..
+        } => {
+            use rgv_alignment_scene::BisulfiteObservationToken as Observation;
+            use rgv_alignment_scene::BisulfiteSiteToken as Site;
+            match (site, observation) {
+                (Site::Standard, Observation::Protected) => T::BISULFITE_PROTECTED,
+                (Site::Standard, Observation::Converted) => T::BISULFITE_CONVERTED,
+                // IGV's NOMe-seq colours: CpG methylation black and white, GpC accessibility
+                // green and pink.
+                (Site::NomeHcg, Observation::Protected) => T::NOME_HCG_PROTECTED,
+                (Site::NomeHcg, Observation::Converted) => T::NOME_HCG_CONVERTED,
+                (Site::NomeGch, Observation::Protected) => T::NOME_GCH_PROTECTED,
+                (Site::NomeGch, Observation::Converted) => T::NOME_GCH_CONVERTED,
+            }
+        }
         // IGV's greys for an SBX insertion whose evidence is discordant, when that is on: the
         // overlay's marker, and the read page's own insertion marker over it.
         AlignmentComponent::SbxInsertion {

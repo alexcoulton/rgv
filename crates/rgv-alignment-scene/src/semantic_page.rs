@@ -277,6 +277,7 @@ pub enum AlignmentComponent {
     BisulfiteBase {
         read_index: u32,
         observation: BisulfiteObservationToken,
+        site: BisulfiteSiteToken,
     },
     SmrtKinetics {
         read_index: u32,
@@ -627,6 +628,17 @@ pub enum ModificationState {
 pub enum BisulfiteObservationToken {
     Protected,
     Converted,
+}
+
+/// Which kind of site a bisulfite observation is at, where that decides its colours.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum BisulfiteSiteToken {
+    /// The track's one chosen context.
+    Standard,
+    /// NOMe-seq endogenous methylation (`HCG`).
+    NomeHcg,
+    /// NOMe-seq accessibility (`GCH`).
+    NomeGch,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -2307,8 +2319,24 @@ fn prepare_bisulfite_overlays(
         let Some(base) = bases.get(read_index).copied() else {
             return;
         };
-        let observation =
-            classify_bisulfite_observation(reference, position, reverse, context, base);
+        // NOMe-seq reads two contexts, each coloured its own way; no position is in both.
+        let (observation, site) = if context == rgv_core::BisulfiteContext::NomeSeq {
+            let at = |context| {
+                classify_bisulfite_observation(reference, position, reverse, context, base)
+            };
+            match at(rgv_core::BisulfiteContext::Hcg) {
+                Some(observation) => (Some(observation), BisulfiteSiteToken::NomeHcg),
+                None => (
+                    at(rgv_core::BisulfiteContext::Gch),
+                    BisulfiteSiteToken::NomeGch,
+                ),
+            }
+        } else {
+            (
+                classify_bisulfite_observation(reference, position, reverse, context, base),
+                BisulfiteSiteToken::Standard,
+            )
+        };
         let observation = match observation {
             Some(rgv_model::BisulfiteObservation::Protected) => {
                 Some(BisulfiteObservationToken::Protected)
@@ -2329,6 +2357,7 @@ fn prepare_bisulfite_overlays(
                 component: AlignmentComponent::BisulfiteBase {
                     read_index,
                     observation,
+                    site,
                 },
             });
         }
@@ -5219,6 +5248,10 @@ mod tests {
         let styles = [
             (
                 AlignmentColorMode::Bisulfite(BisulfiteContext::Cg),
+                SpecialistMode::Bisulfite,
+            ),
+            (
+                AlignmentColorMode::Bisulfite(BisulfiteContext::NomeSeq),
                 SpecialistMode::Bisulfite,
             ),
             (

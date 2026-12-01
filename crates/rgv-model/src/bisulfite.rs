@@ -77,6 +77,12 @@ pub fn bisulfite_context_matches(
         BisulfiteContext::Wcg => {
             matches!((base(-1), base(0), base(1)), (Some(previous), Some(b'C'), Some(b'G')) if is_w(previous))
         }
+        // The two contexts cannot both match: the base before the C is H in one and G in the
+        // other.
+        BisulfiteContext::NomeSeq => {
+            bisulfite_context_matches(reference, position, reverse, BisulfiteContext::Hcg)
+                || bisulfite_context_matches(reference, position, reverse, BisulfiteContext::Gch)
+        }
     }
 }
 
@@ -203,6 +209,31 @@ mod tests {
             },
             auxiliary_fields: Vec::new(),
         }
+    }
+
+    #[test]
+    fn nome_seq_reads_hcg_and_gch_and_nothing_else() {
+        //           0123456789
+        // A C G: position 1 is HCG. G C A: position 4 is GCH. G C G (position 7) is neither:
+        // ambiguous between the two, which NOMe-seq leaves out.
+        let interval = GenomicInterval::new(ContigId::new(0), 0, 10).unwrap();
+        let reference = ReferenceSlice {
+            interval,
+            bases: b"ACGGCATGCG".to_vec(),
+        };
+        let matches =
+            |position, context| bisulfite_context_matches(&reference, position, false, context);
+        assert!(matches(1, BisulfiteContext::Hcg) && matches(1, BisulfiteContext::NomeSeq));
+        assert!(matches(4, BisulfiteContext::Gch) && matches(4, BisulfiteContext::NomeSeq));
+        assert!(!matches(8, BisulfiteContext::NomeSeq));
+        assert_eq!(
+            classify_bisulfite_observation(&reference, 4, false, BisulfiteContext::NomeSeq, b'T'),
+            Some(BisulfiteObservation::Converted)
+        );
+        assert_eq!(
+            classify_bisulfite_observation(&reference, 1, false, BisulfiteContext::NomeSeq, b'C'),
+            Some(BisulfiteObservation::Protected)
+        );
     }
 
     #[test]

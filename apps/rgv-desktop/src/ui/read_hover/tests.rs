@@ -314,6 +314,7 @@ fn every_component() -> Vec<AlignmentComponent> {
         AlignmentComponent::BisulfiteBase {
             read_index: 3,
             observation: BisulfiteObservationToken::Converted,
+            site: rgv_alignment_scene::BisulfiteSiteToken::Standard,
         },
         AlignmentComponent::SmrtKinetics {
             read_index: 3,

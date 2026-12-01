@@ -271,8 +271,14 @@ impl PaletteToken {
     pub const FIBERSEQ_NUCLEOSOME: Self = Self(76);
     pub const FIBERSEQ_MSP: Self = Self(77);
     pub const FIBERSEQ_FIRE: Self = Self(78);
+    /// NOMe-seq (IGV's colours): a methylated and an unmethylated `HCG` cytosine, and a
+    /// methylated (accessible) and an unmethylated (protected) `GCH` cytosine.
+    pub const NOME_HCG_PROTECTED: Self = Self(79);
+    pub const NOME_HCG_CONVERTED: Self = Self(80);
+    pub const NOME_GCH_PROTECTED: Self = Self(81);
+    pub const NOME_GCH_CONVERTED: Self = Self(82);
     /// One past the last assigned slot.
-    pub const END: Self = Self(79);
+    pub const END: Self = Self(83);
 
     #[must_use]
     pub const fn index(self) -> u8 {
@@ -562,6 +568,11 @@ impl AlignmentPalette {
         palette.set(T::FIBERSEQ_NUCLEOSOME, [0.706, 0.667, 0.588, 1.0]);
         palette.set(T::FIBERSEQ_MSP, [0.576, 0.439, 0.859, 1.0]);
         palette.set(T::FIBERSEQ_FIRE, [0.545, 0.0, 0.0, 1.0]);
+        // Black and white for CpG methylation, green and pink for GpC accessibility.
+        palette.set(T::NOME_HCG_PROTECTED, [0.0, 0.0, 0.0, 1.0]);
+        palette.set(T::NOME_HCG_CONVERTED, [1.0, 1.0, 1.0, 1.0]);
+        palette.set(T::NOME_GCH_PROTECTED, [0.0, 0.8, 0.6, 1.0]);
+        palette.set(T::NOME_GCH_CONVERTED, [1.0, 0.498, 0.749, 1.0]);
         palette.set(T::SBX_TAIL, [0.86, 0.52, 0.12, 1.0]);
         palette.set(T::SPECIALIST_UNAVAILABLE, [0.52, 0.52, 0.54, 0.8]);
         palette.set(T::INTERACTION_SELECTED, [0.16, 0.42, 0.92, 1.0]);

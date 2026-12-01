@@ -317,6 +317,7 @@ pub(crate) fn alignment_style_controls(
                         BisulfiteContext::Hcg,
                         BisulfiteContext::Gch,
                         BisulfiteContext::Wcg,
+                        BisulfiteContext::NomeSeq,
                     ] {
                         ui.selectable_value(
                             color_mode,
@@ -829,6 +830,7 @@ pub(crate) const fn bisulfite_context_label(context: BisulfiteContext) -> &'stat
         BisulfiteContext::Hcg => "HCG",
         BisulfiteContext::Gch => "GCH",
         BisulfiteContext::Wcg => "WCG",
+        BisulfiteContext::NomeSeq => "NOMe-seq (HCG + GCH)",
     }
 }
 
