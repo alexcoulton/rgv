@@ -934,9 +934,8 @@ fn push_primitive_range(output: &mut Vec<Range<u32>>, first: usize, range: Range
 struct PreparedRecordSemantics {
     body: AlignmentBodyColorToken,
     read_label: Option<(AlignmentLabelKind, String)>,
-    /// For a split read: the contig the adjoining part aligns to, at the read's start and at
-    /// its end, when that is another contig.
-    clip_partners: [Option<String>; 2],
+    /// For a split read: where the adjoining part aligns, at the read's start and at its end.
+    clip_partners: [Option<ClipPartner>; 2],
     overlays: Vec<PreparedOverlay>,
     hidden_sbx_tail: Option<SbxTailBounds>,
 }
@@ -1292,8 +1291,10 @@ impl AlignmentSemanticPage {
             } else {
                 None
             };
-            let clip_partners = if key.family == AlignmentPageFamily::Labels
-                && matches!(key.lod, GeometryLod::Read | GeometryLod::Base)
+            let clip_partners = if matches!(
+                key.family,
+                AlignmentPageFamily::Labels | AlignmentPageFamily::ReadGeometry
+            ) && matches!(key.lod, GeometryLod::Read | GeometryLod::Base)
                 && (evidence.payload().all_auxiliary_tags()
                     || evidence
                         .payload()
@@ -2068,13 +2069,50 @@ const MAXIMUM_CLIP_PARTNER_BYTES: usize = 24;
 /// A length (ten digits and a hard clip's `H`), a space and a partner contig name.
 const MAXIMUM_EVENT_LABEL_BYTES: usize = 11 + 1 + MAXIMUM_CLIP_PARTNER_BYTES;
 
-/// For a split read (an `SA` tag), the contig its adjoining part aligns to at the read's start
-/// and at its end on the reference, where that is not the read's own contig.
+/// Where the part of a split read adjoining one of its clips aligns.
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct ClipPartner {
+    /// Its contig, when that is not the read's own.
+    contig: Option<String>,
+    /// The colour its clip edge is drawn in (IGV's scheme): light red for a part on the same
+    /// contig and strand, strong red for one on the other strand (an inversion), and a colour
+    /// of its own for each other contig.
+    color: [u8; 3],
+}
+
+/// IGV's colours for a split whose parts lie on one contig.
+const SPLIT_SAME_STRAND: [u8; 3] = [230, 150, 150];
+const SPLIT_INVERSION: [u8; 3] = [200, 0, 0];
+
+/// Colours for a split to another contig: one per name, the same name always the same colour.
+const SPLIT_CONTIG_COLORS: [[u8; 3]; 12] = [
+    [31, 119, 180],
+    [255, 127, 14],
+    [44, 160, 44],
+    [148, 103, 189],
+    [140, 86, 75],
+    [227, 119, 194],
+    [23, 190, 207],
+    [188, 189, 34],
+    [0, 107, 164],
+    [200, 82, 0],
+    [89, 89, 89],
+    [95, 158, 209],
+];
+
+fn split_contig_color(name: &str) -> [u8; 3] {
+    let mut hash = StableHasher::default();
+    hash.write(name.as_bytes());
+    SPLIT_CONTIG_COLORS[(hash.finish().get() % SPLIT_CONTIG_COLORS.len() as u64) as usize]
+}
+
+/// For a split read (an `SA` tag), where its adjoining part aligns at the read's start and at
+/// its end on the reference.
 fn split_partner_contigs(
     selection: &crate::EvidenceSelection,
     index: usize,
     record: rgv_model::AlignmentRecordView<'_>,
-) -> Result<[Option<String>; 2], SemanticPageError> {
+) -> Result<[Option<ClipPartner>; 2], SemanticPageError> {
     let Some(field) = selection.auxiliary_field(index, *b"SA")? else {
         return Ok([None, None]);
     };
@@ -2086,16 +2124,27 @@ fn split_partner_contigs(
     Ok(rgv_model::split_neighbours(record.cigar(), reverse, sa)
         .by_reference_side(reverse)
         .map(|segment| {
-            let name = segment?.reference_name;
+            let segment = segment?;
+            let name = segment.reference_name;
             // Without the read's own contig name every partner is named.
             if own.is_some_and(|own| rgv_core::contig_names_match(own, &name)) {
-                return None;
+                return Some(ClipPartner {
+                    contig: None,
+                    color: if segment.reverse == reverse {
+                        SPLIT_SAME_STRAND
+                    } else {
+                        SPLIT_INVERSION
+                    },
+                });
             }
             let mut end = name.len().min(MAXIMUM_CLIP_PARTNER_BYTES);
             while !name.is_char_boundary(end) {
                 end -= 1;
             }
-            Some(name[..end].to_owned())
+            Some(ClipPartner {
+                color: split_contig_color(&name),
+                contig: Some(name[..end].to_owned()),
+            })
         }))
 }
 
@@ -2988,7 +3037,7 @@ fn emit_record_primitives(
     family: AlignmentPageFamily,
     hidden_sbx_tail: Option<SbxTailBounds>,
     consensus: Option<&crate::ConsensusSites>,
-    clip_partners: &[Option<String>; 2],
+    clip_partners: &[Option<ClipPartner>; 2],
 ) -> Result<(), SemanticPageError> {
     let emit_geometry = family == AlignmentPageFamily::ReadGeometry;
     let emit_labels = family == AlignmentPageFamily::Labels;
@@ -3421,6 +3470,14 @@ fn emit_record_primitives(
                         || visible_read_range(read_position, operation.len, hidden_sbx_tail)
                             .is_some())
                 {
+                    // A split read's clip is drawn in the colour of where the rest of it is.
+                    let edge_style = clip_partners[usize::from(at_end)].as_ref().map_or(
+                        operation_style,
+                        |partner| AlignmentStyleToken {
+                            body: AlignmentBodyColorToken::EventOverride(partner.color),
+                            ..operation_style
+                        },
+                    );
                     push_clip_edge(
                         output,
                         handle,
@@ -3432,7 +3489,7 @@ fn emit_record_primitives(
                         tile_start,
                         component,
                         edge,
-                        operation_style,
+                        edge_style,
                         draw_order,
                     );
                     draw_order = draw_order.saturating_add(1);
@@ -3467,7 +3524,10 @@ fn emit_record_primitives(
                         operation.len.to_string()
                     };
                     // A split read says where the adjoining part is, when on another contig.
-                    if let Some(contig) = &clip_partners[usize::from(at_end)] {
+                    if let Some(contig) = clip_partners[usize::from(at_end)]
+                        .as_ref()
+                        .and_then(|partner| partner.contig.as_deref())
+                    {
                         text.push(' ');
                         text.push_str(contig);
                     }

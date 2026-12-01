@@ -10,6 +10,9 @@ versions follow Semantic Versioning.
   names that contig, for example `30 chr5`. A split within the same contig keeps the plain
   length. The label follows read order, so on a reverse-strand alignment the earlier part of
   the read is named at the right end.
+  The clip mark itself is coloured by where the rest of the read is: light red for the same
+  contig and strand, strong red for the other strand (an inversion), and a colour per contig
+  for another contig.
 - **Presets can be named, deleted, exported and imported.** Track settings → Presets: apply
   a preset to the track, save the track's settings under a name you type, choose the preset
   new tracks start with, delete a saved preset, and export or import a preset as a small JSON

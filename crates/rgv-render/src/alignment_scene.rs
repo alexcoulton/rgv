@@ -4382,7 +4382,11 @@ pub fn semantic_alignment_color(
             state: rgv_alignment_scene::SbxInsertionToken::FullyDiscordant,
             ..
         } => return inline(rgv_alignment_scene::SBX_FULLY_DISCORDANT_INSERTION),
+        // An event drawn in its own colour: a discordant SBX insertion, or the clip of a split
+        // read coloured by where the rest of the read is.
         AlignmentComponent::Insertion { .. }
+        | AlignmentComponent::SoftClip { .. }
+        | AlignmentComponent::HardClip { .. }
             if matches!(style.body, AlignmentBodyColorToken::EventOverride(_)) =>
         {
             return opaque_style_color(style);
