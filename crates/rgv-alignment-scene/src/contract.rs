@@ -824,6 +824,23 @@ impl PresentationContract {
                     u8::from(self.style.show_direction_terminals),
                 ]);
                 hash.write(&self.style.minimum_indel_size.to_le_bytes());
+                // Everything else read geometry is built from. A setting left out of this list
+                // changes nothing on screen until the page is rebuilt for another reason.
+                hash.write(&[
+                    self.style.base_quality_shading.minimum,
+                    self.style.base_quality_shading.maximum,
+                    u8::from(self.style.mapping_quality_display.flag_zero),
+                    match self.style.mapping_quality_display.shading {
+                        rgv_core::MappingQualityShading::None => 0,
+                        rgv_core::MappingQualityShading::High => 1,
+                        rgv_core::MappingQualityShading::Low => 2,
+                    },
+                    self.style.mapping_quality_display.low,
+                    self.style.mapping_quality_display.high,
+                    u8::from(self.style.flag_unmapped_mate),
+                    u8::from(self.style.show_soft_clip_bases),
+                ]);
+                hash.write(&self.style.minimum_clip_size.to_le_bytes());
                 if self.geometry_lod == GeometryLod::Base {
                     write_optional_revision(
                         &mut hash,
@@ -866,6 +883,17 @@ impl PresentationContract {
                 hash.write(&self.style.minimum_event_label_size.to_le_bytes());
                 // An insertion hidden by the minimum indel size carries no label either.
                 hash.write(&self.style.minimum_indel_size.to_le_bytes());
+                // Nor does a clip below the clip size, and a clip's length label is placed
+                // beyond its soft-clipped bases when those are drawn.
+                hash.write(&self.style.minimum_clip_size.to_le_bytes());
+                hash.write(&[
+                    u8::from(self.style.show_soft_clip_bases),
+                    match self.style.base_display {
+                        ReadBaseDisplayMode::Mismatches => 0,
+                        ReadBaseDisplayMode::All => 1,
+                        ReadBaseDisplayMode::Hidden => 2,
+                    },
+                ]);
                 match self.style.read_labels {
                     AlignmentReadLabelMode::Hidden => hash.write(&[0]),
                     AlignmentReadLabelMode::ReadName => hash.write(&[1]),
@@ -1077,5 +1105,198 @@ mod tests {
             base.page_fingerprint(AlignmentPageFamily::SpecialistOverlay),
             modifications.page_fingerprint(AlignmentPageFamily::SpecialistOverlay)
         );
+    }
+
+    /// Every style setting must be part of the identity of at least one page family: a setting
+    /// that changes the style but no page is a control that does nothing until something else
+    /// rebuilds the page.
+    #[test]
+    fn every_style_setting_rebuilds_a_page() {
+        let base = PresentationContract {
+            geometry_lod: GeometryLod::Base,
+            style: AlignmentStyleContract::default(),
+            reference: None,
+            annotation: None,
+        };
+        let families = [
+            AlignmentPageFamily::ReadGeometry,
+            AlignmentPageFamily::SpecialistOverlay,
+            AlignmentPageFamily::Labels,
+        ];
+        let changed: Vec<(&str, AlignmentStyleContract)> = vec![
+            (
+                "colour mode",
+                AlignmentStyleContract {
+                    color_mode: AlignmentColorMode::MappingQuality,
+                    ..base.style
+                },
+            ),
+            (
+                "base display",
+                AlignmentStyleContract {
+                    base_display: ReadBaseDisplayMode::All,
+                    ..base.style
+                },
+            ),
+            (
+                "base-quality shading",
+                AlignmentStyleContract {
+                    shade_bases_by_quality: false,
+                    ..base.style
+                },
+            ),
+            (
+                "base-quality thresholds",
+                AlignmentStyleContract {
+                    base_quality_shading: rgv_core::BaseQualityShading {
+                        minimum: 10,
+                        maximum: 30,
+                    },
+                    ..base.style
+                },
+            ),
+            (
+                "mapping-quality flag",
+                AlignmentStyleContract {
+                    mapping_quality_display: rgv_core::MappingQualityDisplay::default(),
+                    ..base.style
+                },
+            ),
+            (
+                "mapping-quality shading",
+                AlignmentStyleContract {
+                    mapping_quality_display: rgv_core::MappingQualityDisplay {
+                        shading: rgv_core::MappingQualityShading::High,
+                        ..rgv_core::MappingQualityDisplay::legacy()
+                    },
+                    ..base.style
+                },
+            ),
+            (
+                "mapping-quality thresholds",
+                AlignmentStyleContract {
+                    mapping_quality_display: rgv_core::MappingQualityDisplay {
+                        low: 5,
+                        high: 30,
+                        ..rgv_core::MappingQualityDisplay::legacy()
+                    },
+                    ..base.style
+                },
+            ),
+            (
+                "unmapped-mate flag",
+                AlignmentStyleContract {
+                    flag_unmapped_mate: true,
+                    ..base.style
+                },
+            ),
+            (
+                "indel size",
+                AlignmentStyleContract {
+                    minimum_indel_size: 5,
+                    ..base.style
+                },
+            ),
+            (
+                "clip size",
+                AlignmentStyleContract {
+                    minimum_clip_size: 5,
+                    ..base.style
+                },
+            ),
+            (
+                "soft-clipped bases",
+                AlignmentStyleContract {
+                    show_soft_clip_bases: false,
+                    ..base.style
+                },
+            ),
+            (
+                "event label size",
+                AlignmentStyleContract {
+                    minimum_event_label_size: 5,
+                    ..base.style
+                },
+            ),
+            (
+                "read labels",
+                AlignmentStyleContract {
+                    read_labels: AlignmentReadLabelMode::ReadName,
+                    ..base.style
+                },
+            ),
+            (
+                "direction terminals",
+                AlignmentStyleContract {
+                    show_direction_terminals: false,
+                    ..base.style
+                },
+            ),
+            (
+                "modified bases",
+                AlignmentStyleContract {
+                    show_modified_bases: !base.style.show_modified_bases,
+                    ..base.style
+                },
+            ),
+        ];
+        for (name, style) in changed {
+            assert_ne!(style.fingerprint(), base.style.fingerprint(), "{name}");
+            let other = PresentationContract { style, ..base };
+            assert!(
+                families
+                    .iter()
+                    .any(|family| other.page_fingerprint(*family) != base.page_fingerprint(*family)),
+                "changing the {name} rebuilds no page"
+            );
+        }
+        // The settings read geometry is drawn from must rebuild read geometry itself.
+        for (name, style) in [
+            (
+                "soft-clipped bases",
+                AlignmentStyleContract {
+                    show_soft_clip_bases: false,
+                    ..base.style
+                },
+            ),
+            (
+                "clip size",
+                AlignmentStyleContract {
+                    minimum_clip_size: 5,
+                    ..base.style
+                },
+            ),
+            (
+                "unmapped-mate flag",
+                AlignmentStyleContract {
+                    flag_unmapped_mate: true,
+                    ..base.style
+                },
+            ),
+            (
+                "mapping-quality flag",
+                AlignmentStyleContract {
+                    mapping_quality_display: rgv_core::MappingQualityDisplay::default(),
+                    ..base.style
+                },
+            ),
+            (
+                "base-quality thresholds",
+                AlignmentStyleContract {
+                    base_quality_shading: rgv_core::BaseQualityShading {
+                        minimum: 10,
+                        maximum: 30,
+                    },
+                    ..base.style
+                },
+            ),
+        ] {
+            let other = PresentationContract { style, ..base };
+            assert_ne!(
+                other.page_fingerprint(AlignmentPageFamily::ReadGeometry),
+                base.page_fingerprint(AlignmentPageFamily::ReadGeometry),
+                "{name}"
+            );
+        }
     }
 }
