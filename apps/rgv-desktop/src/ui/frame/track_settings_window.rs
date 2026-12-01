@@ -277,6 +277,31 @@ impl Viewer {
                     .response
                     .labelled_by(label.id);
             });
+            ui.horizontal(|ui| {
+                let label = ui.label("Junction strand");
+                let name = |selection| match selection {
+                    rgv_core::JunctionStrandSelection::Combined => "Both strands",
+                    rgv_core::JunctionStrandSelection::Forward => "Forward (+) only",
+                    rgv_core::JunctionStrandSelection::Reverse => "Reverse (-) only",
+                };
+                egui::ComboBox::from_id_salt("junction-strand-selection")
+                    .selected_text(name(st.align.settings_filters.junction_strand_selection))
+                    .show_ui(ui, |ui| {
+                        for value in [
+                            rgv_core::JunctionStrandSelection::Combined,
+                            rgv_core::JunctionStrandSelection::Forward,
+                            rgv_core::JunctionStrandSelection::Reverse,
+                        ] {
+                            ui.selectable_value(
+                                &mut st.align.settings_filters.junction_strand_selection,
+                                value,
+                                name(value),
+                            );
+                        }
+                    })
+                    .response
+                    .labelled_by(label.id);
+            });
             ui.small(
                 "A junction's strand comes from XS/TS/ts tags, then the reference splice motif (GT-AG, GC-AG, AT-AC), then this library setting; otherwise it is drawn grey.",
             );

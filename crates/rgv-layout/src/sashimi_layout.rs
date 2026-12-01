@@ -107,6 +107,8 @@ pub struct SashimiLayoutOptions {
     /// Ignore both weak-junction thresholds.
     pub show_all: bool,
     pub library: LibraryStrandedness,
+    /// Draw the junctions of one strand only.
+    pub strand_selection: rgv_core::JunctionStrandSelection,
     pub display_mode: JunctionDisplayMode,
     /// Fixed or shared maximum in the selected count units. `None` uses this track's maximum.
     pub scale_maximum: Option<f64>,
@@ -129,6 +131,7 @@ impl Default for SashimiLayoutOptions {
             count_mode: SashimiCountMode::Raw,
             show_labels: true,
             label_mode: SashimiLabelMode::Counts,
+            strand_selection: rgv_core::JunctionStrandSelection::Combined,
         }
     }
 }
@@ -142,6 +145,7 @@ impl SashimiLayoutOptions {
             relative_threshold_percent: self.relative_threshold_percent,
             show_all: self.show_all,
             library: self.library,
+            strand_selection: self.strand_selection,
             site_filter: None,
             intron_filter: None,
         }

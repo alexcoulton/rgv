@@ -369,6 +369,7 @@ pub(crate) fn sashimi_export_display(bundle: &SashimiExportBundle) -> (DisplayLi
             relative_threshold_percent: track.filters.junction_relative_threshold_percent,
             show_all: track.filters.show_all_junctions,
             library: track.filters.junction_library_strandedness,
+            strand_selection: track.filters.junction_strand_selection,
             label_mode: track.filters.sashimi_label_mode,
             display_mode: track.filters.junction_display_mode,
             scale_maximum: match track.filters.sashimi_scale_mode {

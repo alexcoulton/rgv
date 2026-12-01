@@ -453,6 +453,20 @@ pub enum LibraryStrandedness {
     FirstOfPairAntisense,
 }
 
+/// Which splice junctions a track draws, by the strand each resolves to.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum JunctionStrandSelection {
+    /// Junctions of both strands, and those whose strand is unknown.
+    #[default]
+    Combined,
+    /// Only junctions on the forward (`+`) strand.
+    Forward,
+    /// Only junctions on the reverse (`-`) strand.
+    Reverse,
+}
+
 /// What a Sashimi arc's label shows.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -1233,6 +1247,9 @@ pub struct SessionFilters {
     /// Library strandedness used to give a junction a strand when no tag or motif does.
     #[serde(default)]
     pub junction_library_strandedness: LibraryStrandedness,
+    /// Draw the junctions of one strand only. Absent in older sessions, which show both.
+    #[serde(default)]
+    pub junction_strand_selection: JunctionStrandSelection,
     #[serde(default)]
     pub sashimi_label_mode: SashimiLabelMode,
     #[serde(default)]
@@ -1372,6 +1389,7 @@ impl Default for SessionFilters {
             junction_relative_threshold_percent: default_junction_relative_threshold_percent(),
             show_all_junctions: false,
             junction_library_strandedness: LibraryStrandedness::Unstranded,
+            junction_strand_selection: JunctionStrandSelection::Combined,
             sashimi_label_mode: SashimiLabelMode::Counts,
             minimum_junction_flank: 0,
             junction_display_mode: JunctionDisplayMode::Collapsed,

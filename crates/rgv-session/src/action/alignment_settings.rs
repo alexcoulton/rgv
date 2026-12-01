@@ -200,6 +200,7 @@ impl AlignmentSettingsChange {
             "junction_relative_threshold_percent",
             "show_all_junctions",
             "junction_library_strandedness",
+            "junction_strand_selection",
             "sashimi_label_mode",
         ]
         .iter()

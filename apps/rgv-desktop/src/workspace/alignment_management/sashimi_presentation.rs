@@ -59,6 +59,7 @@ pub(crate) fn sashimi_presentation_options(
         relative_threshold_percent: filters.junction_relative_threshold_percent,
         show_all: filters.show_all_junctions,
         library: filters.junction_library_strandedness,
+        strand_selection: filters.junction_strand_selection,
         site_filter,
         intron_filter,
     }

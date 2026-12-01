@@ -303,6 +303,7 @@ pub enum AutomationCommand {
         /// `show_coverage_center_line`, `show_read_center_line`, `view_as_pairs`,
         /// `one_alignment_per_row`, `quick_consensus`, `auto_template_length_bounds`,
         /// `read_linking` (`none`, `read_name`, or a two-letter tag such as `BX`),
+        /// `junction_strand` (`combined`, `forward` or `reverse`),
         /// `marked_reads` (read names as a list or a comma-separated string; null clears),
         /// `mark_reads_with_base` (`{"position": 1-based, "base": "A"}`),
         /// `alignment_preset` (a preset name, applied to the track), `save_alignment_preset`

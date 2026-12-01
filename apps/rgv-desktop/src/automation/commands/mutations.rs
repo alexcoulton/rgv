@@ -46,6 +46,14 @@ pub(crate) fn workspace_alignment_option(
             AlignmentOption::AutoTemplateLengthBounds(automation_bool(value, key)?)
         }
         "quick_consensus" => AlignmentOption::QuickConsensus(automation_bool(value, key)?),
+        "junction_strand" => {
+            AlignmentOption::JunctionStrand(match automation_name(value, key)?.as_str() {
+                "combined" => rgv_core::JunctionStrandSelection::Combined,
+                "forward" => rgv_core::JunctionStrandSelection::Forward,
+                "reverse" => rgv_core::JunctionStrandSelection::Reverse,
+                _ => anyhow::bail!("{key} must be combined, forward or reverse"),
+            })
+        }
         "read_linking" => {
             let name = automation_name(value, key)?;
             AlignmentOption::ReadLinking(match name.as_str() {

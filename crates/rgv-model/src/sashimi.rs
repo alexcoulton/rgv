@@ -253,6 +253,8 @@ pub struct SashimiPresentationOptions {
     /// Ignore both weak thresholds.
     pub show_all: bool,
     pub library: LibraryStrandedness,
+    /// Show only junctions that resolve to this strand.
+    pub strand_selection: rgv_core::JunctionStrandSelection,
     /// Show only junctions using this splice site.
     pub site_filter: Option<SpliceSite>,
     /// Show only junctions with exactly these `(start, end)` intron extents.
@@ -266,6 +268,7 @@ impl Default for SashimiPresentationOptions {
             relative_threshold_percent: 1.0,
             show_all: false,
             library: LibraryStrandedness::Unstranded,
+            strand_selection: rgv_core::JunctionStrandSelection::Combined,
             site_filter: None,
             intron_filter: None,
         }
@@ -420,9 +423,22 @@ impl SashimiPresentationTable {
             let weak = !options.show_all
                 && (junction.depth < options.minimum_depth
                     || f64::from(junction.depth) < relative * f64::from(strongest));
-            let filtered = options
-                .site_filter
-                .is_some_and(|site| !site.matches(junction.start, junction.end))
+            let site_motif = motif(junction.start, junction.end);
+            let resolved = resolve_junction_strand(junction, site_motif, options.library);
+            // A strand selection hides the other strand, and junctions of unknown strand.
+            let other_strand = match options.strand_selection {
+                rgv_core::JunctionStrandSelection::Combined => false,
+                rgv_core::JunctionStrandSelection::Forward => {
+                    resolved.strand != JunctionStrand::Positive
+                }
+                rgv_core::JunctionStrandSelection::Reverse => {
+                    resolved.strand != JunctionStrand::Negative
+                }
+            };
+            let filtered = other_strand
+                || options
+                    .site_filter
+                    .is_some_and(|site| !site.matches(junction.start, junction.end))
                 || options
                     .intron_filter
                     .as_ref()
@@ -432,8 +448,6 @@ impl SashimiPresentationTable {
             } else if weak {
                 weak_hidden = weak_hidden.saturating_add(1);
             }
-            let site_motif = motif(junction.start, junction.end);
-            let resolved = resolve_junction_strand(junction, site_motif, options.library);
             entries.insert(
                 *key,
                 JunctionPresentation {
@@ -873,6 +887,37 @@ mod tests {
         assert_eq!(all.weak_hidden(), 0);
         assert!(all.get(700, 800).is_some_and(|entry| !entry.hidden()));
         assert_ne!(all.fingerprint(), table.fingerprint());
+    }
+
+    #[test]
+    fn a_strand_selection_hides_the_other_strand_and_unknown_junctions() {
+        let junctions = [
+            junction(100, 200, 50),
+            junction(300, 400, 50),
+            junction(500, 600, 50),
+        ];
+        // The first is a `+` intron, the second a `-` intron, the third has no known strand.
+        let motif = |start, _| match start {
+            100 => SpliceMotif::GtAg,
+            300 => SpliceMotif::CtAc,
+            _ => SpliceMotif::NonCanonical,
+        };
+        let shown = |selection| {
+            let table = SashimiPresentationTable::build(
+                &junctions,
+                motif,
+                &SashimiPresentationOptions {
+                    strand_selection: selection,
+                    ..SashimiPresentationOptions::default()
+                },
+            );
+            [(100, 200), (300, 400), (500, 600)]
+                .map(|(start, end)| !table.get(start, end).unwrap().hidden())
+        };
+        use rgv_core::JunctionStrandSelection as Selection;
+        assert_eq!(shown(Selection::Combined), [true, true, true]);
+        assert_eq!(shown(Selection::Forward), [true, false, false]);
+        assert_eq!(shown(Selection::Reverse), [false, true, false]);
     }
 
     #[test]

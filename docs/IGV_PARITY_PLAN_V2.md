@@ -482,7 +482,7 @@ unless noted.
   tag were already filterable as a tag expression such as `AS>=30` in the track's filters).
   Open: NOMe-seq dual `GCH`/`HCG` classification; bisulfite and strand-split coverage bars;
   base-modification cytosine-context restriction and strand toggle (per-modification colours
-  exist); junction strand selection (combined, forward, reverse).
+  exist). Junction strand selection (combined, forward, reverse) is done.
 - NOMe-seq dual `GCH`/`HCG` classification. Coverage log scale and bisulfite/strand-split bars.
 - Base modifications: per-modification colours, cytosine-context restriction, strand toggle.
 - SBX indel grey toggle. Junction strand selection (combined, forward, reverse). Named filters

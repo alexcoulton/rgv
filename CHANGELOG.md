@@ -5,6 +5,9 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Junction strand selection.** The Sashimi lane can draw the junctions of one strand only
+  (forward or reverse); junctions of the other strand, and of unknown strand, are hidden.
+  Track settings → Junction strand, or automation (`junction_strand`).
 - **Fixed: one read stored without base qualities made a whole region fail to load.** With
   quality-weighted allele counting on (the default), a read whose qualities are absent (`*` in
   SAM) stopped the coverage build with "Couldn't load reads here". Its bases are now counted at
