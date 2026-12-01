@@ -1216,6 +1216,7 @@ mod tests {
             sampling: crate::ReadSampling::Complete,
             one_per_row: false,
             linking: rgv_core::ReadLinking::None,
+            marked_names: None,
         };
         let atlas = AlignmentRowAtlas::build(
             RowAtlasRevision::new(RevisionFingerprint::new(90, 91)),
@@ -1718,6 +1719,7 @@ mod tests {
             sampling: crate::ReadSampling::Complete,
             one_per_row: false,
             linking: rgv_core::ReadLinking::None,
+            marked_names: None,
         };
         AlignmentRowAtlas::build(
             RowAtlasRevision::new(RevisionFingerprint::new(97, 98)),
@@ -2471,6 +2473,7 @@ mod tests {
             sampling: crate::ReadSampling::Complete,
             one_per_row: false,
             linking: rgv_core::ReadLinking::None,
+            marked_names: None,
         };
         let atlas = AlignmentRowAtlas::build(
             RowAtlasRevision::new(RevisionFingerprint::new(20, 21)),
@@ -2952,6 +2955,7 @@ mod tests {
             sampling: crate::ReadSampling::Complete,
             one_per_row: false,
             linking: rgv_core::ReadLinking::None,
+            marked_names: None,
         };
         let atlas = AlignmentRowAtlas::build(
             RowAtlasRevision::new(RevisionFingerprint::new(30, 31)),
@@ -3061,6 +3065,7 @@ mod tests {
             sampling: crate::ReadSampling::Complete,
             one_per_row: false,
             linking: rgv_core::ReadLinking::None,
+            marked_names: None,
         };
         let atlas = AlignmentRowAtlas::build(
             RowAtlasRevision::new(RevisionFingerprint::new(40, 41)),

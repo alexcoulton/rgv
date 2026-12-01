@@ -390,14 +390,14 @@ unless noted.
 - **Better than IGV.** These are per-instance attributes evaluated in the shader, so toggling
   them redraws without re-querying or re-packing, and stacking stays stable.
 
-### [~] C2 — Colour, group and sort keys (**M**) *(was T3.2)*
-- **Status.** Done: colour by sample, library, read order, read name, movie, ZMW, split and
-  the `YC` tag; group by sample, library, movie, ZMW, mapping quality and duplicate flag; sort
-  by sample, library and supplementary flag; sample and library from `@RG`, shown in the
-  inspector; copy of clipped and inserted sequence; and group names on the read stack, which
-  were missing for every grouping. Open: numeric tag ramps and explicit tag value lists,
-  grouping by reference concordance, "linked" (C5) and "selected" (C7), a hidden-tags setting
-  for the inspector, and group names in exports.
+### [x] C2 — Colour, group and sort keys (**M**) *(was T3.2)*
+- **Status.** Done: colour by sample, library, read order, read name, movie, ZMW, split, the
+  `YC` tag and a tag value list; group by sample, library, movie, ZMW, mapping quality,
+  duplicate flag, reference concordance, linked and marked; sort by sample, library and
+  supplementary flag; sample and library from `@RG`, shown in the inspector, with a
+  hidden-tags setting; copy of clipped and inserted sequence; group names on the read stack
+  and in exported pictures. Numeric tag ramps were listed here but are not something IGV
+  does (it colours tag values as categories, which RGV does); they are not a parity gap.
 - Colour: sample, library, read order, movie, ZMW, split, read name, `YC` RGB tag, numeric tag
   ramps and explicit tag value lists.
 - Group: sample, library, movie, ZMW, mapping quality, duplicate flag, reference concordance,
@@ -478,7 +478,7 @@ unless noted.
 - Decode `Ma`/`Aq` and the legacy `ns`/`nl`/`as`/`al`/`aq` tags; colour, group and sort by
   nucleosome, MSP and FIRE; inspector breakdown.
 
-### [~] C10 — Assay-mode completions (**M**) *(was T3.6, extended)*
+### [x] C10 — Assay-mode completions (**M**) *(was T3.6, extended)*
 - **Status.** Done: coverage log scale; SBX grey discordant insertions; read-group filters
   from the clicked read (an exclusion list is several of them; alignment score and any other
   tag were already filterable as a tag expression such as `AS>=30` in the track's filters);

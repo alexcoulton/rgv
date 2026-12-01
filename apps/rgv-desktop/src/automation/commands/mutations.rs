@@ -142,6 +142,16 @@ pub(crate) fn workspace_alignment_option(
         "modification_strands" => {
             AlignmentOption::ModificationStrands(automation_bool(value, key)?)
         }
+        "color_tag_values" => AlignmentOption::ColorTagValues(
+            value
+                .as_str()
+                .unwrap_or_default()
+                .split(',')
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_owned)
+                .collect(),
+        ),
         "modification_cpg_only" => {
             AlignmentOption::ModificationCpgOnly(automation_bool(value, key)?)
         }
@@ -418,6 +428,10 @@ impl Viewer {
             }
             AutomationOptionScope::Workspace if key == "save_alignment_preset" => {
                 self.save_alignment_preset(alignment_track, &automation_name(value, key)?)?;
+            }
+            AutomationOptionScope::Workspace if key == "hidden_read_tags" => {
+                let text = value.as_str().unwrap_or_default().to_owned();
+                self.set_hidden_read_tags(&text)?;
             }
             AutomationOptionScope::Workspace if key == "delete_alignment_preset" => {
                 self.delete_alignment_preset(&automation_name(value, key)?)?;

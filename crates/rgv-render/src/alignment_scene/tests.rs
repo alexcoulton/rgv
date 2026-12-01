@@ -513,6 +513,7 @@ pub(crate) fn test_scene_from_records(
         sampling: rgv_alignment_scene::ReadSampling::Complete,
         one_per_row: false,
         linking: rgv_core::ReadLinking::None,
+        marked_names: None,
     };
     let atlas = AlignmentRowAtlas::build(
         RowAtlasRevision::new(RevisionFingerprint::new(18, 19)),

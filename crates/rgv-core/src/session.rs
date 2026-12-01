@@ -608,6 +608,12 @@ pub enum AlignmentGroupMode {
     /// Group by the Fiber-seq annotation each read carries at the anchor position: FIRE, MSP,
     /// nucleosome, or none.
     MolecularAnnotation,
+    /// Group into reads that sit on the reference as expected and reads that do not: a read is
+    /// discordant when it is soft-clipped, is a supplementary alignment, or is a paired read
+    /// not flagged as a proper pair.
+    ReferenceConcordance,
+    /// Group into the marked reads and the rest.
+    Marked,
     /// Group by the value of a SAM auxiliary tag, given as its two ASCII byte values, e.g.
     /// `{"tag": [72, 80]}` for `HP`. Reads without the tag form their own group.
     Tag([u8; 2]),
@@ -1324,6 +1330,11 @@ pub struct SessionFilters {
     /// Draw cytosine modification calls on the reads only where the sequenced molecule reads
     /// `CG` there (a `C` followed by `G`, or for a call on the opposite strand a `G` preceded by
     /// `C`). Calls on other bases are not affected. Off draws every call.
+    /// With colour by tag: colour each read by which of these values its tag's value contains
+    /// (the first in order, IGV's tag value list) instead of by the whole value. A read whose
+    /// value contains none of them is coloured as one further class. Empty colours by value.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub color_tag_values: Vec<String>,
     #[serde(default)]
     pub modification_cpg_only: bool,
     /// Draw a modification call in the upper half of its base when it lies on the reference's
@@ -1433,6 +1444,7 @@ impl Default for SessionFilters {
             show_modified_bases: true,
             show_modification_frequency: true,
             minimum_modification_probability: 0,
+            color_tag_values: Vec::new(),
             modification_cpg_only: false,
             modification_strands: false,
             modified_base_color_mode: ModifiedBaseColorMode::ByType,

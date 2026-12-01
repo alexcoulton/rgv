@@ -96,6 +96,33 @@ impl Viewer {
         Ok(())
     }
 
+    /// Sets the SAM tags left out of the read inspector's tag list, from a list written with
+    /// commas or spaces between two-character tags.
+    pub(crate) fn set_hidden_read_tags(&mut self, text: &str) -> Result<()> {
+        let mut tags = Vec::new();
+        for tag in text
+            .split(|character: char| character == ',' || character.is_whitespace())
+            .filter(|tag| !tag.is_empty())
+        {
+            anyhow::ensure!(
+                tag.len() == 2 && tag.bytes().all(|byte| byte.is_ascii_alphanumeric()),
+                "{tag} is not a two-character SAM tag"
+            );
+            if !tags.iter().any(|known| known == tag) {
+                tags.push(tag.to_owned());
+            }
+        }
+        self.session.data_status = if tags.is_empty() {
+            "The read inspector lists every tag".to_owned()
+        } else {
+            format!("The read inspector hides {}", tags.join(", "))
+        };
+        self.session.settings.hidden_read_tags = tags;
+        self.session.submit_settings();
+        self.mark_display_dirty("hidden read tags changed");
+        Ok(())
+    }
+
     /// Chooses the preset new alignment tracks start with, or none.
     pub(crate) fn set_default_alignment_preset(&mut self, name: Option<&str>) -> Result<()> {
         if let Some(name) = name {

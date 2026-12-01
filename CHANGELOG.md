@@ -5,6 +5,18 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **More ways to group reads.** *Reference concordance* separates reads that sit on the
+  reference as expected from discordant ones (soft-clipped, supplementary, or paired without
+  the proper-pair flag; unlike IGV an unpaired read is not discordant for lacking that flag).
+  *Marked reads* separates the marked reads from the rest and regroups as marks change.
+- **Colour by which value a tag contains.** With colour by tag, a list of values classes each
+  read by the first listed value its tag contains (IGV's tag value list); reads containing
+  none share one more colour. Track settings, or automation (`color_tag_values`).
+- **Hide tags in the read inspector.** A list of SAM tags (for example `SA, MD, MM, ML`) is left
+  out of the inspector's tag list, with a line saying how many were left out. Track settings →
+  Tags hidden in read details, or automation (`hidden_read_tags`). The default lists every tag.
+- **Exported pictures show group names.** The name chips of a grouped read stack are in the
+  PNG and SVG view exports as they are in the window.
 - **Marked reads each take their own colour.** Marked read names take eight colours in turn
   (in name order), and every alignment of a name shares its colour, so several marked reads
   can be told apart and followed across a split. The colour rides in the interaction buffer

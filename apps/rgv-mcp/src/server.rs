@@ -2318,6 +2318,11 @@ pub enum ToolGroupMode {
     MappingQuality,
     /// Group into reads flagged as duplicates and the rest.
     Duplicate,
+    /// Group into concordant reads and discordant ones (soft-clipped, supplementary, or
+    /// paired without the proper-pair flag).
+    ReferenceConcordance,
+    /// Group into the marked reads and the rest.
+    Marked,
     /// Group into reads linked to another read on their row and reads that are not.
     Linked,
     /// Group by the Fiber-seq annotation at `anchor_position`: FIRE, MSP, nucleosome or none.
@@ -2348,6 +2353,8 @@ impl ToolGroupMode {
             Self::Zmw => AlignmentGroupMode::Zmw,
             Self::MappingQuality => AlignmentGroupMode::MappingQuality,
             Self::Duplicate => AlignmentGroupMode::Duplicate,
+            Self::ReferenceConcordance => AlignmentGroupMode::ReferenceConcordance,
+            Self::Marked => AlignmentGroupMode::Marked,
             Self::Linked => AlignmentGroupMode::Linked,
             Self::MolecularAnnotation => AlignmentGroupMode::MolecularAnnotation,
             Self::Base => AlignmentGroupMode::Base,

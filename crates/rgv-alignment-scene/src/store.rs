@@ -2707,6 +2707,7 @@ mod tests {
             sampling: crate::ReadSampling::Complete,
             one_per_row: false,
             linking: rgv_core::ReadLinking::None,
+            marked_names: None,
         }
     }
 

@@ -410,6 +410,9 @@ pub struct LayoutContract {
     pub promoted_template: Option<u64>,
     /// Which eligible reads receive rows; never affects evidence or exact summaries.
     pub sampling: crate::ReadSampling,
+    /// The set of marked read names a grouping by marked reads uses, by the fingerprint
+    /// [`crate::intern_name_set`] gave it; `None` under any other grouping.
+    pub marked_names: Option<ContractFingerprint>,
 }
 
 impl LayoutContract {
@@ -428,6 +431,12 @@ impl LayoutContract {
             ReadStackingMode::Compact => 1,
         }]);
         write_group_mode(&mut hash, self.grouping);
+        hash.write(
+            &self
+                .marked_names
+                .map_or(0, ContractFingerprint::get)
+                .to_le_bytes(),
+        );
         hash.write(&[match self.group_order {
             AlignmentOrderDirection::Natural => 0,
             AlignmentOrderDirection::Reverse => 1,
@@ -501,6 +510,8 @@ fn write_group_mode(hash: &mut StableHasher, mode: AlignmentGroupMode) {
         AlignmentGroupMode::Duplicate => (21, None),
         AlignmentGroupMode::Linked => (22, None),
         AlignmentGroupMode::MolecularAnnotation => (23, None),
+        AlignmentGroupMode::ReferenceConcordance => (24, None),
+        AlignmentGroupMode::Marked => (25, None),
     };
     hash.write(&[kind]);
     if let Some(tag) = tag {
@@ -595,6 +606,9 @@ pub struct AlignmentStyleContract {
     pub show_direction_terminals: bool,
     pub show_modified_bases: bool,
     pub minimum_modification_probability: u8,
+    /// With colour by tag: the values a read is classed by, as the fingerprint
+    /// [`crate::intern_name_set`] gave the list; `None` colours by the whole value.
+    pub tag_value_list: Option<ContractFingerprint>,
     /// Draw cytosine modification calls only in a `CG` of the sequenced molecule.
     pub modification_cpg_only: bool,
     /// Draw modification calls in the half of the base their reference strand has.
@@ -626,6 +640,7 @@ impl Default for AlignmentStyleContract {
             show_direction_terminals: true,
             show_modified_bases: true,
             minimum_modification_probability: 0,
+            tag_value_list: None,
             modification_cpg_only: false,
             modification_strands: false,
             modified_base_color_mode: ModifiedBaseColorMode::ByType,
@@ -726,6 +741,12 @@ impl AlignmentStyleContract {
         let mut hash = StableHasher::default();
         hash.write(b"alignment-style-v1\0");
         write_color_mode(&mut hash, self.color_mode);
+        hash.write(
+            &self
+                .tag_value_list
+                .map_or(0, ContractFingerprint::get)
+                .to_le_bytes(),
+        );
         hash.write(&[
             match self.base_display {
                 ReadBaseDisplayMode::Mismatches => 0,
@@ -908,6 +929,13 @@ impl PresentationContract {
         match family {
             AlignmentPageFamily::ReadGeometry => {
                 write_color_mode(&mut hash, self.style.color_mode);
+                hash.write(
+                    &self
+                        .style
+                        .tag_value_list
+                        .map_or(0, ContractFingerprint::get)
+                        .to_le_bytes(),
+                );
                 hash.write(&[
                     match self.style.base_display {
                         ReadBaseDisplayMode::Mismatches => 0,

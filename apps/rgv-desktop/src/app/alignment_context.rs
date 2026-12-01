@@ -677,7 +677,11 @@ impl Viewer {
         self.window.request_redraw();
     }
 
-    fn refresh_alignment_context_track(&mut self, track_id: TrackId, reason: &'static str) {
+    pub(crate) fn refresh_alignment_context_track(
+        &mut self,
+        track_id: TrackId,
+        reason: &'static str,
+    ) {
         self.remember_current_locus(self.session.panels.active().id);
         self.bump_workspace_revision();
         self.invalidate_navigation_contract(reason);

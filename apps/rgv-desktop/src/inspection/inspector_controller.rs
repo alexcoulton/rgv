@@ -700,6 +700,7 @@ impl Viewer {
             }
             None => format_fields(&record.auxiliary_fields),
         };
+        let auxiliary = without_hidden_tags(auxiliary, &self.session.settings.hidden_read_tags);
         let event_sequence = selected_event.and_then(|(operation_index, operation_offset)| {
             let details = read_event_details(
                 &record,
@@ -1364,6 +1365,34 @@ fn coverage_insertion_fields(
     fields
 }
 
+/// A read's tag list without the tags the user asked not to list (long ones such as `SA`,
+/// `MD`, `MM` and `ML`), ending with a line that says how many were left out and which tags
+/// are hidden, so their absence is never silent.
+pub(crate) fn without_hidden_tags(
+    tags: Vec<(String, String)>,
+    hidden: &[String],
+) -> Vec<(String, String)> {
+    if hidden.is_empty() {
+        return tags;
+    }
+    let listed = tags.len();
+    let mut shown = tags
+        .into_iter()
+        .filter(|(tag, _)| !hidden.contains(tag))
+        .collect::<Vec<_>>();
+    if shown.len() < listed {
+        shown.push((
+            "Hidden tags".to_owned(),
+            format!(
+                "{} not listed ({})",
+                listed - shown.len(),
+                hidden.join(", ")
+            ),
+        ));
+    }
+    shown
+}
+
 /// A position with thousands separators, as loci are written: `219219` is `219,219`.
 pub(crate) fn grouped_position(position: u64) -> String {
     let digits = position.to_string();
@@ -1571,5 +1600,34 @@ mod scene_inspection_tests {
             ),
             Some((0, None))
         );
+    }
+}
+
+#[cfg(test)]
+mod hidden_tag_tests {
+    use super::without_hidden_tags;
+
+    #[test]
+    fn hidden_tags_are_left_out_and_counted() {
+        let tags = || {
+            [("RG", "g1"), ("MM", "C+m,0;"), ("NM", "2"), ("ML", "240")]
+                .map(|(tag, value)| (tag.to_owned(), value.to_owned()))
+                .to_vec()
+        };
+        assert_eq!(without_hidden_tags(tags(), &[]), tags());
+        let hidden = ["MM".to_owned(), "ML".to_owned(), "SA".to_owned()];
+        assert_eq!(
+            without_hidden_tags(tags(), &hidden),
+            [
+                ("RG".to_owned(), "g1".to_owned()),
+                ("NM".to_owned(), "2".to_owned()),
+                (
+                    "Hidden tags".to_owned(),
+                    "2 not listed (MM, ML, SA)".to_owned()
+                ),
+            ]
+        );
+        // Nothing of the read is hidden: no note.
+        assert_eq!(without_hidden_tags(tags(), &["SA".to_owned()]), tags());
     }
 }

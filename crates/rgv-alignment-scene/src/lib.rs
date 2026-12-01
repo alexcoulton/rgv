@@ -15,6 +15,8 @@ mod cpu_summary_projector;
 mod depth_pyramid;
 mod evidence;
 mod fiberseq;
+mod name_set;
+pub use name_set::{intern_name_set, name_set};
 mod filter_summary;
 mod fingerprint;
 mod hover;

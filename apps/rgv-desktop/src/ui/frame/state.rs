@@ -87,6 +87,8 @@ pub(super) enum PresetRequest {
     SetDefault(Option<String>),
     Export(String),
     Import,
+    /// Replace the list of tags the read inspector leaves out.
+    SetHiddenTags(String),
 }
 
 pub(super) struct AlignmentSettingsFrame {
@@ -166,6 +168,8 @@ pub(super) struct AlignmentSettingsFrame {
     /// Every preset on offer, the one new tracks start with, and a preset command to run.
     pub(super) preset_names: Vec<String>,
     pub(super) default_preset: Option<String>,
+    /// The tags the read inspector leaves out, as the user wrote them.
+    pub(super) hidden_read_tags: String,
     pub(super) preset_request: Option<PresetRequest>,
     pub(super) view_as_pairs: bool,
     pub(super) one_alignment_per_row: bool,

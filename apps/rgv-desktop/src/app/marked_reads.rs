@@ -253,7 +253,13 @@ impl Viewer {
             && track.config.marked_reads != saved
         {
             track.config.marked_reads = saved;
+            let regroup =
+                track.config.filters.alignment_group_mode == rgv_core::AlignmentGroupMode::Marked;
             self.bump_workspace_revision();
+            // A stack grouped by marked reads is laid out from the marks.
+            if regroup {
+                self.refresh_alignment_context_track(track_id, "marked reads changed");
+            }
         }
     }
 

@@ -382,6 +382,7 @@ impl Viewer {
                     .add_filter("RGV alignment preset", &["json"])
                     .save_file()
                     .map_or(Ok(()), |path| self.export_alignment_preset(&name, &path)),
+                PresetRequest::SetHiddenTags(tags) => self.set_hidden_read_tags(&tags),
                 PresetRequest::Import => rfd::FileDialog::new()
                     .add_filter("RGV alignment preset", &["json"])
                     .pick_file()

@@ -1631,6 +1631,15 @@ pub fn alignment_scene_build_contract(
             sampling: scene_read_sampling(filters.read_sampling),
             one_per_row: filters.one_alignment_per_row,
             linking: filters.read_linking,
+            // The marked names matter to the layout only while it groups by them.
+            marked_names: (filters.alignment_group_mode == AlignmentGroupMode::Marked).then(|| {
+                rgv_alignment_scene::intern_name_set(
+                    config
+                        .marked_reads
+                        .iter()
+                        .map(|name| name.as_bytes().to_vec()),
+                )
+            }),
         },
         presentation: PresentationContract {
             geometry_lod,
@@ -1663,6 +1672,18 @@ pub fn alignment_scene_build_contract(
                 show_direction_terminals: true,
                 show_modified_bases: filters.show_modified_bases,
                 minimum_modification_probability: filters.minimum_modification_probability,
+                tag_value_list: (matches!(
+                    filters.alignment_color_mode,
+                    AlignmentColorMode::Tag(_)
+                ) && !filters.color_tag_values.is_empty())
+                .then(|| {
+                    rgv_alignment_scene::intern_name_set(
+                        filters
+                            .color_tag_values
+                            .iter()
+                            .map(|value| value.as_bytes().to_vec()),
+                    )
+                }),
                 modification_cpg_only: filters.modification_cpg_only,
                 modification_strands: filters.modification_strands,
                 modified_base_color_mode: filters.modified_base_color_mode,

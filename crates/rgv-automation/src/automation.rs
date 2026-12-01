@@ -304,6 +304,8 @@ pub enum AutomationCommand {
         /// `one_alignment_per_row`, `quick_consensus`, `auto_template_length_bounds`,
         /// `read_linking` (`none`, `read_name`, or a two-letter tag such as `BX`),
         /// `junction_strand` (`combined`, `forward` or `reverse`),
+        /// `modification_cpg_only`, `modification_strands`, `color_tag_values` (a
+        /// comma-separated list), `hidden_read_tags` (a comma-separated list of tags),
         /// `read_menu_action` (`{"action": name, "position": 1-based, "index": n}`: runs a read
         /// context-menu action on the selected read, e.g. `toggle_marked_read`,
         /// `mark_reads_with_base_here`, `hide_read_group`, `only_read_group`, `clear_filters`,

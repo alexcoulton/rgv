@@ -292,7 +292,7 @@ fn open_alignment_tracks<P: Panel>(session: &Session<P>, track_ids: &[TrackId]) 
 
 /// One primary-alignment setting of the untyped `set_option` workspace keys (every key but
 /// `show_reads`, which is a track-arrangement edit), with its value already read from JSON.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum AlignmentOption {
     ShowReference(bool),
     ShowCoverage(bool),
@@ -305,6 +305,7 @@ pub enum AlignmentOption {
     ReadLinking(rgv_core::ReadLinking),
     JunctionStrand(rgv_core::JunctionStrandSelection),
     ModificationCpgOnly(bool),
+    ColorTagValues(Vec<String>),
     ModificationStrands(bool),
     QuickConsensus(bool),
     AutoTemplateLengthBounds(bool),
@@ -370,6 +371,9 @@ pub fn alignment_option_actions<P: Panel>(
             AlignmentOption::ReadLinking(value) => filters.read_linking = value,
             AlignmentOption::JunctionStrand(value) => filters.junction_strand_selection = value,
             AlignmentOption::ModificationCpgOnly(value) => filters.modification_cpg_only = value,
+            AlignmentOption::ColorTagValues(ref values) => {
+                filters.color_tag_values.clone_from(values);
+            }
             AlignmentOption::ModificationStrands(value) => filters.modification_strands = value,
             AlignmentOption::QuickConsensus(value) => filters.quick_consensus = value,
             AlignmentOption::AutoTemplateLengthBounds(value) => {

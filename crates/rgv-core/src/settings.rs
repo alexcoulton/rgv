@@ -119,6 +119,9 @@ pub struct DesktopSettings {
     pub alignment_presets: Vec<crate::AlignmentPreset>,
     /// The preset given to a newly added alignment track; `None` gives the standard settings.
     pub default_alignment_preset: Option<String>,
+    /// SAM tags left out of the read inspector's tag list (IGV's "hidden tags"), such as long
+    /// `SA`, `MD`, `MM` and `ML` values. Empty lists every tag.
+    pub hidden_read_tags: Vec<String>,
 }
 
 impl Default for DesktopSettings {
@@ -146,6 +149,7 @@ impl Default for DesktopSettings {
             landmark_resource_root: None,
             alignment_presets: Vec::new(),
             default_alignment_preset: None,
+            hidden_read_tags: Vec::new(),
         }
     }
 }

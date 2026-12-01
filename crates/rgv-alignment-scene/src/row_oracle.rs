@@ -209,6 +209,7 @@ pub(crate) fn build_row_oracle(
     let retained = sampled_selection(&selection, contract.sampling)?;
     let candidates = build_candidates(&selection, interval, contract, retained.as_deref())?;
     let units = build_units(&candidates, contract.view_as_pairs, contract.linking);
+    let marked = contract.marked_names.and_then(crate::name_set);
     let mut grouped = BTreeMap::<OracleGroupKey, Vec<usize>>::new();
     for (unit_index, unit) in units.iter().enumerate() {
         // Whether a read is linked is a fact about its row unit, not about the read alone.
@@ -219,7 +220,11 @@ pub(crate) fn build_row_oracle(
                 "Not linked"
             })
         } else {
-            group_key(&candidates[unit.representative], contract.grouping)
+            group_key(
+                &candidates[unit.representative],
+                contract.grouping,
+                marked.as_deref(),
+            )
         };
         grouped.entry(key).or_default().push(unit_index);
     }
@@ -375,10 +380,11 @@ pub(crate) fn extend_row_order(
         return Err(RowOracleError::IndexOverflow);
     }
 
+    let marked = contract.marked_names.and_then(crate::name_set);
     let mut novel_by_group = BTreeMap::<OracleGroupKey, Vec<usize>>::new();
     for (index, candidate) in candidates.iter().enumerate().take(novel.len()) {
         novel_by_group
-            .entry(group_key(candidate, contract.grouping))
+            .entry(group_key(candidate, contract.grouping, marked.as_deref()))
             .or_default()
             .push(index);
     }
@@ -772,7 +778,11 @@ fn build_units(
     units
 }
 
-fn group_key(candidate: &Candidate<'_>, mode: AlignmentGroupMode) -> OracleGroupKey {
+fn group_key(
+    candidate: &Candidate<'_>,
+    mode: AlignmentGroupMode,
+    marked: Option<&std::collections::BTreeSet<Vec<u8>>>,
+) -> OracleGroupKey {
     match mode {
         AlignmentGroupMode::None => OracleGroupKey::All,
         AlignmentGroupMode::Strand => {
@@ -798,6 +808,28 @@ fn group_key(candidate: &Candidate<'_>, mode: AlignmentGroupMode) -> OracleGroup
             .map_or(OracleGroupKey::Missing, |label| {
                 OracleGroupKey::Tagged(label.clone())
             }),
+        // IGV's rule, except that an unpaired read is not discordant merely for lacking a
+        // proper-pair flag it can never have.
+        AlignmentGroupMode::ReferenceConcordance => tagged(
+            if candidate.flags.is_supplementary()
+                || (candidate.flags.is_paired() && !candidate.flags.is_proper_pair())
+                || candidate
+                    .cigar
+                    .iter()
+                    .any(|operation| operation.kind == CigarOpKind::SoftClip)
+            {
+                "Discordant"
+            } else {
+                "Concordant"
+            },
+        ),
+        AlignmentGroupMode::Marked => tagged(
+            if marked.is_some_and(|marked| marked.contains(candidate.read_name)) {
+                "Marked"
+            } else {
+                "Not marked"
+            },
+        ),
         AlignmentGroupMode::Chimeric => tagged(if candidate.has_sa {
             "Chimeric"
         } else {

@@ -455,6 +455,7 @@ impl Viewer {
             compact_repack_requested,
             preset_names: self.alignment_preset_names(),
             default_preset: self.session.settings.default_alignment_preset.clone(),
+            hidden_read_tags: self.session.settings.hidden_read_tags.join(", "),
             preset_request: None,
             view_as_pairs,
             one_alignment_per_row,

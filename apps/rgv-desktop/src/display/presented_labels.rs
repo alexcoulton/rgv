@@ -353,7 +353,10 @@ impl Viewer {
     /// Name chips and separators for the row groups of every presented read stack; see
     /// [`row_group_chips`]. Laid out from the camera of the frame the GPU draws, so they stay on
     /// their rows while the stack scrolls.
-    pub(crate) fn presented_row_group_chips(&self) -> (Vec<RectPrimitive>, Vec<TextPrimitive>) {
+    pub(crate) fn presented_row_group_chips(
+        &self,
+        include_panel: impl Fn(PanelId) -> bool,
+    ) -> (Vec<RectPrimitive>, Vec<TextPrimitive>) {
         let (mut backdrops, mut texts) = (Vec::new(), Vec::new());
         let Some(bundle) = self.drawable_alignment_gpu_bundle() else {
             return (backdrops, texts);
@@ -368,6 +371,9 @@ impl Viewer {
             crate::theme::adapt(egui::Color32::from_rgba_unmultiplied(40, 44, 52, 255))
                 .to_normalized_gamma_f32();
         for (authority, labels) in bundle.read_authorities.iter().zip(frame.label_frames()) {
+            if !include_panel(authority.panel_id) {
+                continue;
+            }
             let Some(groups) = self
                 .presented_alignment_lane(authority.panel_id, authority.track_id)
                 .and_then(|presented| {
@@ -581,7 +587,7 @@ impl Viewer {
     ) {
         let mut texts = self.presented_alignment_label_texts(|_| true);
         let mut backdrops = self.presented_alignment_label_backdrops(|_| true);
-        let (group_chips, group_names) = self.presented_row_group_chips();
+        let (group_chips, group_names) = self.presented_row_group_chips(|_| true);
         backdrops.extend(group_chips);
         texts.extend(group_names);
         let genomic = self.workspace_layout.canvas_geometry().genomic;

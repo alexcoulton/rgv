@@ -105,8 +105,10 @@ impl Viewer {
     pub(super) fn alignment_track_settings_ui(&self, ui: &mut egui::Ui, st: &mut ShellFrame) {
         Self::alignment_identity_settings_ui(ui, st);
         Self::alignment_preset_settings_ui(ui, st);
+        Self::hidden_read_tags_settings_ui(ui, st);
         Self::alignment_subtrack_settings_ui(ui, st);
         self.alignment_display_settings_ui(ui, st);
+        Self::alignment_tag_value_list_settings_ui(ui, st);
         Self::alignment_read_layout_settings_ui(ui, st);
         Self::alignment_base_settings_ui(ui, st);
         self.alignment_filter_settings_ui(ui, st);
@@ -193,6 +195,69 @@ impl Viewer {
                     }
                 });
             });
+    }
+
+    /// With colour by tag: the values reads are classed by (IGV's tag value list).
+    pub(super) fn alignment_tag_value_list_settings_ui(ui: &mut egui::Ui, st: &mut ShellFrame) {
+        if !matches!(st.align.color_mode, rgv_core::AlignmentColorMode::Tag(_)) {
+            return;
+        }
+        let mut text = st.align.settings_filters.color_tag_values.join(", ");
+        ui.horizontal(|ui| {
+            let label = ui.label("Colour by which value the tag contains");
+            let response = ui
+                .add(
+                    egui::TextEdit::singleline(&mut text)
+                        .hint_text("values, separated by commas")
+                        .desired_width(180.0),
+                )
+                .labelled_by(label.id)
+                .on_hover_text(
+                    "Reads are coloured by the first of these values their tag's value contains, \
+                     and reads containing none share one more colour. Leave empty to colour by \
+                     the whole value.",
+                );
+            if response.changed() {
+                st.align.settings_filters.color_tag_values = text
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_owned)
+                    .collect();
+            }
+        });
+    }
+
+    /// Which SAM tags the read inspector leaves out of its tag list (all tracks).
+    pub(super) fn hidden_read_tags_settings_ui(ui: &mut egui::Ui, st: &mut ShellFrame) {
+        use super::state::PresetRequest;
+        let id = ui.id().with("hidden-read-tags");
+        let mut text = ui
+            .data_mut(|data| data.get_temp::<String>(id))
+            .unwrap_or_else(|| st.align.hidden_read_tags.clone());
+        ui.horizontal(|ui| {
+            let label = ui.label("Tags hidden in read details");
+            ui.add(
+                egui::TextEdit::singleline(&mut text)
+                    .hint_text("for example SA, MD, MM, ML")
+                    .desired_width(160.0),
+            )
+            .labelled_by(label.id)
+            .on_hover_text(
+                "Two-character SAM tags the read inspector does not list, for every track. \
+                 Long tags such as SA, MD, MM and ML are the usual ones to hide.",
+            );
+            if ui
+                .add_enabled(
+                    text != st.align.hidden_read_tags,
+                    egui::Button::new("Apply"),
+                )
+                .clicked()
+            {
+                st.align.preset_request = Some(PresetRequest::SetHiddenTags(text.clone()));
+            }
+        });
+        ui.data_mut(|data| data.insert_temp(id, text));
     }
 
     /// Sample association, bulk-selection actions, name, read lookup, visibility and height.

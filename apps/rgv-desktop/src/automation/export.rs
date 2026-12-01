@@ -378,9 +378,14 @@ impl Viewer {
             .extend(self.presented_alignment_label_texts(|panel_id| {
                 !active_only || panel_id == active_panel_id
             }));
-        let label_backdrops = self.presented_alignment_label_backdrops(|panel_id| {
+        let mut label_backdrops = self.presented_alignment_label_backdrops(|panel_id| {
             !active_only || panel_id == active_panel_id
         });
+        // The names of a grouped read stack's groups, as the window shows them.
+        let (group_chips, group_names) =
+            self.presented_row_group_chips(|panel_id| !active_only || panel_id == active_panel_id);
+        label_backdrops.extend(group_chips);
+        generic.texts.extend(group_names);
         // The read panels' modification legends, where the window draws them (their header
         // strips, never over reads), in the captured theme's colours.
         let theme = crate::theme::active();

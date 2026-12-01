@@ -1202,6 +1202,7 @@ impl AlignmentSemanticPage {
             semantic_page_base_scratch_bytes(selection.len(), 0, 0),
             reservation_kind,
         )?;
+        let tag_values = presentation.style.tag_value_list.and_then(crate::name_set);
         let mut by_handle = HashMap::with_capacity(selection.len());
         for (index, record) in selection.records().iter().enumerate() {
             by_handle.insert(record.handle, index);
@@ -1233,7 +1234,12 @@ impl AlignmentSemanticPage {
             let record = selection
                 .record_view(selection_index)
                 .ok_or(SemanticPageError::InvalidEvidenceRecord)?;
-            let body = if key.family == AlignmentPageFamily::ReadGeometry {
+            let body = if key.family == AlignmentPageFamily::ReadGeometry
+                && let (AlignmentColorMode::Tag(tag), Some(values)) =
+                    (presentation.style.color_mode, tag_values.as_deref())
+            {
+                tag_value_list_category(&selection, selection_index, tag, values)?
+            } else if key.family == AlignmentPageFamily::ReadGeometry {
                 body_color_token(
                     &selection,
                     selection_index,
@@ -1887,6 +1893,45 @@ fn parse_rgb_tag(text: &str) -> Option<[u8; 3]> {
         (Some(Ok(red)), Some(Ok(green)), Some(Ok(blue)), None) => Some([red, green, blue]),
         _ => None,
     }
+}
+
+/// The colour class of a read under a tag value list: the first listed value its tag's value
+/// contains, one further class when it contains none, and uncategorised without the tag.
+fn tag_value_list_category(
+    selection: &crate::EvidenceSelection,
+    index: usize,
+    tag: [u8; 2],
+    values: &std::collections::BTreeSet<Vec<u8>>,
+) -> Result<AlignmentBodyColorToken, SemanticPageError> {
+    let Some(field) = selection.auxiliary_field(index, tag)? else {
+        return Ok(AlignmentBodyColorToken::Category(None));
+    };
+    let text = match &field.value {
+        AuxValue::String(text) | AuxValue::HexByteArray(text) => text.clone(),
+        AuxValue::Character(value) => char::from(*value).to_string(),
+        AuxValue::Signed(value) => value.to_string(),
+        AuxValue::Unsigned(value) => value.to_string(),
+        AuxValue::Float(value) => value.to_string(),
+        AuxValue::Double(value) => value.to_string(),
+        AuxValue::SignedArray(_) | AuxValue::UnsignedArray(_) | AuxValue::FloatArray(_) => {
+            return Ok(AlignmentBodyColorToken::Category(None));
+        }
+    };
+    let matched = values.iter().find(|value| {
+        !value.is_empty()
+            && text
+                .as_bytes()
+                .windows(value.len())
+                .any(|window| window == value.as_slice())
+    });
+    let mut hash = StableHasher::default();
+    hash.write(b"alignment-tag-value-list\0");
+    hash.write(&tag);
+    match matched {
+        Some(value) => hash.write(value),
+        None => hash.write(&[0xFF]),
+    }
+    Ok(AlignmentBodyColorToken::Category(Some(hash.finish())))
 }
 
 fn body_color_token(
@@ -5078,6 +5123,7 @@ mod tests {
             sampling: crate::ReadSampling::Complete,
             one_per_row: false,
             linking: rgv_core::ReadLinking::None,
+            marked_names: None,
         }
     }
 

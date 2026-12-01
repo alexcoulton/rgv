@@ -683,7 +683,7 @@ pub(crate) const NEW_READ_COLOR_MODES: [AlignmentColorMode; 9] = [
 ];
 
 /// Likewise for grouping.
-pub(crate) const NEW_READ_GROUP_MODES: [(&str, AlignmentGroupMode); 7] = [
+pub(crate) const NEW_READ_GROUP_MODES: [(&str, AlignmentGroupMode); 9] = [
     ("Sample", AlignmentGroupMode::Sample),
     ("Library", AlignmentGroupMode::Library),
     ("PacBio movie", AlignmentGroupMode::Movie),
@@ -691,6 +691,11 @@ pub(crate) const NEW_READ_GROUP_MODES: [(&str, AlignmentGroupMode); 7] = [
     ("Mapping quality", AlignmentGroupMode::MappingQuality),
     ("Duplicate flag", AlignmentGroupMode::Duplicate),
     ("Linked reads", AlignmentGroupMode::Linked),
+    (
+        "Reference concordance",
+        AlignmentGroupMode::ReferenceConcordance,
+    ),
+    ("Marked reads", AlignmentGroupMode::Marked),
 ];
 
 /// Likewise for sorting.
