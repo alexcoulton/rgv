@@ -19,8 +19,8 @@ use rgv_core::{
 use rgv_engine::TrackSnapshotData;
 use rgv_layout::{
     DisplayList, ObjectIdAllocator, TrackLayoutOptions, layout_copy_number, layout_gwas,
-    layout_interactions, layout_mutations, layout_quantitative, layout_variant_query_in_view,
-    variant_sample_order, variant_track_height,
+    layout_interactions, layout_mutations, layout_variant_query_in_view, variant_sample_order,
+    variant_track_height,
 };
 use std::collections::BTreeSet;
 
@@ -583,7 +583,7 @@ impl Viewer {
                 }
                 layout_gwas(&query.records, source_viewport, options, &member.gwas).0
             }
-            TrackSnapshotData::Quantitative(_) => {
+            TrackSnapshotData::Quantitative(query) => {
                 let shared_range = (member.quantitative.scale_mode
                     == QuantitativeScaleMode::Shared)
                     .then(|| {
@@ -596,15 +596,38 @@ impl Viewer {
                         )
                     })
                     .flatten();
+                let reference = self.feature_coding_reference(panel_id);
+                let summary_reduction_bases = query.provenance.summary_reduction_bases;
                 quantitative_records.map_or_else(DisplayList::default, |records| {
-                    layout_quantitative(
+                    let (display, stats) = rgv_layout::layout_quantitative_with_context(
                         &records,
                         source_viewport,
                         options,
                         &member.quantitative,
                         shared_range,
-                    )
-                    .0
+                        rgv_layout::QuantitativeLayoutContext {
+                            reference: reference.as_ref().map(|(slice, _)| slice.as_ref()),
+                            summary_reduction_bases,
+                        },
+                    );
+                    if stats.approximate {
+                        // Said on the track: a percentile of summary means is not the
+                        // percentile of the data.
+                        subtracks.push(TrackSubtrack {
+                            alignment_subtrack: None,
+                            label: "Approximate".to_owned(),
+                            detail: Some(format!(
+                                "{} of {} bp summaries; zoom in for exact values",
+                                member.quantitative.window_function.label().to_lowercase(),
+                                summary_reduction_bases.unwrap_or(0)
+                            )),
+                            top: (top + 22.0).min(bottom),
+                            bottom,
+                            collapsed: false,
+                            composite_member: None,
+                        });
+                    }
+                    display
                 })
             }
             TrackSnapshotData::CopyNumber(query) => {

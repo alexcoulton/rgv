@@ -507,6 +507,24 @@ pub(crate) fn quantitative_track_y_at_position(
     Some(top + (maximum - value) / (maximum - minimum).max(f32::EPSILON) * height)
 }
 
+/// What a TDF coverage track's values are multiplied by when the track normalises coverage:
+/// a million over the archive's total count, giving counts per million. `None` when the
+/// track does not normalise or the source has no total.
+pub(crate) fn coverage_normalization_factor(
+    track: &TrackConfig,
+    query: &rgv_hts::QuantitativeQuery,
+) -> Option<f32> {
+    if !track.quantitative.normalize_coverage {
+        return None;
+    }
+    match query.source_metadata.as_ref()? {
+        rgv_hts::QuantitativeSourceMetadata::Tdf(metadata) => metadata
+            .total_count
+            .filter(|total| *total > 0)
+            .map(|total| (1.0e6 / total as f64) as f32),
+    }
+}
+
 pub(crate) fn quantitative_display_records<'a>(
     track: &TrackConfig,
     snapshots: &'a [TrackSnapshot],
@@ -525,7 +543,19 @@ pub(crate) fn quantitative_display_records<'a>(
             | TrackSnapshotData::Gwas(_) => None,
         })?;
     if track.quantitative.arithmetic == QuantitativeArithmetic::None {
-        return Some(Cow::Borrowed(&source.records));
+        return Some(match coverage_normalization_factor(track, source) {
+            Some(factor) => Cow::Owned(
+                source
+                    .records
+                    .iter()
+                    .map(|record| rgv_hts::QuantitativeRecord {
+                        value: record.value * factor,
+                        ..*record
+                    })
+                    .collect(),
+            ),
+            None => Cow::Borrowed(&source.records),
+        });
     }
     let operand_id = track.quantitative.operand_track?;
     let operand = snapshots

@@ -470,6 +470,30 @@ pub enum QuantitativeDisplayMode {
     Line,
     Point,
     Heatmap,
+    /// Bars coloured by the reference base under them and lettered with it at base
+    /// resolution (UCSC and IGV "dynseq"); plain bars when zoomed out.
+    DynSeq,
+}
+
+impl QuantitativeDisplayMode {
+    pub const ALL: [Self; 5] = [
+        Self::Bar,
+        Self::Line,
+        Self::Point,
+        Self::Heatmap,
+        Self::DynSeq,
+    ];
+
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Bar => "Bars",
+            Self::Line => "Line",
+            Self::Point => "Points",
+            Self::Heatmap => "Heatmap",
+            Self::DynSeq => "Bars coloured by base (DynSeq)",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -480,6 +504,96 @@ pub enum QuantitativeWindowFunction {
     #[default]
     Mean,
     Maximum,
+    /// The base-weighted median of the values under each screen window.
+    Median,
+    #[serde(rename = "percentile_2")]
+    Percentile2,
+    #[serde(rename = "percentile_10")]
+    Percentile10,
+    #[serde(rename = "percentile_90")]
+    Percentile90,
+    #[serde(rename = "percentile_98")]
+    Percentile98,
+    /// The value furthest from zero, with its sign.
+    AbsoluteMaximum,
+    /// How many data points lie under each screen window.
+    Count,
+}
+
+impl QuantitativeWindowFunction {
+    pub const ALL: [Self; 11] = [
+        Self::Raw,
+        Self::Mean,
+        Self::Median,
+        Self::Minimum,
+        Self::Maximum,
+        Self::AbsoluteMaximum,
+        Self::Percentile2,
+        Self::Percentile10,
+        Self::Percentile90,
+        Self::Percentile98,
+        Self::Count,
+    ];
+
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Raw => "Raw intervals",
+            Self::Minimum => "Minimum",
+            Self::Mean => "Mean",
+            Self::Maximum => "Maximum",
+            Self::Median => "Median",
+            Self::Percentile2 => "2nd percentile",
+            Self::Percentile10 => "10th percentile",
+            Self::Percentile90 => "90th percentile",
+            Self::Percentile98 => "98th percentile",
+            Self::AbsoluteMaximum => "Absolute maximum",
+            Self::Count => "Count",
+        }
+    }
+
+    /// What the function plots, as a phrase.
+    #[must_use]
+    pub const fn description(self) -> &'static str {
+        match self {
+            Self::Raw => "raw / no windowing",
+            Self::Minimum => "minimum per screen window",
+            Self::Mean => "base-weighted mean per screen window",
+            Self::Maximum => "maximum per screen window",
+            Self::Median => "base-weighted median per screen window",
+            Self::Percentile2 => "base-weighted 2nd percentile per screen window",
+            Self::Percentile10 => "base-weighted 10th percentile per screen window",
+            Self::Percentile90 => "base-weighted 90th percentile per screen window",
+            Self::Percentile98 => "base-weighted 98th percentile per screen window",
+            Self::AbsoluteMaximum => "value furthest from zero per screen window",
+            Self::Count => "data points per screen window",
+        }
+    }
+
+    /// The percentile (0 to 100) an order-statistic function takes; `None` for the others.
+    #[must_use]
+    pub const fn percentile(self) -> Option<u8> {
+        match self {
+            Self::Median => Some(50),
+            Self::Percentile2 => Some(2),
+            Self::Percentile10 => Some(10),
+            Self::Percentile90 => Some(90),
+            Self::Percentile98 => Some(98),
+            Self::Raw
+            | Self::Minimum
+            | Self::Mean
+            | Self::Maximum
+            | Self::AbsoluteMaximum
+            | Self::Count => None,
+        }
+    }
+
+    /// Whether the plotted value is exact only on the source's own values: computed on
+    /// precomputed zoom summaries (each a mean over many bases) it is an approximation.
+    #[must_use]
+    pub const fn needs_base_level_values(self) -> bool {
+        self.percentile().is_some() || matches!(self, Self::Count)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -541,7 +655,26 @@ pub struct QuantitativeTrackSettings {
     /// visible tracks that also have no group.
     #[serde(default)]
     pub scale_group: Option<u32>,
+    /// The heatmap's middle colour, at the baseline value. With it the heatmap runs from the
+    /// negative colour at the scale minimum through this to the positive colour at the
+    /// maximum; without it each colour fades towards the baseline.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heatmap_mid_color: Option<[u8; 4]>,
+    /// Draw the value axis upside down: larger values lower.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub flip_y: bool,
+    /// Values at which a horizontal guide line is drawn, at most
+    /// [`MAX_QUANTITATIVE_GUIDE_LINES`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub guide_lines: Vec<f32>,
+    /// Scale a TDF coverage track to counts per million (by the file's total count), so
+    /// tracks of different depth compare. Other sources are drawn as they are.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub normalize_coverage: bool,
 }
+
+/// Most horizontal guide lines of one quantitative track.
+pub const MAX_QUANTITATIVE_GUIDE_LINES: usize = 8;
 
 impl Default for QuantitativeTrackSettings {
     fn default() -> Self {
@@ -562,6 +695,10 @@ impl Default for QuantitativeTrackSettings {
             show_range_labels: true,
             overlay_group: None,
             scale_group: None,
+            heatmap_mid_color: None,
+            flip_y: false,
+            guide_lines: Vec::new(),
+            normalize_coverage: false,
         }
     }
 }

@@ -647,6 +647,10 @@ fn quantitative_track_state_round_trips_and_is_validated() {
         show_range_labels: false,
         overlay_group: Some(7),
         scale_group: Some(7),
+        heatmap_mid_color: Some([250, 250, 250, 255]),
+        flip_y: true,
+        guide_lines: vec![1.5, -2.0],
+        normalize_coverage: true,
     };
     document.tracks.push(track);
 

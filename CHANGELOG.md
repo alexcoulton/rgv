@@ -5,6 +5,20 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **More window functions for quantitative tracks.** Median, 2nd, 10th, 90th and 98th
+  percentile, absolute maximum (the value furthest from zero, with its sign) and count (data
+  points per screen window) join mean, minimum and maximum. Percentiles are weighted by the
+  bases each value covers and are exact whenever the track's own values are loaded; when a
+  BigWig or TDF answers from its precomputed summaries the track says *Approximate* in its
+  label column, where IGV falls back without saying so.
+- **Quantitative display options.** *Flip the value axis*; horizontal *guide lines* at chosen
+  values (up to eight, labelled); a *three-stop heatmap* (negative colour at the minimum, a
+  middle colour at the baseline, positive colour at the maximum); and *DynSeq*, which colours
+  each bar by the reference base under it and letters it at base resolution, the letter
+  growing with the bar. Automation: the `quantitative_*` track keys of `set_option`.
+- **TDF coverage normalisation.** A TDF coverage track can be scaled to counts per million by
+  the total read count igvtools stored in the file, so tracks of different depth compare.
+  Files without a total count are drawn as they are.
 - **Copy a feature's sequence.** A selected feature's inspector offers *Copy sequence* (its
   genomic extent), and for gene models *Copy spliced sequence* (exons joined), *Copy coding
   sequence*, and *Copy exon N sequence* for the exon that was clicked. Each is the reference

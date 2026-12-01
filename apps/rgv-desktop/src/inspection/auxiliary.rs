@@ -17,7 +17,6 @@ use crate::ui::track_settings::{
 use rgv_core::{
     CopyNumberSortMode, CopyNumberValueMode, GwasColorMode, InteractionDisplayMode,
     QuantitativeArithmetic, QuantitativeScaleMode, QuantitativeScaleTransform,
-    QuantitativeWindowFunction,
 };
 use rgv_layout::copy_number_sample_order;
 use std::fmt::Write as _;
@@ -1112,12 +1111,7 @@ fn quantitative_inspector_legacy_fields(
         QuantitativeScaleTransform::Linear => "linear",
         QuantitativeScaleTransform::SignedLog10 => "signed log10(1 + |value|)",
     };
-    let window = match settings.window_function {
-        QuantitativeWindowFunction::Raw => "raw / no windowing",
-        QuantitativeWindowFunction::Minimum => "minimum per screen window",
-        QuantitativeWindowFunction::Mean => "base-weighted mean per screen window",
-        QuantitativeWindowFunction::Maximum => "maximum per screen window",
-    };
+    let window = settings.window_function.description();
     let provenance = inspector.query.provenance;
     let mut fields = vec![
         ("Track".to_owned(), inspector.track_name.clone()),

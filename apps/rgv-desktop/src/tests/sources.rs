@@ -714,6 +714,7 @@ fn quantitative_inspector_exposes_tdf_channel_and_resolution() {
                     zoom: Some(3),
                     window_function: "mean".to_owned(),
                     compressed: true,
+                    total_count: None,
                 },
             )),
         }),

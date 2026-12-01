@@ -276,64 +276,21 @@ pub(crate) fn quantitative_track_settings_ui(
     });
     ui.horizontal(|ui| {
         egui::ComboBox::from_label("Draw as")
-            .selected_text(match settings.display_mode {
-                QuantitativeDisplayMode::Bar => "Bars",
-                QuantitativeDisplayMode::Line => "Line",
-                QuantitativeDisplayMode::Point => "Points",
-                QuantitativeDisplayMode::Heatmap => "Heatmap",
-            })
+            .selected_text(settings.display_mode.label())
             .show_ui(ui, |ui| {
-                ui.selectable_value(
-                    &mut settings.display_mode,
-                    QuantitativeDisplayMode::Bar,
-                    "Bars",
-                );
-                ui.selectable_value(
-                    &mut settings.display_mode,
-                    QuantitativeDisplayMode::Line,
-                    "Line",
-                );
-                ui.selectable_value(
-                    &mut settings.display_mode,
-                    QuantitativeDisplayMode::Point,
-                    "Points",
-                );
-                ui.selectable_value(
-                    &mut settings.display_mode,
-                    QuantitativeDisplayMode::Heatmap,
-                    "Heatmap",
-                );
+                for mode in QuantitativeDisplayMode::ALL {
+                    ui.selectable_value(&mut settings.display_mode, mode, mode.label());
+                }
             });
     });
     ui.horizontal(|ui| {
         egui::ComboBox::from_label("Window function")
-            .selected_text(match settings.window_function {
-                QuantitativeWindowFunction::Raw => "Raw intervals",
-                QuantitativeWindowFunction::Minimum => "Minimum",
-                QuantitativeWindowFunction::Mean => "Mean",
-                QuantitativeWindowFunction::Maximum => "Maximum",
-            })
+            .selected_text(settings.window_function.label())
             .show_ui(ui, |ui| {
-                ui.selectable_value(
-                    &mut settings.window_function,
-                    QuantitativeWindowFunction::Raw,
-                    "Raw / no windowing",
-                );
-                ui.selectable_value(
-                    &mut settings.window_function,
-                    QuantitativeWindowFunction::Minimum,
-                    "Minimum per screen window",
-                );
-                ui.selectable_value(
-                    &mut settings.window_function,
-                    QuantitativeWindowFunction::Mean,
-                    "Base-weighted mean per screen window",
-                );
-                ui.selectable_value(
-                    &mut settings.window_function,
-                    QuantitativeWindowFunction::Maximum,
-                    "Maximum per screen window",
-                );
+                for function in QuantitativeWindowFunction::ALL {
+                    ui.selectable_value(&mut settings.window_function, function, function.label())
+                        .on_hover_text(function.description());
+                }
             });
     });
     ui.horizontal(|ui| {
@@ -459,6 +416,57 @@ pub(crate) fn quantitative_track_settings_ui(
     ui.checkbox(
         &mut settings.show_range_labels,
         "Show displayed range labels",
+    );
+    ui.checkbox(&mut settings.flip_y, "Flip the value axis")
+        .on_hover_text("Larger values are drawn lower.");
+    ui.horizontal(|ui| {
+        let label = ui.label("Guide lines at");
+        let mut text = settings
+            .guide_lines
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(", ");
+        if ui
+            .add(
+                egui::TextEdit::singleline(&mut text)
+                    .hint_text("values, e.g. 10, 30")
+                    .desired_width(140.0),
+            )
+            .labelled_by(label.id)
+            .on_hover_text("A horizontal line is drawn at each value within the scale.")
+            .changed()
+        {
+            settings.guide_lines = parse_guide_lines(&text);
+        }
+    });
+    ui.horizontal(|ui| {
+        let mut three_stop = settings.heatmap_mid_color.is_some();
+        if ui
+            .checkbox(&mut three_stop, "Heatmap middle colour")
+            .on_hover_text(
+                "The heatmap runs from the negative colour at the scale minimum, through \
+                 this colour at the baseline, to the positive colour at the maximum.",
+            )
+            .changed()
+        {
+            settings.heatmap_mid_color = three_stop.then_some([250, 250, 250, 255]);
+        }
+        if let Some(color) = &mut settings.heatmap_mid_color {
+            let mut middle =
+                egui::Color32::from_rgba_unmultiplied(color[0], color[1], color[2], color[3]);
+            if ui.color_edit_button_srgba(&mut middle).changed() {
+                *color = middle.to_array();
+            }
+        }
+    });
+    ui.checkbox(
+        &mut settings.normalize_coverage,
+        "Normalise coverage (TDF, counts per million)",
+    )
+    .on_hover_text(
+        "Scales a TDF coverage track by a million over the file's total read count. Other \
+         sources, and TDF files without a total count, are drawn as they are.",
     );
     ui.small(
         "Absent windows remain missing unless a marker mode is selected; they are never silently converted to zero.",
@@ -1978,4 +1986,14 @@ fn variant_sample_filter_ui(
         settings.sample_attribute_filter = clauses.next();
         settings.sample_attribute_filters = clauses.collect();
     }
+}
+
+/// The guide-line values of a comma- or space-separated list; what is not a number is left
+/// out, as are values beyond the most a track draws.
+pub(crate) fn parse_guide_lines(text: &str) -> Vec<f32> {
+    text.split([',', ' ', ';'])
+        .filter_map(|value| value.trim().parse::<f32>().ok())
+        .filter(|value| value.is_finite())
+        .take(rgv_core::MAX_QUANTITATIVE_GUIDE_LINES)
+        .collect()
 }

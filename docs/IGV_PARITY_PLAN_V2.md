@@ -518,7 +518,7 @@ both. See §11.
 - Copy the strand-aware reference sequence of a feature or exon. Export visible features as BED
   or in the source format. Reachable from automation.
 
-### [ ] D5 — Quantitative track options (**M**) *(was T4.3, extended)*
+### [x] D5 — Quantitative track options (**M**) *(was T4.3, extended)*
 - Windowing: median, 2/10/90/98th percentiles, absolute max, count. Three-stop heatmap scale.
   DynSeq. Flip Y axis. Horizontal guide lines. TDF coverage normalisation.
 - **Better than IGV.** Percentiles are exact whenever the underlying base-level data for the

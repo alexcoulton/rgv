@@ -32,6 +32,66 @@ pub(crate) fn automation_alignment_target(
     }
 }
 
+/// Sets one `quantitative_*` option of a quantitative track from its JSON value.
+pub(crate) fn set_quantitative_option(
+    settings: &mut rgv_core::QuantitativeTrackSettings,
+    key: &str,
+    value: &serde_json::Value,
+) -> Result<()> {
+    let color = |value: &serde_json::Value| -> Result<[u8; 4]> {
+        let channels = value
+            .as_array()
+            .filter(|channels| matches!(channels.len(), 3 | 4))
+            .ok_or_else(|| anyhow::anyhow!("{key} must be [red, green, blue] or with alpha"))?;
+        let mut color = [255_u8; 4];
+        for (slot, channel) in color.iter_mut().zip(channels) {
+            *slot = channel
+                .as_u64()
+                .and_then(|channel| u8::try_from(channel).ok())
+                .ok_or_else(|| anyhow::anyhow!("{key} channels must be 0 to 255"))?;
+        }
+        Ok(color)
+    };
+    match key {
+        "quantitative_window_function" => {
+            settings.window_function = serde_json::from_value(value.clone())
+                .map_err(|_| anyhow::anyhow!("{key} is not a window function"))?;
+        }
+        "quantitative_display_mode" => {
+            settings.display_mode = serde_json::from_value(value.clone())
+                .map_err(|_| anyhow::anyhow!("{key} is not a display mode"))?;
+        }
+        "quantitative_flip_y" => settings.flip_y = automation_bool(value, key)?,
+        "quantitative_normalize_coverage" => {
+            settings.normalize_coverage = automation_bool(value, key)?;
+        }
+        "quantitative_baseline" => settings.baseline = automation_f32(value, key)?,
+        "quantitative_guide_lines" => {
+            let lines = match value {
+                serde_json::Value::Null => Vec::new(),
+                serde_json::Value::Array(values) => values
+                    .iter()
+                    .map(|value| automation_f32(value, key))
+                    .collect::<Result<Vec<_>>>()?,
+                other => vec![automation_f32(other, key)?],
+            };
+            anyhow::ensure!(
+                lines.len() <= rgv_core::MAX_QUANTITATIVE_GUIDE_LINES,
+                "{key} takes at most {} values",
+                rgv_core::MAX_QUANTITATIVE_GUIDE_LINES
+            );
+            settings.guide_lines = lines;
+        }
+        "quantitative_heatmap_mid_color" => {
+            settings.heatmap_mid_color = (!value.is_null()).then(|| color(value)).transpose()?;
+        }
+        "quantitative_positive_color" => settings.positive_color = color(value)?,
+        "quantitative_negative_color" => settings.negative_color = color(value)?,
+        _ => anyhow::bail!("unknown quantitative-track option {key}"),
+    }
+    Ok(())
+}
+
 /// Sets one `feature_*` option of a feature track from its JSON value.
 pub(crate) fn set_feature_option(
     settings: &mut rgv_core::FeatureTrackSettings,
@@ -583,6 +643,30 @@ impl Viewer {
                     self.apply_track_intents(&[intent])?;
                     self.rebuild_all_panel_displays();
                     self.mark_display_dirty("explicit display invalidation");
+                    return Ok(());
+                }
+                // A quantitative track's own display settings.
+                if key.starts_with("quantitative_") {
+                    let track = self
+                        .session
+                        .tracks
+                        .tracks()
+                        .iter()
+                        .find(|track| track.id == track_id)
+                        .ok_or_else(|| anyhow::anyhow!("track {} was not found", track_id.get()))?;
+                    anyhow::ensure!(
+                        track.kind == rgv_core::TrackKind::Quantitative,
+                        "track {} is not a quantitative track",
+                        track_id.get()
+                    );
+                    let mut config = track.clone();
+                    set_quantitative_option(&mut config.quantitative, key, value)?;
+                    if config != *track {
+                        self.apply_action(crate::action::Action::SetTrackConfigs {
+                            tracks: vec![config],
+                        })?;
+                    }
+                    self.rebuild_all_panel_displays();
                     return Ok(());
                 }
                 // Where a feature lane is scrolled to, in the active panel.

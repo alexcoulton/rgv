@@ -212,7 +212,7 @@ pub(crate) const fn complement(base: u8) -> u8 {
     }
 }
 
-const fn base_color(base: u8) -> Rgba {
+pub(crate) const fn base_color(base: u8) -> Rgba {
     match base.to_ascii_uppercase() {
         b'A' => Rgba::new(0.24, 0.78, 0.38, 1.0),
         b'C' => Rgba::new(0.22, 0.52, 0.96, 1.0),

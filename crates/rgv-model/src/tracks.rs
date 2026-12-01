@@ -468,6 +468,10 @@ pub struct TdfQueryMetadata {
     pub zoom: Option<u32>,
     pub window_function: String,
     pub compressed: bool,
+    /// The archive's `totalCount` attribute: for coverage computed by igvtools, how many
+    /// reads were counted. Coverage normalisation divides by it.
+    #[cfg_attr(feature = "wire", serde(default))]
+    pub total_count: Option<u64>,
 }
 
 /// One association from an IGV-compatible GWAS summary file. `position` is

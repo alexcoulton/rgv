@@ -55,11 +55,12 @@ pub use track_layout::{
     MAX_QUANTITATIVE_WINDOWS, MAX_RAW_QUANTITATIVE_RECORDS, MAX_RENDERED_COPY_NUMBER_SEGMENTS,
     MAX_RENDERED_GWAS_POINTS, MAX_RENDERED_INTERACTIONS, MAX_RENDERED_MUTATIONS,
     MINIMUM_AMINO_ACID_PIXELS_PER_BASE, MUTATION_HEADER_HEIGHT, MutationLayout, MutationVisibleRow,
-    QuantitativeComposition, QuantitativeCompositionProvenance, QuantitativeRange,
-    TrackLayoutOptions, TrackLayoutStats, compose_quantitative_records, copy_number_sample_order,
-    copy_number_track_height, gwas_point_color, gwas_point_y, layout_copy_number, layout_features,
-    layout_features_with_label_widths, layout_gwas, layout_interactions, layout_mutations,
-    layout_presented_features, layout_presented_features_with_coding, layout_quantitative,
+    QuantitativeComposition, QuantitativeCompositionProvenance, QuantitativeLayoutContext,
+    QuantitativeRange, TrackLayoutOptions, TrackLayoutStats, compose_quantitative_records,
+    copy_number_sample_order, copy_number_track_height, gwas_point_color, gwas_point_y,
+    layout_copy_number, layout_features, layout_features_with_label_widths, layout_gwas,
+    layout_interactions, layout_mutations, layout_presented_features,
+    layout_presented_features_with_coding, layout_quantitative, layout_quantitative_with_context,
     layout_variants, mutation_track_height, quantitative_data_range,
 };
 pub use track_world_layout::{

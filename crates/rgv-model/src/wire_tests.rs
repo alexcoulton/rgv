@@ -734,6 +734,7 @@ fn quantitative_queries_round_trip_with_tdf_metadata() {
             zoom: Some(3),
             window_function: "mean".to_owned(),
             compressed: true,
+            total_count: Some(1_234_567),
         })),
     };
     round_trip(&query);

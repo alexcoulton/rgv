@@ -2297,3 +2297,275 @@ fn features_pack_into_as_many_rows_as_they_need_and_the_lane_scrolls_by_row() {
     assert_eq!(stats.first_feature_row, 18);
     assert_eq!(shown, (18..30).collect::<Vec<_>>());
 }
+
+/// A view of ten bases, one pixel wide in all: every record falls under the one window.
+fn one_window_viewport() -> Viewport {
+    Viewport::new(
+        GenomicInterval::new(ContigId::new(0), 100, 110).unwrap(),
+        1.0,
+    )
+    .unwrap()
+}
+
+#[test]
+fn quantitative_order_statistics_are_weighted_by_the_bases_each_value_covers() {
+    // Ten bases: value 1 on five, 4 on three, -9 on one and 20 on one.
+    let records = [
+        QuantitativeRecord {
+            start: 100,
+            end: 105,
+            value: 1.0,
+        },
+        QuantitativeRecord {
+            start: 105,
+            end: 108,
+            value: 4.0,
+        },
+        QuantitativeRecord {
+            start: 108,
+            end: 109,
+            value: -9.0,
+        },
+        QuantitativeRecord {
+            start: 109,
+            end: 110,
+            value: 20.0,
+        },
+    ];
+    let value = |function| {
+        let (windows, aggregated) = quantitative_windows(&records, one_window_viewport(), function);
+        assert!(aggregated);
+        assert_eq!(windows.len(), 1);
+        windows[0].value.unwrap()
+    };
+    // In order by value: -9 (1 base), 1 (5), 4 (3), 20 (1).
+    assert_eq!(value(QuantitativeWindowFunction::Median), 1.0);
+    assert_eq!(value(QuantitativeWindowFunction::Percentile2), -9.0);
+    assert_eq!(value(QuantitativeWindowFunction::Percentile10), -9.0);
+    assert_eq!(value(QuantitativeWindowFunction::Percentile90), 4.0);
+    assert_eq!(value(QuantitativeWindowFunction::Percentile98), 20.0);
+    assert_eq!(value(QuantitativeWindowFunction::AbsoluteMaximum), 20.0);
+    assert_eq!(value(QuantitativeWindowFunction::Count), 4.0);
+    assert_eq!(value(QuantitativeWindowFunction::Minimum), -9.0);
+
+    // The same functions on precomputed summaries say they are approximate; the mean does not.
+    let approximate = |function| {
+        layout_quantitative_with_context(
+            &records,
+            one_window_viewport(),
+            TrackLayoutOptions::default(),
+            &QuantitativeTrackSettings {
+                window_function: function,
+                ..QuantitativeTrackSettings::default()
+            },
+            None,
+            QuantitativeLayoutContext {
+                reference: None,
+                summary_reduction_bases: Some(1_000),
+            },
+        )
+        .1
+        .approximate
+    };
+    assert!(approximate(QuantitativeWindowFunction::Median));
+    assert!(approximate(QuantitativeWindowFunction::Count));
+    assert!(!approximate(QuantitativeWindowFunction::Mean));
+    let exact = layout_quantitative(
+        &records,
+        one_window_viewport(),
+        TrackLayoutOptions::default(),
+        &QuantitativeTrackSettings {
+            window_function: QuantitativeWindowFunction::Median,
+            ..QuantitativeTrackSettings::default()
+        },
+        None,
+    );
+    assert!(!exact.1.approximate);
+}
+
+#[test]
+fn quantitative_axis_flips_and_guide_lines_are_drawn_within_the_scale() {
+    let records = [QuantitativeRecord {
+        start: 100,
+        end: 200,
+        value: 8.0,
+    }];
+    let options = TrackLayoutOptions {
+        top: 0.0,
+        height: 100.0,
+        ..TrackLayoutOptions::default()
+    };
+    let settings = QuantitativeTrackSettings {
+        scale_mode: QuantitativeScaleMode::Fixed,
+        fixed_minimum: 0.0,
+        fixed_maximum: 10.0,
+        show_range_labels: true,
+        guide_lines: vec![5.0, 50.0],
+        ..QuantitativeTrackSettings::default()
+    };
+    let (upright, _) = layout_quantitative(&records, viewport(), options, &settings, None);
+    // The bar runs from value 8 (y 20) down to the baseline at the bottom.
+    let bar = upright
+        .rectangles
+        .iter()
+        .find(|rectangle| rectangle.object_id != 0)
+        .unwrap();
+    assert!((bar.y - 20.0).abs() < 0.01 && (bar.height - 80.0).abs() < 0.01);
+    // One guide line, at 5; the one at 50 is off the scale.
+    let guides = upright
+        .rectangles
+        .iter()
+        .filter(|rectangle| rectangle.object_id == 0 && (rectangle.y - 50.0).abs() < 0.01)
+        .count();
+    assert_eq!(guides, 1);
+    assert!(
+        upright
+            .texts
+            .iter()
+            .any(|text| text.text == "5.00" || text.text == "5")
+    );
+    assert_eq!(upright.texts.last().unwrap().y, 92.0);
+
+    let flipped_settings = QuantitativeTrackSettings {
+        flip_y: true,
+        ..settings
+    };
+    let (flipped, _) = layout_quantitative(&records, viewport(), options, &flipped_settings, None);
+    // Flipped, the baseline is at the top and the bar hangs down to y 80.
+    let bar = flipped
+        .rectangles
+        .iter()
+        .find(|rectangle| rectangle.object_id != 0)
+        .unwrap();
+    assert!(bar.y.abs() < 0.01 && (bar.height - 80.0).abs() < 0.01);
+    // The range labels swap ends: the minimum is written at the top.
+    let top_label = flipped
+        .texts
+        .iter()
+        .find(|text| (text.y - 8.0).abs() < 0.01)
+        .unwrap();
+    let bottom_label = upright
+        .texts
+        .iter()
+        .find(|text| (text.y - 92.0).abs() < 0.01)
+        .unwrap();
+    assert_eq!(top_label.text, bottom_label.text);
+}
+
+#[test]
+fn a_three_stop_heatmap_runs_through_the_middle_colour_at_the_baseline() {
+    let records = [
+        QuantitativeRecord {
+            start: 100,
+            end: 110,
+            value: -10.0,
+        },
+        QuantitativeRecord {
+            start: 110,
+            end: 120,
+            value: 0.0,
+        },
+        QuantitativeRecord {
+            start: 120,
+            end: 130,
+            value: 5.0,
+        },
+        QuantitativeRecord {
+            start: 130,
+            end: 140,
+            value: 10.0,
+        },
+    ];
+    let settings = QuantitativeTrackSettings {
+        display_mode: QuantitativeDisplayMode::Heatmap,
+        window_function: QuantitativeWindowFunction::Raw,
+        scale_mode: QuantitativeScaleMode::Fixed,
+        fixed_minimum: -10.0,
+        fixed_maximum: 10.0,
+        positive_color: [255, 0, 0, 255],
+        negative_color: [0, 0, 255, 255],
+        heatmap_mid_color: Some([255, 255, 255, 255]),
+        opacity: 1.0,
+        show_range_labels: false,
+        ..QuantitativeTrackSettings::default()
+    };
+    let (display, _) = layout_quantitative(
+        &records,
+        viewport(),
+        TrackLayoutOptions::default(),
+        &settings,
+        None,
+    );
+    let colors = display
+        .rectangles
+        .iter()
+        .filter(|rectangle| rectangle.object_id != 0)
+        .map(|rectangle| rectangle.color)
+        .collect::<Vec<_>>();
+    assert_eq!(colors.len(), 4);
+    assert_eq!(colors[0], Rgba::new(0.0, 0.0, 1.0, 1.0));
+    assert_eq!(colors[1], Rgba::new(1.0, 1.0, 1.0, 1.0));
+    // Half way to the maximum: half way from white to red.
+    assert!((colors[2].green - 0.5).abs() < 0.01 && (colors[2].red - 1.0).abs() < 0.01);
+    assert_eq!(colors[3], Rgba::new(1.0, 0.0, 0.0, 1.0));
+}
+
+#[test]
+fn dyn_seq_colours_and_letters_each_base_at_base_resolution_only() {
+    let reference = rgv_model::ReferenceSlice {
+        interval: GenomicInterval::new(ContigId::new(0), 100, 110).unwrap(),
+        bases: b"ACGTacgtNN".to_vec(),
+    };
+    let records = (100..110)
+        .map(|start| QuantitativeRecord {
+            start,
+            end: start + 1,
+            value: 10.0,
+        })
+        .collect::<Vec<_>>();
+    let settings = QuantitativeTrackSettings {
+        display_mode: QuantitativeDisplayMode::DynSeq,
+        show_range_labels: false,
+        ..QuantitativeTrackSettings::default()
+    };
+    let context = QuantitativeLayoutContext {
+        reference: Some(&reference),
+        summary_reduction_bases: None,
+    };
+    let options = TrackLayoutOptions {
+        top: 0.0,
+        height: 60.0,
+        ..TrackLayoutOptions::default()
+    };
+    // Ten bases over 200 pixels: 20 pixels a base.
+    let close = Viewport::new(
+        GenomicInterval::new(ContigId::new(0), 100, 110).unwrap(),
+        200.0,
+    )
+    .unwrap();
+    let (display, _) =
+        layout_quantitative_with_context(&records, close, options, &settings, None, context);
+    let letters = display
+        .texts
+        .iter()
+        .map(|text| text.text.as_str())
+        .collect::<String>();
+    assert_eq!(letters, "ACGTACGTNN");
+    let bars = display
+        .rectangles
+        .iter()
+        .filter(|rectangle| rectangle.object_id != 0)
+        .collect::<Vec<_>>();
+    // The same base, either case, has one colour; different bases differ.
+    assert_eq!(bars[0].color, bars[4].color);
+    assert_ne!(bars[0].color, bars[1].color);
+    // Zoomed out the bars are plain and unlettered.
+    let distant = Viewport::new(
+        GenomicInterval::new(ContigId::new(0), 100, 110).unwrap(),
+        20.0,
+    )
+    .unwrap();
+    let (far, _) =
+        layout_quantitative_with_context(&records, distant, options, &settings, None, context);
+    assert!(far.texts.is_empty());
+}

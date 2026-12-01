@@ -40,6 +40,8 @@ pub struct TdfMetadata {
     pub window_functions: Vec<String>,
     pub compressed: bool,
     pub contigs: Vec<String>,
+    /// The root group's `totalCount` attribute, when the archive has one.
+    pub total_count: Option<u64>,
 }
 
 /// Result of [`TdfSource::query_with_extremes`].
@@ -227,10 +229,22 @@ impl TdfSource {
             }
         }
         let group_count = index.count(MAX_INDEX_ENTRIES, "groups")?;
+        let mut root_group = None;
         for _ in 0..group_count {
-            let _name = index.string()?;
-            let _entry = read_index_entry(&mut index, reader.length(), "group")?;
+            let name = index.string()?;
+            let entry = read_index_entry(&mut index, reader.length(), "group")?;
+            if name == "/" {
+                root_group = Some(entry);
+            }
         }
+        // igvtools records how many reads a coverage archive counted on the root group. An
+        // archive without the group, or with one that cannot be read, simply has no total.
+        let total_count = root_group
+            .and_then(|entry| reader.read_range(entry.position, entry.size).ok())
+            .and_then(|bytes| group_attribute(&bytes, "totalCount"))
+            .and_then(|value| value.trim().parse::<f64>().ok())
+            .filter(|total| total.is_finite() && *total >= 1.0)
+            .map(|total| total as u64);
 
         let mut contigs = datasets
             .keys()
@@ -259,6 +273,7 @@ impl TdfSource {
             window_functions,
             compressed,
             contigs,
+            total_count,
         };
         Ok(Self {
             reader,
@@ -402,6 +417,7 @@ impl TdfSource {
             zoom,
             window_function,
             compressed: self.metadata.compressed,
+            total_count: self.metadata.total_count,
         }));
         Ok(query)
     }
@@ -662,6 +678,20 @@ fn read_index_entry(
         )));
     }
     Ok(IndexEntry { position, size })
+}
+
+/// The value of attribute `key` of a TDF group: a count, then that many key and value strings.
+fn group_attribute(bytes: &[u8], key: &str) -> Option<String> {
+    let mut cursor = ByteCursor::new(bytes);
+    let attribute_count = cursor.count(MAX_ATTRIBUTES, "group attributes").ok()?;
+    for _ in 0..attribute_count {
+        let name = cursor.string().ok()?;
+        let value = cursor.string().ok()?;
+        if name == key {
+            return Some(value);
+        }
+    }
+    None
 }
 
 fn parse_dataset(bytes: &[u8], source_length: u64) -> Result<Dataset, TrackError> {
@@ -1123,6 +1153,15 @@ mod tests {
     }
 
     fn build_tdf_version(version: u32, compressed: bool) -> Vec<u8> {
+        build_tdf_with_root_attributes(version, compressed, None)
+    }
+
+    /// A TDF archive, with a root group holding `root_attributes` when given.
+    fn build_tdf_with_root_attributes(
+        version: u32,
+        compressed: bool,
+        root_attributes: Option<&[(&str, &str)]>,
+    ) -> Vec<u8> {
         let mut header = Vec::new();
         if version >= 2 {
             header.extend_from_slice(&1_u32.to_le_bytes());
@@ -1176,8 +1215,22 @@ mod tests {
         );
         index.extend_from_slice(&dataset_position.to_le_bytes());
         index.extend_from_slice(&(dataset.len() as u32).to_le_bytes());
-        index.extend_from_slice(&0_u32.to_le_bytes());
-        let index_position = dataset_position + dataset.len() as u64;
+        let mut group = Vec::new();
+        let group_position = dataset_position + dataset.len() as u64;
+        if let Some(attributes) = root_attributes {
+            group.extend_from_slice(&(attributes.len() as u32).to_le_bytes());
+            for (key, value) in attributes {
+                put_string(&mut group, key);
+                put_string(&mut group, value);
+            }
+            index.extend_from_slice(&1_u32.to_le_bytes());
+            put_string(&mut index, "/");
+            index.extend_from_slice(&group_position.to_le_bytes());
+            index.extend_from_slice(&(group.len() as u32).to_le_bytes());
+        } else {
+            index.extend_from_slice(&0_u32.to_le_bytes());
+        }
+        let index_position = group_position + group.len() as u64;
 
         let mut bytes = Vec::new();
         bytes.extend_from_slice(b"TDF4");
@@ -1188,8 +1241,37 @@ mod tests {
         bytes.extend_from_slice(&header);
         bytes.extend_from_slice(&tile);
         bytes.extend_from_slice(&dataset);
+        bytes.extend_from_slice(&group);
         bytes.extend_from_slice(&index);
         bytes
+    }
+
+    #[test]
+    fn the_total_count_of_a_coverage_archive_is_read_from_its_root_group() {
+        let mut counted = NamedTempFile::new().unwrap();
+        counted
+            .write_all(&build_tdf_with_root_attributes(
+                4,
+                true,
+                Some(&[("genome", "hg38"), ("totalCount", "2500000")]),
+            ))
+            .unwrap();
+        assert_eq!(
+            TdfSource::open(counted.path())
+                .unwrap()
+                .metadata()
+                .total_count,
+            Some(2_500_000)
+        );
+        let mut plain = NamedTempFile::new().unwrap();
+        plain.write_all(&build_tdf(true)).unwrap();
+        assert_eq!(
+            TdfSource::open(plain.path())
+                .unwrap()
+                .metadata()
+                .total_count,
+            None
+        );
     }
 
     #[test]

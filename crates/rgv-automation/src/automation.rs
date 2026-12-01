@@ -334,7 +334,15 @@ pub enum AutomationCommand {
         /// `feature_visibility_window` (bases; null draws features at every zoom) and
         /// `feature_url_template` (an http or https address with `$$` for the feature's
         /// name; null for none), and `feature_first_row` (the zero-based packed row at the top
-        /// of the lane in the active panel). Panel keys: `vertical_scroll_points`, `annotation_scroll_points`. An
+        /// of the lane in the active panel); on a quantitative track
+        /// `quantitative_window_function` (`raw`, `mean`, `median`, `minimum`, `maximum`,
+        /// `absolute_maximum`, `percentile_2`, `percentile_10`, `percentile_90`,
+        /// `percentile_98`, `count`), `quantitative_display_mode` (`bar`, `line`, `point`,
+        /// `heatmap`, `dyn_seq`), `quantitative_flip_y`, `quantitative_baseline`,
+        /// `quantitative_guide_lines` (a list of values; null for none),
+        /// `quantitative_heatmap_mid_color`, `quantitative_positive_color`,
+        /// `quantitative_negative_color` (`[red, green, blue]`) and
+        /// `quantitative_normalize_coverage`. Panel keys: `vertical_scroll_points`, `annotation_scroll_points`. An
         /// unknown key fails with `invalid_command`.
         key: String,
         /// The option value as JSON (boolean, number, string, or null, depending on the key);

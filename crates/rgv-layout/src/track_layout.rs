@@ -151,6 +151,9 @@ pub struct TrackLayoutStats {
     /// top of the lane.
     pub feature_rows: usize,
     pub first_feature_row: usize,
+    /// Quantitative lanes: the window function needs the source's own values and was given
+    /// precomputed summaries, so what is plotted is an approximation.
+    pub approximate: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -234,6 +237,7 @@ struct QuantitativeAccumulator {
     maximum: f32,
     weighted_sum: f64,
     weight: u64,
+    count: u32,
     present: bool,
 }
 
@@ -1513,7 +1517,6 @@ fn bounded_label_x(x: f32, width: f32, margin: f32) -> f32 {
     }
 }
 
-#[allow(clippy::too_many_lines)]
 pub fn layout_quantitative(
     records: &[QuantitativeRecord],
     viewport: Viewport,
@@ -1521,7 +1524,45 @@ pub fn layout_quantitative(
     settings: &QuantitativeTrackSettings,
     shared_range: Option<QuantitativeRange>,
 ) -> (DisplayList, TrackLayoutStats) {
+    layout_quantitative_with_context(
+        records,
+        viewport,
+        options,
+        settings,
+        shared_range,
+        QuantitativeLayoutContext::default(),
+    )
+}
+
+/// What a quantitative layout may be told beyond the records.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct QuantitativeLayoutContext<'a> {
+    /// The reference bases, for the DynSeq display.
+    pub reference: Option<&'a rgv_model::ReferenceSlice>,
+    /// Bases per record when the records are the source's precomputed summaries, not its
+    /// own values.
+    pub summary_reduction_bases: Option<u32>,
+}
+
+/// [`layout_quantitative`] with the reference bases and the records' provenance.
+#[allow(clippy::too_many_lines)]
+pub fn layout_quantitative_with_context(
+    records: &[QuantitativeRecord],
+    viewport: Viewport,
+    options: TrackLayoutOptions,
+    settings: &QuantitativeTrackSettings,
+    shared_range: Option<QuantitativeRange>,
+    context: QuantitativeLayoutContext<'_>,
+) -> (DisplayList, TrackLayoutStats) {
     let (windows, aggregated) = quantitative_windows(records, viewport, settings.window_function);
+    let approximate = aggregated
+        && settings.window_function.needs_base_level_values()
+        && context.summary_reduction_bases.is_some();
+    // DynSeq letters each base: only where one window is one base wide enough to read.
+    let dyn_seq_reference = context.reference.filter(|_| {
+        settings.display_mode == QuantitativeDisplayMode::DynSeq
+            && viewport.bases_per_pixel() * f64::from(crate::MINIMUM_BASE_GLYPH_PIXEL_WIDTH) <= 1.0
+    });
     let non_finite_records = records
         .iter()
         .filter(|record| !record.value.is_finite())
@@ -1585,6 +1626,34 @@ pub fn layout_quantitative(
             shape: Default::default(),
         });
     }
+    for guide in settings
+        .guide_lines
+        .iter()
+        .copied()
+        .filter(|guide| guide.is_finite() && *guide >= range.minimum && *guide <= range.maximum)
+        .take(rgv_core::MAX_QUANTITATIVE_GUIDE_LINES)
+    {
+        let y = quantitative_y(guide, range, settings, options);
+        display.rectangles.push(RectPrimitive {
+            x: 0.0,
+            y,
+            width: viewport.pixel_width() as f32,
+            height: 1.0,
+            color: Rgba::new(0.20, 0.36, 0.62, 0.50),
+            object_id: 0,
+            shape: Default::default(),
+        });
+        if settings.show_range_labels {
+            let text = format_quantitative_value(guide);
+            display.texts.push(TextPrimitive {
+                x: 6.0 + text.chars().count() as f32 * 3.2,
+                y: (y - 6.0).max(options.top + 6.0),
+                text,
+                font_size: 9.0,
+                color: Rgba::new(0.20, 0.30, 0.50, 0.92),
+            });
+        }
+    }
     let mut rendered = 0_usize;
     let mut missing = 0_usize;
     let mut previous: Option<(u64, f32)> = None;
@@ -1626,22 +1695,42 @@ pub fn layout_quantitative(
             negative
         };
         match settings.display_mode {
-            QuantitativeDisplayMode::Bar => {
+            QuantitativeDisplayMode::Bar | QuantitativeDisplayMode::DynSeq => {
                 let top = y
                     .min(baseline_y)
                     .clamp(options.top, options.top + options.height);
                 let bottom = y
                     .max(baseline_y)
                     .clamp(options.top, options.top + options.height);
+                let base = dyn_seq_reference
+                    .filter(|_| window.end == window.start + 1)
+                    .and_then(|reference| reference.base_at(window.start));
                 display.rectangles.push(RectPrimitive {
                     x,
                     y: top,
                     width,
                     height: (bottom - top).max(1.0),
-                    color,
+                    color: base.map_or(color, |base| {
+                        with_opacity(
+                            crate::reference_layout::base_color(base.to_ascii_uppercase()),
+                            settings.opacity,
+                        )
+                    }),
                     object_id,
                     shape: Default::default(),
                 });
+                // The letter grows with the bar, as far as the base's width lets it.
+                if let Some(base) = base
+                    && bottom - top >= 8.0
+                {
+                    display.texts.push(TextPrimitive {
+                        x: x + width * 0.5,
+                        y: (top + bottom) * 0.5,
+                        text: char::from(base.to_ascii_uppercase()).to_string(),
+                        font_size: (bottom - top - 1.0).min(width * 1.5).clamp(7.0, 28.0),
+                        color: Rgba::new(0.08, 0.10, 0.14, 0.95),
+                    });
+                }
             }
             QuantitativeDisplayMode::Line => {
                 display.rectangles.push(RectPrimitive {
@@ -1676,6 +1765,40 @@ pub fn layout_quantitative(
                 object_id,
                 shape: Default::default(),
             }),
+            QuantitativeDisplayMode::Heatmap if settings.heatmap_mid_color.is_some() => {
+                // Three stops: the negative colour at the minimum, the middle colour at the
+                // baseline, the positive colour at the maximum.
+                let middle = rgba_from_bytes(settings.heatmap_mid_color.unwrap_or_default());
+                let transformed = |value| transform_quantitative(value, settings.scale_transform);
+                let (edge, edge_value) = if value >= settings.baseline {
+                    (rgba_from_bytes(settings.positive_color), range.maximum)
+                } else {
+                    (rgba_from_bytes(settings.negative_color), range.minimum)
+                };
+                let fraction = ((transformed(value) - transformed(settings.baseline)).abs()
+                    / (transformed(edge_value) - transformed(settings.baseline))
+                        .abs()
+                        .max(f32::EPSILON))
+                .clamp(0.0, 1.0);
+                let mix = |from: f32, to: f32| from + (to - from) * fraction;
+                display.rectangles.push(RectPrimitive {
+                    x,
+                    y: options.top,
+                    width,
+                    height: options.height,
+                    color: with_opacity(
+                        Rgba::new(
+                            mix(middle.red, edge.red),
+                            mix(middle.green, edge.green),
+                            mix(middle.blue, edge.blue),
+                            mix(middle.alpha, edge.alpha),
+                        ),
+                        settings.opacity,
+                    ),
+                    object_id,
+                    shape: Default::default(),
+                });
+            }
             QuantitativeDisplayMode::Heatmap => {
                 let transformed_value = transform_quantitative(value, settings.scale_transform);
                 let transformed_baseline =
@@ -1706,17 +1829,23 @@ pub fn layout_quantitative(
     }
     if settings.show_range_labels {
         let label_x = (viewport.pixel_width() as f32 - 38.0).max(38.0);
+        // A flipped axis has its minimum at the top.
+        let (upper, lower) = if settings.flip_y {
+            (range.minimum, range.maximum)
+        } else {
+            (range.maximum, range.minimum)
+        };
         display.texts.push(TextPrimitive {
             x: label_x,
             y: options.top + 8.0,
-            text: format_quantitative_value(range.maximum),
+            text: format_quantitative_value(upper),
             font_size: 11.0,
             color: Rgba::new(0.16, 0.17, 0.19, 0.92),
         });
         display.texts.push(TextPrimitive {
             x: label_x,
             y: options.top + options.height - 8.0,
-            text: format_quantitative_value(range.minimum),
+            text: format_quantitative_value(lower),
             font_size: 11.0,
             color: Rgba::new(0.16, 0.17, 0.19, 0.92),
         });
@@ -1725,6 +1854,7 @@ pub fn layout_quantitative(
     (
         display,
         TrackLayoutStats {
+            approximate,
             input_records: records.len(),
             rendered_records: rendered,
             hidden_records: records.len().saturating_sub(
@@ -2310,7 +2440,7 @@ struct QuantitativeWindow {
 }
 
 /// How one aggregation window reduces the records that overlap it.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum QuantitativeReduction {
     Minimum,
     Mean,
@@ -2318,6 +2448,10 @@ enum QuantitativeReduction {
     /// Whichever of the minimum and maximum is further from zero: keeps the
     /// peaks and troughs a one-rectangle-per-record plot would have shown.
     Extreme,
+    /// How many records lie under the window.
+    Count,
+    /// The value at this percentile of the bases under the window.
+    Percentile(u8),
 }
 
 /// One window per visible record, or `None` when that exceeds the raw budget.
@@ -2370,7 +2504,19 @@ fn quantitative_windows(
         QuantitativeWindowFunction::Minimum => QuantitativeReduction::Minimum,
         QuantitativeWindowFunction::Mean => QuantitativeReduction::Mean,
         QuantitativeWindowFunction::Maximum => QuantitativeReduction::Maximum,
+        QuantitativeWindowFunction::AbsoluteMaximum => QuantitativeReduction::Extreme,
+        QuantitativeWindowFunction::Count => QuantitativeReduction::Count,
+        QuantitativeWindowFunction::Median
+        | QuantitativeWindowFunction::Percentile2
+        | QuantitativeWindowFunction::Percentile10
+        | QuantitativeWindowFunction::Percentile90
+        | QuantitativeWindowFunction::Percentile98 => {
+            QuantitativeReduction::Percentile(function.percentile().unwrap_or(50))
+        }
     };
+    // An order statistic needs every value under a window with the bases it covers.
+    let mut samples =
+        matches!(reduction, QuantitativeReduction::Percentile(_)).then(Vec::<(u32, f32, u64)>::new);
 
     let bin_count = usize::try_from(interval.len())
         .unwrap_or(usize::MAX)
@@ -2417,8 +2563,26 @@ fn quantitative_windows(
             }
             accumulator.weighted_sum += f64::from(record.value) * overlap as f64;
             accumulator.weight = accumulator.weight.saturating_add(overlap);
+            accumulator.count = accumulator.count.saturating_add(1);
+            if let Some(samples) = &mut samples
+                && samples.len() < MAX_QUANTITATIVE_PERCENTILE_SAMPLES
+            {
+                samples.push((index as u32, record.value, overlap));
+            }
         }
     }
+    // The values under each window in ascending order, window by window.
+    let percentiles = samples.map(|mut samples| {
+        samples.sort_by(|left, right| left.0.cmp(&right.0).then(left.1.total_cmp(&right.1)));
+        let mut starts = vec![samples.len(); bin_count + 1];
+        for (position, sample) in samples.iter().enumerate().rev() {
+            starts[sample.0 as usize] = position;
+        }
+        for index in (0..bin_count).rev() {
+            starts[index] = starts[index].min(starts[index + 1]);
+        }
+        (samples, starts)
+    });
     let windows = accumulators
         .into_iter()
         .enumerate()
@@ -2434,6 +2598,12 @@ fn quantitative_windows(
                     (accumulator.weighted_sum / accumulator.weight.max(1) as f64) as f32
                 }
                 QuantitativeReduction::Maximum => accumulator.maximum,
+                QuantitativeReduction::Count => accumulator.count as f32,
+                QuantitativeReduction::Percentile(percent) => {
+                    let (samples, starts) = percentiles.as_ref().expect("collected above");
+                    weighted_percentile(&samples[starts[identity]..starts[identity + 1]], percent)
+                        .unwrap_or(accumulator.minimum)
+                }
                 QuantitativeReduction::Extreme => {
                     if accumulator.minimum.abs() > accumulator.maximum.abs() {
                         accumulator.minimum
@@ -2451,6 +2621,34 @@ fn quantitative_windows(
         })
         .collect();
     (windows, true)
+}
+
+/// Most (window, value) pairs gathered for an order statistic. Records that do not overlap one
+/// another give at most one pair each plus one per window they cross; pairs beyond the cap are
+/// left out.
+const MAX_QUANTITATIVE_PERCENTILE_SAMPLES: usize = 8_000_000;
+
+/// The value at percentile `percent` of `samples` (ascending values, each covering a number
+/// of bases): the smallest value at or below which at least that share of the bases lie. The
+/// median of an even split is so the lower of the two middle values. Whole-number arithmetic,
+/// so a share that falls exactly on a value's last base takes that value.
+fn weighted_percentile(samples: &[(u32, f32, u64)], percent: u8) -> Option<f32> {
+    let total = samples
+        .iter()
+        .map(|sample| u128::from(sample.2))
+        .sum::<u128>();
+    if total == 0 {
+        return None;
+    }
+    let threshold = (u128::from(percent.min(100)) * total).max(1);
+    let mut covered = 0_u128;
+    for sample in samples {
+        covered += u128::from(sample.2);
+        if covered * 100 >= threshold {
+            return Some(sample.1);
+        }
+    }
+    samples.last().map(|sample| sample.1)
 }
 
 fn range_for_windows(windows: &[QuantitativeWindow], baseline: f32) -> Option<QuantitativeRange> {
@@ -2485,7 +2683,13 @@ fn quantitative_y(
         value.clamp(range.minimum, range.maximum),
         settings.scale_transform,
     );
-    options.top + (maximum - value) / (maximum - minimum).max(f32::EPSILON) * options.height
+    let fraction = (maximum - value) / (maximum - minimum).max(f32::EPSILON);
+    let fraction = if settings.flip_y {
+        1.0 - fraction
+    } else {
+        fraction
+    };
+    options.top + fraction * options.height
 }
 
 fn transform_quantitative(value: f32, transform: QuantitativeScaleTransform) -> f32 {
