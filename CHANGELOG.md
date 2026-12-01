@@ -5,6 +5,12 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **IGV JSON sessions open.** The format IGV Desktop now saves (and igv.js uses) is imported
+  from File > Open session, drag-and-drop and Open session from URL: tracks in IGV's order with
+  name, height and visibility; alignment index URLs and the duplicates option; signal colour,
+  range, log scale, graph type and windowing function; feature and variant display modes and
+  colours; regions of interest; and an expanded reference. The import report lists what had no
+  equivalent.
 - **Variants are drawn where they differ from the reference**, as in IGV. An indel is drawn
   after the padding base VCF puts before it (a deletion `AT>A` at POS 100 is drawn at 101), and
   a symbolic allele such as `<DEL>` from the base after POS. A gVCF reference block

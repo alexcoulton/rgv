@@ -89,7 +89,10 @@ Sizes: **S** up to a day, **M** two to four days, **L** one to two weeks.
 
 - [~] **Phase A** — Finish Phase 1 and Phase 2 properly (`A1`–`A9`): implemented 1 December 2026
   except the items listed under [Phase A status](#phase-a-status)
-- [~] **Phase B** — Everyday correctness gaps (`B1`–`B9`): B1, B3, B4 and B5 done; B2 partly. B5 leaves one
+- [~] **Phase B** — Everyday correctness gaps (`B1`–`B9`): B1, B3, B4, B5 and B8 done; B2 partly. B8 was
+  checked against the 36 valid JSON sessions in IGV's own test suite, all of which import; XML
+  and JSON still have separate parsers rather than one intermediate model, and several loci
+  import as the first only. B5 leaves one
   item: a "go to mate" action for `CHR2`/`END` structural variants (breakends already have
   one). In B2 the `chr`
   prefix and mitochondrial spellings are reconciled for every local and HTTP track kind, verified
@@ -334,7 +337,7 @@ unless noted.
   in-memory cap. Offer to build a missing `.bai`, `.tbi`, `.csi` or `.fai` off-thread for local
   files (this replaces the only part of igvtools users rely on).
 
-### [ ] B8 — Import IGV JSON sessions (**M**) *(was part of T5.5, raised in priority)*
+### [x] B8 — Import IGV JSON sessions (**M**) *(was part of T5.5, raised in priority)*
 - **Why now.** This IGV version saves and autosaves JSON only (`.xml` is rewritten to `.json` on
   save). RGV currently treats a non-genome `.json` as its own session format.
 - **Approach.** Detect IGV JSON by content. Parse XML and JSON into one intermediate IGV-session

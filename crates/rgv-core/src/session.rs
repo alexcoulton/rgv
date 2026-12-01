@@ -36,8 +36,10 @@ const MULTI_TRACK_SESSION_SCHEMA_VERSION: u32 = 2;
 const MULTI_PANEL_SESSION_SCHEMA_VERSION: u32 = 3;
 
 mod igv;
+mod igv_json;
 #[cfg(test)]
 use igv::infer_track_kind;
+pub use igv_json::is_igv_json_session;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct SessionLocus {

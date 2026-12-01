@@ -403,6 +403,8 @@ pub(super) fn classify_dropped_file(path: &Path) -> DroppedFileKind {
 pub(super) enum DroppedJsonKind {
     IgvGenome,
     GenomeConfiguration,
+    /// A session IGV wrote as JSON (IGV Desktop's current format, and igv.js's).
+    IgvSession,
     Session,
 }
 
@@ -421,6 +423,8 @@ pub(super) fn classify_dropped_json(text: &str) -> DroppedJsonKind {
     };
     if has_text("fastaURL") || has_text("twoBitURL") {
         DroppedJsonKind::IgvGenome
+    } else if rgv_core::is_igv_json_session(text) {
+        DroppedJsonKind::IgvSession
     } else if object.contains_key("reference") && !object.contains_key("locus") {
         DroppedJsonKind::GenomeConfiguration
     } else {

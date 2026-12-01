@@ -517,8 +517,9 @@ impl Viewer {
                         }
                         SessionLoadKind::IgvImport => std::fs::read_to_string(&path)
                             .map_err(|error| error.to_string())
-                            .and_then(|xml| {
-                                SessionDocument::import_igv_with_report(&xml)
+                            .and_then(|text| {
+                                // XML or JSON, decided from the text.
+                                SessionDocument::import_igv_any_with_report(&text)
                                     .map_err(|error| error.to_string())
                             })
                             .and_then(|imported| {
@@ -557,9 +558,12 @@ impl Viewer {
                                 })
                             })
                             .and_then(|text| {
-                                if text.trim_start().starts_with('<') {
-                                    let imported = SessionDocument::import_igv_with_report(&text)
-                                        .map_err(|error| error.to_string())?;
+                                if text.trim_start().starts_with('<')
+                                    || rgv_core::is_igv_json_session(&text)
+                                {
+                                    let imported =
+                                        SessionDocument::import_igv_any_with_report(&text)
+                                            .map_err(|error| error.to_string())?;
                                     let igv_locus =
                                         imported_locus_request(&imported.locus_resolution);
                                     let mut document = imported.document;

@@ -3277,3 +3277,217 @@ fn a_new_alignment_track_hides_duplicates_and_qc_failures_and_an_older_one_does_
     expression.set_flag_hidden(Flag::Duplicate, false);
     assert!(expression.all.is_empty());
 }
+
+#[test]
+fn an_igv_json_session_imports_tracks_regions_and_display_settings() {
+    let json = r##"{
+      "genome": "hg19",
+      "locus": "chr8:128748026-128749595",
+      "hiddenAttributes": ["NAME"],
+      "roi": [{"features": [
+        {"chr": "chr8", "start": 100, "end": 200, "description": "Promoter"},
+        {"chr": "chr8", "start": 300, "end": 300}
+      ]}],
+      "tracks": [
+        {"type": "sequence", "name": "Reference sequence", "order": -9007199254740991},
+        {"type": "wig", "format": "bigwig", "name": "Signal", "order": 3, "height": "60",
+         "url": "https://example.org/signal.bw", "color": "rgb(200,0,0)", "altColor": "0,0,200",
+         "min": 0, "max": 25.5, "autoscale": "false", "logScale": true,
+         "graphType": "LINE_PLOT", "windowFunction": "max", "flipAxis": false},
+        {"type": "alignment", "format": "bam", "name": "Tumour", "order": 2, "height": 300,
+         "url": "https://example.org/tumour.bam", "indexURL": "https://example.org/idx/tumour.bai",
+         "duplicatesOption": "SHOW", "experimentType": "THIRD_GEN"},
+        {"type": "variant", "format": "vcf", "name": "Calls", "order": 1, "visible": false,
+         "path": "/data/calls.vcf.gz", "displayMode": "SQUISHED",
+         "siteColorMode": "ALLELE_FRACTION", "showGenotypes": false},
+        {"type": "annotation", "name": "Genes", "order": 0, "format": "refgene",
+         "url": "https://example.org/ncbiRefSeq.txt.gz", "displayMode": "COLLAPSED",
+         "color": "#0A141E"},
+        {"type": "merged", "name": "Overlay", "tracks": []}
+      ]
+    }"##;
+    assert!(crate::is_igv_json_session(json));
+    let imported = SessionDocument::import_igv_json_with_report(json).unwrap();
+    let document = &imported.document;
+    assert_eq!(document.genome_name.as_deref(), Some("hg19"));
+    assert_eq!(
+        (
+            document.locus.contig.as_str(),
+            document.locus.start,
+            document.locus.end
+        ),
+        ("chr8", 128_748_025, 128_749_595)
+    );
+
+    // Regions: the empty interval is dropped, and the description becomes the name.
+    assert_eq!(document.regions_of_interest.len(), 1);
+    assert_eq!(document.regions_of_interest[0].name, "Promoter");
+    assert_eq!(document.regions_of_interest[0].locus.start, 100);
+
+    // Tracks come in IGV's drawing order; the sequence track and the sourceless one are skipped.
+    assert_eq!(
+        document
+            .tracks
+            .iter()
+            .map(|track| track.name.as_str())
+            .collect::<Vec<_>>(),
+        ["Genes", "Calls", "Signal"]
+    );
+    let genes = &document.tracks[0];
+    assert_eq!(
+        genes.feature.display_mode,
+        crate::FeatureDisplayMode::Collapsed
+    );
+    assert_eq!(genes.feature.color, Some([10, 20, 30]));
+    let calls = &document.tracks[1];
+    assert_eq!(calls.kind, TrackKind::Variant);
+    // Visibility lives in the workspace presentation once the document is normalised.
+    assert_eq!(
+        document
+            .presentation
+            .effective_track_visibility(TrackChannel::Annotation, calls.id),
+        Some(false)
+    );
+    assert_eq!(
+        document
+            .presentation
+            .effective_track_visibility(TrackChannel::Annotation, document.tracks[0].id),
+        Some(true)
+    );
+    assert!(!calls.variant.show_genotypes);
+    assert_eq!(
+        calls.variant.display_mode,
+        crate::FeatureDisplayMode::Squished
+    );
+    assert_eq!(
+        calls.variant.color_mode,
+        crate::VariantColorMode::AlleleFraction { bars: true }
+    );
+    assert_eq!(
+        calls.source,
+        TrackSource::Local {
+            path: "/data/calls.vcf.gz".to_owned()
+        }
+    );
+    let signal = &document.tracks[2];
+    assert_eq!(signal.kind, TrackKind::Quantitative);
+    assert_eq!(signal.quantitative.positive_color, [200, 0, 0, 255]);
+    assert_eq!(signal.quantitative.negative_color, [0, 0, 200, 255]);
+    assert_eq!(
+        signal.quantitative.scale_mode,
+        crate::QuantitativeScaleMode::Fixed
+    );
+    assert!((signal.quantitative.fixed_maximum - 25.5).abs() < f32::EPSILON);
+    assert_eq!(
+        signal.quantitative.scale_transform,
+        crate::QuantitativeScaleTransform::SignedLog10
+    );
+    assert_eq!(
+        signal.quantitative.display_mode,
+        crate::QuantitativeDisplayMode::Line
+    );
+    assert_eq!(
+        signal.quantitative.window_function,
+        crate::QuantitativeWindowFunction::Maximum
+    );
+
+    let tumour = &document.alignment_tracks[0];
+    assert_eq!(tumour.name, "Tumour");
+    assert_eq!(
+        tumour.remote_index_url.as_deref(),
+        Some("https://example.org/idx/tumour.bai")
+    );
+    // duplicatesOption SHOW: duplicates are shown, QC failures stay hidden.
+    assert!(
+        !tumour
+            .filters
+            .alignment_view_filter
+            .hides_flag(crate::AlignmentFlagPredicate::Duplicate)
+    );
+    assert!(
+        tumour
+            .filters
+            .alignment_view_filter
+            .hides_flag(crate::AlignmentFlagPredicate::FailedQualityControl)
+    );
+
+    // What had no equivalent is reported rather than silently dropped.
+    let summary = format!("{:?}", imported.report);
+    for expected in [
+        "hiddenAttributes",
+        "experimentType",
+        "flipAxis",
+        "without a url or path",
+    ] {
+        assert!(
+            summary.contains(expected),
+            "report lacks {expected}: {summary}"
+        );
+    }
+
+    // The dispatcher picks the format from the text; an RGV project is not an IGV session.
+    assert!(SessionDocument::import_igv_any_with_report(json).is_ok());
+    assert!(!crate::is_igv_json_session(&document.to_json().unwrap()));
+    assert!(!crate::is_igv_json_session(
+        "{\"id\": \"hg38\", \"fastaURL\": \"x.fa\"}"
+    ));
+    assert!(SessionDocument::import_igv_json_with_report("[1, 2]").is_err());
+}
+
+#[test]
+fn an_igv_json_session_with_an_expanded_reference_uses_its_sequence() {
+    let json = r#"{
+      "reference": {"id": "custom", "name": "My assembly",
+                    "fastaURL": "https://example.org/genome.fa",
+                    "indexURL": "https://example.org/genome.fa.fai",
+                    "cytobandURL": "https://example.org/cytoBand.txt",
+                    "aliasURL": "https://example.org/alias.tab"},
+      "locus": ["chr1:1,000-2,000", "chr2:5-9"],
+      "tracks": []
+    }"#;
+    let imported = SessionDocument::import_igv_json_with_report(json).unwrap();
+    let document = &imported.document;
+    assert_eq!(
+        document.reference,
+        Some(TrackSource::Remote {
+            url: "https://example.org/genome.fa".to_owned()
+        })
+    );
+    assert_eq!(
+        document.remote_reference_index_url.as_deref(),
+        Some("https://example.org/genome.fa.fai")
+    );
+    assert_eq!(document.genome_name.as_deref(), Some("My assembly"));
+    assert!(document.cytobands.is_some());
+    // Several loci: the first is imported, and the report says so.
+    assert_eq!((document.locus.start, document.locus.end), (999, 2_000));
+    let summary = format!("{:?}", imported.report);
+    assert!(summary.contains("several loci"), "{summary}");
+    assert!(summary.contains("reference.aliasURL"), "{summary}");
+}
+
+/// Imports every JSON session in a directory, such as IGV's `test/sessions/json`. Run with
+/// `RGV_IGV_JSON_SESSIONS=<dir> cargo test -p rgv-core -- --ignored igv_json_examples`.
+#[test]
+#[ignore = "needs RGV_IGV_JSON_SESSIONS to point at a directory of IGV JSON sessions"]
+fn igv_json_examples_import_without_error() {
+    let directory = std::env::var("RGV_IGV_JSON_SESSIONS").expect("RGV_IGV_JSON_SESSIONS");
+    let mut imported = 0;
+    for entry in std::fs::read_dir(directory).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|extension| extension != "json") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).unwrap();
+        if serde_json::from_str::<serde_json::Value>(&text).is_err() {
+            eprintln!("skipping {}: not valid JSON", path.display());
+            continue;
+        }
+        assert!(crate::is_igv_json_session(&text), "{}", path.display());
+        let result = SessionDocument::import_igv_json_with_report(&text);
+        assert!(result.is_ok(), "{}: {:?}", path.display(), result.err());
+        imported += 1;
+    }
+    assert!(imported > 0);
+    eprintln!("imported {imported} sessions");
+}

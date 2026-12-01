@@ -56,6 +56,7 @@ pub use sample_metadata::{
     MAXIMUM_SAMPLE_METADATA_ROWS, SampleMetadataError, SampleMetadataRow, SampleMetadataTable,
 };
 pub use served::{SERVED_SCHEME, is_served_location, served_location_for_persistence};
+pub use session::is_igv_json_session;
 pub use session::newer_writer_notice;
 /// Validation shared with the automation protocol in `rgv-automation`. Not a supported API.
 #[doc(hidden)]

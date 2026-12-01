@@ -169,6 +169,9 @@ impl Viewer {
                             self.report_error(error.to_string());
                         }
                     }
+                    Ok(DroppedJsonKind::IgvSession) => {
+                        self.request_session_load(path.to_path_buf(), SessionLoadKind::IgvImport);
+                    }
                     Ok(DroppedJsonKind::Session) => {
                         self.request_session_load(path.to_path_buf(), SessionLoadKind::Native);
                     }

@@ -798,6 +798,23 @@ fn dropped_json_is_identified_from_one_parse() {
     .unwrap();
     assert_eq!(classify_dropped_json(&session), DroppedJsonKind::Session);
     // Unparseable or unexpected documents go to the session loader, which reports the error.
+    // A session IGV saved as JSON, with a hosted genome id or an expanded reference. The
+    // latter has `reference` and no `locus`, and must not be taken for a genome configuration.
+    for igv_session in [
+        r#"{"genome":"hg19","locus":"chr1:1-100","tracks":[]}"#,
+        r#"{"reference":{"fastaURL":"https://example.org/g.fa"},"tracks":[{"type":"wig","url":"a.bw"}]}"#,
+    ] {
+        assert_eq!(
+            classify_dropped_json(igv_session),
+            DroppedJsonKind::IgvSession,
+            "{igv_session}"
+        );
+    }
+    // An IGV genome description also lists tracks, but names its sequence at the top level.
+    assert_eq!(
+        classify_dropped_json(r#"{"id":"hg38","fastaURL":"x.fa","tracks":[]}"#),
+        DroppedJsonKind::IgvGenome
+    );
     assert_eq!(classify_dropped_json("not json"), DroppedJsonKind::Session);
     assert_eq!(classify_dropped_json("[1,2]"), DroppedJsonKind::Session);
     assert_eq!(

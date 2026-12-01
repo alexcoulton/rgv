@@ -304,7 +304,7 @@ fn track_source_location(source: &TrackSource) -> &str {
     }
 }
 
-fn apply_igv_common_track_state(
+pub(super) fn apply_igv_common_track_state(
     target_name: &mut String,
     target_visible: &mut bool,
     target_height: &mut f32,
@@ -342,7 +342,7 @@ const IGV_POSITION_FLANK: u64 = 20;
 /// Translates `Session.locus` into a session locus plus an account of how
 /// faithful that locus is. Never fails: an unplaceable locus yields a
 /// placeholder and a report notice.
-fn import_igv_locus(
+pub(super) fn import_igv_locus(
     raw: Option<&str>,
     report: &mut IgvImportReportBuilder,
 ) -> (SessionLocus, IgvLocusResolution) {
@@ -429,7 +429,7 @@ fn import_igv_locus(
 
 /// `http(s)` and the cloud/FTP schemes are remote; `file://` URLs become
 /// local paths. Anything else, including Windows drive paths, is local.
-fn source_from_string(value: String) -> TrackSource {
+pub(super) fn source_from_string(value: String) -> TrackSource {
     let Some((scheme, _)) = value.split_once("://") else {
         return TrackSource::Local { path: value };
     };
