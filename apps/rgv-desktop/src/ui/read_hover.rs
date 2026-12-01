@@ -49,8 +49,8 @@ pub(crate) struct ReadHover {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Entered {
-    hover: ReadHover,
+struct Entered<T> {
+    hover: T,
     since: Instant,
     tooltip_from: Instant,
     /// The base under the pointer; it may change while the target stays the same.
@@ -58,8 +58,8 @@ struct Entered {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Leaving {
-    hover: ReadHover,
+struct Leaving<T> {
+    hover: T,
     alpha: f32,
     since: Instant,
 }
@@ -67,12 +67,28 @@ struct Leaving {
 /// The hover state machine: which target is hovered since when, which one is fading out, and
 /// whether tooltips are "warm". Every query takes the time, so it is a pure function of the
 /// pointer's history and the clock.
-#[derive(Debug, Default)]
-pub(crate) struct ReadHoverAnimator {
-    current: Option<Entered>,
-    leaving: Option<Leaving>,
+///
+/// Generic over the target, so every hoverable thing (reads, variant cells) enters, leaves and
+/// shows its tooltip with the same timing.
+#[derive(Debug)]
+pub(crate) struct HoverAnimator<T> {
+    current: Option<Entered<T>>,
+    leaving: Option<Leaving<T>>,
     warm_until: Option<Instant>,
 }
+
+impl<T> Default for HoverAnimator<T> {
+    fn default() -> Self {
+        Self {
+            current: None,
+            leaving: None,
+            warm_until: None,
+        }
+    }
+}
+
+/// The hover state of the read panels.
+pub(crate) type ReadHoverAnimator = HoverAnimator<ReadHover>;
 
 fn progress(since: Instant, now: Instant, duration: Duration) -> f32 {
     (now.saturating_duration_since(since).as_secs_f32() / duration.as_secs_f32()).clamp(0.0, 1.0)
@@ -83,14 +99,14 @@ fn ease_out(t: f32) -> f32 {
     1.0 - (1.0 - t).powi(3)
 }
 
-impl ReadHoverAnimator {
+impl<T: Copy + PartialEq> HoverAnimator<T> {
     /// The pointer now hovers `next` (or nothing) over the base at `position`. Returns whether
     /// the target changed; moving within one target only updates the position.
     #[allow(clippy::large_types_passed_by_value)]
     pub(crate) fn set(
         &mut self,
         now: Instant,
-        next: Option<ReadHover>,
+        next: Option<T>,
         position: Option<u64>,
         reduced_motion: bool,
     ) -> bool {
@@ -131,8 +147,13 @@ impl ReadHoverAnimator {
     }
 
     #[cfg(test)]
-    pub(crate) fn current(&self) -> Option<ReadHover> {
+    pub(crate) fn current(&self) -> Option<T> {
         self.current.map(|entered| entered.hover)
+    }
+
+    /// Whether anything is hovered or still fading out.
+    pub(crate) fn is_active(&self) -> bool {
+        self.current.is_some() || self.leaving.is_some()
     }
 
     /// The base under the pointer over the current target.
@@ -140,7 +161,7 @@ impl ReadHoverAnimator {
         self.current.and_then(|entered| entered.position)
     }
 
-    fn entered_alpha(entered: &Entered, now: Instant, reduced_motion: bool) -> f32 {
+    fn entered_alpha(entered: &Entered<T>, now: Instant, reduced_motion: bool) -> f32 {
         if reduced_motion {
             1.0
         } else {
@@ -148,7 +169,7 @@ impl ReadHoverAnimator {
         }
     }
 
-    fn leaving_alpha(leaving: &Leaving, now: Instant, reduced_motion: bool) -> f32 {
+    fn leaving_alpha(leaving: &Leaving<T>, now: Instant, reduced_motion: bool) -> f32 {
         if reduced_motion {
             0.0
         } else {
@@ -158,7 +179,7 @@ impl ReadHoverAnimator {
 
     /// Every highlight to draw at `now` with its opacity: the target fading out (if any), then
     /// the hovered one.
-    pub(crate) fn highlights(&self, now: Instant, reduced_motion: bool) -> Vec<(ReadHover, f32)> {
+    pub(crate) fn highlights(&self, now: Instant, reduced_motion: bool) -> Vec<(T, f32)> {
         self.leaving
             .map(|leaving| {
                 (
@@ -178,7 +199,7 @@ impl ReadHoverAnimator {
     }
 
     /// The target whose tooltip shows at `now`.
-    pub(crate) fn tooltip(&self, now: Instant) -> Option<ReadHover> {
+    pub(crate) fn tooltip(&self, now: Instant) -> Option<T> {
         self.current
             .filter(|entered| entered.tooltip_from <= now)
             .map(|entered| entered.hover)

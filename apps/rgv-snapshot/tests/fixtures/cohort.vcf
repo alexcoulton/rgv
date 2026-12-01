@@ -1,0 +1,8 @@
+##fileformat=VCFv4.2
+##contig=<ID=chr1,length=248956422>
+##INFO=<ID=AF,Number=A,Type=Float,Description="Allele frequency">
+##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+##FORMAT=<ID=DP,Number=1,Type=Integer,Description="Depth">
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	PROBAND	FATHER	MOTHER
+chr1	908001	COHORT_SNV	A	T	50	PASS	AF=0.5	GT:DP	1/1:30	0/1:22	0/0:18
+chr1	915001	COHORT_SECOND	C	G	40	PASS	AF=0.001	GT:DP	0/1:12	./.:0	0/0:25

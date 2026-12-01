@@ -406,6 +406,120 @@ fn references_match_the_local_file() {
     assert!(served.remote_io_stats().unwrap().requests > 0);
 }
 
+/// A little-endian version-0 2bit file of `sequences`: lower-case bases become soft-mask runs
+/// and `N`s unknown-base runs, as UCSC's `faToTwoBit` writes them.
+fn encode_two_bit(sequences: &[(&str, &str)]) -> Vec<u8> {
+    let word = |value: usize| (value as u32).to_le_bytes();
+    let runs = |sequence: &[u8], member: fn(&u8) -> bool| {
+        let mut runs = Vec::<(usize, usize)>::new();
+        for (index, base) in sequence.iter().enumerate() {
+            if member(base) {
+                match runs.last_mut() {
+                    Some((start, size)) if *start + *size == index => *size += 1,
+                    _ => runs.push((index, 1)),
+                }
+            }
+        }
+        runs
+    };
+    let records = sequences
+        .iter()
+        .map(|(_, sequence)| {
+            let bytes = sequence.as_bytes();
+            let mut record = word(bytes.len()).to_vec();
+            for table in [
+                runs(bytes, |base| base.eq_ignore_ascii_case(&b'N')),
+                runs(bytes, u8::is_ascii_lowercase),
+            ] {
+                record.extend(word(table.len()));
+                record.extend(table.iter().flat_map(|(start, _)| word(*start)));
+                record.extend(table.iter().flat_map(|(_, size)| word(*size)));
+            }
+            record.extend(word(0));
+            for chunk in bytes.chunks(4) {
+                let mut packed = 0_u8;
+                for (slot, base) in chunk.iter().enumerate() {
+                    let code = match base.to_ascii_uppercase() {
+                        b'C' => 1,
+                        b'A' => 2,
+                        b'G' => 3,
+                        _ => 0,
+                    };
+                    packed |= code << (6 - 2 * slot);
+                }
+                record.push(packed);
+            }
+            record
+        })
+        .collect::<Vec<_>>();
+    let mut file = Vec::new();
+    file.extend(0x1A41_2743_u32.to_le_bytes());
+    file.extend(word(0));
+    file.extend(word(sequences.len()));
+    file.extend(word(0));
+    let mut offset = 16
+        + sequences
+            .iter()
+            .map(|(name, _)| 1 + name.len() + 4)
+            .sum::<usize>();
+    for ((name, _), record) in sequences.iter().zip(&records) {
+        file.push(name.len() as u8);
+        file.extend(name.as_bytes());
+        file.extend(word(offset));
+        offset += record.len();
+    }
+    file.extend(records.into_iter().flatten());
+    file
+}
+
+#[test]
+fn a_served_two_bit_reports_its_soft_masking() {
+    // The viewer's soft-masking toggle only chooses whether masked bases are drawn; for a
+    // served 2bit the bases must therefore arrive with their case, with no client option.
+    const SEQUENCE: &str = "ACGTacgtNNacGTTTGACCAgattacaGATTACA";
+    let path = fixture().join("masked.2bit");
+    std::fs::write(
+        &path,
+        encode_two_bit(&[("chr1", SEQUENCE), ("chr2", "ggCC")]),
+    )
+    .unwrap();
+    let whole = |reference: &FastaReference| {
+        reference
+            .fetch_slice_by_name("chr1", interval(0, SEQUENCE.len() as u64))
+            .unwrap()
+            .unwrap()
+            .bases
+    };
+
+    let served = FastaReference::open(served(&path)).unwrap();
+    assert_eq!(whole(&served), SEQUENCE.as_bytes());
+
+    // It matches a local open that asks for masking, and differs from the local default,
+    // which reads no mask tables and returns upper case throughout.
+    let masked = FastaReference::open_with_options(
+        &path,
+        &rgv_hts::FastaOpenOptions {
+            two_bit_soft_masking: true,
+            ..rgv_hts::FastaOpenOptions::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(whole(&served), whole(&masked));
+    assert_eq!(served.reference_dictionary(), masked.reference_dictionary());
+    let unmasked = FastaReference::open(&path).unwrap();
+    assert_eq!(whole(&unmasked), SEQUENCE.to_ascii_uppercase().as_bytes());
+
+    // A slice inside a masked run keeps its case too.
+    assert_eq!(
+        served
+            .fetch_slice_by_name("chr1", interval(4, 8))
+            .unwrap()
+            .unwrap()
+            .bases,
+        b"acgt"
+    );
+}
+
 #[test]
 fn missing_files_and_wrong_versions_are_reported() {
     let missing = fixture().join("missing.bam");

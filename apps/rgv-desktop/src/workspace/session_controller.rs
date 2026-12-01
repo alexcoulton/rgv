@@ -403,6 +403,12 @@ impl Viewer {
         self.session
             .contig_aliases
             .clone_from(&session.contig_aliases);
+        // Restored before the reference reports its dictionary; the reference events carry it
+        // onto the assembly they build.
+        self.session
+            .assembly
+            .chromosome_order
+            .clone_from(&session.chromosome_order);
         self.session
             .suppressed_builtin_gene_bundles
             .clone_from(&session.suppressed_builtin_gene_bundles);
@@ -439,6 +445,7 @@ impl Viewer {
             self.mark_display_dirty("explicit display invalidation");
         }
         self.session.current_session_path = None;
+        self.session.imported_session_origin = None;
         self.replace_document_identity(false);
         Ok(())
     }
@@ -479,6 +486,7 @@ impl Viewer {
             review_items: self.session.review_items.clone(),
             sample_metadata: self.session.sample_metadata.clone(),
             contig_aliases: self.session.contig_aliases.clone(),
+            chromosome_order: self.session.assembly.chromosome_order.clone(),
             landmark_context: self
                 .landmark_resolution
                 .as_ref()

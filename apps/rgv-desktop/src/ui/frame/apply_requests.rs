@@ -431,8 +431,8 @@ impl Viewer {
             self.request_new_session();
         }
         if st.commands.reload_session_requested {
-            if let Some(path) = self.session.current_session_path.clone() {
-                self.request_session_load(path, SessionLoadKind::Native);
+            if let Some((path, kind)) = self.session_reload_target() {
+                self.request_session_load(path, kind);
             } else {
                 "No saved session file to reload".clone_into(&mut self.session.data_status);
             }
@@ -470,7 +470,11 @@ impl Viewer {
                 .clone_into(&mut self.session.data_status);
         } else if st.commands.export_png_requested
             && let Some(path) = rfd::FileDialog::new()
-                .set_file_name("rgv-view.png")
+                .set_file_name(if st.commands.export_track.is_some() {
+                    "rgv-track.png"
+                } else {
+                    "rgv-view.png"
+                })
                 .add_filter("PNG image", &["png"])
                 .save_file()
         {
@@ -478,7 +482,7 @@ impl Viewer {
             let scale =
                 crate::automation::export::interactive_export_scale(self.window.scale_factor());
             let gpu = self.export_gpu();
-            match self.capture_semantic_export(AutomationSnapshotScope::VisibleWorkspace) {
+            match self.capture_interactive_export(st.commands.export_track) {
                 Ok(capture) => self.start_export_job(path, move |path| {
                     capture.write(
                         path,
@@ -492,11 +496,15 @@ impl Viewer {
             }
         } else if st.commands.export_svg_requested
             && let Some(path) = rfd::FileDialog::new()
-                .set_file_name("rgv-view.svg")
+                .set_file_name(if st.commands.export_track.is_some() {
+                    "rgv-track.svg"
+                } else {
+                    "rgv-view.svg"
+                })
                 .add_filter("SVG image", &["svg"])
                 .save_file()
         {
-            match self.capture_semantic_export(AutomationSnapshotScope::VisibleWorkspace) {
+            match self.capture_interactive_export(st.commands.export_track) {
                 Ok(capture) => self.start_export_job(path, move |path| {
                     capture.write(
                         path,
@@ -509,6 +517,29 @@ impl Viewer {
                 Err(error) => self.report_error(error.to_string()),
             }
         }
+    }
+
+    /// The capture behind File > Export and the gutter's per-track export: everything on
+    /// screen, or one track's row when `track` names it.
+    fn capture_interactive_export(
+        &self,
+        track: Option<crate::ui::TrackFrameKey>,
+    ) -> anyhow::Result<crate::automation::export::SemanticExportCapture> {
+        let capture = self.capture_semantic_export(AutomationSnapshotScope::VisibleWorkspace)?;
+        let Some(key) = track else {
+            return Ok(capture);
+        };
+        let panel = self.session.panels.active();
+        let row = panel
+            .pane_layout
+            .annotation
+            .items
+            .iter()
+            .chain(panel.pane_layout.reads.items.iter())
+            .find(|item| item.frame.key == key)
+            .map(|item| item.row_rect)
+            .ok_or_else(|| anyhow::anyhow!("that track is no longer in the workspace"))?;
+        capture.cropped_to_rows(row.top(), row.bottom())
     }
 
     pub(super) fn apply_cache_clear(&mut self, st: &mut ShellFrame) {

@@ -2202,6 +2202,10 @@ pub struct SessionDocument {
     pub sample_metadata: Option<SampleMetadataTable>,
     #[serde(default)]
     pub contig_aliases: ContigAliases,
+    /// Preferred contig display order of the genome in use (IGV `chromosomeOrder`). Listed
+    /// contigs come first in the contig selector; the rest follow in dictionary order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub chromosome_order: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub landmark_context: Option<crate::BuiltInLandmarkContext>,
     /// Bundle IDs whose automatic representative Genes track the user removed.
@@ -2333,6 +2337,7 @@ impl MultiTrackSessionDocument {
             review_items: Vec::new(),
             sample_metadata: None,
             contig_aliases: ContigAliases::default(),
+            chromosome_order: Vec::new(),
             landmark_context: None,
             suppressed_builtin_gene_bundles: BTreeSet::new(),
             tracks: self.tracks,
@@ -2374,6 +2379,7 @@ impl LegacySessionDocument {
             review_items: Vec::new(),
             sample_metadata: None,
             contig_aliases: ContigAliases::default(),
+            chromosome_order: Vec::new(),
             landmark_context: None,
             suppressed_builtin_gene_bundles: BTreeSet::new(),
             tracks: self.tracks,
@@ -2406,6 +2412,7 @@ impl SessionDocument {
             review_items: Vec::new(),
             sample_metadata: None,
             contig_aliases: ContigAliases::default(),
+            chromosome_order: Vec::new(),
             landmark_context: None,
             suppressed_builtin_gene_bundles: BTreeSet::new(),
             tracks: Vec::new(),
@@ -2693,6 +2700,48 @@ impl SessionDocument {
                 *source = project_directory.join(path).display().to_string();
             }
         });
+    }
+
+    /// Resolves relative local sources of a session fetched from `session_url` against that
+    /// URL, turning them into remote sources. Absolute local paths are left alone: they name
+    /// files on the viewer's machine and the session author meant them that way.
+    ///
+    /// Returns how many sources were rewritten. A `session_url` that does not parse, or a path
+    /// that cannot be joined to it, leaves the source unchanged.
+    pub fn resolve_project_urls(&mut self, session_url: &str) -> usize {
+        let Ok(base) = url::Url::parse(session_url) else {
+            return 0;
+        };
+        let mut resolved = 0;
+        for source in self
+            .reference
+            .iter_mut()
+            .chain(self.cytobands.iter_mut())
+            .chain(
+                self.alignment_tracks
+                    .iter_mut()
+                    .map(|track| &mut track.source),
+            )
+            .chain(self.tracks.iter_mut().map(|track| &mut track.source))
+        {
+            let TrackSource::Local { path } = source else {
+                continue;
+            };
+            if path.is_empty() || Path::new(path.as_str()).is_absolute() || path.contains('\\') {
+                continue;
+            }
+            // `Url::join` drops the base query, so a signed session URL does not leak its
+            // signature into sibling requests.
+            if let Ok(joined) = base.join(path)
+                && joined.scheme() == base.scheme()
+            {
+                *source = TrackSource::Remote {
+                    url: joined.to_string(),
+                };
+                resolved += 1;
+            }
+        }
+        resolved
     }
 
     /// Returns every unavailable local project source with its track identity.

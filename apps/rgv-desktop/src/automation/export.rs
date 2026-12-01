@@ -157,6 +157,56 @@ impl Viewer {
 }
 
 impl SemanticExportCapture {
+    /// A capture of `generic` alone, with no alignment panels, for tests of the write path.
+    #[cfg(test)]
+    pub(crate) fn of_display_for_test(generic: DisplayList, bounds: egui::Rect) -> Self {
+        let ledger = rgv_alignment_scene::AllocationLedger::new_with_transient_budget(
+            8 << 20,
+            8 << 20,
+            8 << 20,
+        );
+        let resources = ledger
+            .reserve_transient(
+                rgv_alignment_scene::TransientResourceClass::CpuProjection,
+                1 << 10,
+                rgv_alignment_scene::ReservationKind::Normal,
+            )
+            .expect("the test ledger has room");
+        Self {
+            generic,
+            label_backdrops: Vec::new(),
+            panels: Vec::new(),
+            interactions: HashMap::new(),
+            sashimi_presentations: HashMap::new(),
+            bounds,
+            width: bounds.width().ceil().max(1.0) as u32,
+            height: bounds.height().ceil().max(1.0) as u32,
+            scope_label: "test".to_owned(),
+            ledger,
+            theme: crate::theme::active(),
+            _resources: resources,
+        }
+    }
+
+    /// Narrows the capture to the rows between `top` and `bottom` (window points), keeping its
+    /// full width: one track's row across every captured panel. Fails when none of that range
+    /// is inside the capture, as for a track scrolled out of view.
+    pub(crate) fn cropped_to_rows(mut self, top: f32, bottom: f32) -> anyhow::Result<Self> {
+        let top = top.max(self.bounds.top());
+        let bottom = bottom.min(self.bounds.bottom());
+        anyhow::ensure!(
+            bottom - top >= 1.0,
+            "that track is not on screen; scroll it into view to export it"
+        );
+        self.bounds = egui::Rect::from_min_max(
+            egui::pos2(self.bounds.left(), top),
+            egui::pos2(self.bounds.right(), bottom),
+        );
+        self.height = self.bounds.height().ceil().max(1.0) as u32;
+        self.scope_label = format!("one track row; {}", self.scope_label);
+        Ok(self)
+    }
+
     /// `gpu` is used for PNG output only; see [`write_png_export`].
     pub(crate) fn write(
         self,
@@ -350,6 +400,11 @@ impl Viewer {
         );
         generic.rectangles.extend(legend_display.rectangles);
         generic.texts.extend(legend_display.texts);
+        // Each variant track's colour legend, so a figure can be read without the window.
+        let variant_legends = self.variant_export_legends(bounds);
+        let variant_legend_display = variant_legend_display(&variant_legends, chip_fill);
+        generic.rectangles.extend(variant_legend_display.rectangles);
+        generic.texts.extend(variant_legend_display.texts);
         let bytes = (width as usize)
             .checked_mul(height as usize)
             .and_then(|pixels| pixels.checked_mul(16))
@@ -403,6 +458,141 @@ impl Viewer {
             },
             _resources: resources,
         })
+    }
+}
+
+/// One line of a variant track's legend in an export: where it goes and what it lists.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct PlacedVariantLegend {
+    /// Right edge and vertical centre of the line, in window points.
+    pub(crate) right: f32,
+    pub(crate) center_y: f32,
+    /// Leftmost x the line may reach; entries that do not fit are left out.
+    pub(crate) left_limit: f32,
+    pub(crate) items: Vec<rgv_layout::VariantColorLegendItem>,
+}
+
+const VARIANT_LEGEND_FONT_SIZE: f32 = 10.0;
+const VARIANT_LEGEND_SWATCH: f32 = 8.0;
+const VARIANT_LEGEND_CHARACTER_WIDTH: f32 = VARIANT_LEGEND_FONT_SIZE * 0.58;
+
+/// Draws variant legends as right-aligned rows of swatch and label on a chip of `chip_fill`,
+/// so they stay legible over whatever is beneath. Entries are placed left to right in legend
+/// order; those that would cross `left_limit` are dropped from the end.
+pub(crate) fn variant_legend_display(
+    legends: &[PlacedVariantLegend],
+    chip_fill: [f32; 4],
+) -> DisplayList {
+    let [red, green, blue] = rgv_render::palette::Theme::new(rgv_render::palette::ThemeId::Light)
+        .text
+        .map(|channel| f32::from(channel) / 255.0);
+    let rectangle =
+        |x: f32, y: f32, width: f32, height: f32, color: rgv_layout::Rgba| RectPrimitive {
+            x,
+            y,
+            width,
+            height,
+            color,
+            object_id: 0,
+            shape: RectShape::Rectangle,
+        };
+    let mut display = DisplayList::default();
+    for legend in legends {
+        let entry_width = |item: &rgv_layout::VariantColorLegendItem| {
+            VARIANT_LEGEND_SWATCH
+                + 3.0
+                + item.label.chars().count() as f32 * VARIANT_LEGEND_CHARACTER_WIDTH
+                + 8.0
+        };
+        let available = legend.right - legend.left_limit - 8.0;
+        let mut total = 0.0;
+        let shown = legend
+            .items
+            .iter()
+            .take_while(|item| {
+                total += entry_width(item);
+                total <= available
+            })
+            .collect::<Vec<_>>();
+        if shown.is_empty() {
+            continue;
+        }
+        let width = shown.iter().map(|item| entry_width(item)).sum::<f32>();
+        let left = legend.right - width - 4.0;
+        display.rectangles.push(rectangle(
+            left - 4.0,
+            legend.center_y - 7.0,
+            width + 8.0,
+            14.0,
+            rgv_layout::Rgba::new(chip_fill[0], chip_fill[1], chip_fill[2], chip_fill[3]),
+        ));
+        let mut x = left;
+        for item in shown {
+            display.rectangles.push(rectangle(
+                x,
+                legend.center_y - VARIANT_LEGEND_SWATCH * 0.5,
+                VARIANT_LEGEND_SWATCH,
+                VARIANT_LEGEND_SWATCH,
+                item.color,
+            ));
+            let label_width = item.label.chars().count() as f32 * VARIANT_LEGEND_CHARACTER_WIDTH;
+            display.texts.push(rgv_layout::TextPrimitive {
+                x: x + VARIANT_LEGEND_SWATCH + 3.0 + label_width * 0.5,
+                y: legend.center_y,
+                text: item.label.clone(),
+                font_size: VARIANT_LEGEND_FONT_SIZE,
+                color: rgv_layout::Rgba::new(red, green, blue, 1.0),
+            });
+            x += entry_width(item);
+        }
+    }
+    display
+}
+
+impl Viewer {
+    /// The legend lines of every variant track on screen: the site colours in the row's first
+    /// 14 points and, when the genotype matrix is shown and the row has room, the genotype
+    /// colours beneath.
+    fn variant_export_legends(&self, bounds: egui::Rect) -> Vec<PlacedVariantLegend> {
+        let panel = self.session.panels.active();
+        let mut legends = Vec::new();
+        for item in &panel.pane_layout.annotation.items {
+            let crate::ui::TrackFrameKey::Auxiliary(track_id) = item.frame.key else {
+                continue;
+            };
+            if !item.effective_content_visible || item.row_rect.height() < 14.0 {
+                continue;
+            }
+            let Some(track) =
+                self.session.tracks.tracks().iter().find(|track| {
+                    track.id == track_id && track.kind == rgv_core::TrackKind::Variant
+                })
+            else {
+                continue;
+            };
+            let Some(query) = self.loaded_variant_queries(track_id).into_iter().next() else {
+                continue;
+            };
+            let (site, genotype) = rgv_layout::variant_color_legends(query, &track.variant);
+            let mut center_y = item.row_rect.top() + 8.0;
+            let mut lines = vec![site.items];
+            if track.variant.show_genotypes && !query.header.samples.is_empty() {
+                lines.push(genotype.items);
+            }
+            for items in lines {
+                if center_y + 7.0 > item.row_rect.bottom() {
+                    break;
+                }
+                legends.push(PlacedVariantLegend {
+                    right: bounds.right() - 4.0,
+                    center_y,
+                    left_limit: bounds.left() + bounds.width() * 0.4,
+                    items,
+                });
+                center_y += 15.0;
+            }
+        }
+        legends
     }
 }
 

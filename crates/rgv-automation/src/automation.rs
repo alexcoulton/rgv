@@ -1467,6 +1467,108 @@ pub enum AutomationSetting {
         /// True draws protein-coding genes only; false draws every gene.
         value: bool,
     },
+    /// Set how a VCF/BCF track presents its site band and genotype matrix. An omitted field
+    /// keeps its current value.
+    VariantDisplay {
+        /// Positive stable ID of the variant track, as reported in the workspace snapshot
+        /// (`tracks[].id`).
+        track_id: TrackId,
+        /// `collapsed`, `squished` or `expanded`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        display_mode: Option<rgv_core::FeatureDisplayMode>,
+        /// True draws one row per sample under the site band.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        show_genotypes: Option<bool>,
+        /// True labels sample rows in the gutter when rows are tall enough.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        show_sample_names: Option<bool>,
+        /// Height of an expanded sample row in logical points, 4 to 40.
+        #[cfg_attr(feature = "schema", schemars(range(min = 4.0, max = 40.0)))]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        genotype_row_height: Option<f32>,
+        /// Height of the site band in logical points, 16 to 160.
+        #[cfg_attr(feature = "schema", schemars(range(min = 16.0, max = 160.0)))]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        site_band_height: Option<f32>,
+    },
+    /// Choose what colours a variant track's site band.
+    VariantSiteColor {
+        /// Positive stable ID of the variant track.
+        track_id: TrackId,
+        /// `type`, `genotype`, `allele_frequency`, `allele_fraction` (AC/AN),
+        /// `carrier_fraction`, or `info_field` with the INFO key. The three frequency modes
+        /// take `bars`: true draws stacked REF/ALT bars, false a colour scale.
+        mode: rgv_core::VariantColorMode,
+        /// Colour scale of the allele-frequency and allele-fraction modes: `rarity` (log
+        /// stops, rare variants stand out) or `linear`. Omitted keeps the current scale.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        frequency_scale: Option<rgv_core::VariantFrequencyColorScale>,
+    },
+    /// Choose what colours a variant track's genotype cells.
+    VariantGenotypeColor {
+        /// Positive stable ID of the variant track.
+        track_id: TrackId,
+        /// `genotype`, `methylation_rate` (FORMAT `MR` gated by `GB`), or `format_field`
+        /// with the FORMAT key.
+        mode: rgv_core::VariantGenotypeColorMode,
+        /// Minimum `GB` (good bases) for a methylation rate to be coloured, 0 to 10000.
+        /// Omitted keeps the current threshold.
+        #[cfg_attr(feature = "schema", schemars(range(max = 10000)))]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        methylation_min_base_count: Option<u32>,
+    },
+    /// Fix, or release, the numeric colour range of one INFO or FORMAT field of a variant
+    /// track. A field without a fixed range takes one from the first loaded view and keeps it.
+    VariantColorRange {
+        /// Positive stable ID of the variant track.
+        track_id: TrackId,
+        /// The field as `INFO/<id>` or `FORMAT/<id>`.
+        field: String,
+        /// The range to use. Omitted or `null` releases the field so its range is taken from
+        /// the records loaded next.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        range: Option<rgv_core::VariantColorRange>,
+    },
+    /// Order a variant track's sample rows. A sort at a variant is fixed at that variant's
+    /// values and does not change when the view moves away from it.
+    VariantSampleSort {
+        /// Positive stable ID of the variant track.
+        track_id: TrackId,
+        /// `file_order`, `sample_name`, `genotype_at_locus`, `depth_at_locus`,
+        /// `quality_at_locus`, or `sample_attribute` with a `column` of the sample metadata
+        /// table and optional `then_by` tie-breaking columns.
+        mode: rgv_core::VariantSampleSortMode,
+        /// `ascending` (the default) or `descending`.
+        #[serde(default)]
+        direction: rgv_core::VariantSortDirection,
+        /// The variant an `..._at_locus` sort, or a grouping by genotype, is anchored at:
+        /// its contig and zero-based start. Omitted or `null` keeps no anchor.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        locus: Option<rgv_core::VariantSampleSortLocus>,
+    },
+    /// Group a variant track's sample rows.
+    VariantSampleGrouping {
+        /// Positive stable ID of the variant track.
+        track_id: TrackId,
+        /// `sample_order` (no grouping), `genotype` (at the sort anchor), `pedigree`, or
+        /// `sample_attribute`.
+        grouping: rgv_core::VariantGenotypeGrouping,
+        /// Sample-metadata column for `sample_attribute` grouping.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        attribute: Option<String>,
+    },
+    /// Replace a variant track's sample-attribute filter. An empty `clauses` shows every
+    /// sample.
+    VariantSampleFilter {
+        /// Positive stable ID of the variant track.
+        track_id: TrackId,
+        /// Conditions on sample-metadata columns, at most 32.
+        #[cfg_attr(feature = "schema", schemars(length(max = 32)))]
+        clauses: Vec<rgv_core::VariantSampleAttributeFilter>,
+        /// True keeps a sample matching any clause; false (the default) requires all.
+        #[serde(default)]
+        match_any: bool,
+    },
     /// Scroll one alignment track's read panel in one genomic panel: the track named by
     /// `track_id`, or the first (primary) alignment track when `track_id` is omitted.
     VerticalScrollPoints {
@@ -1651,6 +1753,70 @@ impl AutomationSetting {
             | Self::TrackVisible { track_id, .. }
             | Self::TrackTranscripts { track_id, .. }
             | Self::TrackProteinCodingOnly { track_id, .. } => validate_track_id(*track_id),
+            Self::VariantDisplay {
+                track_id,
+                genotype_row_height,
+                site_band_height,
+                ..
+            } => {
+                validate_track_id(*track_id)?;
+                let within = |value: Option<f32>, minimum: f32, maximum: f32| {
+                    value.is_none_or(|value| {
+                        value.is_finite() && (minimum..=maximum).contains(&value)
+                    })
+                };
+                if !within(*genotype_row_height, 4.0, 40.0) {
+                    return Err("genotype row height must be between 4 and 40".to_owned());
+                }
+                if !within(*site_band_height, 16.0, 160.0) {
+                    return Err("site band height must be between 16 and 160".to_owned());
+                }
+                Ok(())
+            }
+            Self::VariantSiteColor { track_id, .. }
+            | Self::VariantSampleSort { track_id, .. }
+            | Self::VariantSampleGrouping { track_id, .. } => validate_track_id(*track_id),
+            Self::VariantGenotypeColor {
+                track_id,
+                methylation_min_base_count,
+                ..
+            } => {
+                validate_track_id(*track_id)?;
+                if methylation_min_base_count.is_some_and(|value| value > 10_000) {
+                    return Err("methylation minimum base count must be at most 10000".to_owned());
+                }
+                Ok(())
+            }
+            Self::VariantColorRange {
+                track_id,
+                field,
+                range,
+            } => {
+                validate_track_id(*track_id)?;
+                let id = field
+                    .strip_prefix("INFO/")
+                    .or_else(|| field.strip_prefix("FORMAT/"));
+                if id.is_none_or(str::is_empty) {
+                    return Err("field must be INFO/<id> or FORMAT/<id>".to_owned());
+                }
+                if range.is_some_and(|range| {
+                    !range.min.is_finite() || !range.max.is_finite() || range.min > range.max
+                }) {
+                    return Err(
+                        "colour range must be finite with min no greater than max".to_owned()
+                    );
+                }
+                Ok(())
+            }
+            Self::VariantSampleFilter {
+                track_id, clauses, ..
+            } => {
+                validate_track_id(*track_id)?;
+                if clauses.len() > rgv_core::MAX_VARIANT_FIELD_PREDICATES {
+                    return Err("a sample filter takes at most 32 clauses".to_owned());
+                }
+                Ok(())
+            }
             Self::PresentationNodeVisible { target, .. } => match target {
                 rgv_core::PresentationNodeId::Reference
                 | rgv_core::PresentationNodeId::Track { .. } => Ok(()),
@@ -2557,6 +2723,65 @@ pub struct AutomationTrackSnapshot {
     /// A gene-model track's transcript presentation; absent for other tracks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gene_model: Option<AutomationGeneModelTrackSnapshot>,
+    /// A variant track's site and genotype presentation; absent for other tracks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub variant: Option<AutomationVariantTrackSnapshot>,
+}
+
+/// How a variant track presents its site band and genotype matrix. Every field can be set with
+/// the `variant_*` settings.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AutomationVariantTrackSnapshot {
+    pub display_mode: rgv_core::FeatureDisplayMode,
+    pub show_genotypes: bool,
+    pub show_sample_names: bool,
+    pub genotype_row_height: f32,
+    pub site_band_height: f32,
+    pub site_color: rgv_core::VariantColorMode,
+    pub frequency_scale: rgv_core::VariantFrequencyColorScale,
+    pub genotype_color: rgv_core::VariantGenotypeColorMode,
+    pub methylation_min_base_count: u32,
+    /// Fixed numeric colour ranges by `INFO/<id>` or `FORMAT/<id>`.
+    #[serde(default)]
+    pub color_ranges: std::collections::BTreeMap<String, rgv_core::VariantColorRange>,
+    pub sample_sort: rgv_core::VariantSampleSortMode,
+    pub sample_sort_direction: rgv_core::VariantSortDirection,
+    #[serde(default)]
+    pub sample_sort_locus: Option<rgv_core::VariantSampleSortLocus>,
+    /// The sort anchor's values have been captured, so the order no longer depends on the view.
+    pub sample_order_fixed: bool,
+    pub sample_grouping: rgv_core::VariantGenotypeGrouping,
+    #[serde(default)]
+    pub sample_group_attribute: Option<String>,
+    #[serde(default)]
+    pub sample_filter: Vec<rgv_core::VariantSampleAttributeFilter>,
+    pub sample_filter_match_any: bool,
+}
+
+impl AutomationVariantTrackSnapshot {
+    #[must_use]
+    pub fn from_settings(settings: &rgv_core::VariantTrackSettings) -> Self {
+        Self {
+            display_mode: settings.display_mode,
+            show_genotypes: settings.show_genotypes,
+            show_sample_names: settings.show_sample_names,
+            genotype_row_height: settings.genotype_row_height,
+            site_band_height: settings.site_band_height,
+            site_color: settings.color_mode.clone(),
+            frequency_scale: settings.frequency_color_scale,
+            genotype_color: settings.genotype_color_mode.clone(),
+            methylation_min_base_count: settings.methylation_min_base_count,
+            color_ranges: settings.field_color_ranges.clone(),
+            sample_sort: settings.sample_sort.mode.clone(),
+            sample_sort_direction: settings.sample_sort.direction,
+            sample_sort_locus: settings.sample_sort.locus.clone(),
+            sample_order_fixed: settings.sample_sort.anchor.is_some(),
+            sample_grouping: settings.genotype_grouping,
+            sample_group_attribute: settings.sample_group_attribute.clone(),
+            sample_filter: settings.sample_attribute_clauses().cloned().collect(),
+            sample_filter_match_any: settings.sample_attribute_filter_match_any,
+        }
+    }
 }
 
 /// How a gene-model track presents its transcripts.
@@ -4393,6 +4618,117 @@ mod tests {
             invalid.to_json(),
             Err(AutomationError::InvalidCommand { index: 0, .. })
         ));
+    }
+
+    #[test]
+    fn variant_track_settings_are_typed_and_validated() {
+        let configure = |setting: &str| {
+            AutomationBatch::from_json(&format!(
+                r#"{{"schema_version":{AUTOMATION_SCHEMA_VERSION},"commands":[
+                    {{"command":"configure","setting":{setting}}}]}}"#
+            ))
+            .map(|batch| batch.commands.into_iter().next().unwrap())
+        };
+        let setting = |json: &str| match configure(json).unwrap() {
+            AutomationCommand::Configure { setting } => setting,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(
+            setting(
+                r#"{"setting":"variant_display","track_id":2,"display_mode":"squished","show_genotypes":true}"#
+            ),
+            AutomationSetting::VariantDisplay {
+                track_id: TrackId::new(2),
+                display_mode: Some(rgv_core::FeatureDisplayMode::Squished),
+                show_genotypes: Some(true),
+                show_sample_names: None,
+                genotype_row_height: None,
+                site_band_height: None,
+            }
+        );
+        assert_eq!(
+            setting(
+                r#"{"setting":"variant_site_color","track_id":2,"mode":{"allele_fraction":{"bars":false}},"frequency_scale":"rarity"}"#
+            ),
+            AutomationSetting::VariantSiteColor {
+                track_id: TrackId::new(2),
+                mode: rgv_core::VariantColorMode::AlleleFraction { bars: false },
+                frequency_scale: Some(rgv_core::VariantFrequencyColorScale::Rarity),
+            }
+        );
+        assert_eq!(
+            setting(
+                r#"{"setting":"variant_genotype_color","track_id":2,"mode":{"format_field":{"key":"DP"}}}"#
+            ),
+            AutomationSetting::VariantGenotypeColor {
+                track_id: TrackId::new(2),
+                mode: rgv_core::VariantGenotypeColorMode::FormatField {
+                    key: "DP".to_owned()
+                },
+                methylation_min_base_count: None,
+            }
+        );
+        assert_eq!(
+            setting(
+                r#"{"setting":"variant_sample_sort","track_id":2,"mode":"depth_at_locus","direction":"descending","locus":{"contig":"chr1","position":119}}"#
+            ),
+            AutomationSetting::VariantSampleSort {
+                track_id: TrackId::new(2),
+                mode: rgv_core::VariantSampleSortMode::DepthAtLocus,
+                direction: rgv_core::VariantSortDirection::Descending,
+                locus: Some(rgv_core::VariantSampleSortLocus {
+                    contig: "chr1".to_owned(),
+                    position: 119,
+                }),
+            }
+        );
+        assert_eq!(
+            setting(
+                r#"{"setting":"variant_sample_filter","track_id":2,"clauses":[{"column":"age","value":"40","operator":"greater_or_equal"}],"match_any":true}"#
+            ),
+            AutomationSetting::VariantSampleFilter {
+                track_id: TrackId::new(2),
+                clauses: vec![rgv_core::VariantSampleAttributeFilter {
+                    column: "age".to_owned(),
+                    value: "40".to_owned(),
+                    operator: rgv_core::VariantSampleAttributeOperator::GreaterOrEqual,
+                }],
+                match_any: true,
+            }
+        );
+        assert_eq!(
+            setting(
+                r#"{"setting":"variant_color_range","track_id":2,"field":"INFO/DP","range":{"min":0,"max":250}}"#
+            ),
+            AutomationSetting::VariantColorRange {
+                track_id: TrackId::new(2),
+                field: "INFO/DP".to_owned(),
+                range: Some(rgv_core::VariantColorRange {
+                    min: 0.0,
+                    max: 250.0
+                }),
+            }
+        );
+        assert!(matches!(
+            setting(
+                r#"{"setting":"variant_sample_grouping","track_id":2,"grouping":"sample_attribute","attribute":"cohort"}"#
+            ),
+            AutomationSetting::VariantSampleGrouping { .. }
+        ));
+
+        for rejected in [
+            r#"{"setting":"variant_display","track_id":2,"genotype_row_height":2}"#,
+            r#"{"setting":"variant_display","track_id":2,"site_band_height":900}"#,
+            r#"{"setting":"variant_display","track_id":0}"#,
+            r#"{"setting":"variant_color_range","track_id":2,"field":"DP"}"#,
+            r#"{"setting":"variant_color_range","track_id":2,"field":"INFO/DP","range":{"min":5,"max":1}}"#,
+            r#"{"setting":"variant_genotype_color","track_id":2,"mode":"genotype","methylation_min_base_count":20000}"#,
+        ] {
+            assert!(
+                configure(rejected).is_err(),
+                "{rejected} should be rejected"
+            );
+        }
     }
 
     #[test]

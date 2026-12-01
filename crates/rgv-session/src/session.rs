@@ -43,6 +43,16 @@ use std::time::Instant;
 /// off the calling thread; opening is refused while this many are still shutting down.
 pub const MAX_RETIRING_CONTEXT_ENGINES: usize = 8;
 
+/// The non-native source a document was loaded from, kept so Reload can read it again.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ImportedSessionOrigin {
+    /// An IGV session file on disk.
+    IgvFile(PathBuf),
+    /// A native or IGV session fetched over HTTP/S. The URL may carry credentials and must be
+    /// redacted before it is shown or logged.
+    RemoteUrl(String),
+}
+
 /// Session-level state. `P` is the host's panel type; a headless session uses [`PanelState`].
 #[allow(clippy::struct_excessive_bools)]
 pub struct Session<P: Panel = PanelState> {
@@ -80,6 +90,9 @@ pub struct Session<P: Panel = PanelState> {
     pub navigation_contract_revision: u64,
     pub navigation_stale_result_rejections: u64,
     pub current_session_path: Option<PathBuf>,
+    /// Where the open document came from when that is not a native project file: an imported
+    /// IGV session or a session fetched from a URL. Reload re-reads it; Save never writes to it.
+    pub imported_session_origin: Option<ImportedSessionOrigin>,
     pub unresolved_session_sources: Vec<UnresolvedSessionSource>,
     pub session_migration_notices: Vec<String>,
     pub igv_import_report: Option<IgvImportReport>,
@@ -214,6 +227,7 @@ impl<P: Panel> Session<P> {
             navigation_contract_revision: 0,
             navigation_stale_result_rejections: 0,
             current_session_path: None,
+            imported_session_origin: None,
             unresolved_session_sources: Vec::new(),
             session_migration_notices: Vec::new(),
             igv_import_report: None,

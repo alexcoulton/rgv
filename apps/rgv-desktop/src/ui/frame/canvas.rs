@@ -213,6 +213,7 @@ impl Viewer {
                 .add(ui::presented_text::presented_text_slot(geometry.genomic));
             self.paint_sashimi_overlays(ui, st, geometry.genomic);
             self.paint_read_hover_tooltip(ui, geometry.genomic);
+            self.paint_variant_hover(ui, geometry.genomic);
             self.paint_modification_legends(ui, geometry.genomic);
             self.paint_read_notice_banners(ui, st, geometry.genomic);
             // Labels of lanes drawn by the experimental tile pipeline; none under `Legacy`.

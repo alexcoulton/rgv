@@ -15,7 +15,7 @@ mod scene_authority;
 mod scene_clip;
 mod scene_frame;
 mod scene_requests;
-mod sources;
+pub(crate) mod sources;
 mod speculation;
 
 pub(crate) use gpu_budget::alignment_gpu_ledger_for;

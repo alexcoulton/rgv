@@ -279,6 +279,106 @@ impl Viewer {
     }
 }
 
+impl Viewer {
+    /// The variant marker or genotype cell under the pointer, when the pointer is somewhere
+    /// that can have one.
+    fn hovered_variant_target(
+        &self,
+        ui: &egui::Ui,
+        genomic: egui::Rect,
+    ) -> Option<(rgv_session::selection::VariantSelection, egui::Pos2)> {
+        if self.dragging
+            || self.variant_context_menu.is_some()
+            || !self.cursor_over_unobstructed_genomic_canvas()
+        {
+            return None;
+        }
+        let pointer = ui
+            .ctx()
+            .input(|input| input.pointer.hover_pos())
+            .filter(|pointer| genomic.contains(*pointer))?;
+        // Only a variant track can answer; other tracks cost one row lookup.
+        self.visible_track_frame_at_screen_y(pointer.y, |frame| {
+            frame.kind == rgv_core::TrackKind::Variant
+        })?;
+        Some((self.variant_at_cursor()?, pointer))
+    }
+
+    /// Rings the variant marker or genotype cell under the pointer and, once the pointer has
+    /// rested, shows its tooltip: the same highlight, fades and delays as a hovered read, from
+    /// the same animator.
+    pub(super) fn paint_variant_hover(&self, ui: &egui::Ui, genomic: egui::Rect) {
+        let now = Instant::now();
+        let reduced_motion = self.session.settings.reduced_motion;
+        let hovered = self.hovered_variant_target(ui, genomic);
+        let mut animator = self.variant_hover.borrow_mut();
+        if self.dragging {
+            // A gesture ends every highlight at once, as it does for reads.
+            animator.suspend();
+        } else {
+            animator.set(now, hovered.map(|(target, _)| target), None, reduced_motion);
+        }
+        if let Some(delay) = animator.next_repaint(now, reduced_motion) {
+            ui.ctx().request_repaint_after(delay);
+        }
+        let highlights = animator.highlights(now, reduced_motion);
+        let mut rects = self.variant_hover_rects.borrow_mut();
+        // The hovered target follows the view; one fading out stays where it was last drawn.
+        if let Some((target, _)) = hovered {
+            rects.retain(|(known, _)| *known != target);
+            if let Some(rect) = self.variant_target_screen_rect(&target) {
+                rects.push((target, rect));
+            }
+        }
+        rects.retain(|(known, _)| highlights.iter().any(|(target, _)| target == known));
+        let color = crate::ui::read_hover::palette_color32(
+            crate::theme::active()
+                .palette()
+                .color(rgv_render::palette::PaletteToken::INTERACTION_HOVERED),
+        );
+        for (target, alpha) in &highlights {
+            let Some((_, rect)) = rects.iter().find(|(known, _)| known == target) else {
+                continue;
+            };
+            let outline = |gap: f64| {
+                let rect = rect.expand(gap as f32);
+                [
+                    rect.left_top(),
+                    rect.right_top(),
+                    rect.right_bottom(),
+                    rect.left_bottom(),
+                ]
+                .map(|corner| [f64::from(corner.x), f64::from(corner.y)])
+                .to_vec()
+            };
+            for shape in crate::ui::read_hover::highlight_shapes(outline, *alpha, genomic, color) {
+                ui.painter()
+                    .with_clip_rect(shape.clip_rect)
+                    .add(shape.shape);
+            }
+        }
+        let Some((target, pointer)) = animator
+            .tooltip(now)
+            .zip(hovered)
+            .filter(|(shown, (hovered, _))| shown == hovered)
+            .map(|(_, hovered)| hovered)
+        else {
+            return;
+        };
+        let Some(query) = self
+            .loaded_variant_queries(target.track_id)
+            .into_iter()
+            .next()
+        else {
+            return;
+        };
+        let lines = crate::inspection::variant_context::variant_tooltip_lines(query, &target);
+        if let Some(card) = TooltipCard::new(&lines) {
+            paint_tooltip_card(ui.ctx(), pointer, &card, color);
+        }
+    }
+}
+
 /// Paints `card` beside `anchor` (the pointer) in the theme's popup style: a shadowed panel
 /// with a colour swatch of the hovered element before its heading, a quieter subtitle, a
 /// hairline above the body and a small footer hint.

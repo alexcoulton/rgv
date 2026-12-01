@@ -193,6 +193,19 @@ impl Viewer {
             self.window.request_redraw();
         }
         self.update_track_tile_hover(hover_allowed);
+        // A variant marker or genotype cell is hovered from the frame that draws it, so that
+        // frame is asked for while the pointer is over a variant track, and once more after it
+        // leaves so the highlight can fade out.
+        let over_variant_track = hover_allowed && {
+            let y = (self.cursor.y / self.window.scale_factor()) as f32;
+            self.visible_track_frame_at_screen_y(y, |frame| {
+                frame.kind == rgv_core::TrackKind::Variant
+            })
+            .is_some()
+        };
+        if over_variant_track || self.variant_hover.borrow().is_active() {
+            self.window.request_redraw();
+        }
         let cursor_in_genomic_canvas = self.cursor_in_genomic_canvas();
         let should_hit_test_junction_arc = hover_allowed;
         let junction_hit_started = self.diagnostics_open.then(Instant::now);

@@ -191,6 +191,8 @@ pub struct ReferenceEngine {
     worker: Option<JoinHandle<()>>,
     shutdown: Arc<AtomicBool>,
     slice_sinks: ReferenceSliceSinks,
+    /// Whether the last open asked for 2bit soft-masking; see [`Self::reports_soft_masking`].
+    soft_masking: AtomicBool,
 }
 
 impl ReferenceEngine {
@@ -232,6 +234,7 @@ impl ReferenceEngine {
             worker: Some(worker),
             shutdown,
             slice_sinks,
+            soft_masking: AtomicBool::new(false),
         }
     }
 
@@ -267,7 +270,18 @@ impl ReferenceEngine {
         path: PathBuf,
         options: FastaOpenOptions,
     ) -> Result<(), EngineQueueError> {
-        self.try_send(ReferenceEngineRequest::Open { path, options })
+        let soft_masking = options.two_bit_soft_masking;
+        self.try_send(ReferenceEngineRequest::Open { path, options })?;
+        self.soft_masking.store(soft_masking, Ordering::Relaxed);
+        Ok(())
+    }
+
+    /// Whether this engine's reference was opened reporting 2bit soft-masking, so masked bases
+    /// arrive in lower case. A host showing soft-masking only needs a new engine when this is
+    /// false; hiding it again needs none, because the layout simply ignores the case.
+    #[must_use]
+    pub fn reports_soft_masking(&self) -> bool {
+        self.soft_masking.load(Ordering::Relaxed)
     }
 
     pub fn try_query(

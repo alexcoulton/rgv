@@ -31,10 +31,10 @@ use rgv_alignment_scene::{
     AlleleSummaryDetail, LedgerError, LedgerProgressEpoch,
 };
 use rgv_core::{
-    MAXIMUM_BASE_MARK_BASES_PER_PIXEL, PanelId, ReferenceDictionary, TrackChannel, TrackId,
-    TrackKind,
+    MAXIMUM_BASE_MARK_BASES_PER_PIXEL, PanelId, ReferenceDictionary, TrackChannel, TrackConfig,
+    TrackId, TrackKind,
 };
-use rgv_engine::{EngineQueueError, TrackEngineEvent};
+use rgv_engine::{EngineQueueError, TrackEngineEvent, TrackSnapshotData};
 use rgv_hts::RemoteIoStats;
 use std::collections::{BTreeMap, HashSet};
 use std::time::{Duration, Instant};
@@ -96,6 +96,46 @@ impl HeadlessHost {
         ))
     }
 
+    /// Content height of an annotation track's lane. A variant track showing genotypes is as
+    /// tall as its sample rows, up to half the canvas, so a headless figure carries the same
+    /// matrix the desktop draws; every other track has the fixed height.
+    fn annotation_content_height(&self, panel_id: PanelId, track: &TrackConfig) -> f32 {
+        if track.kind != TrackKind::Variant || !track.variant.show_genotypes {
+            return HEADLESS_ANNOTATION_CONTENT_HEIGHT;
+        }
+        let samples = self
+            .session
+            .panels
+            .states()
+            .find(|panel| panel.id == panel_id)
+            .and_then(|panel| {
+                panel
+                    .track_snapshots
+                    .iter()
+                    .find(|snapshot| snapshot.id == track.id)
+            })
+            .and_then(|snapshot| match &snapshot.data {
+                TrackSnapshotData::Variants(query) => Some(
+                    rgv_layout::variant_sample_order(
+                        query,
+                        &track.variant,
+                        self.session.sample_metadata.as_ref(),
+                        None,
+                        None,
+                    )
+                    .rows
+                    .len(),
+                ),
+                _ => None,
+            })
+            .unwrap_or(0);
+        if samples == 0 {
+            return HEADLESS_ANNOTATION_CONTENT_HEIGHT;
+        }
+        rgv_layout::variant_track_height(samples, &track.variant)
+            .min((self.canvas.height * 0.5).max(120.0))
+    }
+
     /// The fixed lane layout: a ruler, then the annotation pane (each alignment track's
     /// coverage, then each annotation track), then the reads pane split between the alignment
     /// tracks.
@@ -126,7 +166,9 @@ impl HeadlessHost {
             if !track.visible {
                 continue;
             }
-            let bottom = top + HEADLESS_TRACK_HEADER_HEIGHT + HEADLESS_ANNOTATION_CONTENT_HEIGHT;
+            let bottom = top
+                + HEADLESS_TRACK_HEADER_HEIGHT
+                + self.annotation_content_height(panel_id, track);
             annotation.lanes.push(lane(
                 LaneOwner::Auxiliary(track.id),
                 TrackChannel::Annotation,

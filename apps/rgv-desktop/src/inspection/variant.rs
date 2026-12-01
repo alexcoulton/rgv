@@ -134,6 +134,46 @@ fn variant_inspector_document_with_metadata(
             }
         }
     }
+    if let Some(summary) = document.sections.first_mut() {
+        // Each value names where it came from: an annotated population frequency and one
+        // counted from the loaded cohort answer different questions.
+        let describe = |frequency: rgv_layout::VariantFrequency| {
+            let rarest = if record.alternates.len() > 1 {
+                format!(" · rarest allele {}", format_frequency(frequency.rarest))
+            } else {
+                String::new()
+            };
+            format!(
+                "{}{rarest} · from {}",
+                format_frequency(frequency.total),
+                frequency.source.label()
+            )
+        };
+        if let Some(frequency) = rgv_layout::variant_allele_frequency_detail(record) {
+            summary.fields.push(InspectorField::new(
+                "variant-allele-frequency",
+                "Allele frequency",
+                InspectorValue::Text(describe(frequency)),
+            ));
+        }
+        if let Some(fraction) = rgv_layout::variant_allele_fraction_detail(record) {
+            summary.fields.push(InspectorField::new(
+                "variant-allele-fraction",
+                "Allele fraction (AC/AN)",
+                InspectorValue::Text(describe(fraction)),
+            ));
+        }
+        if let Some(carriers) = rgv_layout::variant_carrier_fraction(record) {
+            summary.fields.push(InspectorField::new(
+                "variant-carrier-fraction",
+                "Carrier fraction",
+                InspectorValue::Text(format!(
+                    "{} · of called samples among the loaded genotypes",
+                    format_frequency(carriers)
+                )),
+            ));
+        }
+    }
     document.raw_fields = record
         .info
         .iter()
@@ -218,7 +258,9 @@ fn variant_inspector_document_with_metadata(
             selected_fields.push(InspectorField::new(
                 "selected-sample-gt",
                 "Genotype",
-                InspectorValue::Text("Not loaded / No call".to_owned()),
+                // The reader loads a genotype for every selected sample or none for it; an
+                // absent one was left out by the genotype budget, which is not a no-call.
+                InspectorValue::Text("Not loaded · zoom in or select fewer samples".to_owned()),
             ));
         }
         if let Some(metadata) = sample_metadata
@@ -713,24 +755,24 @@ pub(crate) fn format_genotype(genotype: &rgv_hts::VariantGenotype) -> String {
     value
 }
 
-pub(crate) fn variant_genotype_group_rank(genotype: &rgv_hts::VariantGenotype) -> u8 {
-    let indices = genotype
-        .alleles
-        .iter()
-        .map(|allele| allele.index)
-        .collect::<Option<Vec<_>>>();
-    let Some(indices) = indices.filter(|indices| !indices.is_empty()) else {
-        return 4;
-    };
-    let first = indices[0];
-    if indices.iter().all(|index| *index == 0) {
-        0
-    } else if indices.iter().any(|index| *index != first) {
-        1
-    } else if first > 0 {
-        2
+/// A frequency with enough digits to tell a rare variant from an absent one.
+fn format_frequency(value: f32) -> String {
+    if value > 0.0 && value < 0.001 {
+        format!("{value:.2e}")
     } else {
-        3
+        format!("{value:.4}")
+    }
+}
+
+/// Genotype classes as the track draws them, in the inspector's display order.
+pub(crate) fn variant_genotype_group_rank(genotype: &rgv_hts::VariantGenotype) -> u8 {
+    use rgv_layout::VariantGenotypeCategory as Category;
+    match rgv_layout::variant_genotype_category(genotype) {
+        Category::HomRef => 0,
+        Category::Het => 1,
+        Category::HomAlt => 2,
+        Category::Partial => 3,
+        Category::NoCall => 4,
     }
 }
 
@@ -739,7 +781,7 @@ pub(crate) fn variant_genotype_group_label(genotype: &rgv_hts::VariantGenotype) 
         0 => "Hom-ref",
         1 => "Het",
         2 => "Hom-alt",
-        3 => "Other called",
+        3 => "Partial call",
         _ => "Missing",
     }
 }

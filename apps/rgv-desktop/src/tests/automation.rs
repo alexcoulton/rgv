@@ -733,3 +733,156 @@ fn automation_auxiliary_exports_preserve_active_interval_semantics() {
     assert!(variants.contains("genotype\t2\t0\tS1\tGT=0/1\tHet"));
     assert!(quantitative.contains("3\tSignal\tchr1\t103\t108\t2.5"));
 }
+
+fn legend_item(label: &str, red: f32) -> rgv_layout::VariantColorLegendItem {
+    rgv_layout::VariantColorLegendItem {
+        label: label.to_owned(),
+        color: Rgba::new(red, 0.2, 0.2, 1.0),
+    }
+}
+
+#[test]
+fn variant_legends_are_right_aligned_and_drop_entries_that_do_not_fit() {
+    use crate::automation::export::{PlacedVariantLegend, variant_legend_display};
+    let legend = |left_limit: f32| PlacedVariantLegend {
+        right: 600.0,
+        center_y: 50.0,
+        left_limit,
+        items: vec![
+            legend_item("Hom Ref", 0.1),
+            legend_item("Het", 0.5),
+            legend_item("Hom Alt", 0.9),
+        ],
+    };
+    let display = variant_legend_display(&[legend(100.0)], [1.0, 1.0, 1.0, 0.9]);
+    // One chip, then a swatch and a label per entry, in legend order from left to right.
+    assert_eq!(display.rectangles.len(), 4);
+    assert_eq!(
+        display
+            .texts
+            .iter()
+            .map(|text| text.text.as_str())
+            .collect::<Vec<_>>(),
+        ["Hom Ref", "Het", "Hom Alt"]
+    );
+    assert!(display.texts.windows(2).all(|pair| pair[0].x < pair[1].x));
+    let chip = display.rectangles[0];
+    assert!(chip.x >= 100.0 && chip.x + chip.width <= 600.0 + 0.5);
+    assert!(
+        display.rectangles[1..]
+            .iter()
+            .all(|swatch| swatch.x >= chip.x)
+    );
+
+    // Too little room for all three: entries are dropped from the end, never clipped.
+    let narrow = variant_legend_display(&[legend(470.0)], [1.0; 4]);
+    assert_eq!(
+        narrow
+            .texts
+            .iter()
+            .map(|text| text.text.as_str())
+            .collect::<Vec<_>>(),
+        ["Hom Ref", "Het"]
+    );
+    // No room at all draws nothing rather than an empty chip.
+    assert!(
+        variant_legend_display(&[legend(595.0)], [1.0; 4])
+            .rectangles
+            .is_empty()
+    );
+}
+
+#[test]
+fn the_export_action_writes_an_svg_and_a_track_export_holds_only_that_row() {
+    use crate::automation::export::SemanticExportCapture;
+    use rgv_automation::AutomationSnapshotFormat;
+    let rectangle = |y: f32, red: f32| RectPrimitive {
+        x: 200.0,
+        y,
+        width: 40.0,
+        height: 10.0,
+        color: Rgba::new(red, 0.0, 0.0, 1.0),
+        object_id: 0,
+        shape: Default::default(),
+    };
+    let label = |y: f32, text: &str| rgv_layout::TextPrimitive {
+        x: 220.0,
+        y,
+        text: text.to_owned(),
+        font_size: 10.0,
+        color: Rgba::new(0.0, 0.0, 0.0, 1.0),
+    };
+    // Two track rows in a workspace that starts at (160, 60): one at y 100..140, one at 200..240.
+    let display = || DisplayList {
+        rectangles: vec![rectangle(110.0, 1.0), rectangle(210.0, 0.5)],
+        texts: vec![label(120.0, "FIRST_TRACK"), label(220.0, "SECOND_TRACK")],
+    };
+    let bounds = egui::Rect::from_min_max(egui::pos2(160.0, 60.0), egui::pos2(960.0, 460.0));
+    let directory = tempfile::tempdir().unwrap();
+
+    // The whole view, as File > Export SVG writes it.
+    let view = directory.path().join("view.svg");
+    SemanticExportCapture::of_display_for_test(display(), bounds)
+        .write(
+            view.clone(),
+            AutomationSnapshotFormat::Svg,
+            "test",
+            1.0,
+            None,
+        )
+        .unwrap();
+    let svg = std::fs::read_to_string(&view).unwrap();
+    assert!(
+        svg.starts_with("<?xml") || svg.starts_with("<svg"),
+        "{}",
+        &svg[..40]
+    );
+    assert!(svg.contains("width=\"800\"") && svg.contains("height=\"400\""));
+    assert!(svg.contains("FIRST_TRACK") && svg.contains("SECOND_TRACK"));
+
+    // One track's row: the file is as tall as the row and holds nothing from the other track.
+    let track = directory.path().join("track.svg");
+    let capture = SemanticExportCapture::of_display_for_test(display(), bounds)
+        .cropped_to_rows(200.0, 240.0)
+        .unwrap();
+    assert_eq!((capture.width, capture.height), (800, 40));
+    capture
+        .write(
+            track.clone(),
+            AutomationSnapshotFormat::Svg,
+            "test",
+            1.0,
+            None,
+        )
+        .unwrap();
+    let svg = std::fs::read_to_string(&track).unwrap();
+    assert!(
+        svg.contains("height=\"40\""),
+        "{}",
+        &svg[..200.min(svg.len())]
+    );
+    assert!(svg.contains("SECOND_TRACK") && !svg.contains("FIRST_TRACK"));
+
+    // A row scrolled out of the captured area is refused, and no file is implied.
+    assert!(
+        SemanticExportCapture::of_display_for_test(display(), bounds)
+            .cropped_to_rows(900.0, 940.0)
+            .is_err()
+    );
+
+    // PNG goes through the CPU rasteriser when there is no GPU device.
+    let png = directory.path().join("track.png");
+    SemanticExportCapture::of_display_for_test(display(), bounds)
+        .cropped_to_rows(100.0, 140.0)
+        .unwrap()
+        .write(
+            png.clone(),
+            AutomationSnapshotFormat::Png,
+            "test",
+            1.0,
+            None,
+        )
+        .unwrap();
+    let image = image::open(&png).unwrap();
+    assert_eq!((image.width(), image.height()), (800, 40));
+}

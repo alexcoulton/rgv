@@ -1390,6 +1390,13 @@ struct Viewer {
     presented_text_painter: ui::presented_text::PresentedTextPainter,
     /// Read-stack hover: the hovered event or read, its highlight fade and tooltip delay.
     read_hover: ui::read_hover::ReadHoverAnimator,
+    /// The hovered variant marker or genotype cell, animated like a hovered read. Updated while
+    /// painting, from the pointer the frame is drawn for.
+    variant_hover:
+        std::cell::RefCell<ui::read_hover::HoverAnimator<rgv_session::selection::VariantSelection>>,
+    /// Where each highlighted variant target was last drawn, so one fading out keeps its place.
+    variant_hover_rects:
+        std::cell::RefCell<Vec<(rgv_session::selection::VariantSelection, egui::Rect)>>,
     /// The hovered target's tooltip lines and its read's record, built once per target.
     read_hover_tooltip: std::cell::RefCell<ui::read_hover::ReadHoverTooltipCache>,
     /// The hover is held in place: the window was covered or lost focus while the pointer

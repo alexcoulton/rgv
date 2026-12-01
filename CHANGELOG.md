@@ -5,6 +5,40 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Variant tracks show the same numbers as IGV.** "Allele fraction" is now `AC ÷ AN`, as in IGV;
+  the previous quantity (the share of called samples carrying an alternate allele) is kept as
+  **Carrier fraction**. Allele frequency reads `AF`, then `GMAF`, and sums across alternate
+  alleles. A project that used "Allele fraction" now shows `AC ÷ AN`; choose Carrier fraction to
+  get the old picture. The Variant inspector names the source of each value.
+- **Variant colours no longer change while you pan.** A categorical INFO or FORMAT value has one
+  colour everywhere; a numeric field's range is fixed when first shown and kept per field. Allele
+  frequencies use a log rarity scale by default. The legend is drawn from the track's own colours
+  and its values can be recoloured.
+- **Genotypes that were not loaded are no longer drawn as no-calls.** They have their own colour
+  and the track says how many there are. Variants too close to draw side by side share a column
+  that shows the most notable call.
+- **A sample sort stays put.** Sorting or grouping samples at a variant is fixed at that variant's
+  values and survives navigation and saving. Attribute sorts take tie-breaking columns, and the
+  attribute filter takes several conditions with comparisons. The right-click menu works on the
+  track background and can filter samples.
+- **New variant tracks** show genotypes by default (with thinner rows for large cohorts) and use
+  methylation colouring for files that declare `MR` and `GB`, with IGV's threshold of 10 good
+  bases. Projects saved earlier keep what they showed.
+- **Variant tooltips, legends and exports.** Resting the pointer on a variant or genotype cell
+  shows what it is. PNG and SVG exports include each variant track's colour legend. A track's
+  gutter menu exports that track's row alone. The rarity colour stops can be edited per track.
+- **`rgv-snapshot`** draws the variant site band and genotype matrix as the desktop does and
+  accepts `.sam`. Automation and MCP gain `variant_*` settings, and the workspace snapshot reports
+  each variant track's presentation.
+- **Sessions:** New Session keeps the current genome; Reload works after an IGV import or a
+  session opened from a URL; relative sources in a session opened from a URL resolve against that
+  URL. A remote session URL is redacted in status and error text. `chromosomeOrder` is saved in
+  the project.
+- **Reference soft-masking** is a display choice: hiding it is a redraw, showing it for a 2bit
+  reads the mask tables once without reloading alignment tracks, and it now works for a 2bit
+  served by `rgv-serve`.
+- **Unindexed BAM** opens over `rgv+ssh://` under the same size cap as locally, and the desktop
+  logs a notice when a BAM is read whole for want of an index.
 - **Security updates for dependencies:** rustls 0.23.46 and rustls-webpki 0.103.17 (TLS
   certificate checks and handshake handling, used for HTTPS files and hosted genomes),
   webpki-root-certs 1.0.12 (distrusted intermediates), url 2.5.9 (a crash on nested `blob:` URLs),

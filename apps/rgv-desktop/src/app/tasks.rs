@@ -13,6 +13,7 @@ use rgv_automation::AutomationErrorCode;
 use rgv_core::{
     IgvImportReport, MAXIMUM_REGIONS_OF_INTEREST, MAXIMUM_REVIEW_ITEMS, SessionDocument,
 };
+use rgv_session::session::ImportedSessionOrigin;
 use sha2::{Digest as _, Sha256};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -122,6 +123,20 @@ pub(crate) enum SessionLoadKind {
     IgvImport,
     Recovery,
     RemoteUrl,
+}
+
+/// How a session source is named in status text, errors and logs. A remote session URL may be
+/// signed or carry a token, so it is never shown verbatim.
+pub(crate) fn session_load_label(path: &Path, kind: SessionLoadKind) -> String {
+    match kind {
+        SessionLoadKind::RemoteUrl => rgv_core::TrackSource::Remote {
+            url: path.to_string_lossy().into_owned(),
+        }
+        .redacted_label(),
+        SessionLoadKind::Native | SessionLoadKind::IgvImport | SessionLoadKind::Recovery => {
+            path.display().to_string()
+        }
+    }
 }
 
 pub(crate) struct SessionLoadTask {
@@ -477,7 +492,7 @@ impl Viewer {
             .as_ref()
             .map(|path| (path.clone(), self.session_document()));
         let save_completed = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let display_path = path.display().to_string();
+        let display_path = session_load_label(&path, kind);
         match std::thread::Builder::new()
             .name("rgv-session-load".to_owned())
             .spawn({
@@ -548,6 +563,7 @@ impl Viewer {
                                     let igv_locus =
                                         imported_locus_request(&imported.locus_resolution);
                                     let mut document = imported.document;
+                                    document.resolve_project_urls(&url);
                                     let mut report = imported.report;
                                     crate::workspace::genomes::resolve_imported_session_genome(
                                         &mut document,
@@ -560,10 +576,13 @@ impl Viewer {
                                     })
                                 } else {
                                     SessionDocument::from_json(&text)
-                                        .map(|document| LoadedSession {
-                                            document,
-                                            igv_report: None,
-                                            igv_locus: None,
+                                        .map(|mut document| {
+                                            document.resolve_project_urls(&url);
+                                            LoadedSession {
+                                                document,
+                                                igv_report: None,
+                                                igv_locus: None,
+                                            }
                                         })
                                         .map_err(|error| error.to_string())
                                 }
@@ -621,6 +640,7 @@ impl Viewer {
             self.observe_document_changes();
             let task = self.session_load_tasks.remove(index);
             let path = task.path;
+            let label = session_load_label(&path, task.kind);
             // A successful save-before-open remains a real save even if parsing
             // the replacement fails. It still only marks its captured revision.
             if task
@@ -679,8 +699,7 @@ impl Viewer {
                 Ok(Ok(_)) if refusal.is_some() => {
                     failure_code = AutomationErrorCode::InvalidCommand;
                     self.report_error(format!(
-                        "Did not open {}: {}",
-                        path.display(),
+                        "Did not open {label}: {}",
                         refusal.unwrap_or_default()
                     ));
                 }
@@ -714,6 +733,8 @@ impl Viewer {
                                 SessionLoadKind::IgvImport => {
                                     self.arm_newer_writer_guard(None);
                                     self.session.current_session_path = None;
+                                    self.session.imported_session_origin =
+                                        Some(ImportedSessionOrigin::IgvFile(path.clone()));
                                     self.session
                                         .settings
                                         .remember_session(path.display().to_string());
@@ -744,10 +765,10 @@ impl Viewer {
                                 SessionLoadKind::RemoteUrl => {
                                     self.arm_newer_writer_guard(None);
                                     self.session.current_session_path = None;
-                                    let label = rgv_core::TrackSource::Remote {
-                                        url: path.to_string_lossy().into_owned(),
-                                    }
-                                    .redacted_label();
+                                    self.session.imported_session_origin =
+                                        Some(ImportedSessionOrigin::RemoteUrl(
+                                            path.to_string_lossy().into_owned(),
+                                        ));
                                     if let Some(report) = &self.session.igv_import_report {
                                         self.session.data_status = format!(
                                             "Imported IGV session {label} · {}",
@@ -764,23 +785,17 @@ impl Viewer {
                             self.schedule_next_autosave();
                         }
                         Err(error) => {
-                            self.report_error(format!(
-                                "Could not apply project {}: {error}",
-                                path.display()
-                            ));
+                            self.report_error(format!("Could not apply project {label}: {error}"));
                         }
                     }
                 }
                 Ok(Err(error)) => {
                     failure_code = AutomationErrorCode::Io;
-                    self.report_error(format!("Could not open {}: {error}", path.display()));
+                    self.report_error(format!("Could not open {label}: {error}"));
                 }
                 Err(_) => {
                     failure_code = AutomationErrorCode::Internal;
-                    self.report_error(format!(
-                        "Project-load worker failed while reading {}",
-                        path.display()
-                    ));
+                    self.report_error(format!("Project-load worker failed while reading {label}"));
                 }
             }
             if let Some(command) = task.automation_command {
@@ -806,7 +821,7 @@ impl Viewer {
     pub(crate) fn finish_session_load_tasks(&mut self) {
         for task in self.session_load_tasks.drain(..) {
             if task.worker.join().is_err() {
-                tracing::warn!(path = %task.path.display(), "project-load worker panicked during shutdown");
+                tracing::warn!(path = %session_load_label(&task.path, task.kind), "project-load worker panicked during shutdown");
             }
         }
     }
@@ -1032,5 +1047,57 @@ mod control_source_tests {
             );
             assert_eq!(control_project_refusal(document, None, true), None);
         }
+    }
+    #[test]
+    fn remote_session_labels_never_show_signed_query_parameters() {
+        let url = "https://user:pw@example.org/s.json?X-Amz-Signature=abc123&token=zzz";
+        let label = session_load_label(Path::new(url), SessionLoadKind::RemoteUrl);
+        assert!(!label.contains("abc123"), "{label}");
+        assert!(!label.contains("zzz"), "{label}");
+        assert!(!label.contains("pw@"), "{label}");
+        assert!(label.contains("example.org/s.json"), "{label}");
+        // Local kinds show the path unchanged.
+        assert_eq!(
+            session_load_label(Path::new("/tmp/a.xml"), SessionLoadKind::IgvImport),
+            "/tmp/a.xml"
+        );
+    }
+
+    #[test]
+    fn new_session_keeps_the_genome_and_drops_the_tracks() {
+        let mut current = SessionDocument::new(SessionLocus {
+            contig: "chr7".to_owned(),
+            start: 100,
+            end: 900,
+        });
+        current.reference = Some(TrackSource::Local {
+            path: "/ref/hg38.fa".to_owned(),
+        });
+        current.genome_name = Some("hg38".to_owned());
+        current.cytobands = Some(TrackSource::Local {
+            path: "/ref/cytoBand.txt".to_owned(),
+        });
+        current.reference_show_soft_masking = true;
+        current
+            .regions_of_interest
+            .push(rgv_core::RegionOfInterest {
+                id: 1,
+                name: "r".to_owned(),
+                locus: current.locus.clone(),
+                color: [0, 0, 0, 255],
+            });
+        let fresh = crate::app::shell_controller::new_session_document(&current);
+        assert_eq!(fresh.reference, current.reference);
+        assert_eq!(fresh.genome_name, current.genome_name);
+        assert_eq!(fresh.cytobands, current.cytobands);
+        assert!(fresh.reference_show_soft_masking);
+        assert_eq!(fresh.locus, current.locus);
+        assert!(fresh.tracks.is_empty() && fresh.alignment_tracks.is_empty());
+        assert!(fresh.regions_of_interest.is_empty());
+
+        // With no genome there is nothing to keep, so the placeholder locus is used.
+        current.reference = None;
+        let empty = crate::app::shell_controller::new_session_document(&current);
+        assert_eq!(empty.locus.contig, "chr1");
     }
 }

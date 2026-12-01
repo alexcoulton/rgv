@@ -372,13 +372,51 @@ fn variant_genotype_matrix_colouring_and_sorting_settings_round_trip() {
                 contig: "chr1".to_owned(),
                 position: 150,
             }),
+            anchor: Some(crate::VariantSortAnchorSnapshot {
+                samples: vec!["S1".to_owned(), "S2".to_owned()],
+                categories: vec![0, 3],
+                depth: vec![Some(31.0), None],
+                quality: vec![Some(99.0), Some(12.0)],
+            }),
         },
         genotype_grouping: crate::VariantGenotypeGrouping::SampleAttribute,
         sample_group_attribute: Some("cohort".to_owned()),
         sample_attribute_filter: Some(crate::VariantSampleAttributeFilter {
             column: "cohort".to_owned(),
             value: "case".to_owned(),
+            operator: crate::VariantSampleAttributeOperator::Equals,
         }),
+        sample_attribute_filters: vec![crate::VariantSampleAttributeFilter {
+            column: "age".to_owned(),
+            value: "40".to_owned(),
+            operator: crate::VariantSampleAttributeOperator::GreaterOrEqual,
+        }],
+        sample_attribute_filter_match_any: true,
+        frequency_color_scale: crate::VariantFrequencyColorScale::Rarity,
+        rarity_stops: vec![
+            crate::VariantRarityStop {
+                frequency: 0.1,
+                color: [10, 20, 30],
+            },
+            crate::VariantRarityStop {
+                frequency: 0.001,
+                color: [200, 0, 0],
+            },
+        ],
+        field_color_ranges: [(
+            crate::variant_info_color_key("DP"),
+            crate::VariantColorRange {
+                min: 0.0,
+                max: 250.0,
+            },
+        )]
+        .into(),
+        category_colors: [(
+            crate::variant_info_color_key("CLNSIG"),
+            [("Pathogenic".to_owned(), [200, 30, 30, 255])].into(),
+        )]
+        .into(),
+        auto_configure_pending: false,
         ..crate::VariantTrackSettings::default()
     };
     assert!(track.variant.query_settings_equal(&baseline));
@@ -395,6 +433,97 @@ fn variant_genotype_matrix_colouring_and_sorting_settings_round_trip() {
     invalid_scale.color_scale_min = Some(1.0);
     invalid_scale.color_scale_max = Some(0.5);
     assert!(!invalid_scale.is_valid());
+    let mut invalid_anchor = restored.tracks[0].variant.clone();
+    invalid_anchor
+        .sample_sort
+        .anchor
+        .as_mut()
+        .unwrap()
+        .depth
+        .pop();
+    assert!(!invalid_anchor.is_valid());
+    let mut invalid_range = restored.tracks[0].variant.clone();
+    invalid_range.field_color_ranges.insert(
+        "INFO/X".to_owned(),
+        crate::VariantColorRange { min: 2.0, max: 1.0 },
+    );
+    assert!(!invalid_range.is_valid());
+}
+
+#[test]
+fn variant_settings_added_later_keep_what_older_sessions_showed() {
+    // A track saved before variant settings existed, and one saved by the first release that
+    // had the genotype matrix: neither may pick up the defaults a newly added track gets.
+    let without_settings: TrackConfig = serde_json::from_value(serde_json::json!({
+        "id": 1,
+        "name": "cohort",
+        "kind": "Variant",
+        "source": { "Local": { "path": "cohort.vcf.gz" } },
+        "visible": true
+    }))
+    .unwrap();
+    assert!(!without_settings.variant.show_genotypes);
+    assert!(!without_settings.variant.auto_configure_pending);
+    assert_eq!(
+        without_settings.variant.frequency_color_scale,
+        crate::VariantFrequencyColorScale::Linear
+    );
+
+    let first_matrix_release: crate::VariantTrackSettings =
+        serde_json::from_value(serde_json::json!({
+            "show_genotypes": true,
+            "color_mode": { "allele_frequency": { "bars": false } },
+            "sample_sort": { "mode": { "sample_attribute": { "column": "age" } } },
+            "sample_attribute_filter": { "column": "cohort", "value": "case" }
+        }))
+        .unwrap();
+    assert!(first_matrix_release.show_genotypes);
+    assert!(!first_matrix_release.auto_configure_pending);
+    assert_eq!(
+        first_matrix_release.frequency_color_scale,
+        crate::VariantFrequencyColorScale::Linear
+    );
+    assert_eq!(
+        first_matrix_release.sample_sort.mode,
+        crate::VariantSampleSortMode::SampleAttribute {
+            column: "age".to_owned(),
+            then_by: Vec::new(),
+        }
+    );
+    assert_eq!(
+        first_matrix_release
+            .sample_attribute_filter
+            .as_ref()
+            .unwrap()
+            .operator,
+        crate::VariantSampleAttributeOperator::Equals
+    );
+    assert!(first_matrix_release.is_valid());
+
+    // A track added now shows genotypes, uses the rarity scale, and is configured from its
+    // header once.
+    let fresh = crate::VariantTrackSettings::default();
+    assert!(fresh.show_genotypes && fresh.auto_configure_pending);
+    assert_eq!(
+        fresh.frequency_color_scale,
+        crate::VariantFrequencyColorScale::Rarity
+    );
+    assert_eq!(fresh.methylation_min_base_count, 10);
+}
+
+#[test]
+fn sample_attribute_operators_compare_text_and_numbers() {
+    use crate::VariantSampleAttributeOperator as Op;
+    assert!(Op::Equals.matches(Some("case"), "case"));
+    assert!(!Op::Equals.matches(None, "case"));
+    assert!(Op::NotEquals.matches(None, "case"));
+    assert!(Op::Contains.matches(Some("Case-7"), "case"));
+    assert!(Op::NotContains.matches(Some("control"), "case"));
+    assert!(Op::GreaterThan.matches(Some("10"), "9.5"));
+    assert!(!Op::GreaterThan.matches(Some("abc"), "9.5"));
+    assert!(Op::LessOrEqual.matches(Some(" 3 "), "3"));
+    assert!(Op::IsMissing.matches(Some(""), ""));
+    assert!(Op::IsSet.matches(Some("x"), ""));
 }
 
 #[test]
@@ -2995,4 +3124,74 @@ fn sashimi_presentation_settings_round_trip_and_default_for_older_projects() {
         ..SessionFilters::default()
     };
     assert!(validate_filters(&invalid).is_err());
+}
+
+#[test]
+fn remote_session_resolves_relative_sources_against_its_url() {
+    let mut document = SessionDocument::new(SessionLocus {
+        contig: "chr1".to_owned(),
+        start: 0,
+        end: 1_000,
+    });
+    document.reference = Some(TrackSource::Local {
+        path: "genome/ref.fa".to_owned(),
+    });
+    document.cytobands = Some(TrackSource::Local {
+        path: "/absolute/cytoband.txt".to_owned(),
+    });
+    let resolved = document
+        .resolve_project_urls("https://example.org/data/session.json?X-Amz-Signature=secret");
+    assert_eq!(resolved, 1);
+    assert_eq!(
+        document.reference,
+        Some(TrackSource::Remote {
+            url: "https://example.org/data/genome/ref.fa".to_owned()
+        })
+    );
+    // An absolute local path is the author's own machine path and stays local.
+    assert_eq!(
+        document.cytobands,
+        Some(TrackSource::Local {
+            path: "/absolute/cytoband.txt".to_owned()
+        })
+    );
+    assert_eq!(document.resolve_project_urls("not a url"), 0);
+}
+
+#[test]
+fn reference_soft_masking_choice_round_trips_and_defaults_off() {
+    let mut document = SessionDocument::new(SessionLocus {
+        contig: "chr1".to_owned(),
+        start: 0,
+        end: 1_000,
+    });
+    assert!(!document.reference_show_soft_masking);
+    document.reference = Some(TrackSource::Local {
+        path: "genome.2bit".to_owned(),
+    });
+    document.reference_show_soft_masking = true;
+    let restored = SessionDocument::from_json(&document.to_json().unwrap()).unwrap();
+    assert!(restored.reference_show_soft_masking);
+
+    // A session written before the setting existed reads as off.
+    let mut value: serde_json::Value = serde_json::from_str(&document.to_json().unwrap()).unwrap();
+    value
+        .as_object_mut()
+        .unwrap()
+        .remove("reference_show_soft_masking");
+    let older = SessionDocument::from_json(&value.to_string()).unwrap();
+    assert!(!older.reference_show_soft_masking);
+}
+
+#[test]
+fn chromosome_order_round_trips_and_is_omitted_when_empty() {
+    let mut document = SessionDocument::new(SessionLocus {
+        contig: "chr1".to_owned(),
+        start: 0,
+        end: 1_000,
+    });
+    assert!(!document.to_json().unwrap().contains("chromosome_order"));
+    document.chromosome_order = vec!["chr2".to_owned(), "chrX".to_owned(), "chr1".to_owned()];
+    let restored = SessionDocument::from_json(&document.to_json().unwrap()).unwrap();
+    assert_eq!(restored.chromosome_order, document.chromosome_order);
 }

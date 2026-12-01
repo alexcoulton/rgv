@@ -169,6 +169,15 @@ fn an_unindexed_or_unsorted_bam_answers_like_the_sorted_indexed_bam() {
     // Sorted but without an index.
     let unindexed = directory.path().join("unindexed.bam");
     fs::copy(&indexed, &unindexed).unwrap();
+    // The predicate the desktop uses to tell the user a file is being read whole.
+    assert!(crate::local_bam_lacks_index(&unindexed));
+    assert!(!crate::local_bam_lacks_index(&indexed));
+    assert!(!crate::local_bam_lacks_index(
+        &directory.path().join("absent.bam")
+    ));
+    assert!(!crate::local_bam_lacks_index(
+        &directory.path().join("reads.sam")
+    ));
     // The ordinary open path still refuses a BAM without an index, with either backend.
     assert!(ProductionAlignmentSource::open(&unindexed, &AlignmentOpenOptions::default()).is_err());
     // Opting in via `allow_unindexed_bam_in_memory` opens it through `open`.

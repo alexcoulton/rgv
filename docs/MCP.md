@@ -212,7 +212,16 @@ Some settings are narrower than their names suggest. `show_reference`, `show_cov
 is omitted they act on the primary alignment track, as before. `track_height`,
 `track_collapsed` and `track_visible` address a track's annotation-channel row, and
 `track_collapsed: true` is the same operation as `track_visible: false`. `track_transcripts`
-(`one_per_gene` or `all`) and `track_protein_coding_only` apply to gene-model tracks only. `alignment_density`
+(`one_per_gene` or `all`) and `track_protein_coding_only` apply to gene-model tracks only. The
+`variant_*` settings apply to VCF/BCF tracks only and take a `track_id`: `variant_display`
+(`display_mode`, `show_genotypes`, `show_sample_names`, `genotype_row_height`, `site_band_height`;
+omitted fields are kept), `variant_site_color` (`mode`, optional `frequency_scale` of `rarity` or
+`linear`), `variant_genotype_color` (`mode`, optional `methylation_min_base_count`),
+`variant_color_range` (`field` as `INFO/<id>` or `FORMAT/<id>`, and `range` with `min` and `max`,
+or no `range` to take it from the loaded records again), `variant_sample_sort` (`mode`,
+`direction`, and for the `..._at_locus` modes a `locus` of contig and zero-based start),
+`variant_sample_grouping` and `variant_sample_filter` (`clauses`, `match_any`). A variant track's
+current presentation is in the workspace snapshot under `tracks[].variant`. `alignment_density`
 passes batch validation from 0.25 but the viewer rejects values below 0.35;
 `read_panel_density` raises such values to 0.35 and reports `clamped`.
 `presentation_node_visible` and `presentation_node_height` take the reference lane or a track,

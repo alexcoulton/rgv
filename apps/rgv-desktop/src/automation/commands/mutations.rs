@@ -465,6 +465,40 @@ impl Viewer {
         Ok(())
     }
 
+    /// Edits one variant track's settings as an undoable action, as the settings panel does.
+    fn apply_automation_variant_setting(
+        &mut self,
+        track_id: TrackId,
+        edit: impl FnOnce(&mut rgv_core::VariantTrackSettings),
+    ) -> Result<()> {
+        let track = self
+            .session
+            .tracks
+            .tracks()
+            .iter()
+            .find(|track| track.id == track_id)
+            .ok_or_else(|| anyhow::anyhow!("track {} was not found", track_id.get()))?;
+        anyhow::ensure!(
+            track.kind == rgv_core::TrackKind::Variant,
+            "track {} is not a variant track",
+            track_id.get()
+        );
+        let mut config = track.clone();
+        edit(&mut config.variant);
+        anyhow::ensure!(
+            config.variant.is_valid(),
+            "the variant settings for track {} are not valid",
+            track_id.get()
+        );
+        if config != *track {
+            self.apply_action(crate::action::Action::SetTrackConfigs {
+                tracks: vec![config],
+            })?;
+        }
+        self.rebuild_all_panel_displays();
+        Ok(())
+    }
+
     #[allow(clippy::too_many_lines)]
     pub(crate) fn apply_automation_setting(
         &mut self,
@@ -654,6 +688,99 @@ impl Viewer {
                     settings.protein_coding_only = *value;
                 })?;
             }
+            AutomationSetting::VariantDisplay {
+                track_id,
+                display_mode,
+                show_genotypes,
+                show_sample_names,
+                genotype_row_height,
+                site_band_height,
+            } => self.apply_automation_variant_setting(*track_id, |settings| {
+                if let Some(value) = display_mode {
+                    settings.display_mode = *value;
+                }
+                if let Some(value) = show_genotypes {
+                    settings.show_genotypes = *value;
+                }
+                if let Some(value) = show_sample_names {
+                    settings.show_sample_names = *value;
+                }
+                if let Some(value) = genotype_row_height {
+                    settings.genotype_row_height = *value;
+                }
+                if let Some(value) = site_band_height {
+                    settings.site_band_height = *value;
+                }
+            })?,
+            AutomationSetting::VariantSiteColor {
+                track_id,
+                mode,
+                frequency_scale,
+            } => self.apply_automation_variant_setting(*track_id, |settings| {
+                settings.color_mode = mode.clone();
+                if let Some(scale) = frequency_scale {
+                    settings.frequency_color_scale = *scale;
+                }
+            })?,
+            AutomationSetting::VariantGenotypeColor {
+                track_id,
+                mode,
+                methylation_min_base_count,
+            } => self.apply_automation_variant_setting(*track_id, |settings| {
+                settings.genotype_color_mode = mode.clone();
+                if let Some(count) = methylation_min_base_count {
+                    settings.methylation_min_base_count = *count;
+                }
+            })?,
+            AutomationSetting::VariantColorRange {
+                track_id,
+                field,
+                range,
+            } => self.apply_automation_variant_setting(*track_id, |settings| match range {
+                Some(range) => {
+                    settings.field_color_ranges.insert(field.clone(), *range);
+                }
+                None => {
+                    settings.field_color_ranges.remove(field);
+                }
+            })?,
+            AutomationSetting::VariantSampleSort {
+                track_id,
+                mode,
+                direction,
+                locus,
+            } => {
+                // Captured now if the anchor is loaded; otherwise the first time it is.
+                let anchor = self.variant_sort_anchor(*track_id, locus.as_ref());
+                self.apply_automation_variant_setting(*track_id, |settings| {
+                    settings.sample_sort = rgv_core::VariantSampleSort {
+                        mode: mode.clone(),
+                        direction: *direction,
+                        locus: locus.clone(),
+                        anchor,
+                    };
+                })?;
+            }
+            AutomationSetting::VariantSampleGrouping {
+                track_id,
+                grouping,
+                attribute,
+            } => self.apply_automation_variant_setting(*track_id, |settings| {
+                settings.genotype_grouping = *grouping;
+                if attribute.is_some() {
+                    settings.sample_group_attribute.clone_from(attribute);
+                }
+            })?,
+            AutomationSetting::VariantSampleFilter {
+                track_id,
+                clauses,
+                match_any,
+            } => self.apply_automation_variant_setting(*track_id, |settings| {
+                let mut clauses = clauses.iter().cloned();
+                settings.sample_attribute_filter = clauses.next();
+                settings.sample_attribute_filters = clauses.collect();
+                settings.sample_attribute_filter_match_any = *match_any;
+            })?,
             AutomationSetting::VerticalScrollPoints {
                 panel_id,
                 value,

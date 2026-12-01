@@ -737,6 +737,7 @@ impl Viewer {
                         include_supplementary: track.config.filters.include_supplementary,
                     }),
                     gene_model: None,
+                    variant: None,
                 }
             })
             .collect::<Vec<_>>();
@@ -778,6 +779,9 @@ impl Viewer {
                         protein_coding_only: track.feature.protein_coding_only,
                         expanded_genes: track.feature.expanded_genes.iter().cloned().collect(),
                     }
+                }),
+                variant: (track.kind == TrackKind::Variant).then(|| {
+                    rgv_automation::AutomationVariantTrackSnapshot::from_settings(&track.variant)
                 }),
             }
         }));

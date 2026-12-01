@@ -837,8 +837,17 @@ impl Connection {
                 self.coverage(handle, &request, &keep_going)
             }
             Request::OpenReference(path) => {
-                let reference = FastaReference::open(files::local_path(&path)?)
-                    .map_err(|error| WireError::from(&error))?;
+                // A served 2bit always reports its soft-masking: reading the mask tables is a
+                // local read here, and whether masked bases are drawn is the viewer's choice,
+                // made at layout. A FASTA returns its bases as stored either way.
+                let reference = FastaReference::open_with_options(
+                    files::local_path(&path)?,
+                    &rgv_hts::FastaOpenOptions {
+                        two_bit_soft_masking: true,
+                        ..rgv_hts::FastaOpenOptions::default()
+                    },
+                )
+                .map_err(|error| WireError::from(&error))?;
                 let dictionary = reference.reference_dictionary().clone();
                 let handle = self.insert(OpenFile::Reference(Mutex::new(reference)))?;
                 Ok(Response::ReferenceOpened { handle, dictionary })
@@ -936,6 +945,9 @@ impl Connection {
                 .map(files::local_path)
                 .transpose()?,
             local_bam_backend: open.backend.unwrap_or_default(),
+            // As on the desktop: a small BAM with no index is decoded whole, under the same
+            // size cap, rather than refused. A larger one fails with the `samtools index` hint.
+            allow_unindexed_bam_in_memory: true,
             ..AlignmentOpenOptions::default()
         };
         if files::is_url(&path) {

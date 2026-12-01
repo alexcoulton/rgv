@@ -473,6 +473,87 @@ impl Viewer {
             })
     }
 
+    /// The on-screen rectangle of a variant marker (no sample) or of one genotype cell, from
+    /// the same geometry the track is laid out and hit-tested with. `None` when the track, the
+    /// record or the sample row is not currently presented.
+    pub(crate) fn variant_target_screen_rect(
+        &self,
+        selection: &VariantSelection,
+    ) -> Option<egui::Rect> {
+        let active_panel = self.session.panels.active();
+        let item = active_panel
+            .pane_layout
+            .annotation
+            .items
+            .iter()
+            .find(|item| item.frame.key == TrackFrameKey::Auxiliary(selection.track_id))?;
+        let frame = &item.frame;
+        let settings = &self
+            .session
+            .tracks
+            .tracks()
+            .iter()
+            .find(|track| track.id == selection.track_id)?
+            .variant;
+        let query = active_panel
+            .track_snapshots
+            .iter()
+            .find(|snapshot| snapshot.id == selection.track_id)
+            .and_then(|snapshot| match &snapshot.data {
+                TrackSnapshotData::Variants(query) => Some(query.as_ref()),
+                _ => None,
+            })?;
+        let record = query.records.get(selection.record_index)?;
+        let viewport = active_panel.viewport;
+        let interval = viewport.interval();
+        let panel_rect = self.active_panel_rect();
+        let pixel = |position: u64| {
+            panel_rect.left()
+                + ((position as f64 - interval.start() as f64) / viewport.bases_per_pixel()) as f32
+        };
+        let (mut left, mut right) = (pixel(record.start), pixel(record.end));
+        if right - left < 4.0 {
+            let centre = f32::midpoint(left, right);
+            (left, right) = (centre - 2.0, centre + 2.0);
+        }
+        let scroll = self.session.panels.annotation_scroll_points;
+        let track_height = (frame.bottom - frame.top).max(16.0);
+        let matrix = settings.show_genotypes && !query.header.samples.is_empty();
+        let site_band = rgv_layout::variant_site_band_height(settings, matrix, track_height);
+        let (top, bottom) = match selection.sample_index {
+            None => (frame.top, frame.top + site_band),
+            Some(sample_index) => {
+                let viewport_interval = (interval.start(), interval.end());
+                let ordering = rgv_layout::variant_sample_order(
+                    query,
+                    settings,
+                    self.session.sample_metadata.as_ref(),
+                    active_panel
+                        .selected_variant
+                        .filter(|selected| selected.track_id == selection.track_id)
+                        .map(|selected| selected.record_index),
+                    Some(viewport_interval),
+                );
+                let row = ordering
+                    .rows
+                    .iter()
+                    .position(|(sample, _)| *sample == sample_index)?;
+                let row_height = rgv_layout::effective_variant_genotype_row_height(settings);
+                let top = frame.top
+                    + site_band
+                    + rgv_layout::VARIANT_SITE_BAND_GAP
+                    + row as f32 * row_height;
+                (top, top + row_height)
+            }
+        };
+        let rect = egui::Rect::from_min_max(
+            egui::pos2(left, top - scroll),
+            egui::pos2(right, bottom - scroll),
+        );
+        // A target scrolled or panned out of its row has nothing to ring.
+        rect.intersects(item.row_rect).then_some(rect)
+    }
+
     pub(crate) fn gwas_at_cursor(&self) -> Option<GwasSelection> {
         let scale = self.window.scale_factor();
         let x = (self.cursor.x / scale) as f32;

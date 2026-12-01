@@ -49,7 +49,9 @@ pub use igv_genome::{
     IgvGenomeImport, IgvGenomeLoadError, load_hosted_igv_genome, load_igv_genome,
     load_igv_genome_list,
 };
-pub use index_overview::{ALIGNMENT_INDEX_OVERVIEW_BINS, AlignmentIndexOverview};
+pub use index_overview::{
+    ALIGNMENT_INDEX_OVERVIEW_BINS, AlignmentIndexOverview, local_bam_lacks_index,
+};
 pub use junction::{
     JunctionEvidence, JunctionObservation, JunctionProvenance, JunctionStrand, JunctionStrandInput,
     JunctionSummary, JunctionSummaryBuilder, MAX_JUNCTIONS, MAX_JUNCTIONS_PER_RECORD,

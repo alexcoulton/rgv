@@ -5,9 +5,10 @@ use rgv_core::{
     InteractionTrackSettings, MutationColorMode, MutationTrackSettings, QuantitativeArithmetic,
     QuantitativeDisplayMode, QuantitativeMissingMode, QuantitativeScaleMode,
     QuantitativeScaleTransform, QuantitativeTrackSettings, QuantitativeWindowFunction,
-    SampleMetadataTable, TrackId, VariantColorMode, VariantFieldComparison, VariantFieldPredicate,
-    VariantFieldScope, VariantGenotypeColorMode, VariantGenotypeFilter, VariantGenotypeGrouping,
-    VariantMissingValueRule, VariantSampleAttributeFilter, VariantSampleSortMode,
+    SampleMetadataTable, TrackId, VariantColorMode, VariantColorRange, VariantFieldComparison,
+    VariantFieldPredicate, VariantFieldScope, VariantFrequencyColorScale, VariantGenotypeColorMode,
+    VariantGenotypeFilter, VariantGenotypeGrouping, VariantMissingValueRule,
+    VariantSampleAttributeFilter, VariantSampleAttributeOperator, VariantSampleSortMode,
     VariantSortDirection, VariantTrackSettings, VariantTypeGroup,
 };
 
@@ -749,81 +750,91 @@ pub(crate) fn variant_track_settings_ui(
         );
     }
 
+    let empty_query = rgv_hts::VariantQuery::default();
+    let (site_legend, genotype_legend) =
+        rgv_layout::variant_color_legends(query.unwrap_or(&empty_query), settings);
+
     ui.separator();
     ui.heading("Site colours");
     let info_fields = query.map(|q| q.header.info.as_slice()).unwrap_or(&[]);
-    let site_color_label = match &settings.color_mode {
-        VariantColorMode::Type => "Variant type".to_owned(),
-        VariantColorMode::Genotype => "Selected-sample genotype".to_owned(),
-        VariantColorMode::AlleleFrequency { bars: true } => "Allele frequency (bars)".to_owned(),
-        VariantColorMode::AlleleFrequency { bars: false } => {
-            "Allele frequency (colour scale)".to_owned()
-        }
-        VariantColorMode::AlleleFraction { bars: true } => "Allele fraction (bars)".to_owned(),
-        VariantColorMode::AlleleFraction { bars: false } => {
-            "Allele fraction (colour scale)".to_owned()
-        }
-        VariantColorMode::InfoField { key } => format!("INFO: {key}"),
-    };
     ui.horizontal(|ui| {
         egui::ComboBox::from_id_salt("variant-site-color-mode")
-            .selected_text(site_color_label)
+            .selected_text(variant_site_color_mode_label(&settings.color_mode))
             .show_ui(ui, |ui| {
-                ui.selectable_value(
-                    &mut settings.color_mode,
+                for mode in [
                     VariantColorMode::Type,
-                    "Variant type",
-                );
-                ui.selectable_value(
-                    &mut settings.color_mode,
                     VariantColorMode::Genotype,
-                    "Selected-sample genotype",
-                );
-                ui.selectable_value(
-                    &mut settings.color_mode,
                     VariantColorMode::AlleleFrequency { bars: true },
-                    "Allele frequency (bars)",
-                );
-                ui.selectable_value(
-                    &mut settings.color_mode,
                     VariantColorMode::AlleleFrequency { bars: false },
-                    "Allele frequency (colour scale)",
-                );
-                ui.selectable_value(
-                    &mut settings.color_mode,
                     VariantColorMode::AlleleFraction { bars: true },
-                    "Allele fraction (bars)",
-                );
-                ui.selectable_value(
-                    &mut settings.color_mode,
                     VariantColorMode::AlleleFraction { bars: false },
-                    "Allele fraction (colour scale)",
-                );
+                    VariantColorMode::CarrierFraction { bars: true },
+                    VariantColorMode::CarrierFraction { bars: false },
+                ] {
+                    let label = variant_site_color_mode_label(&mode);
+                    ui.selectable_value(&mut settings.color_mode, mode, label);
+                }
                 if !info_fields.is_empty() {
                     ui.separator();
                     for schema in info_fields {
                         let mode = VariantColorMode::InfoField {
                             key: schema.id.clone(),
                         };
-                        let label = if schema.description.is_empty() {
-                            format!("INFO: {}", schema.id)
-                        } else {
-                            format!("INFO: {} ({:?})", schema.id, schema.value_type)
-                        };
+                        let label = format!("INFO: {} ({:?})", schema.id, schema.value_type);
                         ui.selectable_value(&mut settings.color_mode, mode, label);
                     }
                 }
             });
         ui.label("Site colours");
     });
+    match &settings.color_mode {
+        VariantColorMode::AlleleFrequency { .. } => {
+            ui.small("AF, else GMAF, else AC ÷ AN, else the loaded genotypes.");
+        }
+        VariantColorMode::AlleleFraction { .. } => {
+            ui.small("AC ÷ AN, else allele counts in the loaded genotypes.");
+        }
+        VariantColorMode::CarrierFraction { .. } => {
+            ui.small("Share of called samples carrying an alternate allele.");
+        }
+        VariantColorMode::Type
+        | VariantColorMode::Genotype
+        | VariantColorMode::InfoField { .. } => {}
+    }
 
-    let site_uses_continuous_scale = matches!(
+    let frequency_scale_choice = matches!(
         settings.color_mode,
         VariantColorMode::AlleleFrequency { bars: false }
             | VariantColorMode::AlleleFraction { bars: false }
-            | VariantColorMode::InfoField { .. }
     );
-    if site_uses_continuous_scale {
+    if frequency_scale_choice {
+        ui.horizontal(|ui| {
+            egui::ComboBox::from_id_salt("variant-frequency-color-scale")
+                .selected_text(match settings.frequency_color_scale {
+                    VariantFrequencyColorScale::Rarity => "Rarity (log)",
+                    VariantFrequencyColorScale::Linear => "Linear",
+                })
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(
+                        &mut settings.frequency_color_scale,
+                        VariantFrequencyColorScale::Rarity,
+                        "Rarity (log): rare variants stand out",
+                    );
+                    ui.selectable_value(
+                        &mut settings.frequency_color_scale,
+                        VariantFrequencyColorScale::Linear,
+                        "Linear between two bounds",
+                    );
+                });
+            ui.label("Colour scale");
+        });
+    }
+    let linear_frequency_bounds = matches!(
+        settings.color_mode,
+        VariantColorMode::CarrierFraction { bars: false }
+    ) || (frequency_scale_choice
+        && settings.frequency_color_scale == VariantFrequencyColorScale::Linear);
+    if linear_frequency_bounds {
         let mut custom_bounds =
             settings.color_scale_min.is_some() || settings.color_scale_max.is_some();
         if ui
@@ -856,7 +867,24 @@ pub(crate) fn variant_track_settings_ui(
             });
         }
     }
-    variant_site_color_legend_ui(ui, &settings.color_mode);
+    if let VariantColorMode::InfoField { key } = &settings.color_mode {
+        let color_key = rgv_core::variant_info_color_key(key);
+        if site_legend.rarity {
+            ui.horizontal(|ui| {
+                ui.small("Population frequency field, coloured by rarity.");
+                if ui.small_button("Use a fixed range").clicked() {
+                    settings
+                        .field_color_ranges
+                        .insert(color_key.clone(), VariantColorRange { min: 0.0, max: 1.0 });
+                }
+            });
+        }
+        variant_field_range_ui(ui, settings, &site_legend, "variant-site-range", true);
+    }
+    if site_legend.rarity {
+        variant_rarity_stops_ui(ui, settings);
+    }
+    variant_color_legend_ui(ui, settings, &site_legend, "variant-site-legend");
 
     ui.separator();
     ui.heading("Genotype colours & sample order");
@@ -874,6 +902,10 @@ pub(crate) fn variant_track_settings_ui(
             }
         }
     };
+    // Offered only for files that declare MR and GB; a session that already uses it keeps the
+    // entry so the current choice is never missing from its own list.
+    let offer_methylation =
+        has_mr_gb || settings.genotype_color_mode == VariantGenotypeColorMode::MethylationRate;
     ui.horizontal(|ui| {
         egui::ComboBox::from_id_salt("variant-genotype-color-mode")
             .selected_text(gt_color_label)
@@ -883,15 +915,17 @@ pub(crate) fn variant_track_settings_ui(
                     VariantGenotypeColorMode::Genotype,
                     "Genotype (Hom Ref / Het / Hom Alt)",
                 );
-                ui.selectable_value(
-                    &mut settings.genotype_color_mode,
-                    VariantGenotypeColorMode::MethylationRate,
-                    if has_mr_gb {
-                        "Methylation rate (MR / GB)"
-                    } else {
-                        "Methylation rate (MR / GB — not in header)"
-                    },
-                );
+                if offer_methylation {
+                    ui.selectable_value(
+                        &mut settings.genotype_color_mode,
+                        VariantGenotypeColorMode::MethylationRate,
+                        if has_mr_gb {
+                            "Methylation rate (MR / GB)"
+                        } else {
+                            "Methylation rate (MR / GB — not in header)"
+                        },
+                    );
+                }
                 if !format_fields.is_empty() {
                     ui.separator();
                     for schema in format_fields {
@@ -927,43 +961,15 @@ pub(crate) fn variant_track_settings_ui(
         settings.genotype_color_mode,
         VariantGenotypeColorMode::FormatField { .. }
     ) {
-        let mut custom_bounds = settings.genotype_color_scale_min.is_some()
-            || settings.genotype_color_scale_max.is_some();
-        if ui
-            .checkbox(&mut custom_bounds, "Custom genotype colour scale bounds")
-            .changed()
-        {
-            if custom_bounds {
-                let is_cn = matches!(
-                    &settings.genotype_color_mode,
-                    VariantGenotypeColorMode::FormatField { key } if key.eq_ignore_ascii_case("CN")
-                );
-                settings.genotype_color_scale_min = Some(0.0);
-                settings.genotype_color_scale_max = Some(if is_cn { 4.0 } else { 100.0 });
-            } else {
-                settings.genotype_color_scale_min = None;
-                settings.genotype_color_scale_max = None;
-            }
-        }
-        if custom_bounds {
-            ui.horizontal(|ui| {
-                let mut min = settings.genotype_color_scale_min.unwrap_or(0.0);
-                let mut max = settings.genotype_color_scale_max.unwrap_or(100.0);
-                ui.label("Min");
-                let min_changed = ui.add(egui::DragValue::new(&mut min).speed(0.5)).changed();
-                ui.label("Max");
-                let max_changed = ui.add(egui::DragValue::new(&mut max).speed(0.5)).changed();
-                if min_changed || max_changed {
-                    if min > max {
-                        max = min;
-                    }
-                    settings.genotype_color_scale_min = Some(min);
-                    settings.genotype_color_scale_max = Some(max);
-                }
-            });
-        }
+        variant_field_range_ui(
+            ui,
+            settings,
+            &genotype_legend,
+            "variant-genotype-range",
+            false,
+        );
     }
-    variant_genotype_color_legend_ui(ui, &settings.genotype_color_mode);
+    variant_color_legend_ui(ui, settings, &genotype_legend, "variant-genotype-legend");
 
     let attribute_columns = sample_metadata
         .map(|table| table.columns.as_slice())
@@ -974,47 +980,42 @@ pub(crate) fn variant_track_settings_ui(
         VariantSampleSortMode::GenotypeAtLocus => "Genotype at anchor".to_owned(),
         VariantSampleSortMode::DepthAtLocus => "Depth (DP) at anchor".to_owned(),
         VariantSampleSortMode::QualityAtLocus => "Quality (GQ) at anchor".to_owned(),
-        VariantSampleSortMode::SampleAttribute { column } => format!("Attribute: {column}"),
+        VariantSampleSortMode::SampleAttribute { column, .. } => format!("Attribute: {column}"),
     };
     ui.horizontal(|ui| {
         egui::ComboBox::from_id_salt("variant-sample-sort-mode")
             .selected_text(sort_label)
             .show_ui(ui, |ui| {
-                ui.selectable_value(
-                    &mut settings.sample_sort.mode,
-                    VariantSampleSortMode::FileOrder,
-                    "File order",
-                );
-                ui.selectable_value(
-                    &mut settings.sample_sort.mode,
-                    VariantSampleSortMode::SampleName,
-                    "Sample name",
-                );
-                ui.selectable_value(
-                    &mut settings.sample_sort.mode,
-                    VariantSampleSortMode::GenotypeAtLocus,
-                    "Genotype at anchor",
-                );
-                ui.selectable_value(
-                    &mut settings.sample_sort.mode,
-                    VariantSampleSortMode::DepthAtLocus,
-                    "Depth (DP) at anchor",
-                );
-                ui.selectable_value(
-                    &mut settings.sample_sort.mode,
-                    VariantSampleSortMode::QualityAtLocus,
-                    "Quality (GQ) at anchor",
-                );
+                for (mode, label) in [
+                    (VariantSampleSortMode::FileOrder, "File order"),
+                    (VariantSampleSortMode::SampleName, "Sample name"),
+                    (VariantSampleSortMode::GenotypeAtLocus, "Genotype at anchor"),
+                    (VariantSampleSortMode::DepthAtLocus, "Depth (DP) at anchor"),
+                    (
+                        VariantSampleSortMode::QualityAtLocus,
+                        "Quality (GQ) at anchor",
+                    ),
+                ] {
+                    ui.selectable_value(&mut settings.sample_sort.mode, mode, label);
+                }
                 if !attribute_columns.is_empty() {
                     ui.separator();
                     for column in attribute_columns {
-                        ui.selectable_value(
-                            &mut settings.sample_sort.mode,
-                            VariantSampleSortMode::SampleAttribute {
-                                column: column.clone(),
-                            },
-                            format!("Attribute: {column}"),
+                        let selected = matches!(
+                            &settings.sample_sort.mode,
+                            VariantSampleSortMode::SampleAttribute { column: current, .. }
+                                if current == column
                         );
+                        if ui
+                            .selectable_label(selected, format!("Attribute: {column}"))
+                            .clicked()
+                            && !selected
+                        {
+                            settings.sample_sort.mode = VariantSampleSortMode::SampleAttribute {
+                                column: column.clone(),
+                                then_by: Vec::new(),
+                            };
+                        }
                     }
                 }
             });
@@ -1038,12 +1039,61 @@ pub(crate) fn variant_track_settings_ui(
             });
         ui.label("Sort samples");
     });
+    if let VariantSampleSortMode::SampleAttribute { column, then_by } =
+        &mut settings.sample_sort.mode
+    {
+        // Tie-breaking columns, in order. Each row can be changed or removed; one more can be
+        // added while columns remain.
+        let mut remove = None;
+        for (index, key) in then_by.iter_mut().enumerate() {
+            ui.horizontal(|ui| {
+                egui::ComboBox::from_id_salt(("variant-sample-sort-then", index))
+                    .selected_text(key.as_str())
+                    .show_ui(ui, |ui| {
+                        for candidate in attribute_columns {
+                            if candidate != column {
+                                ui.selectable_value(key, candidate.clone(), candidate);
+                            }
+                        }
+                    });
+                ui.label("then by");
+                if ui.small_button("Remove").clicked() {
+                    remove = Some(index);
+                }
+            });
+        }
+        if let Some(index) = remove {
+            then_by.remove(index);
+        }
+        let next = attribute_columns
+            .iter()
+            .find(|candidate| *candidate != column && !then_by.contains(candidate));
+        if then_by.len() < rgv_core::MAX_VARIANT_SORT_KEYS
+            && let Some(next) = next
+            && ui.small_button("Add a tie-breaking column").clicked()
+        {
+            then_by.push(next.clone());
+        }
+    }
     if let Some(locus) = &settings.sample_sort.locus {
-        let locus_label = format!("Sort anchor: {}:{}", locus.contig, locus.position + 1);
+        let locus_label = if settings.sample_sort.anchor.is_some() {
+            format!(
+                "Sort anchor: {}:{} · order fixed at this variant",
+                locus.contig,
+                locus.position + 1
+            )
+        } else {
+            format!(
+                "Sort anchor: {}:{} · order is fixed once this variant is loaded",
+                locus.contig,
+                locus.position + 1
+            )
+        };
         ui.horizontal(|ui| {
             ui.small(locus_label);
             if ui.small_button("Clear anchor").clicked() {
                 settings.sample_sort.locus = None;
+                settings.sample_sort.anchor = None;
             }
         });
     }
@@ -1111,67 +1161,7 @@ pub(crate) fn variant_track_settings_ui(
     if let Some(table) = sample_metadata
         && !table.columns.is_empty()
     {
-        let mut filter_enabled = settings.sample_attribute_filter.is_some();
-        ui.horizontal(|ui| {
-            if ui
-                .checkbox(&mut filter_enabled, "Filter samples by attribute")
-                .changed()
-            {
-                if filter_enabled {
-                    let column = table.columns[0].clone();
-                    let value = table
-                        .distinct_values(0)
-                        .first()
-                        .copied()
-                        .unwrap_or_default()
-                        .to_owned();
-                    settings.sample_attribute_filter =
-                        Some(VariantSampleAttributeFilter { column, value });
-                } else {
-                    settings.sample_attribute_filter = None;
-                }
-            }
-        });
-        if let Some(filter) = &mut settings.sample_attribute_filter {
-            ui.horizontal(|ui| {
-                egui::ComboBox::from_id_salt("variant-filter-attr-column")
-                    .selected_text(&filter.column)
-                    .show_ui(ui, |ui| {
-                        for column in &table.columns {
-                            if ui
-                                .selectable_label(filter.column == *column, column)
-                                .clicked()
-                            {
-                                filter.column.clone_from(column);
-                                if let Some(col_idx) = table.column_index(column) {
-                                    filter.value = table
-                                        .distinct_values(col_idx)
-                                        .first()
-                                        .copied()
-                                        .unwrap_or_default()
-                                        .to_owned();
-                                }
-                            }
-                        }
-                    });
-                if let Some(col_idx) = table.column_index(&filter.column) {
-                    let values = table.distinct_values(col_idx);
-                    egui::ComboBox::from_id_salt("variant-filter-attr-value")
-                        .selected_text(if filter.value.is_empty() {
-                            "(select value)"
-                        } else {
-                            filter.value.as_str()
-                        })
-                        .show_ui(ui, |ui| {
-                            for value in values {
-                                if ui.selectable_label(filter.value == value, value).clicked() {
-                                    value.clone_into(&mut filter.value);
-                                }
-                            }
-                        });
-                }
-            });
-        }
+        variant_sample_filter_ui(ui, settings, table);
     }
 
     ui.collapsing("Record filters", |ui| {
@@ -1669,95 +1659,323 @@ pub(crate) fn format_variant_predicate(predicate: &VariantFieldPredicate) -> Str
     format!("{scope}/{} {comparison} · {missing}", predicate.key)
 }
 
-fn color_swatch_legend(ui: &mut egui::Ui, items: &[(&str, egui::Color32)]) {
-    ui.horizontal_wrapped(|ui| {
-        for &(label, color) in items {
-            let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
-            ui.painter().rect_filled(rect, 2.0, color);
-            ui.small(label);
-        }
-    });
-}
-
-fn variant_site_color_legend_ui(ui: &mut egui::Ui, mode: &VariantColorMode) {
+fn variant_site_color_mode_label(mode: &VariantColorMode) -> String {
     match mode {
-        VariantColorMode::Type => color_swatch_legend(
-            ui,
-            &[
-                ("SNV", egui::Color32::from_rgb(51, 171, 107)),
-                ("INS", egui::Color32::from_rgb(158, 87, 224)),
-                ("DEL", egui::Color32::from_rgb(230, 64, 56)),
-                ("SV", egui::Color32::from_rgb(56, 117, 214)),
-            ],
-        ),
-        VariantColorMode::Genotype => color_swatch_legend(
-            ui,
-            &[
-                ("Hom Alt", egui::Color32::from_rgb(212, 51, 56)),
-                ("Het", egui::Color32::from_rgb(240, 138, 31)),
-                ("Hom Ref", egui::Color32::from_rgb(56, 122, 209)),
-            ],
-        ),
-        VariantColorMode::AlleleFrequency { bars: true }
-        | VariantColorMode::AlleleFraction { bars: true } => color_swatch_legend(
-            ui,
-            &[
-                ("REF", egui::Color32::from_rgb(46, 112, 204)),
-                ("ALT", egui::Color32::from_rgb(219, 56, 56)),
-                ("Missing", egui::Color32::from_rgb(148, 153, 163)),
-            ],
-        ),
-        VariantColorMode::AlleleFrequency { bars: false }
-        | VariantColorMode::AlleleFraction { bars: false } => color_swatch_legend(
-            ui,
-            &[
-                ("Low", egui::Color32::from_rgb(51, 133, 219)),
-                ("Mid", egui::Color32::from_rgb(242, 173, 41)),
-                ("High", egui::Color32::from_rgb(214, 41, 46)),
-            ],
-        ),
-        VariantColorMode::InfoField { key } => {
-            ui.small(format!(
-                "INFO/{key}: numeric values use a sequential blue ramp; strings use categorical colours (up to 500)."
-            ));
+        VariantColorMode::Type => "Variant type".to_owned(),
+        VariantColorMode::Genotype => "Selected-sample genotype".to_owned(),
+        VariantColorMode::AlleleFrequency { bars: true } => "Allele frequency (bars)".to_owned(),
+        VariantColorMode::AlleleFrequency { bars: false } => {
+            "Allele frequency (colour scale)".to_owned()
         }
+        VariantColorMode::AlleleFraction { bars: true } => {
+            "Allele fraction AC/AN (bars)".to_owned()
+        }
+        VariantColorMode::AlleleFraction { bars: false } => {
+            "Allele fraction AC/AN (colour scale)".to_owned()
+        }
+        VariantColorMode::CarrierFraction { bars: true } => "Carrier fraction (bars)".to_owned(),
+        VariantColorMode::CarrierFraction { bars: false } => {
+            "Carrier fraction (colour scale)".to_owned()
+        }
+        VariantColorMode::InfoField { key } => format!("INFO: {key}"),
     }
 }
 
-fn variant_genotype_color_legend_ui(ui: &mut egui::Ui, mode: &VariantGenotypeColorMode) {
-    match mode {
-        VariantGenotypeColorMode::Genotype => color_swatch_legend(
-            ui,
-            &[
-                ("Hom Ref", egui::Color32::from_rgb(191, 214, 237)),
-                ("Het", egui::Color32::from_rgb(41, 143, 224)),
-                ("Hom Alt", egui::Color32::from_rgb(219, 61, 56)),
-                ("No Call", egui::Color32::from_rgb(204, 209, 217)),
-            ],
-        ),
-        VariantGenotypeColorMode::MethylationRate => color_swatch_legend(
-            ui,
-            &[
-                ("0% unmethylated", egui::Color32::from_rgb(41, 112, 230)),
-                ("50%", egui::Color32::from_rgb(173, 71, 194)),
-                ("100% methylated", egui::Color32::from_rgb(224, 41, 46)),
-                ("Low GB", egui::Color32::from_rgb(204, 209, 217)),
-            ],
-        ),
-        VariantGenotypeColorMode::FormatField { key } if key.eq_ignore_ascii_case("CN") => {
-            color_swatch_legend(
-                ui,
-                &[
-                    ("CN 0 (loss)", egui::Color32::from_rgb(36, 87, 214)),
-                    ("CN 2 (neutral)", egui::Color32::from_rgb(240, 240, 242)),
-                    ("CN 4+ (gain)", egui::Color32::from_rgb(219, 46, 46)),
-                ],
+fn legend_color32(color: rgv_layout::Rgba) -> egui::Color32 {
+    let channel = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u8;
+    egui::Color32::from_rgba_unmultiplied(
+        channel(color.red),
+        channel(color.green),
+        channel(color.blue),
+        channel(color.alpha),
+    )
+}
+
+/// The legend of a variant colour mode, drawn from the same colours as the track. The values of
+/// a categorical field can be recoloured here; a changed colour is stored with the track.
+fn variant_color_legend_ui(
+    ui: &mut egui::Ui,
+    settings: &mut VariantTrackSettings,
+    legend: &rgv_layout::VariantColorLegend,
+    id_salt: &str,
+) {
+    let Some(category_key) = &legend.category_key else {
+        ui.horizontal_wrapped(|ui| {
+            for item in &legend.items {
+                let (rect, _) =
+                    ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
+                ui.painter()
+                    .rect_filled(rect, 2.0, legend_color32(item.color));
+                ui.small(&item.label);
+            }
+        });
+        return;
+    };
+    if legend.items.is_empty() {
+        ui.small("No values among the loaded records.");
+    }
+    ui.push_id(id_salt, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            for item in &legend.items {
+                // The trailing "… N more" and "Not loaded" entries are not field values.
+                if item.label.starts_with('…') || item.label == "Not loaded" {
+                    ui.small(&item.label);
+                    continue;
+                }
+                let mut color = legend_color32(item.color);
+                if ui.color_edit_button_srgba(&mut color).changed() {
+                    settings
+                        .category_colors
+                        .entry(category_key.clone())
+                        .or_default()
+                        .insert(item.label.clone(), color.to_srgba_unmultiplied());
+                }
+                ui.small(&item.label);
+            }
+        });
+        if settings
+            .category_colors
+            .get(category_key)
+            .is_some_and(|table| !table.is_empty())
+            && ui.small_button("Reset to default colours").clicked()
+        {
+            settings.category_colors.remove(category_key);
+        }
+    });
+    ui.small("A value keeps its colour wherever the view is. Values listed are those loaded.");
+}
+
+/// Editor for the rarity scale's stops: a frequency (as a percentage) and a colour each, from
+/// common to rare. A stop's frequency is kept between its neighbours', so the scale always
+/// runs one way; the last two stops cannot be removed.
+fn variant_rarity_stops_ui(ui: &mut egui::Ui, settings: &mut VariantTrackSettings) {
+    egui::CollapsingHeader::new("Rarity colours")
+        .id_salt("variant-rarity-stops")
+        .show(ui, |ui| {
+            let mut stops = settings.effective_rarity_stops().to_vec();
+            let before = stops.clone();
+            let mut remove = None;
+            for index in 0..stops.len() {
+                // Bounds from the neighbours, read before this stop is borrowed for editing.
+                let upper = index
+                    .checked_sub(1)
+                    .map_or(1.0, |above| stops[above].frequency * 0.999);
+                let lower = stops
+                    .get(index + 1)
+                    .map_or(1e-9, |below| below.frequency * 1.001);
+                let removable = stops.len() > 2;
+                let stop = &mut stops[index];
+                ui.horizontal(|ui| {
+                    ui.color_edit_button_srgb(&mut stop.color);
+                    let mut percent = f64::from(stop.frequency) * 100.0;
+                    let speed = percent * 0.02;
+                    let response = ui.add(
+                        egui::DragValue::new(&mut percent)
+                            .speed(speed)
+                            .range(f64::from(lower) * 100.0..=f64::from(upper) * 100.0)
+                            .max_decimals(6)
+                            .suffix("%"),
+                    );
+                    if response.changed() {
+                        stop.frequency = (percent / 100.0) as f32;
+                    }
+                    if ui
+                        .add_enabled(removable, egui::Button::new("Remove").small())
+                        .clicked()
+                    {
+                        remove = Some(index);
+                    }
+                });
+            }
+            if let Some(index) = remove {
+                stops.remove(index);
+            }
+            ui.horizontal(|ui| {
+                if stops.len() < rgv_core::MAX_VARIANT_RARITY_STOPS
+                    && ui.small_button("Add a rarer stop").clicked()
+                    && let Some(last) = stops.last().copied()
+                {
+                    stops.push(rgv_core::VariantRarityStop {
+                        frequency: (last.frequency / 10.0).max(1e-9),
+                        color: last.color,
+                    });
+                }
+                if !settings.rarity_stops.is_empty()
+                    && ui.small_button("Reset to defaults").clicked()
+                {
+                    stops = rgv_core::DEFAULT_VARIANT_RARITY_STOPS.to_vec();
+                }
+            });
+            ui.small(
+                "Frequencies at or above the first stop take its colour; those at or below the \
+                 last take the last. Between stops the colour is blended on a log scale.",
             );
+            if stops != before {
+                settings.rarity_stops = if stops == rgv_core::DEFAULT_VARIANT_RARITY_STOPS {
+                    Vec::new()
+                } else {
+                    stops
+                };
+            }
+        });
+}
+
+/// Min/max editors for a numeric colour field. The range is stored per field, so switching
+/// between fields does not carry one field's range to another.
+fn variant_field_range_ui(
+    ui: &mut egui::Ui,
+    settings: &mut VariantTrackSettings,
+    legend: &rgv_layout::VariantColorLegend,
+    id_salt: &str,
+    site: bool,
+) {
+    let Some((color_key, range)) = &legend.range else {
+        return;
+    };
+    let stored = settings.field_color_ranges.contains_key(color_key);
+    ui.push_id(id_salt, |ui| {
+        ui.horizontal(|ui| {
+            let (mut min, mut max) = (range.min, range.max);
+            let speed = f64::from(((max - min).abs() / 100.0).max(0.001));
+            ui.label("Min");
+            let min_changed = ui.add(egui::DragValue::new(&mut min).speed(speed)).changed();
+            ui.label("Max");
+            let max_changed = ui.add(egui::DragValue::new(&mut max).speed(speed)).changed();
+            if min_changed || max_changed {
+                if min > max {
+                    if min_changed {
+                        max = min;
+                    } else {
+                        min = max;
+                    }
+                }
+                settings
+                    .field_color_ranges
+                    .insert(color_key.clone(), VariantColorRange { min, max });
+            }
+            if ui
+                .add_enabled(stored, egui::Button::new("Rescale to loaded view").small())
+                .on_hover_text(
+                    "Takes the range from the records loaded now, then keeps it while you navigate.",
+                )
+                .clicked()
+            {
+                settings.field_color_ranges.remove(color_key);
+                // The older shared bounds would otherwise override the new range.
+                if site {
+                    settings.color_scale_min = None;
+                    settings.color_scale_max = None;
+                } else {
+                    settings.genotype_color_scale_min = None;
+                    settings.genotype_color_scale_max = None;
+                }
+            }
+        });
+    });
+}
+
+/// Sample-attribute filter clauses. The first clause is the original single filter; further
+/// clauses are combined with it by all-of or any-of.
+fn variant_sample_filter_ui(
+    ui: &mut egui::Ui,
+    settings: &mut VariantTrackSettings,
+    table: &SampleMetadataTable,
+) {
+    let default_clause = || VariantSampleAttributeFilter {
+        column: table.columns[0].clone(),
+        value: table
+            .distinct_values(0)
+            .first()
+            .copied()
+            .unwrap_or_default()
+            .to_owned(),
+        operator: VariantSampleAttributeOperator::Equals,
+    };
+    let mut clauses = settings
+        .sample_attribute_clauses()
+        .cloned()
+        .collect::<Vec<_>>();
+    let before = clauses.clone();
+    let mut filter_enabled = !clauses.is_empty();
+    if ui
+        .checkbox(&mut filter_enabled, "Filter samples by attribute")
+        .changed()
+    {
+        if filter_enabled {
+            clauses.push(default_clause());
+        } else {
+            clauses.clear();
         }
-        VariantGenotypeColorMode::FormatField { key } => {
-            ui.small(format!(
-                "FORMAT/{key}: numeric values use a sequential scale; missing calls render as No Call."
-            ));
-        }
+    }
+    let mut remove = None;
+    for (index, clause) in clauses.iter_mut().enumerate() {
+        ui.horizontal(|ui| {
+            egui::ComboBox::from_id_salt(("variant-filter-attr-column", index))
+                .selected_text(&clause.column)
+                .show_ui(ui, |ui| {
+                    for column in &table.columns {
+                        ui.selectable_value(&mut clause.column, column.clone(), column);
+                    }
+                });
+            egui::ComboBox::from_id_salt(("variant-filter-attr-operator", index))
+                .selected_text(clause.operator.label())
+                .width(96.0)
+                .show_ui(ui, |ui| {
+                    for operator in VariantSampleAttributeOperator::ALL {
+                        ui.selectable_value(&mut clause.operator, operator, operator.label());
+                    }
+                });
+            if clause.operator.takes_value() {
+                ui.add(
+                    egui::TextEdit::singleline(&mut clause.value)
+                        .desired_width(96.0)
+                        .hint_text("value"),
+                );
+                if let Some(column_index) = table.column_index(&clause.column) {
+                    egui::ComboBox::from_id_salt(("variant-filter-attr-value", index))
+                        .selected_text("…")
+                        .width(28.0)
+                        .show_ui(ui, |ui| {
+                            for value in table.distinct_values(column_index) {
+                                if ui.selectable_label(clause.value == value, value).clicked() {
+                                    value.clone_into(&mut clause.value);
+                                }
+                            }
+                        });
+                }
+            }
+            if ui.small_button("Remove").clicked() {
+                remove = Some(index);
+            }
+        });
+    }
+    if let Some(index) = remove {
+        clauses.remove(index);
+    }
+    if !clauses.is_empty() {
+        ui.horizontal(|ui| {
+            if clauses.len() < rgv_core::MAX_VARIANT_FIELD_PREDICATES
+                && ui.small_button("Add a condition").clicked()
+            {
+                clauses.push(default_clause());
+            }
+            if clauses.len() > 1 {
+                ui.radio_value(
+                    &mut settings.sample_attribute_filter_match_any,
+                    false,
+                    "Match all",
+                );
+                ui.radio_value(
+                    &mut settings.sample_attribute_filter_match_any,
+                    true,
+                    "Match any",
+                );
+            }
+        });
+    }
+    if clauses != before {
+        let mut clauses = clauses.into_iter();
+        settings.sample_attribute_filter = clauses.next();
+        settings.sample_attribute_filters = clauses.collect();
     }
 }

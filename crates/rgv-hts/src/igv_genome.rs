@@ -614,6 +614,7 @@ mod tests {
               "id": "tiny", "name": "Tiny genome",
               "twoBitURL": "tiny.2bit", "chromSizesURL": "tiny.chrom.sizes",
               "cytobandURL": "cytoBandIdeo.txt.gz", "aliasURL": "alias.tab",
+              "chromosomeOrder": "chrM, chr1, chrAbsent",
               "tracks": [
                 {"name": "Genes", "url": "refGene.txt.gz", "format": "refgene", "order": 1},
                 {"name": "Hidden", "url": "hidden.bed", "hidden": true},
@@ -656,6 +657,37 @@ mod tests {
         )
         .unwrap();
         assert_eq!(reference.reference_dictionary().len(), 2);
+
+        // The genome's preferred order reaches the assembly the contig selector lists from:
+        // chrM first although the dictionary has chr1 first, and a name the reference does not
+        // have is skipped rather than invented.
+        assert_eq!(
+            configuration.chromosome_order,
+            ["chrM", "chr1", "chrAbsent"]
+        );
+        let mut assembly = rgv_core::GenomeAssembly::from_dictionary(
+            configuration.name.clone(),
+            reference.reference_dictionary().clone(),
+        );
+        assert_eq!(
+            assembly
+                .ordered_contigs()
+                .iter()
+                .map(|contig| contig.name())
+                .collect::<Vec<_>>(),
+            ["chr1", "chrM"]
+        );
+        assembly
+            .chromosome_order
+            .clone_from(&configuration.chromosome_order);
+        assert_eq!(
+            assembly
+                .ordered_contigs()
+                .iter()
+                .map(|contig| contig.name())
+                .collect::<Vec<_>>(),
+            ["chrM", "chr1"]
+        );
 
         // Cytobands are stored decompressed and parse against the reference dictionary.
         let Some(TrackSource::Local { path: cytobands }) = &configuration.cytobands else {

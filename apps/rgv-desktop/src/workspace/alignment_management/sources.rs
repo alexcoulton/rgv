@@ -74,6 +74,15 @@ impl Viewer {
         }
         let source = track_source(path);
         let opened_name = source_display_name(Some(&source), "Alignments");
+        // Said up front and kept in the notification log: an unindexed BAM is not opened the
+        // way the user's other BAMs are, and a large one will be refused.
+        if remote_index_url.is_none() && rgv_hts::local_bam_lacks_index(path) {
+            self.session.notifications.push(
+                rgv_session::notifications::NotificationSeverity::Warning,
+                None,
+                unindexed_bam_notice(&opened_name),
+            );
+        }
         if !self.session.alignment_tracks.is_empty() {
             self.add_alignment_track(source, &opened_name, remote_index_url);
             return;
@@ -152,7 +161,18 @@ impl Viewer {
     }
 
     pub(crate) fn open_reference_source(&mut self, path: &Path) {
+        self.forget_chromosome_order_unless_reference_is(path);
         self.open_reference_source_with_remote_index(path, None);
+    }
+
+    /// A preferred contig order belongs to the genome it came with. When the user opens a
+    /// different reference by itself the order is dropped, so one genome's order is not carried
+    /// onto another that happens to share contig names. A genome configuration sets its own
+    /// order and does not come through here.
+    pub(crate) fn forget_chromosome_order_unless_reference_is(&mut self, path: &Path) {
+        if self.session.reference_source.as_ref() != Some(&track_source(path)) {
+            self.session.assembly.chromosome_order.clear();
+        }
     }
 
     pub(crate) fn open_reference_source_with_remote_index(
@@ -208,6 +228,46 @@ impl Viewer {
         self.begin_all_panel_refresh_transactions();
         self.rebuild_all_panel_displays();
         self.mark_display_dirty("explicit display invalidation");
+    }
+
+    /// Opens the current 2bit reference again with its soft-mask tables, for the first time
+    /// soft-masking is shown. Only the reference engine is replaced: the alignment tracks, the
+    /// reference lane's visibility and the view are left as they are, because the sequence
+    /// itself has not changed.
+    pub(crate) fn reload_reference_with_soft_masking(&mut self) {
+        let Some(source) = self.session.reference_source.clone() else {
+            return;
+        };
+        if let Err(error) = self.ensure_engine_retirement_capacity(1) {
+            self.report_error(error.to_string());
+            return;
+        }
+        let engine = match self.session.start_reference_engine(
+            source_path(&source),
+            reference_open_options_with_soft_masking(
+                self.session.remote_reference_index_url.clone(),
+                true,
+            ),
+        ) {
+            Ok(engine) => engine,
+            Err(error) => {
+                self.report_error(error.to_string());
+                return;
+            }
+        };
+        // The dictionary is the same file's, so it is kept while the new engine reports it
+        // again; clearing it would blank every panel for the length of the reopen.
+        let dictionary = self.session.reference_dictionary.clone();
+        let revision = self.session.reference_revision;
+        self.session.install_reference_engine(engine, source);
+        self.session.reference_dictionary = dictionary;
+        self.session.reference_revision = revision;
+        crate::workspace::alignments::connect_reference_slice_sinks(
+            self.session.reference_engine.as_ref(),
+            &self.session.alignment_tracks,
+        );
+        self.session.rerequest_panel_references();
+        "Reading soft-masking from the reference…".clone_into(&mut self.session.data_status);
     }
 
     /// Opens an RGV genome configuration, or an IGV genome description (loaded in the
@@ -392,4 +452,12 @@ impl Viewer {
         self.mark_display_dirty("explicit display invalidation");
         Ok(true)
     }
+}
+
+/// What the user is told when a BAM with no index is opened by decoding it whole.
+pub(crate) fn unindexed_bam_notice(name: &str) -> String {
+    format!(
+        "{name} has no .bai or .csi index, so it is being read whole into memory. \
+         Run `samtools index` to open it like an indexed BAM; a large unindexed file is refused."
+    )
 }

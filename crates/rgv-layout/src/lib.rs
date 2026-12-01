@@ -65,10 +65,14 @@ pub use track_world_layout::{
 };
 pub use variant_layout::{
     MAX_VARIANT_CATEGORICAL_VALUES, MAX_VARIANT_GENOTYPE_CELLS_RENDERED,
-    MAX_VARIANT_GENOTYPE_VISIBLE_ROWS, VARIANT_SITE_BAND_GAP, VariantColorLegendItem,
+    MAX_VARIANT_GENOTYPE_VISIBLE_ROWS, MAX_VARIANT_LEGEND_ITEMS, VARIANT_SITE_BAND_GAP,
+    VariantColorLegend, VariantColorLegendItem, VariantFrequency, VariantFrequencySource,
     VariantGenotypeCategory, VariantLayout, VariantSampleOrdering, VariantVisibleRow,
     effective_variant_genotype_row_height, find_sample_genotype, layout_variant_query,
-    variant_allele_fraction, variant_allele_frequency, variant_genotype_category,
-    variant_genotype_is_phased, variant_passes_filters, variant_sample_order,
-    variant_site_band_height, variant_track_height,
+    layout_variant_query_in_view, variant_allele_fraction, variant_allele_fraction_detail,
+    variant_allele_frequency, variant_allele_frequency_detail, variant_carrier_fraction,
+    variant_category_color, variant_color_legends, variant_genotype_category,
+    variant_genotype_is_phased, variant_passes_filters, variant_record_at_sort_locus,
+    variant_sample_order, variant_site_band_height, variant_sort_anchor_snapshot,
+    variant_track_height, variant_unstored_color_ranges,
 };

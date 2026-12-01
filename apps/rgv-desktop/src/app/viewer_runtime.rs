@@ -922,6 +922,7 @@ impl Viewer {
                 settings_writer: app::settings_writer::SettingsWriter::new(settings_path.clone()),
                 settings_path,
                 current_session_path: options.session,
+                imported_session_origin: None,
                 unresolved_session_sources: options
                     .loaded_session
                     .as_ref()
@@ -1005,6 +1006,8 @@ impl Viewer {
             sashimi_presentations: std::collections::HashMap::new(),
             sashimi_hover_annotation: None,
             read_hover: crate::ui::read_hover::ReadHoverAnimator::default(),
+            variant_hover: std::cell::RefCell::default(),
+            variant_hover_rects: std::cell::RefCell::default(),
             read_hover_tooltip: std::cell::RefCell::default(),
             read_hover_held: false,
             read_hover_anchor: std::cell::Cell::new(None),

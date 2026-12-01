@@ -191,7 +191,7 @@ pub fn open_host(request: &SnapshotRequest) -> Result<HeadlessHost> {
         let source = local(path);
         let name = display_name(&source);
         match classified.format {
-            GenomicSourceFormat::Bam | GenomicSourceFormat::Cram => {
+            GenomicSourceFormat::Bam | GenomicSourceFormat::Cram | GenomicSourceFormat::Sam => {
                 alignment_configs.push(SessionAlignmentTrack::new(id, name, source));
             }
             GenomicSourceFormat::Fasta => {
@@ -255,7 +255,6 @@ const fn rgba(red: f32, green: f32, blue: f32) -> Rgba {
 const LABEL: Rgba = rgba(0.15, 0.17, 0.2);
 const RULE: Rgba = rgba(0.82, 0.84, 0.87);
 const FEATURE: Rgba = rgba(0.16, 0.35, 0.65);
-const VARIANT: Rgba = rgba(0.75, 0.25, 0.2);
 
 fn rect(x: f32, y: f32, width: f32, height: f32, color: Rgba) -> RectPrimitive {
     RectPrimitive {
@@ -309,11 +308,134 @@ fn draw_ruler(
     ));
 }
 
+/// Draws a variant lane with the layout the desktop uses: the site band in the track's colour
+/// mode and, when genotypes are shown, the per-sample matrix in the track's sample order, with
+/// sample names in the gutter of the first panel.
+fn draw_variant_lane(
+    display: &mut DisplayList,
+    presentation: &PanelPresentation,
+    layout: &PanelLaneLayout,
+    content: rgv_session::lane_layout::LayoutRect,
+    data: &TrackSnapshotData,
+    config: &TrackConfig,
+    sample_metadata: Option<&rgv_core::SampleMetadataTable>,
+    label_gutter: bool,
+) {
+    let TrackSnapshotData::Variants(query) = data else {
+        return;
+    };
+    let (left, right) = (layout.canvas.left, layout.canvas.right);
+    let variant_layout = rgv_layout::layout_variant_query(
+        query,
+        presentation.viewport,
+        rgv_layout::TrackLayoutOptions {
+            top: content.top,
+            height: content.height(),
+            ..rgv_layout::TrackLayoutOptions::default()
+        },
+        &config.variant,
+        sample_metadata,
+        None,
+        content.top,
+        content.bottom,
+    );
+    for mut rectangle in variant_layout.display_list.rectangles {
+        // The layout works in panel coordinates; the figure places the panel at `left`.
+        rectangle.x += left;
+        let clipped_left = rectangle.x.max(left);
+        let clipped_right = (rectangle.x + rectangle.width).min(right);
+        let clipped_bottom = (rectangle.y + rectangle.height).min(content.bottom);
+        if clipped_right <= clipped_left || clipped_bottom <= rectangle.y {
+            continue;
+        }
+        rectangle.x = clipped_left;
+        rectangle.width = clipped_right - clipped_left;
+        rectangle.height = clipped_bottom - rectangle.y;
+        rectangle.object_id = rgv_layout::NO_OBJECT_ID;
+        display.rectangles.push(rectangle);
+    }
+    // Variant IDs beside their markers, where the lane has no matrix competing for the room.
+    if variant_layout.visible_rows.is_empty() {
+        let interval = presentation.viewport.interval();
+        for record in &query.records {
+            let Some(id) = record.id.as_deref() else {
+                continue;
+            };
+            if record.contig != presentation.contig_name
+                || record.start < interval.start()
+                || record.start >= interval.end()
+            {
+                continue;
+            }
+            // Text is centred on its x, so the label is offset by half its estimated width
+            // to start just right of the marker.
+            let half_width = id.chars().count() as f32 * 2.9;
+            let x = screen_x(presentation.viewport, left, record.start) + 8.0 + half_width;
+            if x + half_width <= right {
+                display.texts.push(text(x, content.top + 6.0, id, 10.0));
+            }
+        }
+    }
+    if !label_gutter {
+        return;
+    }
+    if config.variant.show_sample_names && variant_layout.effective_row_height >= 8.0 {
+        for row in &variant_layout.visible_rows {
+            if row.bottom > content.bottom {
+                break;
+            }
+            if let Some(sample) = query.header.samples.get(row.sample_index) {
+                let name = if sample.chars().count() > 22 {
+                    format!("{}…", sample.chars().take(21).collect::<String>())
+                } else {
+                    sample.clone()
+                };
+                display.texts.push(text(
+                    SNAPSHOT_GUTTER_WIDTH / 2.0,
+                    f32::midpoint(row.top, row.bottom),
+                    name,
+                    (variant_layout.effective_row_height - 3.0).clamp(7.0, 10.0),
+                ));
+            }
+        }
+    }
+    // What the figure cannot show is stated on it, as the desktop states it in its gutter.
+    let fitting_rows = variant_layout
+        .visible_rows
+        .iter()
+        .filter(|row| row.bottom <= content.bottom)
+        .count();
+    let total_rows = variant_layout.sample_order.len();
+    let note = if variant_layout.genotype_cells_not_loaded > 0 {
+        Some(format!(
+            "{} genotypes not loaded",
+            variant_layout.genotype_cells_not_loaded
+        ))
+    } else if fitting_rows < total_rows {
+        Some(format!("{fitting_rows} of {total_rows} samples shown"))
+    } else if variant_layout.genotype_cells_aggregated > 0 {
+        Some("close variants combined".to_owned())
+    } else {
+        None
+    };
+    if let Some(note) = note {
+        display.texts.push(text(
+            SNAPSHOT_GUTTER_WIDTH / 2.0,
+            content.top + 8.0,
+            note,
+            9.0,
+        ));
+    }
+}
+
 fn draw_track_lane(
     display: &mut DisplayList,
     presentation: &PanelPresentation,
     layout: &PanelLaneLayout,
     lane: &TrackLanePresentation,
+    config: Option<&TrackConfig>,
+    sample_metadata: Option<&rgv_core::SampleMetadataTable>,
+    label_gutter: bool,
 ) {
     let Some(geometry) = layout
         .annotation
@@ -326,6 +448,22 @@ fn draw_track_lane(
     let Some(content) = geometry.content_rect else {
         return;
     };
+    if let (Some(data @ TrackSnapshotData::Variants(_)), Some(config)) = (
+        lane.snapshot.as_ref().map(|snapshot| &snapshot.data),
+        config,
+    ) {
+        draw_variant_lane(
+            display,
+            presentation,
+            layout,
+            content,
+            data,
+            config,
+            sample_metadata,
+            label_gutter,
+        );
+        return;
+    }
     let viewport = presentation.viewport;
     let interval = viewport.interval();
     let left = layout.canvas.left;
@@ -354,25 +492,15 @@ fn draw_track_lane(
                 .push(text(x + width / 2.0, label_y, label, 10.0));
         }
     };
-    match lane.snapshot.as_ref().map(|snapshot| &snapshot.data) {
-        Some(TrackSnapshotData::Features(features)) => {
-            for feature in features
-                .iter()
-                .filter(|feature| feature.contig == presentation.contig_name)
-            {
-                draw(feature.start, feature.end, feature.name.as_deref(), FEATURE);
-            }
+    if let Some(TrackSnapshotData::Features(features)) =
+        lane.snapshot.as_ref().map(|snapshot| &snapshot.data)
+    {
+        for feature in features
+            .iter()
+            .filter(|feature| feature.contig == presentation.contig_name)
+        {
+            draw(feature.start, feature.end, feature.name.as_deref(), FEATURE);
         }
-        Some(TrackSnapshotData::Variants(query)) => {
-            for record in query
-                .records
-                .iter()
-                .filter(|record| record.contig == presentation.contig_name)
-            {
-                draw(record.start, record.end, record.id.as_deref(), VARIANT);
-            }
-        }
-        _ => {}
     }
 }
 
@@ -439,7 +567,21 @@ pub fn render_display_list(host: &HeadlessHost) -> Result<DisplayList> {
         }
         draw_ruler(&mut display, &presentation, &layout);
         for lane in &presentation.tracks {
-            draw_track_lane(&mut display, &presentation, &layout, lane);
+            let config = host
+                .session
+                .tracks
+                .tracks()
+                .iter()
+                .find(|config| config.id == lane.track_id);
+            draw_track_lane(
+                &mut display,
+                &presentation,
+                &layout,
+                lane,
+                config,
+                host.session.sample_metadata.as_ref(),
+                index == 0,
+            );
         }
         let frames = complete_frames(host, panel_id);
         if !frames.is_empty() {

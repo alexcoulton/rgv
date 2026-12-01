@@ -206,3 +206,141 @@ fn a_view_needs_a_reference_or_alignments() {
     let error = open_host(&request).err().expect("refused").to_string();
     assert!(error.contains("nothing to draw against"), "{error}");
 }
+
+/// Opens the benchmark BAM with the three-sample cohort VCF and returns the settled host.
+fn cohort_host(bam: PathBuf) -> rgv_session::headless::HeadlessHost {
+    let mut host = open_host(&SnapshotRequest {
+        session_file: None,
+        reference: None,
+        tracks: vec![bam, manifest_path("tests/fixtures/cohort.vcf")],
+        locus: Some(LOCUS.to_owned()),
+        width: WIDTH,
+        height: HEIGHT,
+    })
+    .unwrap();
+    host.settle(Duration::from_secs(120)).unwrap();
+    host
+}
+
+#[test]
+fn a_cohort_vcf_draws_its_genotype_matrix_as_the_desktop_does() {
+    let Some(bam) = mixed_bam() else {
+        return;
+    };
+    let host = cohort_host(bam);
+    let presentation = host.presentation(PanelId::new(1)).unwrap();
+    let layout = presentation.lanes.as_ref().unwrap();
+    let lane = layout
+        .annotation
+        .lanes
+        .iter()
+        .find(|lane| lane.name == "cohort.vcf")
+        .expect("a cohort lane");
+    let content = lane.content_rect.expect("lane content");
+    // A newly added track shows genotypes, so the lane holds a site band and three rows
+    // rather than the fixed annotation height.
+    assert!(content.height() > 60.0, "lane is {} tall", content.height());
+
+    let display = render_display_list(&host).unwrap();
+    let in_lane = |rectangle: &&rgv_layout::RectPrimitive| {
+        rectangle.x >= layout.canvas.left
+            && rectangle.y >= content.top
+            && rectangle.y < content.bottom
+    };
+    let near = |channel: f32, expected: f32| (channel - expected).abs() < 0.01;
+    let count = |red: f32, green: f32, blue: f32| {
+        display
+            .rectangles
+            .iter()
+            .filter(in_lane)
+            .filter(|rectangle| {
+                near(rectangle.color.red, red)
+                    && near(rectangle.color.green, green)
+                    && near(rectangle.color.blue, blue)
+            })
+            .count()
+    };
+    // PROBAND is hom-alt at the first variant and nowhere else; FATHER and PROBAND are each
+    // het once; MOTHER is hom-ref twice; FATHER is a no-call at the second variant.
+    assert_eq!(count(0.86, 0.24, 0.22), 1, "hom-alt cells");
+    assert_eq!(count(0.16, 0.56, 0.88), 2, "het cells");
+    assert_eq!(count(0.75, 0.84, 0.93), 2, "hom-ref cells");
+    assert_eq!(count(0.80, 0.82, 0.85), 1, "no-call cells");
+
+    // Sample names label the rows in the gutter, in file order top to bottom.
+    let row_y = |sample: &str| {
+        display
+            .texts
+            .iter()
+            .find(|text| text.text == sample)
+            .unwrap_or_else(|| panic!("no gutter label for {sample}"))
+            .y
+    };
+    assert!(row_y("PROBAND") < row_y("FATHER") && row_y("FATHER") < row_y("MOTHER"));
+    assert!(row_y("PROBAND") > content.top && row_y("MOTHER") < content.bottom);
+}
+
+#[test]
+fn a_session_file_carries_variant_settings_into_the_headless_figure() {
+    let Some(bam) = mixed_bam() else {
+        return;
+    };
+    // A session whose variant track is sorted by sample name and coloured by allele frequency:
+    // the figure must follow the session, not the defaults of a newly added track.
+    let local = |path: PathBuf| rgv_core::TrackSource::Local {
+        path: path.display().to_string(),
+    };
+    let mut document = rgv_core::SessionDocument::new(rgv_core::SessionLocus {
+        contig: "chr1".to_owned(),
+        start: 900_000,
+        end: 920_000,
+    });
+    document
+        .alignment_tracks
+        .push(rgv_core::SessionAlignmentTrack::new(
+            rgv_core::TrackId::new(1),
+            "mixed.bam".to_owned(),
+            local(bam),
+        ));
+    let mut track = rgv_core::TrackConfig::new(
+        rgv_core::TrackId::new(2),
+        "cohort.vcf".to_owned(),
+        rgv_core::TrackKind::Variant,
+        local(manifest_path("tests/fixtures/cohort.vcf")),
+    );
+    track.variant.sample_sort.mode = rgv_core::VariantSampleSortMode::SampleName;
+    track.variant.color_mode = rgv_core::VariantColorMode::AlleleFrequency { bars: false };
+    document.tracks.push(track);
+    document.normalize_presentation();
+    let directory = tempfile::tempdir().unwrap();
+    let session_path = directory.path().join("cohort.rgv.json");
+    document.write(&session_path).unwrap();
+
+    let mut host = open_host(&SnapshotRequest {
+        session_file: Some(session_path),
+        reference: None,
+        tracks: Vec::new(),
+        locus: Some(LOCUS.to_owned()),
+        width: WIDTH,
+        height: HEIGHT,
+    })
+    .unwrap();
+    host.settle(Duration::from_secs(120)).unwrap();
+    let display = render_display_list(&host).unwrap();
+    let row_y = |sample: &str| {
+        display
+            .texts
+            .iter()
+            .find(|text| text.text == sample)
+            .unwrap()
+            .y
+    };
+    // Sorted by name: FATHER, MOTHER, PROBAND.
+    assert!(row_y("FATHER") < row_y("MOTHER") && row_y("MOTHER") < row_y("PROBAND"));
+    // The rare second variant (AF 0.1%) takes the orange rarity stop in the site band.
+    assert!(display.rectangles.iter().any(|rectangle| {
+        (rectangle.color.red - 245.0 / 255.0).abs() < 0.01
+            && (rectangle.color.green - 130.0 / 255.0).abs() < 0.01
+            && (rectangle.color.blue - 30.0 / 255.0).abs() < 0.01
+    }));
+}

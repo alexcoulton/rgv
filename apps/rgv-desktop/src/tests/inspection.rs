@@ -1521,10 +1521,12 @@ fn variant_inspector_focuses_clicked_sample_and_honours_cohort_sort_and_attribut
                     contig: "chr1".to_owned(),
                     position: 120,
                 }),
+                anchor: None,
             },
             sample_attribute_filter: Some(rgv_core::VariantSampleAttributeFilter {
                 column: "cohort".to_owned(),
                 value: "case".to_owned(),
+                operator: rgv_core::VariantSampleAttributeOperator::Equals,
             }),
             ..VariantTrackSettings::default()
         },
@@ -1551,4 +1553,381 @@ fn variant_inspector_focuses_clicked_sample_and_honours_cohort_sort_and_attribut
     };
     assert_eq!(table.rows.len(), 1);
     assert_eq!(table.rows[0][0], "S2");
+}
+
+fn latch_fixture_genotype(
+    sample_index: usize,
+    alleles: [Option<u32>; 2],
+    depth: i32,
+) -> rgv_hts::VariantGenotype {
+    rgv_hts::VariantGenotype {
+        sample_index,
+        alleles: alleles
+            .into_iter()
+            .map(|index| rgv_hts::VariantGenotypeAllele {
+                index,
+                phased: false,
+            })
+            .collect(),
+        fields: vec![rgv_hts::VariantField {
+            key: "DP".to_owned(),
+            value: rgv_hts::VariantValue::Integers(vec![Some(depth)]),
+            truncated: false,
+        }],
+    }
+}
+
+/// Three samples; one variant at chr1:120 with genotypes and a `SCORE`, one at chr1:900 whose
+/// genotypes the reader left out.
+fn latch_fixture_query(formats: &[&str], sample_count: usize) -> rgv_hts::VariantQuery {
+    let schema = |id: &str, value_type| rgv_hts::VariantFieldSchema {
+        id: id.to_owned(),
+        number: "1".to_owned(),
+        value_type,
+        description: String::new(),
+    };
+    let record = |start: u64, score: f32, genotypes| rgv_hts::VariantRecord {
+        contig: "chr1".to_owned(),
+        start,
+        end: start + 1,
+        id: None,
+        reference: b"A".to_vec(),
+        alternates: vec![b"G".to_vec()],
+        quality: None,
+        filters: Vec::new(),
+        info: vec![rgv_hts::VariantField {
+            key: "SCORE".to_owned(),
+            value: rgv_hts::VariantValue::Floats(vec![Some(score)]),
+            truncated: false,
+        }],
+        genotypes,
+        variant_types: vec![rgv_hts::VariantType::Snv],
+        breakends: Vec::new(),
+        breakpoint_orientations: Vec::new(),
+    };
+    rgv_hts::VariantQuery {
+        header: rgv_hts::VariantHeader {
+            samples: (1..=sample_count)
+                .map(|index| format!("S{index}"))
+                .collect(),
+            filters: Vec::new(),
+            info: vec![schema("SCORE", rgv_hts::VariantValueType::Float)],
+            formats: formats
+                .iter()
+                .map(|id| schema(id, rgv_hts::VariantValueType::Integer))
+                .collect(),
+        },
+        records: vec![
+            record(
+                120,
+                2.0,
+                vec![
+                    latch_fixture_genotype(0, [Some(0), Some(0)], 10),
+                    latch_fixture_genotype(1, [Some(0), Some(1)], 45),
+                    latch_fixture_genotype(2, [Some(1), Some(1)], 25),
+                ],
+            ),
+            record(900, 8.0, Vec::new()),
+        ],
+        provenance: rgv_hts::VariantQueryProvenance::default(),
+    }
+}
+
+#[test]
+fn a_sort_anchor_is_captured_once_its_variant_is_loaded_and_then_kept() {
+    use crate::inspection::variant_context::latch_variant_settings;
+    let query = latch_fixture_query(&["GT", "DP"], 3);
+    let mut settings = VariantTrackSettings {
+        sample_sort: rgv_core::VariantSampleSort {
+            mode: rgv_core::VariantSampleSortMode::DepthAtLocus,
+            direction: rgv_core::VariantSortDirection::Descending,
+            locus: Some(rgv_core::VariantSampleSortLocus {
+                contig: "chr1".to_owned(),
+                position: 120,
+            }),
+            anchor: None,
+        },
+        auto_configure_pending: false,
+        ..VariantTrackSettings::default()
+    };
+
+    // The anchor is not in this query: nothing is captured, and in particular not the
+    // neighbouring variant.
+    let mut away = query.clone();
+    away.records.remove(0);
+    assert!(!latch_variant_settings(&mut settings, &[&away]));
+    assert_eq!(settings.sample_sort.anchor, None);
+
+    // Loaded: captured. The order is then the same with or without the anchor in view.
+    assert!(latch_variant_settings(&mut settings, &[&query]));
+    let anchor = settings.sample_sort.anchor.clone().unwrap();
+    assert_eq!(anchor.samples, ["S1", "S2", "S3"]);
+    assert_eq!(anchor.depth, [Some(10.0), Some(45.0), Some(25.0)]);
+    let order = |query| {
+        rgv_layout::variant_sample_order(query, &settings, None, None, None)
+            .rows
+            .into_iter()
+            .map(|(sample, _)| sample)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(order(&query), [1, 2, 0]);
+    assert_eq!(order(&away), [1, 2, 0]);
+
+    // A second pass has nothing left to do, so it reports no change and the document is not
+    // dirtied on every redraw; the cheap pre-check agrees and skips the track outright.
+    assert!(!latch_variant_settings(&mut settings, &[&query]));
+    assert!(!crate::inspection::variant_context::variant_settings_may_need_latching(&settings));
+    assert!(
+        crate::inspection::variant_context::variant_settings_may_need_latching(
+            &VariantTrackSettings::default()
+        )
+    );
+    assert_eq!(settings.sample_sort.anchor, Some(anchor));
+
+    // An anchor whose genotypes were not loaded is not snapshotted as if it had none.
+    settings.sample_sort.anchor = None;
+    settings.sample_sort.locus.as_mut().unwrap().position = 900;
+    assert!(!latch_variant_settings(&mut settings, &[&query]));
+    assert_eq!(settings.sample_sort.anchor, None);
+}
+
+#[test]
+fn a_numeric_colour_field_is_ranged_once_and_not_again_on_pan() {
+    use crate::inspection::variant_context::latch_variant_settings;
+    let query = latch_fixture_query(&["GT", "DP"], 3);
+    let mut settings = VariantTrackSettings {
+        color_mode: rgv_core::VariantColorMode::InfoField {
+            key: "SCORE".to_owned(),
+        },
+        auto_configure_pending: false,
+        ..VariantTrackSettings::default()
+    };
+    assert!(latch_variant_settings(&mut settings, &[&query]));
+    let range = settings.field_color_ranges["INFO/SCORE"];
+    assert_eq!((range.min, range.max), (2.0, 8.0));
+
+    // A later view holding only one of the records must not narrow the stored range.
+    let mut panned = query.clone();
+    panned.records.remove(1);
+    assert!(!latch_variant_settings(&mut settings, &[&panned]));
+    assert_eq!(settings.field_color_ranges["INFO/SCORE"], range);
+
+    // A view where every value is equal gives no usable range, so none is stored yet.
+    let mut unranged = VariantTrackSettings {
+        color_mode: settings.color_mode.clone(),
+        auto_configure_pending: false,
+        ..VariantTrackSettings::default()
+    };
+    assert!(!latch_variant_settings(&mut unranged, &[&panned]));
+    assert!(unranged.field_color_ranges.is_empty());
+}
+
+#[test]
+fn a_new_variant_track_is_configured_from_its_header_exactly_once() {
+    use crate::inspection::variant_context::{latch_variant_settings, new_track_display_mode};
+    assert_eq!(
+        new_track_display_mode(3),
+        rgv_core::FeatureDisplayMode::Expanded
+    );
+    assert_eq!(
+        new_track_display_mode(41),
+        rgv_core::FeatureDisplayMode::Squished
+    );
+    assert_eq!(
+        new_track_display_mode(2_504),
+        rgv_core::FeatureDisplayMode::Collapsed
+    );
+
+    // A methylation VCF (MR and GB declared) starts coloured by methylation rate.
+    let methylation = latch_fixture_query(&["GT", "MR", "GB"], 3);
+    let mut settings = VariantTrackSettings::default();
+    assert!(settings.auto_configure_pending);
+    // No data yet: the track stays pending rather than being configured from nothing.
+    assert!(!latch_variant_settings(&mut settings, &[]));
+    assert!(settings.auto_configure_pending);
+    assert!(latch_variant_settings(&mut settings, &[&methylation]));
+    assert!(!settings.auto_configure_pending);
+    assert_eq!(
+        settings.genotype_color_mode,
+        rgv_core::VariantGenotypeColorMode::MethylationRate
+    );
+    assert_eq!(
+        settings.display_mode,
+        rgv_core::FeatureDisplayMode::Expanded
+    );
+
+    // A large cohort starts collapsed; an ordinary VCF keeps genotype colouring.
+    let cohort = latch_fixture_query(&["GT", "DP"], 500);
+    let mut settings = VariantTrackSettings::default();
+    assert!(latch_variant_settings(&mut settings, &[&cohort]));
+    assert_eq!(
+        settings.display_mode,
+        rgv_core::FeatureDisplayMode::Collapsed
+    );
+    assert_eq!(
+        settings.genotype_color_mode,
+        rgv_core::VariantGenotypeColorMode::Genotype
+    );
+
+    // Once configured, the user's later choices are theirs: switching back to Expanded or to
+    // genotype colours on a methylation file is not undone.
+    settings.display_mode = rgv_core::FeatureDisplayMode::Expanded;
+    assert!(!latch_variant_settings(&mut settings, &[&cohort]));
+    assert_eq!(
+        settings.display_mode,
+        rgv_core::FeatureDisplayMode::Expanded
+    );
+
+    // A track restored from an older session is never auto-configured.
+    let mut restored = VariantTrackSettings::legacy();
+    assert!(!latch_variant_settings(&mut restored, &[&methylation]));
+    assert_eq!(
+        restored.genotype_color_mode,
+        rgv_core::VariantGenotypeColorMode::Genotype
+    );
+}
+
+#[test]
+fn the_matrix_gutter_note_reports_the_most_serious_condition() {
+    use crate::display::auxiliary_lanes::variant_matrix_note;
+    let mut layout = rgv_layout::VariantLayout::default();
+    assert_eq!(variant_matrix_note(&layout), None);
+    layout.genotype_cells_aggregated = 4;
+    assert_eq!(variant_matrix_note(&layout).unwrap().0, "Variants combined");
+    layout.genotype_cells_dropped = 2;
+    assert_eq!(
+        variant_matrix_note(&layout).unwrap().0,
+        "Matrix too large to draw"
+    );
+    layout.genotype_cells_not_loaded = 7;
+    let (label, detail) = variant_matrix_note(&layout).unwrap();
+    assert_eq!(label, "Genotypes not loaded");
+    assert!(detail.starts_with("7 cells"), "{detail}");
+}
+
+#[test]
+fn the_inspector_names_the_source_of_each_frequency_and_never_calls_unloaded_a_no_call() {
+    let mut query = latch_fixture_query(&["GT", "DP"], 3);
+    query.records[0].info.push(rgv_hts::VariantField {
+        key: "AF".to_owned(),
+        value: rgv_hts::VariantValue::Floats(vec![Some(0.0004)]),
+        truncated: false,
+    });
+    let inspector = |record_index: usize| VariantInspectorSnapshot {
+        track_name: "cohort.vcf.gz".to_owned(),
+        query: Arc::new(query.clone()),
+        record_index,
+        selected_sample_index: Some(1),
+        settings: VariantTrackSettings::default(),
+    };
+    let field_text = |record_index: usize, section: &str, id: &str| {
+        let document = variant_inspector_presentation_document(
+            &inspector(record_index),
+            &query.records[record_index],
+            &[],
+            None,
+            "",
+            1,
+        );
+        document
+            .sections
+            .iter()
+            .find(|candidate| candidate.id == section)
+            .and_then(|section| section.fields.iter().find(|field| field.id == id))
+            .map(|field| format!("{:?}", field.value))
+    };
+    // AF is annotated; allele and carrier fractions come from the three loaded genotypes
+    // (3 of 6 alleles, 2 of 3 samples).
+    let frequency = field_text(0, "variant-summary", "variant-allele-frequency").unwrap();
+    assert!(frequency.contains("from INFO/AF"), "{frequency}");
+    assert!(frequency.contains("4.00e-4"), "{frequency}");
+    let fraction = field_text(0, "variant-summary", "variant-allele-fraction").unwrap();
+    assert!(
+        fraction.contains("0.5000") && fraction.contains("loaded genotypes"),
+        "{fraction}"
+    );
+    let carriers = field_text(0, "variant-summary", "variant-carrier-fraction").unwrap();
+    assert!(carriers.contains("0.6667"), "{carriers}");
+
+    // The second record has no loaded genotypes: no count-derived value is invented, and the
+    // selected sample reads as not loaded.
+    assert_eq!(
+        field_text(1, "variant-summary", "variant-allele-fraction"),
+        None
+    );
+    let genotype = field_text(1, "selected-sample", "selected-sample-gt").unwrap();
+    assert!(genotype.contains("Not loaded"), "{genotype}");
+    assert!(!genotype.contains("No call"), "{genotype}");
+}
+
+#[test]
+fn a_half_called_genotype_is_a_partial_call_not_missing() {
+    let genotype = latch_fixture_genotype(0, [None, Some(1)], 5);
+    assert_eq!(variant_genotype_group_label(&genotype), "Partial call");
+    let missing = latch_fixture_genotype(0, [None, None], 5);
+    assert_eq!(variant_genotype_group_label(&missing), "Missing");
+}
+
+#[test]
+fn a_variant_tooltip_names_the_cell_and_never_reports_an_unloaded_genotype_as_a_call() {
+    use crate::inspection::variant_context::variant_tooltip_lines;
+    use rgv_session::selection::VariantSelection;
+    let query = latch_fixture_query(&["GT", "DP"], 3);
+    let texts = |record_index: usize, sample_index: Option<usize>| {
+        variant_tooltip_lines(
+            &query,
+            &VariantSelection {
+                track_id: rgv_core::TrackId::new(1),
+                record_index,
+                sample_index,
+            },
+        )
+        .into_iter()
+        .map(|line| line.text)
+        .collect::<Vec<_>>()
+    };
+
+    // A genotype cell: variant and sample in the heading, then the call and its FORMAT values.
+    let cell = texts(0, Some(1));
+    assert_eq!(cell[0], "chr1:121 A>G · S2");
+    assert_eq!(cell[1], "GT=0/1 (Het)");
+    assert!(cell.contains(&"DP 45".to_owned()), "{cell:?}");
+    assert_eq!(cell.last().unwrap(), "Click for details");
+
+    // The second record's genotypes were not loaded.
+    let unloaded = texts(1, Some(1));
+    assert!(
+        unloaded[1].starts_with("Genotype not loaded"),
+        "{unloaded:?}"
+    );
+    assert!(
+        !unloaded
+            .iter()
+            .any(|line| line.contains("No call") || line.contains("./."))
+    );
+
+    // The site band: no sample, the locus and filter instead.
+    let site = texts(0, None);
+    assert_eq!(site[0], "chr1:121 A>G · chr1:121");
+    assert!(site.contains(&"Filter PASS".to_owned()), "{site:?}");
+    assert!(
+        site.iter()
+            .any(|line| line.starts_with("Allele frequency 0.5000"))
+    );
+
+    // The card splits the first line into heading and subtitle and keeps the click hint.
+    let lines = variant_tooltip_lines(
+        &query,
+        &VariantSelection {
+            track_id: rgv_core::TrackId::new(1),
+            record_index: 0,
+            sample_index: Some(1),
+        },
+    );
+    let card = crate::ui::read_hover::TooltipCard::new(&lines).unwrap();
+    assert_eq!(card.heading.text, "chr1:121 A>G");
+    assert_eq!(card.subtitle.as_deref(), Some("S2"));
+    assert!(card.hint.starts_with("Click for details"));
+
+    assert!(texts(99, None).is_empty());
 }

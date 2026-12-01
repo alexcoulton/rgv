@@ -138,24 +138,24 @@ impl Viewer {
         }
         let soft_masking_changed = self.reference_show_soft_masking != next.show_soft_masking;
         self.reference_reverse_complement = next.reverse_complement;
+        let next_shows_soft_masking = next.show_soft_masking;
         self.reference_show_soft_masking = next.show_soft_masking;
         self.reference_translation_frames = next.translation_frames;
         self.reference_genetic_code = next.genetic_code;
-        if soft_masking_changed && let Some(source) = self.session.reference_source.clone() {
-            let path = crate::sources::source_path(&source);
-            let is_two_bit = path
-                .to_string_lossy()
-                .split(['?', '#'])
-                .next()
-                .is_some_and(|raw| {
-                    std::path::Path::new(raw)
-                        .extension()
-                        .is_some_and(|ext| ext.eq_ignore_ascii_case("2bit"))
-                });
-            if is_two_bit {
-                let remote_index_url = self.session.remote_reference_index_url.clone();
-                self.open_reference_source_with_remote_index(&path, remote_index_url);
-            }
+        // Showing or hiding soft-masking is a layout choice. The one case that needs the
+        // reader is a 2bit opened without its mask tables, the first time masking is shown.
+        if soft_masking_changed
+            && next_shows_soft_masking
+            && let Some(source) = self.session.reference_source.clone()
+            && reference_needs_mask_tables(
+                &crate::sources::source_path(&source).to_string_lossy(),
+                self.session
+                    .reference_engine
+                    .as_ref()
+                    .is_some_and(rgv_engine::ReferenceEngine::reports_soft_masking),
+            )
+        {
+            self.reload_reference_with_soft_masking();
         }
         self.invalidate_navigation_contract("reference presentation changed");
         self.rebuild_all_panel_displays();
@@ -166,4 +166,16 @@ impl Viewer {
             None,
         )
     }
+}
+
+/// Whether showing soft-masking for the reference at `location` needs it opened again: only a
+/// 2bit read by this process without its mask tables. A FASTA stores masking in the bases
+/// themselves, and a 2bit served by `rgv-serve` always reports it.
+pub(crate) fn reference_needs_mask_tables(location: &str, engine_reports_masking: bool) -> bool {
+    let is_two_bit = location.split(['?', '#']).next().is_some_and(|raw| {
+        std::path::Path::new(raw)
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("2bit"))
+    });
+    is_two_bit && !engine_reports_masking && !rgv_hts::is_served_location(location)
 }

@@ -35,7 +35,7 @@ use winit::window::CursorIcon;
 pub(crate) mod alignment;
 mod alignment_lanes;
 pub(crate) mod auxiliary;
-mod auxiliary_lanes;
+pub(crate) mod auxiliary_lanes;
 mod genomic_pass;
 pub(crate) mod hit_test;
 pub(crate) mod presented_labels;
@@ -1318,6 +1318,8 @@ impl Viewer {
     }
 
     pub(crate) fn rebuild_all_panel_displays(&mut self) {
+        // Before layout, so a sort anchor or colour range fixed here is what gets drawn.
+        self.latch_variant_track_state();
         let panel_ids = self
             .session
             .panels

@@ -30,7 +30,7 @@ pub use automation::{
     AutomationSelectionSnapshot, AutomationSetting, AutomationSnapshotFormat,
     AutomationSnapshotScope, AutomationTrackGestureKind, AutomationTrackGestureSnapshot,
     AutomationTrackLifecycle, AutomationTrackSnapshot, AutomationUnsavedChangesPolicy,
-    AutomationViewportOperation, AutomationWorkspaceLayoutSnapshot,
+    AutomationVariantTrackSnapshot, AutomationViewportOperation, AutomationWorkspaceLayoutSnapshot,
     AutomationWorkspacePanelLayoutSnapshot, AutomationWorkspaceSnapshot,
     MAXIMUM_AUTOMATION_ALIGNMENT_RESULTS, MAXIMUM_AUTOMATION_COMMANDS,
     MAXIMUM_AUTOMATION_EVIDENCE_FIELDS, MAXIMUM_AUTOMATION_HISTORY_ENTRIES,

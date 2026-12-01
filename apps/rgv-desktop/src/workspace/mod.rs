@@ -1,5 +1,5 @@
 pub(super) mod alignment_coverage;
-pub(super) mod alignment_management;
+pub(crate) mod alignment_management;
 pub(super) mod alignment_navigation;
 pub(super) mod alignments;
 pub(super) mod context_lanes;

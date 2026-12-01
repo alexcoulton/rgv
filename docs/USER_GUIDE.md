@@ -1042,6 +1042,72 @@ active genome. **Copy details** emits a bounded textual record, INFO summary, br
 and symbolic breakpoint orientations. The variant-and-genotype TSV exports those join sides and
 their optional `STRANDS` support explicitly.
 
+A VCF or BCF with samples shows its **genotype matrix** under the site band: one row per sample,
+one column per variant. A newly added track shows it by default, with thinner rows for a large
+cohort (squished above 40 samples, collapsed above 300); **Track settings** or the right-click menu
+change the display mode or hide the matrix. Cells are coloured hom-ref, het, hom-alt, partial call
+(some alleles missing, such as `./1`) and no-call. A haploid alternate call counts as hom-alt.
+
+RGV loads at most 250,000 genotype cells per query. A cell whose genotype was not loaded is drawn
+in its own pale amber, never as a no-call, and the track gutter says **Genotypes not loaded** with
+the number of cells; zoom in or select fewer samples to load them. When variants are closer
+together than a cell is wide they share one column, which shows the most notable call among them
+(hom-alt over het over partial over hom-ref over no-call), and the gutter says **Variants
+combined**.
+
+**Site colours** can follow variant type, the selected sample's genotype, or a frequency:
+
+- **Allele frequency** reads `INFO/AF`, then `INFO/GMAF`, then `AC ÷ AN`, then allele counts in the
+  loaded genotypes. Bars show the total across alternate alleles; the colour scale uses the rarest
+  alternate allele, so a multi-allelic site is coloured by its rarest allele.
+- **Allele fraction (AC/AN)** is `sum(AC) ÷ AN`, falling back to allele counts in the loaded
+  genotypes. This is the quantity IGV calls allele fraction.
+- **Carrier fraction** is the share of called samples that carry an alternate allele. One
+  heterozygous sample alone has an allele fraction of 0.5 and a carrier fraction of 1.
+
+The Variant inspector shows all three with where each came from, so an annotated population
+frequency is not mistaken for one counted from the loaded cohort. The colour scale for allele
+frequency and allele fraction is **Rarity (log)** by default (neutral at 5% and above, then yellow
+at 1%, orange at 0.1%, red at 0.01%, magenta at 0.0001%) or **Linear** between two bounds. Projects
+saved before the rarity scale existed keep their linear scale. **Rarity colours** in track settings
+edits the stops: each has a frequency and a colour, a stop's frequency stays between its
+neighbours', and **Reset to defaults** restores the stops above.
+
+Colouring by an **INFO** or **FORMAT** field uses colours that do not depend on where you are
+looking. A categorical value's colour is fixed by the value itself, so it is the same in every
+view, project and track; ClinVar `CLNSIG`, `SVTYPE` and `VT` have built-in colours, and any value's
+colour can be changed in the legend (the value `*` in a saved colour table colours every value
+without its own entry). A numeric field's range is taken from the records loaded when the field is
+first shown and then kept; edit **Min**/**Max** to set it, or use **Rescale to loaded view** to
+take it again. Each field keeps its own range. Well-known population-frequency fields such as
+`gnomAD_AF` use the rarity scale until you give them a range. For a field with several values, a
+`Number=R` field's reference entry is skipped and the largest remaining value is used (the sum for
+`AF`, the smallest under the rarity scale). The legend under each selector is drawn from the same
+colours as the track.
+
+Resting the pointer on a variant marker or a genotype cell shows a tooltip: the variant and, for
+a cell, the sample, its genotype and its first FORMAT values. A cell whose genotype was not loaded
+says so.
+
+**Sample order.** Right-click a variant to sort samples by genotype, depth (`DP`) or quality (`GQ`)
+at that variant, or to group them by genotype there. The order is fixed at that variant's values
+when you choose it and does not change when you navigate away; track settings show the anchor and
+**Clear anchor** releases it. Samples can also be sorted by name or by a sample-metadata column
+with further tie-breaking columns, grouped by pedigree or by an attribute, and filtered by
+attribute conditions (is, is not, contains, numeric comparisons, is set, is missing) combined with
+**Match all** or **Match any**. Right-clicking the track background offers the same sorting,
+grouping and filtering without the per-variant items.
+
+Automation and MCP set all of this with the `variant_display`, `variant_site_color`,
+`variant_genotype_color`, `variant_color_range`, `variant_sample_sort`, `variant_sample_grouping`
+and `variant_sample_filter` settings, and the workspace snapshot reports each variant track's
+current presentation under `tracks[].variant`. `rgv-snapshot` draws the same site band and matrix
+as the desktop, following a project's saved variant settings.
+
+PNG and SVG exports carry each variant track's colour legend at the right of its row. A track's
+gutter menu has **Export track as PNG…** and **Export track as SVG…**, which write that track's
+row alone across every panel; **File → Export** writes the whole view.
+
 Open a variant track's **Track settings** to configure its persisted cohort view. RGV can restrict
 decoding to a searched sample subset, group inspector rows by genotype, and colour markers by the
 selected cohort's genotype rather than by variant type. Record filters cover variant type, QUAL,
@@ -1060,7 +1126,8 @@ cells, and write on a background worker; shutdown waits for an active export to 
 
 Variant queries currently cap records at 100,000, header sample names at 100,000, retain at most
 256 INFO and 32 FORMAT schemas, 256 values per field, 4,096 bytes per string value, 10,000 genotype
-samples per record, and 250,000 genotype cells per panel query. Core `END`, SV, allele-count, GT,
+samples per record, and 250,000 genotype cells per panel query (with 2,504 samples, about 100
+variants per query; the rest are shown as not loaded). Core `END`, SV, allele-count, GT,
 GQ, DP, AD, PS, and PL schemas are prioritized when a malformed or unusually broad header exceeds
 those limits. The inspector reports record, sample, schema, and genotype omissions explicitly
 rather than presenting partial evidence as complete.

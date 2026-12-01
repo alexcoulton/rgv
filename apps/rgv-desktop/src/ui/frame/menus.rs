@@ -133,7 +133,7 @@ impl Viewer {
         }
         if ui
             .add_enabled(
-                st.commands.current_session_path.is_some(),
+                st.commands.session_reloadable,
                 egui::Button::new("Reload session"),
             )
             .clicked()

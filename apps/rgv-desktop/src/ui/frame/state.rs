@@ -217,6 +217,8 @@ pub(super) struct CommandDraft {
     pub(super) save_session_as_requested: bool,
     pub(super) export_png_requested: bool,
     pub(super) export_svg_requested: bool,
+    /// Set with one of the two flags above when the export is of a single track row.
+    pub(super) export_track: Option<crate::ui::TrackFrameKey>,
     pub(super) clear_cache_requested: bool,
     pub(super) settings_requested: bool,
     pub(super) focus_locus_requested: bool,
@@ -273,6 +275,7 @@ pub(super) struct CommandDraft {
     pub(super) track_pipeline: rgv_core::TrackPipeline,
     pub(super) recent_loci: Vec<String>,
     pub(super) current_session_path: Option<PathBuf>,
+    pub(super) session_reloadable: bool,
     pub(super) clear_recent_requested: bool,
     pub(super) recent_alignment_requested: Option<TrackSource>,
     pub(super) recent_session_requested: Option<String>,

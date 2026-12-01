@@ -126,6 +126,22 @@ impl Viewer {
         }
     }
 
+    /// What Reload reads again: the project file, else the IGV session or URL the document was
+    /// imported from.
+    pub(crate) fn session_reload_target(&self) -> Option<(PathBuf, SessionLoadKind)> {
+        if let Some(path) = self.session.current_session_path.clone() {
+            return Some((path, SessionLoadKind::Native));
+        }
+        match self.session.imported_session_origin.clone()? {
+            rgv_session::session::ImportedSessionOrigin::IgvFile(path) => {
+                Some((path, SessionLoadKind::IgvImport))
+            }
+            rgv_session::session::ImportedSessionOrigin::RemoteUrl(url) => {
+                Some((PathBuf::from(url), SessionLoadKind::RemoteUrl))
+            }
+        }
+    }
+
     pub(crate) fn request_new_session(&mut self) {
         if let Some(action) = self.request_guarded(GuardedAction::NewSession) {
             self.run_guarded_action(action);
@@ -136,11 +152,7 @@ impl Viewer {
         match action {
             GuardedAction::Exit => self.user_exit_requested = true,
             GuardedAction::NewSession => {
-                let document = rgv_core::SessionDocument::new(rgv_core::SessionLocus {
-                    contig: "chr1".to_owned(),
-                    start: 0,
-                    end: 1_000,
-                });
+                let document = new_session_document(&self.session_document());
                 match self.apply_session(&document) {
                     Ok(()) => {
                         self.bump_workspace_revision();
@@ -375,6 +387,44 @@ impl Viewer {
             self.window.request_redraw();
         }
     }
+}
+
+/// The document New Session starts from: no tracks, regions or review items, but the genome the
+/// user was working in. Reference, cytobands, contig aliases, built-in gene context and the
+/// reference display choices carry over, and the view stays at the active panel's locus.
+pub(crate) fn new_session_document(
+    current: &rgv_core::SessionDocument,
+) -> rgv_core::SessionDocument {
+    let locus = if current.reference.is_some() {
+        current.locus.clone()
+    } else {
+        rgv_core::SessionLocus {
+            contig: "chr1".to_owned(),
+            start: 0,
+            end: 1_000,
+        }
+    };
+    let mut document = rgv_core::SessionDocument::new(locus);
+    document.reference.clone_from(&current.reference);
+    document
+        .remote_reference_index_url
+        .clone_from(&current.remote_reference_index_url);
+    document.genome_name.clone_from(&current.genome_name);
+    document
+        .assembly_identity
+        .clone_from(&current.assembly_identity);
+    document.cytobands.clone_from(&current.cytobands);
+    document.reference_show_soft_masking = current.reference_show_soft_masking;
+    document.reference_genetic_code = current.reference_genetic_code;
+    document.contig_aliases.clone_from(&current.contig_aliases);
+    document
+        .chromosome_order
+        .clone_from(&current.chromosome_order);
+    document
+        .landmark_context
+        .clone_from(&current.landmark_context);
+    document.maximum_alignments = current.maximum_alignments;
+    document
 }
 
 #[cfg(test)]

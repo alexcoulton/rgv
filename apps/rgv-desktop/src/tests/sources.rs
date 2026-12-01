@@ -840,3 +840,32 @@ fn unusable_cytobands_are_reported_instead_of_only_logged() {
     assert_eq!(failure, None);
     assert!(assembly.has_cytobands());
 }
+
+#[test]
+fn showing_soft_masking_reopens_only_a_locally_read_two_bit_without_its_mask_tables() {
+    use crate::action::track_settings::reference_needs_mask_tables;
+    // A 2bit this process opened without mask tables: one reload, the first time.
+    assert!(reference_needs_mask_tables("/ref/hg38.2bit", false));
+    assert!(reference_needs_mask_tables(
+        "https://example.org/hg38.2bit?sig=abc",
+        false
+    ));
+    // Already reporting masks: the toggle is a redraw.
+    assert!(!reference_needs_mask_tables("/ref/hg38.2bit", true));
+    // A FASTA stores masking in its bases, so there is nothing more to read.
+    assert!(!reference_needs_mask_tables("/ref/hg38.fa", false));
+    assert!(!reference_needs_mask_tables("/ref/hg38.fa.gz", false));
+    // A 2bit behind rgv-serve always reports its masking.
+    assert!(!reference_needs_mask_tables(
+        "rgv+ssh://cluster/ref/hg38.2bit",
+        false
+    ));
+}
+
+#[test]
+fn an_unindexed_bam_notice_says_what_happened_and_how_to_avoid_it() {
+    let notice =
+        crate::workspace::alignment_management::sources::unindexed_bam_notice("sample.bam");
+    assert!(notice.starts_with("sample.bam has no .bai or .csi index"));
+    assert!(notice.contains("samtools index"));
+}

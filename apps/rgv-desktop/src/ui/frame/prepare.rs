@@ -778,6 +778,7 @@ impl Viewer {
         let track_pipeline = self.session.settings.track_pipeline;
         let recent_loci = self.session.settings.recent_loci.clone();
         let current_session_path = self.session.current_session_path.clone();
+        let session_reloadable = self.session_reload_target().is_some();
         let clear_recent_requested = false;
         let recent_alignment_requested = None;
         let recent_session_requested = None;
@@ -808,6 +809,7 @@ impl Viewer {
             save_session_as_requested,
             export_png_requested,
             export_svg_requested,
+            export_track: None,
             clear_cache_requested,
             settings_requested,
             focus_locus_requested,
@@ -855,6 +857,7 @@ impl Viewer {
             track_pipeline,
             recent_loci,
             current_session_path,
+            session_reloadable,
             clear_recent_requested,
             recent_alignment_requested,
             recent_session_requested,

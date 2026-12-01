@@ -50,8 +50,11 @@ The complete list of what RGV supports today. For a short introduction, see the
 - Local BED/BED12, GFF3, GTF, genePred/refFlat, narrowPeak/broadPeak, PSL, GWAS/PLINK
   association summaries, indexed
   bigGenePred/bigNarrowPeak, indexed VCF/BCF (with on-track genotype matrix in
-  Collapsed/Squished/Expanded modes, AF/allele-fraction/INFO site colouring, FORMAT/`CN`/`MR`+`GB`
-  genotype colouring, sample gutter labels, and right-click cohort sorting/grouping/filtering),
+  Collapsed/Squished/Expanded modes; site colouring by allele frequency, allele fraction (AC/AN),
+  carrier fraction or any INFO field, with a log rarity scale and colours that do not change while
+  panning; FORMAT/`CN`/`MR`+`GB` genotype colouring; a legend drawn from the track's own colours;
+  sample gutter labels; and right-click cohort sorting, grouping and filtering whose order stays
+  fixed at the chosen variant),
   BigWig, TDF, bedGraph, WIG, generic BigBed,
   BEDPE/interact, multi-sample SEG/CBS copy-number, and cancer Mutation Annotation Format tracks.
 - Bounded background annotation indexing and locus-bar autocomplete for feature names, gene names,

@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 pub const MAXIMUM_TDF_CHANNELS: usize = 4_096;
@@ -57,6 +59,7 @@ pub enum TrackFormat {
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum FeatureDisplayMode {
     Collapsed,
@@ -366,6 +369,10 @@ pub const MAX_VARIANT_SAMPLE_SUBSET: usize = 10_000;
 pub const MAX_VARIANT_FIELD_PREDICATES: usize = 32;
 pub const MAX_VARIANT_FILTER_VALUES: usize = 256;
 pub const MAX_VARIANT_SETTING_STRING_BYTES: usize = 256;
+pub const MAX_VARIANT_SORT_KEYS: usize = 8;
+pub const MAX_VARIANT_ANCHOR_SAMPLES: usize = 100_000;
+pub const MAX_VARIANT_COLOR_TABLES: usize = 64;
+pub const MAX_VARIANT_COLOR_TABLE_VALUES: usize = 500;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -600,6 +607,7 @@ pub struct VariantFieldPredicate {
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum VariantGenotypeGrouping {
     #[default]
@@ -610,30 +618,43 @@ pub enum VariantGenotypeGrouping {
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum VariantColorMode {
     #[default]
     Type,
     Genotype,
-    /// Colour variant sites by alternate allele frequency (`INFO/AF`, `AC`/`AN`, or cohort calls).
-    /// When `bars` is true, draws IGV-style stacked ref/alt proportion bars.
+    /// Colour variant sites by annotated alternate allele frequency: `INFO/AF`, then
+    /// `INFO/GMAF`, then `AC`/`AN`, then loaded cohort calls. Bars show the total across
+    /// alternate alleles; the colour scale uses the rarest alternate allele, as IGV does.
     AlleleFrequency {
+        /// True draws stacked REF/ALT bars; false colours the site on a scale.
         #[serde(default = "default_true")]
         bars: bool,
     },
-    /// Colour variant sites by sample allele fraction (fraction of called samples carrying ALT).
-    /// When `bars` is true, draws stacked ref/alt proportion bars.
+    /// Colour variant sites by allele fraction, `sum(INFO/AC) / INFO/AN`, falling back to
+    /// allele counts in the loaded genotypes. This is IGV's "Allele Fraction".
     AlleleFraction {
+        /// True draws stacked REF/ALT bars; false colours the site on a scale.
+        #[serde(default = "default_true")]
+        bars: bool,
+    },
+    /// Colour variant sites by the fraction of called samples carrying at least one alternate
+    /// allele. An RGV quantity with no IGV equivalent.
+    CarrierFraction {
+        /// True draws stacked REF/ALT bars; false colours the site on a scale.
         #[serde(default = "default_true")]
         bars: bool,
     },
     /// Colour variant sites by an arbitrary VCF `INFO` field (continuous for numeric, categorical for string/flag).
     InfoField {
+        /// The INFO field ID, as declared in the VCF header.
         key: String,
     },
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum VariantGenotypeColorMode {
     #[default]
@@ -641,10 +662,14 @@ pub enum VariantGenotypeColorMode {
     /// Colour sample cells by VCF `MR` (0–100% methylation rate) gated by `GB` (good base count).
     MethylationRate,
     /// Colour sample cells by an arbitrary VCF `FORMAT` field (dedicated diverging copy-number scale for `CN`).
-    FormatField { key: String },
+    FormatField {
+        /// The FORMAT field ID, as declared in the VCF header.
+        key: String,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum VariantSortDirection {
     #[default]
@@ -653,6 +678,7 @@ pub enum VariantSortDirection {
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum VariantSampleSortMode {
     #[default]
@@ -661,18 +687,204 @@ pub enum VariantSampleSortMode {
     GenotypeAtLocus,
     DepthAtLocus,
     QualityAtLocus,
+    /// Order by a column of the sample metadata table.
     SampleAttribute {
+        /// Sample-metadata column to sort by; values that are all numbers compare as numbers.
         column: String,
+        /// Further columns that break ties, in order.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        then_by: Vec<String>,
     },
 }
 
+/// How allele-frequency colour scales map a frequency to a colour.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum VariantFrequencyColorScale {
+    /// Log-spaced rarity stops (5%, 1%, 0.1%, 0.01%, 0.0001%) so rare variants stand out.
+    #[default]
+    Rarity,
+    /// Linear ramp between `color_scale_min` and `color_scale_max`.
+    Linear,
+}
+
+/// One stop of the rarity colour scale: the colour drawn at `frequency`. Colours between two
+/// stops are blended on a log scale.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct VariantRarityStop {
+    /// Allele frequency of the stop, above 0 and at most 1.
+    pub frequency: f32,
+    /// Colour at the stop as red, green, blue.
+    pub color: [u8; 3],
+}
+
+/// The default rarity stops, following gnomAD usage and matching IGV: 5% and above is a
+/// neutral blue-grey, then yellow at 1%, orange at 0.1%, red at 0.01% and magenta at 0.0001%.
+pub const DEFAULT_VARIANT_RARITY_STOPS: [VariantRarityStop; 5] = [
+    VariantRarityStop {
+        frequency: 0.05,
+        color: [130, 145, 175],
+    },
+    VariantRarityStop {
+        frequency: 0.01,
+        color: [240, 200, 40],
+    },
+    VariantRarityStop {
+        frequency: 0.001,
+        color: [245, 130, 30],
+    },
+    VariantRarityStop {
+        frequency: 0.000_1,
+        color: [220, 30, 30],
+    },
+    VariantRarityStop {
+        frequency: 0.000_001,
+        color: [200, 0, 200],
+    },
+];
+
+pub const MAX_VARIANT_RARITY_STOPS: usize = 12;
+
+const fn legacy_variant_frequency_color_scale() -> VariantFrequencyColorScale {
+    VariantFrequencyColorScale::Linear
+}
+
+/// A fixed numeric colour range for one INFO or FORMAT field.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct VariantColorRange {
+    /// Value drawn at the low end of the scale.
+    pub min: f32,
+    /// Value drawn at the high end of the scale; not below `min`.
+    pub max: f32,
+}
+
+/// The per-sample values of the variant a cohort sort or genotype grouping was anchored at,
+/// captured when the anchor was chosen. Sample order is computed from this snapshot, so it does
+/// not change when the anchor variant leaves the loaded region.
+///
+/// The four vectors are parallel. `categories` holds genotype-class codes assigned by the
+/// layout crate; `depth` and `quality` are `FORMAT/DP` and `FORMAT/GQ`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct VariantSortAnchorSnapshot {
+    pub samples: Vec<String>,
+    pub categories: Vec<u8>,
+    pub depth: Vec<Option<f32>>,
+    pub quality: Vec<Option<f32>>,
+}
+
+impl VariantSortAnchorSnapshot {
+    #[must_use]
+    pub fn is_consistent(&self) -> bool {
+        let count = self.samples.len();
+        self.categories.len() == count && self.depth.len() == count && self.quality.len() == count
+    }
+}
+
+/// Comparison applied by one sample-attribute filter clause.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum VariantSampleAttributeOperator {
+    #[default]
+    Equals,
+    NotEquals,
+    Contains,
+    NotContains,
+    GreaterThan,
+    GreaterOrEqual,
+    LessThan,
+    LessOrEqual,
+    /// The sample has a non-empty value in the column; `value` is ignored.
+    IsSet,
+    /// The sample has no value in the column; `value` is ignored.
+    IsMissing,
+}
+
+impl VariantSampleAttributeOperator {
+    pub const ALL: [Self; 10] = [
+        Self::Equals,
+        Self::NotEquals,
+        Self::Contains,
+        Self::NotContains,
+        Self::GreaterThan,
+        Self::GreaterOrEqual,
+        Self::LessThan,
+        Self::LessOrEqual,
+        Self::IsSet,
+        Self::IsMissing,
+    ];
+
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Equals => "is",
+            Self::NotEquals => "is not",
+            Self::Contains => "contains",
+            Self::NotContains => "does not contain",
+            Self::GreaterThan => ">",
+            Self::GreaterOrEqual => "≥",
+            Self::LessThan => "<",
+            Self::LessOrEqual => "≤",
+            Self::IsSet => "is set",
+            Self::IsMissing => "is missing",
+        }
+    }
+
+    #[must_use]
+    pub const fn takes_value(self) -> bool {
+        !matches!(self, Self::IsSet | Self::IsMissing)
+    }
+
+    /// Whether a sample whose column holds `candidate` (`None` or empty when it has no value)
+    /// passes this clause. Numeric operators compare as numbers and fail when either side is
+    /// not a finite number.
+    #[must_use]
+    pub fn matches(self, candidate: Option<&str>, value: &str) -> bool {
+        let candidate = candidate.filter(|candidate| !candidate.is_empty());
+        let numeric = |compare: fn(f64, f64) -> bool| {
+            candidate
+                .and_then(|candidate| candidate.trim().parse::<f64>().ok())
+                .zip(value.trim().parse::<f64>().ok())
+                .is_some_and(|(left, right)| {
+                    left.is_finite() && right.is_finite() && compare(left, right)
+                })
+        };
+        match self {
+            Self::Equals => candidate.is_some_and(|candidate| candidate == value),
+            Self::NotEquals => candidate.is_none_or(|candidate| candidate != value),
+            Self::Contains => candidate.is_some_and(|candidate| {
+                candidate
+                    .to_ascii_lowercase()
+                    .contains(&value.to_ascii_lowercase())
+            }),
+            Self::NotContains => candidate.is_none_or(|candidate| {
+                !candidate
+                    .to_ascii_lowercase()
+                    .contains(&value.to_ascii_lowercase())
+            }),
+            Self::GreaterThan => numeric(|left, right| left > right),
+            Self::GreaterOrEqual => numeric(|left, right| left >= right),
+            Self::LessThan => numeric(|left, right| left < right),
+            Self::LessOrEqual => numeric(|left, right| left <= right),
+            Self::IsSet => candidate.is_some(),
+            Self::IsMissing => candidate.is_none(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct VariantSampleSortLocus {
+    /// Contig of the anchor variant, as named in the VCF.
     pub contig: String,
+    /// Zero-based start of the anchor variant.
     pub position: u64,
 }
 
-#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct VariantSampleSort {
     #[serde(default)]
     pub mode: VariantSampleSortMode,
@@ -680,12 +892,22 @@ pub struct VariantSampleSort {
     pub direction: VariantSortDirection,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub locus: Option<VariantSampleSortLocus>,
+    /// Values at `locus`, captured once so the order survives navigation. Absent in sessions
+    /// written before it existed; the desktop captures it the first time the anchor is loaded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anchor: Option<VariantSortAnchorSnapshot>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct VariantSampleAttributeFilter {
+    /// Sample-metadata column the condition tests.
     pub column: String,
+    /// Value compared against; ignored by `is_set` and `is_missing`.
     pub value: String,
+    /// The comparison; `equals` when omitted.
+    #[serde(default)]
+    pub operator: VariantSampleAttributeOperator,
 }
 
 const fn default_variant_genotype_row_height() -> f32 {
@@ -697,7 +919,7 @@ const fn default_variant_site_band_height() -> f32 {
 }
 
 const fn default_variant_methylation_min_bases() -> u32 {
-    5
+    10
 }
 
 /// Persisted, per-track cohort and filtering state. Empty collections mean
@@ -760,6 +982,45 @@ pub struct VariantTrackSettings {
     pub sample_group_attribute: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sample_attribute_filter: Option<VariantSampleAttributeFilter>,
+    /// Further attribute clauses, combined with `sample_attribute_filter` by all-of or any-of.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sample_attribute_filters: Vec<VariantSampleAttributeFilter>,
+    #[serde(default)]
+    pub sample_attribute_filter_match_any: bool,
+    /// Colour scale for the allele-frequency and allele-fraction modes. Sessions written before
+    /// this field keep the linear ramp they were saved with.
+    #[serde(default = "legacy_variant_frequency_color_scale")]
+    pub frequency_color_scale: VariantFrequencyColorScale,
+    /// The rarity scale's stops, most common first. Empty uses
+    /// [`DEFAULT_VARIANT_RARITY_STOPS`]. Frequencies above the first stop take its colour and
+    /// those below the last take the last's.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rarity_stops: Vec<VariantRarityStop>,
+    /// Fixed numeric colour ranges keyed `INFO/<id>` or `FORMAT/<id>`. A field with no entry is
+    /// ranged from the first loaded view and then kept, so colours do not shift while panning.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub field_color_ranges: BTreeMap<String, VariantColorRange>,
+    /// Per-value colour overrides keyed `INFO/<id>` or `FORMAT/<id>`, then by value. The value
+    /// `*` colours every value without its own entry.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub category_colors: BTreeMap<String, BTreeMap<String, [u8; 4]>>,
+    /// Set on a new track until its header has been seen once, when header-dependent defaults
+    /// (methylation colouring for `MR`+`GB` files) are applied. Always false in saved sessions
+    /// that predate it, so their choices are never overridden.
+    #[serde(default)]
+    pub auto_configure_pending: bool,
+}
+
+/// Key of a per-field colour range or colour table for an `INFO` field.
+#[must_use]
+pub fn variant_info_color_key(id: &str) -> String {
+    format!("INFO/{id}")
+}
+
+/// Key of a per-field colour range or colour table for a `FORMAT` field.
+#[must_use]
+pub fn variant_format_color_key(id: &str) -> String {
+    format!("FORMAT/{id}")
 }
 
 impl Default for VariantTrackSettings {
@@ -780,7 +1041,7 @@ impl Default for VariantTrackSettings {
             genotype_grouping: VariantGenotypeGrouping::SampleOrder,
             color_mode: VariantColorMode::Type,
             display_mode: FeatureDisplayMode::Expanded,
-            show_genotypes: false,
+            show_genotypes: true,
             genotype_row_height: default_variant_genotype_row_height(),
             site_band_height: default_variant_site_band_height(),
             show_sample_names: true,
@@ -793,11 +1054,62 @@ impl Default for VariantTrackSettings {
             sample_sort: VariantSampleSort::default(),
             sample_group_attribute: None,
             sample_attribute_filter: None,
+            sample_attribute_filters: Vec::new(),
+            sample_attribute_filter_match_any: false,
+            frequency_color_scale: VariantFrequencyColorScale::Rarity,
+            rarity_stops: Vec::new(),
+            field_color_ranges: BTreeMap::new(),
+            category_colors: BTreeMap::new(),
+            auto_configure_pending: true,
         }
     }
 }
 
 impl VariantTrackSettings {
+    /// Settings for a track read from a session that stored none. These keep what such a
+    /// session showed when it was saved; the defaults for a newly added track are
+    /// [`Self::default`].
+    #[must_use]
+    pub fn legacy() -> Self {
+        Self {
+            show_genotypes: false,
+            frequency_color_scale: VariantFrequencyColorScale::Linear,
+            auto_configure_pending: false,
+            ..Self::default()
+        }
+    }
+
+    /// The rarity stops in effect: the track's own, or the defaults.
+    #[must_use]
+    pub fn effective_rarity_stops(&self) -> &[VariantRarityStop] {
+        if self.rarity_stops.is_empty() {
+            &DEFAULT_VARIANT_RARITY_STOPS
+        } else {
+            &self.rarity_stops
+        }
+    }
+
+    /// Custom stops must be few, within `(0, 1]`, and strictly from common to rare, so every
+    /// frequency falls between exactly two of them.
+    fn rarity_stops_valid(&self) -> bool {
+        self.rarity_stops.len() <= MAX_VARIANT_RARITY_STOPS
+            && self.rarity_stops.iter().all(|stop| {
+                stop.frequency.is_finite() && stop.frequency > 0.0 && stop.frequency <= 1.0
+            })
+            && self
+                .rarity_stops
+                .windows(2)
+                .all(|pair| pair[0].frequency > pair[1].frequency)
+            && self.rarity_stops.len() != 1
+    }
+
+    /// Every sample-attribute filter clause, the original single clause first.
+    pub fn sample_attribute_clauses(&self) -> impl Iterator<Item = &VariantSampleAttributeFilter> {
+        self.sample_attribute_filter
+            .iter()
+            .chain(&self.sample_attribute_filters)
+    }
+
     /// Whether the query-affecting filter/subset fields match `other`.
     /// Pure presentation edits (display mode, genotype visibility, colour modes,
     /// sample sorting/grouping) can relayout without re-querying the VCF/BCF source.
@@ -831,7 +1143,8 @@ impl VariantTrackSettings {
             VariantColorMode::Type
             | VariantColorMode::Genotype
             | VariantColorMode::AlleleFrequency { .. }
-            | VariantColorMode::AlleleFraction { .. } => true,
+            | VariantColorMode::AlleleFraction { .. }
+            | VariantColorMode::CarrierFraction { .. } => true,
             VariantColorMode::InfoField { key } => valid_variant_setting_string(key),
         };
         let genotype_color_mode_valid = match &self.genotype_color_mode {
@@ -844,8 +1157,12 @@ impl VariantTrackSettings {
             | VariantSampleSortMode::GenotypeAtLocus
             | VariantSampleSortMode::DepthAtLocus
             | VariantSampleSortMode::QualityAtLocus => true,
-            VariantSampleSortMode::SampleAttribute { column } => {
+            VariantSampleSortMode::SampleAttribute { column, then_by } => {
                 valid_variant_setting_string(column)
+                    && then_by.len() <= MAX_VARIANT_SORT_KEYS
+                    && then_by
+                        .iter()
+                        .all(|column| valid_variant_setting_string(column))
             }
         } && self
             .sample_sort
@@ -856,10 +1173,43 @@ impl VariantTrackSettings {
             .sample_group_attribute
             .as_ref()
             .is_none_or(|column| valid_variant_setting_string(column));
-        let filter_attr_valid = self.sample_attribute_filter.as_ref().is_none_or(|filter| {
-            valid_variant_setting_string(&filter.column)
-                && filter.value.len() <= MAX_VARIANT_SETTING_STRING_BYTES
+        let filter_attr_valid = self.sample_attribute_filters.len() <= MAX_VARIANT_FIELD_PREDICATES
+            && self
+                .sample_attribute_filter
+                .iter()
+                .chain(&self.sample_attribute_filters)
+                .all(|filter| {
+                    valid_variant_setting_string(&filter.column)
+                        && filter.value.len() <= MAX_VARIANT_SETTING_STRING_BYTES
+                });
+        let anchor_valid = self.sample_sort.anchor.as_ref().is_none_or(|anchor| {
+            anchor.is_consistent()
+                && anchor.samples.len() <= MAX_VARIANT_ANCHOR_SAMPLES
+                && anchor
+                    .samples
+                    .iter()
+                    .all(|sample| valid_variant_setting_string(sample))
+                && anchor
+                    .depth
+                    .iter()
+                    .chain(&anchor.quality)
+                    .all(|value| value.is_none_or(f32::is_finite))
         });
+        let color_tables_valid = self.field_color_ranges.len() <= MAX_VARIANT_COLOR_TABLES
+            && self.field_color_ranges.iter().all(|(key, range)| {
+                valid_variant_setting_string(key)
+                    && range.min.is_finite()
+                    && range.max.is_finite()
+                    && range.min <= range.max
+            })
+            && self.category_colors.len() <= MAX_VARIANT_COLOR_TABLES
+            && self.category_colors.iter().all(|(key, table)| {
+                valid_variant_setting_string(key)
+                    && table.len() <= MAX_VARIANT_COLOR_TABLE_VALUES
+                    && table
+                        .keys()
+                        .all(|value| valid_variant_setting_string(value))
+            });
         self.minimum_quality
             .is_none_or(|value| value.is_finite() && value >= 0.0)
             && finite_frequency(self.minimum_allele_frequency)
@@ -879,6 +1229,9 @@ impl VariantTrackSettings {
             && sample_sort_valid
             && group_attr_valid
             && filter_attr_valid
+            && anchor_valid
+            && color_tables_valid
+            && self.rarity_stops_valid()
             && self.allowed_filters.len() <= MAX_VARIANT_FILTER_VALUES
             && self.variant_types.len() <= MAX_VARIANT_FILTER_VALUES
             && self.field_predicates.len() <= MAX_VARIANT_FIELD_PREDICATES
@@ -958,7 +1311,7 @@ pub struct TrackConfig {
     /// Legacy annotation height, consumed during migration.
     #[serde(default = "default_track_height", skip_serializing)]
     pub height: f32,
-    #[serde(default)]
+    #[serde(default = "VariantTrackSettings::legacy")]
     pub variant: VariantTrackSettings,
     #[serde(default)]
     pub mutation: MutationTrackSettings,
@@ -1212,7 +1565,8 @@ mod tests {
         }"#;
         let track: TrackConfig = serde_json::from_str(json).unwrap();
         assert!(!track.collapsed);
-        assert_eq!(track.variant, VariantTrackSettings::default());
+        // A track from a session that stored no variant settings keeps what it showed then.
+        assert_eq!(track.variant, VariantTrackSettings::legacy());
     }
 
     #[test]

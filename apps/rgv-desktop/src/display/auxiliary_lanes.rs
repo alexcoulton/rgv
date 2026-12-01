@@ -20,7 +20,7 @@ use rgv_engine::TrackSnapshotData;
 use rgv_layout::{
     DisplayList, ObjectIdAllocator, TrackLayoutOptions, layout_copy_number, layout_gwas,
     layout_interactions, layout_mutations, layout_presented_features, layout_quantitative,
-    layout_variant_query, variant_sample_order, variant_track_height,
+    layout_variant_query_in_view, variant_sample_order, variant_track_height,
 };
 use std::collections::BTreeSet;
 
@@ -38,6 +38,36 @@ struct AuxiliaryMemberLane<'a> {
     /// Copy-number and mutation settings of the lane's anchor track.
     effective_copy_number_settings: &'a CopyNumberTrackSettings,
     effective_mutation_settings: &'a MutationTrackSettings,
+    /// The on-screen genomic range; `source_viewport` spans the whole loaded interval.
+    visible_interval: (u64, u64),
+}
+
+/// What the gutter says beside a genotype matrix whose cells are not all single loaded
+/// genotypes, most important first.
+pub(crate) fn variant_matrix_note(
+    layout: &rgv_layout::VariantLayout,
+) -> Option<(&'static str, String)> {
+    if layout.genotype_cells_not_loaded > 0 {
+        Some((
+            "Genotypes not loaded",
+            format!(
+                "{} cells · zoom in or select fewer samples",
+                layout.genotype_cells_not_loaded
+            ),
+        ))
+    } else if layout.genotype_cells_dropped > 0 {
+        Some((
+            "Matrix too large to draw",
+            format!("{} cells left out · zoom in", layout.genotype_cells_dropped),
+        ))
+    } else if layout.genotype_cells_aggregated > 0 {
+        Some((
+            "Variants combined",
+            "close variants share a column · zoom in to separate".to_owned(),
+        ))
+    } else {
+        None
+    }
 }
 
 impl Viewer {
@@ -224,6 +254,7 @@ impl Viewer {
                             effective_auxiliary_configs,
                             effective_copy_number_settings: &effective_copy_number_settings,
                             effective_mutation_settings: &effective_mutation_settings,
+                            visible_interval: (viewport_interval.start(), viewport_interval.end()),
                         },
                         &mut subtracks,
                         object_ids,
@@ -359,6 +390,7 @@ impl Viewer {
             effective_auxiliary_configs,
             effective_copy_number_settings,
             effective_mutation_settings,
+            visible_interval,
         } = lane;
         let quantitative_records = matches!(data, TrackSnapshotData::Quantitative(_))
             .then(|| {
@@ -403,7 +435,7 @@ impl Viewer {
                     .selected_variant
                     .filter(|selection| selection.track_id == member.id)
                     .and_then(|selection| selection.sample_index);
-                let layout = layout_variant_query(
+                let layout = layout_variant_query_in_view(
                     query,
                     source_viewport,
                     options,
@@ -413,7 +445,21 @@ impl Viewer {
                     self.session.panels.annotation_scroll_points
                         + self.canvas_geometry().viewport.top(),
                     self.session.panels.annotation_scroll_points + annotation_clip_bottom,
+                    Some(visible_interval),
                 );
+                if let Some((label, detail)) = variant_matrix_note(&layout) {
+                    // Said on the track itself: a cell that is not a single loaded genotype
+                    // must never pass for one.
+                    subtracks.push(TrackSubtrack {
+                        alignment_subtrack: None,
+                        label: label.to_owned(),
+                        detail: Some(detail),
+                        top,
+                        bottom: layout.site_band_bottom.min(bottom),
+                        collapsed: false,
+                        composite_member: None,
+                    });
+                }
                 if member.variant.show_genotypes
                     && member.variant.show_sample_names
                     && layout.effective_row_height >= 8.0

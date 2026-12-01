@@ -109,6 +109,19 @@ fn read_index_overview(
     }
 }
 
+/// Whether `path` is a local `.bam` with no `.bai` or `.csi` beside it. Such a file is not
+/// range-queryable: where the opener allows it, it is decoded whole into memory instead, up to
+/// a size cap, and callers use this to tell the user that is what happened.
+#[must_use]
+pub fn local_bam_lacks_index(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("bam"))
+        && path.is_file()
+        && !local_alignment_index_candidates(path, None, AlignmentSourceFormat::Bam)
+            .into_iter()
+            .any(|candidate| candidate.is_file())
+}
+
 pub(crate) fn local_alignment_index_candidates(
     alignment_path: &Path,
     index_override: Option<&Path>,

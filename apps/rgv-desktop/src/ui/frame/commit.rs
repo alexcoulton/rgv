@@ -489,6 +489,9 @@ impl Viewer {
         st.tracks.track_settings_panel = track_effects.settings_panel;
         st.commands.export_png_requested |= track_effects.export_requested;
         st.commands.export_svg_requested |= track_effects.export_svg_requested;
+        if track_effects.export_track.is_some() {
+            st.commands.export_track = track_effects.export_track;
+        }
         let alignment_track_to_remove = track_effects.alignment_to_remove;
         let alignment_subtracks_to_toggle = track_effects.alignment_subtracks_to_toggle;
         if track_effects.annotation_geometry_changed || track_effects.read_geometry_changed {

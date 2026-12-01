@@ -805,3 +805,42 @@ fn the_tooltip_sits_beside_the_pointer_and_stays_on_screen() {
     let rect = tooltip_rect(egui::pos2(5.0, 5.0), egui::vec2(900.0, 60.0), screen);
     assert!(rect.left() >= 0.0);
 }
+
+#[test]
+fn the_animator_times_any_hover_target_the_same_way() {
+    // Variant cells share the read animator: same fade-in, fade-out and tooltip delay.
+    let mut animator = HoverAnimator::<u32>::default();
+    let start = Instant::now();
+    assert!(!animator.is_active());
+    assert!(animator.set(start, Some(7), None, false));
+    assert!(animator.is_active());
+    assert!(animator.tooltip(start).is_none());
+    assert_eq!(animator.tooltip(start + TOOLTIP_DELAY), Some(7));
+    let entering = animator.highlights(start + FADE_IN / 2, false);
+    assert_eq!(entering.len(), 1);
+    assert!(entering[0].1 > 0.0 && entering[0].1 < 1.0);
+    assert_eq!(animator.highlights(start + FADE_IN, false), [(7, 1.0)]);
+
+    // Moving to another target fades the first out while the second fades in.
+    let moved = start + FADE_IN;
+    assert!(animator.set(moved, Some(8), None, false));
+    let both = animator.highlights(moved + FADE_OUT / 2, false);
+    assert_eq!(
+        both.iter().map(|(target, _)| *target).collect::<Vec<_>>(),
+        [7, 8]
+    );
+    assert_eq!(
+        animator
+            .highlights(moved + FADE_IN.max(FADE_OUT), false)
+            .iter()
+            .map(|(target, _)| *target)
+            .collect::<Vec<_>>(),
+        [8]
+    );
+    // Reduced motion shows the highlight at full strength at once and never fades one out.
+    let mut still = HoverAnimator::<u32>::default();
+    still.set(start, Some(1), None, true);
+    assert_eq!(still.highlights(start, true), [(1, 1.0)]);
+    still.set(start, None, None, true);
+    assert!(still.highlights(start, true).is_empty());
+}

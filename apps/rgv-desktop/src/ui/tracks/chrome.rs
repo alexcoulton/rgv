@@ -928,11 +928,12 @@ impl GutterChromePass<'_> {
                 });
                 ui.close();
             }
-            if !group_header && ui.button("Export PNG…").clicked() {
+            // This track's row only, across every panel. The whole view is File > Export.
+            if !group_header && ui.button("Export track as PNG…").clicked() {
                 result.actions.push(TrackUiAction::Export(frame.key));
                 ui.close();
             }
-            if !group_header && ui.button("Export SVG…").clicked() {
+            if !group_header && ui.button("Export track as SVG…").clicked() {
                 result.actions.push(TrackUiAction::ExportSvg(frame.key));
                 ui.close();
             }

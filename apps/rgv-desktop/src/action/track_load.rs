@@ -48,6 +48,7 @@ impl Viewer {
             let path = source_path(&load.source);
             match &load.kind {
                 TrackLoadKind::Reference { remote_index_url } => {
+                    self.forget_chromosome_order_unless_reference_is(&path);
                     self.open_reference_source_with_remote_index(&path, remote_index_url.clone());
                     reference_opened |= self.session.reference_engine.is_some();
                 }

@@ -31,6 +31,8 @@ pub(crate) struct TrackActionOutcome {
     pub settings_panel: Option<TrackFrameKey>,
     pub export_requested: bool,
     pub export_svg_requested: bool,
+    /// The track row a gutter export was asked for; the export is cropped to it.
+    pub export_track: Option<TrackFrameKey>,
     pub alignment_to_remove: Option<TrackId>,
     pub alignment_subtracks_to_toggle: Vec<(TrackId, AlignmentSubtrack)>,
     pub annotation_geometry_changed: bool,
@@ -474,8 +476,14 @@ impl Viewer {
                         ui::TrackPane::Reads => outcome.read_geometry_changed = true,
                     }
                 }
-                TrackUiAction::Export(_) => outcome.export_requested = true,
-                TrackUiAction::ExportSvg(_) => outcome.export_svg_requested = true,
+                TrackUiAction::Export(key) => {
+                    outcome.export_requested = true;
+                    outcome.export_track = Some(key);
+                }
+                TrackUiAction::ExportSvg(key) => {
+                    outcome.export_svg_requested = true;
+                    outcome.export_track = Some(key);
+                }
                 TrackUiAction::Remove(TrackFrameKey::Auxiliary(id)) => {
                     match self.remove_tracks(&std::collections::BTreeSet::from([id])) {
                         Ok(removed) if removed > 0 => {
