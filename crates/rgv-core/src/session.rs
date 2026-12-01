@@ -2189,6 +2189,8 @@ pub struct SessionDocument {
     #[serde(default)]
     pub reference_reverse_complement: bool,
     #[serde(default)]
+    pub reference_show_soft_masking: bool,
+    #[serde(default)]
     pub reference_translation_frames: Vec<ReferenceTranslationFrame>,
     #[serde(default)]
     pub reference_genetic_code: GeneticCode,
@@ -2324,6 +2326,7 @@ impl MultiTrackSessionDocument {
             assembly_identity: None,
             cytobands: None,
             reference_reverse_complement: false,
+            reference_show_soft_masking: false,
             reference_translation_frames: Vec::new(),
             reference_genetic_code: GeneticCode::default(),
             regions_of_interest: Vec::new(),
@@ -2364,6 +2367,7 @@ impl LegacySessionDocument {
             assembly_identity: None,
             cytobands: None,
             reference_reverse_complement: false,
+            reference_show_soft_masking: false,
             reference_translation_frames: Vec::new(),
             reference_genetic_code: GeneticCode::default(),
             regions_of_interest: Vec::new(),
@@ -2395,6 +2399,7 @@ impl SessionDocument {
             assembly_identity: None,
             cytobands: None,
             reference_reverse_complement: false,
+            reference_show_soft_masking: false,
             reference_translation_frames: Vec::new(),
             reference_genetic_code: GeneticCode::default(),
             regions_of_interest: Vec::new(),

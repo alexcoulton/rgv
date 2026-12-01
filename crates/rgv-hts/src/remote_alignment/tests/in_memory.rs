@@ -171,6 +171,18 @@ fn an_unindexed_or_unsorted_bam_answers_like_the_sorted_indexed_bam() {
     fs::copy(&indexed, &unindexed).unwrap();
     // The ordinary open path still refuses a BAM without an index, with either backend.
     assert!(ProductionAlignmentSource::open(&unindexed, &AlignmentOpenOptions::default()).is_err());
+    // Opting in via `allow_unindexed_bam_in_memory` opens it through `open`.
+    let fallback_options = AlignmentOpenOptions {
+        allow_unindexed_bam_in_memory: true,
+        ..AlignmentOpenOptions::default()
+    };
+    let mut loaded_via_fallback =
+        ProductionAlignmentSource::open(&unindexed, &fallback_options).unwrap();
+    assert_matches_oracle(
+        &mut oracle,
+        &mut loaded_via_fallback,
+        "unindexed BAM fallback",
+    );
     let mut loaded =
         ProductionAlignmentSource::open_in_memory(&unindexed, &AlignmentOpenOptions::default())
             .unwrap();

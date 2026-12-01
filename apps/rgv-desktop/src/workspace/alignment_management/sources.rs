@@ -1,5 +1,5 @@
 use crate::sources::{
-    reference_open_options, source_display_name, source_path, track_source,
+    reference_open_options_with_soft_masking, source_display_name, source_path, track_source,
     upsert_primary_alignment_config,
 };
 use crate::ui::TrackFrameKey;
@@ -170,7 +170,10 @@ impl Viewer {
         let source_label = source.redacted_label();
         let engine = match self.session.start_reference_engine(
             path.to_path_buf(),
-            reference_open_options(self.session.remote_reference_index_url.clone()),
+            reference_open_options_with_soft_masking(
+                self.session.remote_reference_index_url.clone(),
+                self.reference_show_soft_masking,
+            ),
         ) {
             Ok(engine) => engine,
             Err(error) => {

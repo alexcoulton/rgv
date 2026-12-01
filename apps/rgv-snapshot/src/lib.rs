@@ -87,7 +87,10 @@ fn track_spec_kind(format: GenomicSourceFormat) -> Option<TrackSpecKind> {
         GenomicSourceFormat::BigBed => TrackSpecKind::BigBed,
         GenomicSourceFormat::BigGenePred => TrackSpecKind::BigGenePred,
         GenomicSourceFormat::BigNarrowPeak => TrackSpecKind::BigNarrowPeak,
-        GenomicSourceFormat::Bam | GenomicSourceFormat::Cram | GenomicSourceFormat::Fasta => {
+        GenomicSourceFormat::Bam
+        | GenomicSourceFormat::Cram
+        | GenomicSourceFormat::Sam
+        | GenomicSourceFormat::Fasta => {
             return None;
         }
     })
@@ -152,10 +155,13 @@ pub fn open_host(request: &SnapshotRequest) -> Result<HeadlessHost> {
         });
     if let Some(source) = reference {
         let path = rgv_session::sources::source_path(&source);
-        let options = rgv_session::sources::reference_open_options(
+        let options = rgv_session::sources::reference_open_options_with_soft_masking(
             document
                 .as_ref()
                 .and_then(|document| document.remote_reference_index_url.clone()),
+            document
+                .as_ref()
+                .is_some_and(|document| document.reference_show_soft_masking),
         );
         let engine = session
             .start_reference_engine(path.clone(), options)

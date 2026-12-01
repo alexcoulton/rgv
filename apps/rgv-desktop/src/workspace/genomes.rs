@@ -345,6 +345,10 @@ impl Viewer {
             .clone_from(&configuration.assembly_identity);
         self.session.assembly.default_annotation_count = configuration.default_annotations.len();
         self.session
+            .assembly
+            .chromosome_order
+            .clone_from(&configuration.chromosome_order);
+        self.session
             .contig_aliases
             .clone_from(&configuration.contig_aliases);
         self.session.cytoband_path = cytoband_path;

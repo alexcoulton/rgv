@@ -24,6 +24,7 @@ pub fn alignment_open_options(
         reference_path,
         remote_index_url,
         remote_reference_index_url,
+        allow_unindexed_bam_in_memory: true,
         ..AlignmentOpenOptions::default()
     };
     options.remote_range = remote_range_config();
@@ -31,9 +32,17 @@ pub fn alignment_open_options(
 }
 
 pub fn reference_open_options(remote_index_url: Option<String>) -> FastaOpenOptions {
+    reference_open_options_with_soft_masking(remote_index_url, false)
+}
+
+pub fn reference_open_options_with_soft_masking(
+    remote_index_url: Option<String>,
+    two_bit_soft_masking: bool,
+) -> FastaOpenOptions {
     FastaOpenOptions {
         remote_index_url,
         remote_range: remote_range_config(),
+        two_bit_soft_masking,
         ..FastaOpenOptions::default()
     }
 }

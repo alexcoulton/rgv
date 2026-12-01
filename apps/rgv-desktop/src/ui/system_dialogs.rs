@@ -115,6 +115,7 @@ pub(crate) fn show_system_dialogs(
                                 RemoteSourceKind::Alignment => "BAM or CRAM alignment",
                                 RemoteSourceKind::Reference => "Reference FASTA",
                                 RemoteSourceKind::IndexedTrack => "Indexed genomic track",
+                                RemoteSourceKind::Session => "Session (RGV JSON or IGV XML)",
                             })
                             .show_ui(ui, |ui| {
                                 ui.selectable_value(
@@ -132,20 +133,36 @@ pub(crate) fn show_system_dialogs(
                                     RemoteSourceKind::IndexedTrack,
                                     "VCF/BCF, BigWig, TDF, BigBed, bigGenePred, or bigNarrowPeak",
                                 );
+                                ui.selectable_value(
+                                    &mut draft.remote_source_editor.kind,
+                                    RemoteSourceKind::Session,
+                                    "Session (RGV JSON or IGV XML)",
+                                );
                             });
                         let source_label = ui.label("Source URL");
+                        let source_hint = match draft.remote_source_editor.kind {
+                            RemoteSourceKind::Alignment => "https://example.org/data.bam",
+                            RemoteSourceKind::Reference => "https://example.org/reference.fa",
+                            RemoteSourceKind::IndexedTrack => "https://example.org/track.bw",
+                            RemoteSourceKind::Session => "https://example.org/session.json",
+                        };
                         ui.add(
                             egui::TextEdit::singleline(&mut draft.remote_source_editor.source_url)
-                                .hint_text("https://example.org/data.bam"),
+                                .hint_text(source_hint),
                         )
                         .labelled_by(source_label.id);
-                        if draft.remote_source_editor.kind != RemoteSourceKind::IndexedTrack {
+                        if !matches!(
+                            draft.remote_source_editor.kind,
+                            RemoteSourceKind::IndexedTrack | RemoteSourceKind::Session
+                        ) {
                             let index_label = ui.label(match draft.remote_source_editor.kind {
                                 RemoteSourceKind::Alignment => {
                                     "Custom BAI, CSI, or CRAI URL (optional)"
                                 }
                                 RemoteSourceKind::Reference => "Custom FAI URL (optional)",
-                                RemoteSourceKind::IndexedTrack => unreachable!(),
+                                RemoteSourceKind::IndexedTrack | RemoteSourceKind::Session => {
+                                    unreachable!()
+                                }
                             });
                             ui.add(
                                 egui::TextEdit::singleline(&mut draft.remote_source_editor.index_url)

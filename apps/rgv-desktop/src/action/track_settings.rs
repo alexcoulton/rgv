@@ -25,6 +25,7 @@ impl Viewer {
     pub(crate) fn reference_presentation(&self) -> ReferencePresentation {
         ReferencePresentation {
             reverse_complement: self.reference_reverse_complement,
+            show_soft_masking: self.reference_show_soft_masking,
             translation_frames: self.reference_translation_frames.clone(),
             genetic_code: self.reference_genetic_code,
         }
@@ -135,9 +136,27 @@ impl Viewer {
         if before == next {
             return (changed(false), Vec::new(), None);
         }
+        let soft_masking_changed = self.reference_show_soft_masking != next.show_soft_masking;
         self.reference_reverse_complement = next.reverse_complement;
+        self.reference_show_soft_masking = next.show_soft_masking;
         self.reference_translation_frames = next.translation_frames;
         self.reference_genetic_code = next.genetic_code;
+        if soft_masking_changed && let Some(source) = self.session.reference_source.clone() {
+            let path = crate::sources::source_path(&source);
+            let is_two_bit = path
+                .to_string_lossy()
+                .split(['?', '#'])
+                .next()
+                .is_some_and(|raw| {
+                    std::path::Path::new(raw)
+                        .extension()
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("2bit"))
+                });
+            if is_two_bit {
+                let remote_index_url = self.session.remote_reference_index_url.clone();
+                self.open_reference_source_with_remote_index(&path, remote_index_url);
+            }
+        }
         self.invalidate_navigation_contract("reference presentation changed");
         self.rebuild_all_panel_displays();
         self.mark_display_dirty("explicit display invalidation");

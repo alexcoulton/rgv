@@ -137,6 +137,10 @@ pub struct GenomeConfiguration {
     pub cytobands: Option<TrackSource>,
     #[serde(default)]
     pub contig_aliases: ContigAliases,
+    /// Optional preferred chromosome display order (from IGV genome JSON `chromosomeOrder`).
+    /// Does not change dictionary contig IDs; only orders contigs shown to the user.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub chromosome_order: Vec<String>,
     #[serde(default)]
     pub default_annotations: Vec<GenomeAnnotation>,
     #[serde(default)]
@@ -300,6 +304,9 @@ pub struct GenomeAssembly {
     pub default_annotation_count: usize,
     pub dictionary: ReferenceDictionary,
     pub cytobands: Vec<Cytoband>,
+    /// Optional preferred chromosome display order (e.g. from IGV `chromosomeOrder`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub chromosome_order: Vec<String>,
 }
 
 impl GenomeAssembly {
@@ -312,7 +319,34 @@ impl GenomeAssembly {
             default_annotation_count: 0,
             dictionary,
             cytobands: Vec::new(),
+            chromosome_order: Vec::new(),
         }
+    }
+
+    /// Contigs in preferred display order: any contig listed in `chromosome_order` first
+    /// (deduplicated, in declared order), followed by all remaining dictionary contigs in
+    /// their original order.
+    #[must_use]
+    pub fn ordered_contigs(&self) -> Vec<&crate::Contig> {
+        if self.chromosome_order.is_empty() {
+            return self.dictionary.iter().collect();
+        }
+        let mut seen = std::collections::HashSet::with_capacity(self.dictionary.len());
+        let mut ordered = Vec::with_capacity(self.dictionary.len());
+        for name in &self.chromosome_order {
+            if let Some(id) = self.dictionary.id_by_name(name)
+                && seen.insert(id)
+                && let Some(contig) = self.dictionary.get(id)
+            {
+                ordered.push(contig);
+            }
+        }
+        for contig in self.dictionary.iter() {
+            if seen.insert(contig.id()) {
+                ordered.push(contig);
+            }
+        }
+        ordered
     }
 
     pub fn context_label(&self) -> String {
@@ -509,6 +543,7 @@ mod tests {
                 path: "metadata/cytobands.tsv".to_owned(),
             }),
             contig_aliases: ContigAliases::from([("1".to_owned(), "chr1".to_owned())]),
+            chromosome_order: Vec::new(),
             default_annotations: vec![GenomeAnnotation {
                 name: "Genes".to_owned(),
                 kind: TrackKind::GeneModel,
@@ -553,5 +588,28 @@ mod tests {
             configuration.default_annotations[0].format,
             Some(TrackFormat::BigGenePred)
         );
+    }
+
+    #[test]
+    fn ordered_contigs_honours_chromosome_order_then_appends_rest() {
+        let dictionary = ReferenceDictionary::from_contigs([
+            ("chrUn".to_owned(), 100),
+            ("chr2".to_owned(), 200),
+            ("chr1".to_owned(), 300),
+            ("chrM".to_owned(), 50),
+        ]);
+        let mut assembly = GenomeAssembly::from_dictionary("test", dictionary);
+        assembly.chromosome_order = vec![
+            "chr1".to_owned(),
+            "chr2".to_owned(),
+            "missing".to_owned(),
+            "chr1".to_owned(),
+        ];
+        let names: Vec<&str> = assembly
+            .ordered_contigs()
+            .into_iter()
+            .map(crate::Contig::name)
+            .collect();
+        assert_eq!(names, ["chr1", "chr2", "chrUn", "chrM"]);
     }
 }

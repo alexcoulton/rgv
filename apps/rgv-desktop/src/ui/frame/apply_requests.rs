@@ -312,7 +312,7 @@ impl Viewer {
     pub(super) fn apply_file_requests(&mut self, st: &mut ShellFrame) {
         if st.commands.open_alignment_requested
             && let Some(path) = rfd::FileDialog::new()
-                .add_filter("Alignment", &["bam", "cram"])
+                .add_filter("Alignment", &["bam", "cram", "sam"])
                 .pick_file()
         {
             self.load_requested_track(
@@ -324,7 +324,10 @@ impl Viewer {
         }
         if st.commands.open_reference_requested
             && let Some(path) = rfd::FileDialog::new()
-                .add_filter("Reference FASTA or 2bit", &["fa", "fasta", "fna", "2bit"])
+                .add_filter(
+                    "Reference FASTA or 2bit",
+                    &["fa", "fasta", "fna", "gz", "2bit"],
+                )
                 .pick_file()
         {
             self.load_requested_track(
@@ -424,6 +427,16 @@ impl Viewer {
         if let Some(path) = st.commands.recovery_requested.take() {
             self.request_session_load(path, SessionLoadKind::Recovery);
         }
+        if st.commands.new_session_requested {
+            self.request_new_session();
+        }
+        if st.commands.reload_session_requested {
+            if let Some(path) = self.session.current_session_path.clone() {
+                self.request_session_load(path, SessionLoadKind::Native);
+            } else {
+                "No saved session file to reload".clone_into(&mut self.session.data_status);
+            }
+        }
         if st.commands.open_session_requested
             && let Some(path) = rfd::FileDialog::new()
                 .add_filter("Genome viewer session", &["json", "xml"])
@@ -446,7 +459,7 @@ impl Viewer {
         {
             self.start_session_save(path);
         }
-        if st.commands.export_png_requested
+        if (st.commands.export_png_requested || st.commands.export_svg_requested)
             && self
                 .session
                 .panels
@@ -473,6 +486,24 @@ impl Viewer {
                         "RGV manual export",
                         scale,
                         gpu,
+                    )
+                }),
+                Err(error) => self.report_error(error.to_string()),
+            }
+        } else if st.commands.export_svg_requested
+            && let Some(path) = rfd::FileDialog::new()
+                .set_file_name("rgv-view.svg")
+                .add_filter("SVG image", &["svg"])
+                .save_file()
+        {
+            match self.capture_semantic_export(AutomationSnapshotScope::VisibleWorkspace) {
+                Ok(capture) => self.start_export_job(path, move |path| {
+                    capture.write(
+                        path,
+                        AutomationSnapshotFormat::Svg,
+                        "RGV manual export",
+                        1.0,
+                        None,
                     )
                 }),
                 Err(error) => self.report_error(error.to_string()),

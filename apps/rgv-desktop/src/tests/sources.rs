@@ -240,6 +240,25 @@ fn remote_source_editor_ignores_fields_hidden_after_changing_source_type() {
     assert_eq!(request.index_url, None);
     assert_eq!(request.reference_url, None);
     assert_eq!(request.reference_index_url, None);
+
+    let session_editor = RemoteSourceEditor {
+        kind: RemoteSourceKind::Session,
+        source_url: "https://example.test/sessions/study.xml?token=secret".to_owned(),
+        index_url: "not a visible field".to_owned(),
+        ..RemoteSourceEditor::default()
+    };
+    let session_request = validate_remote_source_editor(&session_editor).unwrap();
+    assert_eq!(session_request.kind, RemoteSourceKind::Session);
+    assert_eq!(session_request.index_url, None);
+
+    assert_eq!(
+        crate::sources::classify_dropped_file(std::path::Path::new("reads.sam")),
+        crate::sources::DroppedFileKind::Alignment
+    );
+    assert_eq!(
+        crate::sources::classify_dropped_file(std::path::Path::new("genome.fa.gz")),
+        crate::sources::DroppedFileKind::Reference
+    );
 }
 
 #[test]
@@ -699,6 +718,7 @@ fn imported_igv_sessions_take_their_reference_from_the_named_genome() {
             path: "/cache/cytobands.txt".to_owned(),
         }),
         contig_aliases: ContigAliases::from([("1".to_owned(), "chr1".to_owned())]),
+        chromosome_order: Vec::new(),
         default_annotations: Vec::new(),
         asset_provenance: Vec::new(),
     };

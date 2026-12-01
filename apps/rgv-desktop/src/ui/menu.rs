@@ -5,9 +5,13 @@ pub enum UiCommand {
     ConnectToServer,
     FindRead,
     AddTrack,
+    NewSession,
     OpenSession,
+    OpenSessionUrl,
+    ReloadSession,
     SaveSession,
     ExportPng,
+    ExportSvg,
     ClearCache,
     Settings,
     FocusLocus,
@@ -35,9 +39,13 @@ pub const SEARCHABLE_COMMANDS: &[(&str, UiCommand)] = &[
     ),
     ("Find read by name", UiCommand::FindRead),
     ("Add genomic track", UiCommand::AddTrack),
+    ("New session", UiCommand::NewSession),
     ("Open RGV or IGV session", UiCommand::OpenSession),
+    ("Open session from URL", UiCommand::OpenSessionUrl),
+    ("Reload current session", UiCommand::ReloadSession),
     ("Save RGV session", UiCommand::SaveSession),
     ("Export PNG image", UiCommand::ExportPng),
+    ("Export SVG image", UiCommand::ExportSvg),
     ("Clear caches", UiCommand::ClearCache),
     ("Open settings", UiCommand::Settings),
     ("Focus locus field", UiCommand::FocusLocus),
@@ -97,6 +105,11 @@ mod tests {
             SEARCHABLE_COMMANDS
                 .iter()
                 .any(|(_, command)| *command == UiCommand::ExportPng)
+        );
+        assert!(
+            SEARCHABLE_COMMANDS
+                .iter()
+                .any(|(_, command)| *command == UiCommand::ExportSvg)
         );
         assert!(
             SEARCHABLE_COMMANDS

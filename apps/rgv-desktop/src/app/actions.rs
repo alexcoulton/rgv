@@ -30,6 +30,7 @@ pub(crate) struct TrackActionDraft<'a> {
 pub(crate) struct TrackActionOutcome {
     pub settings_panel: Option<TrackFrameKey>,
     pub export_requested: bool,
+    pub export_svg_requested: bool,
     pub alignment_to_remove: Option<TrackId>,
     pub alignment_subtracks_to_toggle: Vec<(TrackId, AlignmentSubtrack)>,
     pub annotation_geometry_changed: bool,
@@ -474,6 +475,7 @@ impl Viewer {
                     }
                 }
                 TrackUiAction::Export(_) => outcome.export_requested = true,
+                TrackUiAction::ExportSvg(_) => outcome.export_svg_requested = true,
                 TrackUiAction::Remove(TrackFrameKey::Auxiliary(id)) => {
                     match self.remove_tracks(&std::collections::BTreeSet::from([id])) {
                         Ok(removed) if removed > 0 => {

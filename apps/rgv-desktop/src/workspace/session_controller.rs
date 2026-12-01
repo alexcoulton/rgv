@@ -6,7 +6,7 @@ use crate::display::alignment::persisted_style_tag;
 use crate::launch::LaunchOptions;
 use crate::sources::{
     DroppedFileKind, DroppedJsonKind, classify_dropped_file, classify_dropped_json,
-    inferred_desktop_track_kind, primary_alignment_track, reference_open_options,
+    inferred_desktop_track_kind, primary_alignment_track, reference_open_options_with_soft_masking,
     session_track_specs, source_display_name, source_path, spawn_track_engine_without_aliases,
     track_source,
 };
@@ -325,7 +325,10 @@ impl Viewer {
         let reference_engine = if let Some(source) = &session.reference {
             match self.session.start_reference_engine(
                 source_path(source),
-                reference_open_options(session.remote_reference_index_url.clone()),
+                reference_open_options_with_soft_masking(
+                    session.remote_reference_index_url.clone(),
+                    session.reference_show_soft_masking,
+                ),
             ) {
                 Ok(engine) => Some(engine),
                 Err(error) => {
@@ -371,6 +374,7 @@ impl Viewer {
             .remote_reference_index_url
             .clone_from(&session.remote_reference_index_url);
         self.reference_reverse_complement = session.reference_reverse_complement;
+        self.reference_show_soft_masking = session.reference_show_soft_masking;
         self.reference_translation_frames
             .clone_from(&session.reference_translation_frames);
         self.reference_genetic_code = session.reference_genetic_code;
@@ -468,6 +472,7 @@ impl Viewer {
             assembly_identity: self.session.assembly_identity.clone(),
             cytobands: self.session.cytoband_path.as_deref().map(track_source),
             reference_reverse_complement: self.reference_reverse_complement,
+            reference_show_soft_masking: self.reference_show_soft_masking,
             reference_translation_frames: self.reference_translation_frames.clone(),
             reference_genetic_code: self.reference_genetic_code,
             regions_of_interest: self.session.regions_of_interest.clone(),

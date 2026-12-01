@@ -11,8 +11,8 @@ use std::path::Path;
 #[cfg(test)]
 pub(super) use rgv_session::sources::{build_tdf_channel_expansion, tdf_channel_display_name};
 pub(super) use rgv_session::sources::{
-    primary_alignment_track, reference_open_options, remote_range_config, source_path,
-    spawn_track_engine_without_aliases,
+    primary_alignment_track, reference_open_options_with_soft_masking, remote_range_config,
+    source_path, spawn_track_engine_without_aliases,
 };
 
 #[allow(clippy::too_many_lines)]
@@ -353,7 +353,10 @@ pub(super) fn inferred_desktop_track_kind(path: &Path) -> Result<(TrackSpecKind,
         GenomicSourceFormat::BigBed => TrackSpecKind::BigBed,
         GenomicSourceFormat::BigGenePred => TrackSpecKind::BigGenePred,
         GenomicSourceFormat::BigNarrowPeak => TrackSpecKind::BigNarrowPeak,
-        GenomicSourceFormat::Bam | GenomicSourceFormat::Cram | GenomicSourceFormat::Fasta => {
+        GenomicSourceFormat::Bam
+        | GenomicSourceFormat::Cram
+        | GenomicSourceFormat::Sam
+        | GenomicSourceFormat::Fasta => {
             anyhow::bail!("unsupported track format {}", path.display())
         }
     };
@@ -388,7 +391,9 @@ pub(super) fn classify_dropped_file(path: &Path) -> DroppedFileKind {
         _ => {}
     }
     match classify_genomic_source(&path.to_string_lossy()).map(|classified| classified.format) {
-        Some(GenomicSourceFormat::Bam | GenomicSourceFormat::Cram) => DroppedFileKind::Alignment,
+        Some(GenomicSourceFormat::Bam | GenomicSourceFormat::Cram | GenomicSourceFormat::Sam) => {
+            DroppedFileKind::Alignment
+        }
         Some(GenomicSourceFormat::Fasta) => DroppedFileKind::Reference,
         _ => DroppedFileKind::Track,
     }

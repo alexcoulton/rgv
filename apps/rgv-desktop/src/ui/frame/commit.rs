@@ -78,6 +78,7 @@ fn remote_source_loads(request: RemoteSourceRequest) -> Vec<TrackLoad> {
             kind: TrackLoadKind::Annotation,
             name: None,
         }],
+        RemoteSourceKind::Session => Vec::new(),
     }
 }
 
@@ -353,9 +354,13 @@ impl Viewer {
                     self.find_read.borrow_mut().open_window(None, track);
                 }
                 UiCommand::AddTrack => st.commands.add_track_requested = true,
+                UiCommand::NewSession => st.commands.new_session_requested = true,
                 UiCommand::OpenSession => st.commands.open_session_requested = true,
+                UiCommand::OpenSessionUrl => st.commands.open_session_url_requested = true,
+                UiCommand::ReloadSession => st.commands.reload_session_requested = true,
                 UiCommand::SaveSession => st.commands.save_session_requested = true,
                 UiCommand::ExportPng => st.commands.export_png_requested = true,
+                UiCommand::ExportSvg => st.commands.export_svg_requested = true,
                 UiCommand::ClearCache => st.commands.clear_cache_requested = true,
                 UiCommand::Settings => st.commands.settings_open = true,
                 UiCommand::FocusLocus => self
@@ -482,6 +487,7 @@ impl Viewer {
         );
         st.tracks.track_settings_panel = track_effects.settings_panel;
         st.commands.export_png_requested |= track_effects.export_requested;
+        st.commands.export_svg_requested |= track_effects.export_svg_requested;
         let alignment_track_to_remove = track_effects.alignment_to_remove;
         let alignment_subtracks_to_toggle = track_effects.alignment_subtracks_to_toggle;
         if track_effects.annotation_geometry_changed || track_effects.read_geometry_changed {
@@ -570,12 +576,25 @@ impl Viewer {
             self.persist_settings();
         }
         self.remote_source_editor = std::mem::take(&mut st.commands.remote_source_editor);
+        if st.commands.open_session_url_requested {
+            self.remote_source_editor.kind = RemoteSourceKind::Session;
+            self.remote_source_editor.error = None;
+            st.commands.remote_source_open = true;
+        }
         if let Some(request) = st.commands.remote_source_request.take() {
-            match self.load_tracks(remote_source_loads(request)).map(|_| ()) {
-                Ok(()) => self.remote_source_editor = RemoteSourceEditor::default(),
-                Err(error) => {
-                    self.remote_source_editor.error = Some(error.to_string());
-                    st.commands.remote_source_open = true;
+            if request.kind == RemoteSourceKind::Session {
+                self.remote_source_editor = RemoteSourceEditor::default();
+                self.request_session_load(
+                    std::path::PathBuf::from(request.source_url),
+                    crate::app::tasks::SessionLoadKind::RemoteUrl,
+                );
+            } else {
+                match self.load_tracks(remote_source_loads(request)).map(|_| ()) {
+                    Ok(()) => self.remote_source_editor = RemoteSourceEditor::default(),
+                    Err(error) => {
+                        self.remote_source_editor.error = Some(error.to_string());
+                        st.commands.remote_source_open = true;
+                    }
                 }
             }
         }

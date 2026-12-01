@@ -85,6 +85,7 @@ pub(crate) const fn escape_action(context: EscapeContext) -> EscapeAction {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum GuardedAction {
     Exit,
+    NewSession,
     LoadSession {
         path: PathBuf,
         kind: SessionLoadKind,
@@ -95,13 +96,23 @@ impl GuardedAction {
     pub(crate) fn prompt(&self) -> String {
         match self {
             Self::Exit => "Save changes to this project before exiting RGV?".to_owned(),
+            Self::NewSession => {
+                "Save changes to this project before starting a new session?".to_owned()
+            }
             Self::LoadSession { path, kind } => {
-                let name = path.file_name().map_or_else(
-                    || path.display().to_string(),
-                    |name| name.to_string_lossy().into_owned(),
-                );
+                let name = if *kind == SessionLoadKind::RemoteUrl {
+                    rgv_core::TrackSource::Remote {
+                        url: path.to_string_lossy().into_owned(),
+                    }
+                    .redacted_label()
+                } else {
+                    path.file_name().map_or_else(
+                        || path.display().to_string(),
+                        |name| name.to_string_lossy().into_owned(),
+                    )
+                };
                 let verb = match kind {
-                    SessionLoadKind::Native => "opening",
+                    SessionLoadKind::Native | SessionLoadKind::RemoteUrl => "opening",
                     SessionLoadKind::IgvImport => "importing",
                     SessionLoadKind::Recovery => "recovering",
                 };

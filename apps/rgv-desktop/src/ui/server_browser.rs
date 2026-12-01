@@ -62,7 +62,9 @@ fn openable(name: &str) -> Option<Openable> {
     }
     let source = rgv_core::classify_genomic_source(name)?;
     Some(match source.format {
-        rgv_core::GenomicSourceFormat::Bam | rgv_core::GenomicSourceFormat::Cram => Openable::Reads,
+        rgv_core::GenomicSourceFormat::Bam
+        | rgv_core::GenomicSourceFormat::Cram
+        | rgv_core::GenomicSourceFormat::Sam => Openable::Reads,
         rgv_core::GenomicSourceFormat::Fasta => Openable::Reference,
         _ => Openable::Track,
     })

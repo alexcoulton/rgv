@@ -28,6 +28,7 @@ pub struct AlignmentTrackLabel {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReferencePresentation {
     pub reverse_complement: bool,
+    pub show_soft_masking: bool,
     /// Sorted and without repeats.
     pub translation_frames: Vec<ReferenceTranslationFrame>,
     pub genetic_code: GeneticCode,

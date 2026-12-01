@@ -156,6 +156,18 @@ impl ProductionAlignmentSource {
         } else if has_extension("sam") {
             // Plain-text SAM has no index: it is loaded whole, up to a size cap.
             Self::open_in_memory(path, options)
+        } else if options.allow_unindexed_bam_in_memory
+            && options.index_path.is_none()
+            && has_extension("bam")
+            && !crate::index_overview::local_alignment_index_candidates(
+                path,
+                None,
+                AlignmentSourceFormat::Bam,
+            )
+            .into_iter()
+            .any(|candidate| candidate.is_file())
+        {
+            Self::open_in_memory(path, options)
         } else if options.local_bam_backend == crate::AlignmentBackendPreference::Noodles
             && has_extension("bam")
         {

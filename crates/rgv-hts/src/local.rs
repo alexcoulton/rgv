@@ -148,6 +148,9 @@ pub struct AlignmentOpenOptions {
     /// Normal opens derive a conservative path/URL-specific stamp. Resource bundles may persist
     /// and reuse a stamp when moving the exact BAM/CRAM and index between local and HTTP storage.
     pub source_stamp_override: Option<AlignmentSourceStamp>,
+    /// When true, a local `.bam` without an adjacent `.bai`/`.csi` index (and no explicit
+    /// `index_path`) falls back to loading into memory up to `MAX_IN_MEMORY_ALIGNMENT_BYTES`.
+    pub allow_unindexed_bam_in_memory: bool,
 }
 
 impl Default for AlignmentOpenOptions {
@@ -165,6 +168,7 @@ impl Default for AlignmentOpenOptions {
                 ..HttpRangeConfig::default()
             },
             source_stamp_override: None,
+            allow_unindexed_bam_in_memory: false,
         }
     }
 }

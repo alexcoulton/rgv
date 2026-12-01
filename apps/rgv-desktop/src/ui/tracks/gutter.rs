@@ -141,6 +141,7 @@ pub enum TrackUiAction {
     ToggleTrackGroupVisibility(TrackPane, u32),
     UngroupTracks(TrackPane, u32),
     Export(TrackFrameKey),
+    ExportSvg(TrackFrameKey),
     Remove(TrackFrameKey),
     ReorderDropped(PresentationNodeId, f32),
     ReorderKeyboard(PresentationNodeId, i32),

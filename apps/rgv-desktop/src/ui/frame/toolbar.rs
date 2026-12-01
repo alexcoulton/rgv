@@ -103,7 +103,7 @@ impl Viewer {
                         .selected_text(&st.snapshot.contig_name)
                         .width(90.0)
                         .show_ui(ui, |ui| {
-                            for contig in self.session.assembly.dictionary.iter() {
+                            for contig in self.session.assembly.ordered_contigs() {
                                 if ui
                                     .selectable_label(
                                         contig.name() == st.snapshot.contig_name,

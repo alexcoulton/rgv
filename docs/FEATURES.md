@@ -3,17 +3,21 @@
 The complete list of what RGV supports today. For a short introduction, see the
 [README](../README.md); for how to use each feature, the [user guide](USER_GUIDE.md).
 
-- A native macOS, Linux, and Windows application shell.
-- An IGV-like light desktop layout with application menus, compact locus navigation, assembly and
-  contig selectors, locus history, chromosome context, adaptive coordinate ruler, fixed track-label
-  gutter, contextual track controls, integrated scrollbar, and compact status bar.
+- A native macOS, Linux, and Windows application shell with Light, Dark, Light colour-blind, and
+  Dark colour-blind themes, plus Undo/Redo for track and panel edits.
+- An IGV-like desktop layout with application menus, compact locus navigation, assembly and
+  contig selectors (honouring IGV `chromosomeOrder`), locus history, chromosome context, adaptive
+  coordinate ruler, fixed track-label gutter, contextual track controls, integrated scrollbar, and
+  compact status bar.
 - Cursor-centred zooming, drag panning, and clipped vertical scrolling across stacked tracks.
-- Indexed local BAM queries with a four-thread decompression pool, plus local CRAM and HTTP/S
-  BAM/CRAM through the same alignment scene. CRAM needs its reference FASTA loaded. Remote and
-  CRAM alignments have automated coverage but have not yet had hands-on desktop testing on this
-  branch.
-- Standalone indexed FASTA genomes with FASTA-backed contig navigation, an independent pinned
-  reference track, and bounded off-thread sequence fetching; the same FASTA also configures CRAM.
+- Indexed local BAM queries with a four-thread decompression pool, local CRAM, plain-text SAM and
+  bounded in-memory unindexed BAM, HTTP/S BAM/CRAM, and cluster-served files over `ssh`
+  (`rgv-serve` / `rgv+ssh://`) through the same alignment scene. CRAM needs its reference FASTA
+  loaded.
+- Standalone indexed FASTA, bgzipped FASTA (`.fa.gz` with `.fai` and `.gzi`), and UCSC `.2bit`
+  genomes with an independent pinned reference track, optional soft-masking display, six-frame
+  translation, built-in human/mouse gene landmarks, IGV hosted genomes & genome JSONs, and bounded
+  off-thread sequence fetching.
 - All CIGAR operations, secondary/supplementary reads, arbitrary auxiliary fields, and missing
   sequence/quality states in the normalized alignment model.
 - Two read-display modes per alignment track. **Downsampled** (the default for new tracks) shows
@@ -54,7 +58,11 @@ The complete list of what RGV supports today. For a short introduction, see the
   coalescing, validator checks, safe redirects, retries, cooperative cancellation, and redacted
   authentication objects.
 - Track ordering, visibility, and height controls; native file dialogs and drag-and-drop.
-- Versioned JSON sessions, partial IGV XML-session import, and deterministic PNG export.
+- Whole-file read-name search (locally and on `rgv-serve`), chimeric split-screen views, and a
+  standalone supplementary-alignments diagram window.
+- Versioned JSON sessions (New, Open, Open from URL, Reload, Save, autosave recovery), partial IGV
+  XML-session import, interactive desktop PNG and SVG export, headless `rgv-snapshot` PNG/SVG CLI,
+  typed JSON batch automation, and an MCP server (`rgv-mcp`).
 - A 512 MiB bounded cache hierarchy, stable directional prefetch, incremental GPU uploads, and
   observable cache/upload metrics.
 - One authoritative columnar alignment batch with packed name, CIGAR, sequence, quality, and

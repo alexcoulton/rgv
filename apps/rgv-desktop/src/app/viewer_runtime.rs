@@ -8,8 +8,8 @@ use crate::display::alignment::persisted_style_tag;
 use crate::launch::{LaunchOptions, default_settings_path};
 use crate::sources::{
     build_track_specs, load_assembly, opened_project_status, primary_alignment_track,
-    reference_open_options, source_display_name, source_path, spawn_track_engine_without_aliases,
-    track_source,
+    reference_open_options_with_soft_masking, source_display_name, source_path,
+    spawn_track_engine_without_aliases, track_source,
 };
 use crate::ui::{
     CytobandAvailability, GenomeContextMetrics, MENU_HEIGHT, NAVIGATION_HEIGHT, STATUS_HEIGHT,
@@ -532,6 +532,11 @@ impl Viewer {
         );
         assembly.identity.clone_from(&assembly_identity);
         assembly.default_annotation_count = configured_annotation_count;
+        if let Some(genome) = &options.loaded_genome {
+            assembly
+                .chromosome_order
+                .clone_from(&genome.chromosome_order);
+        }
         let mut panel = ViewPanelController::new(
             INITIAL_PANEL_ID,
             viewport,
@@ -677,11 +682,18 @@ impl Viewer {
             || options.remote_reference_index_url.clone(),
             |session| session.remote_reference_index_url.clone(),
         );
+        let reference_show_soft_masking = options
+            .loaded_session
+            .as_ref()
+            .is_some_and(|session| session.reference_show_soft_masking);
         let reference_engine = if let Some(source) = &reference_source {
             let engine = ReferenceEngine::spawn(8);
             engine.try_open_with_options(
                 source_path(source),
-                reference_open_options(remote_reference_index_url.clone()),
+                reference_open_options_with_soft_masking(
+                    remote_reference_index_url.clone(),
+                    reference_show_soft_masking,
+                ),
             )?;
             Some(engine)
         } else {
@@ -1018,6 +1030,7 @@ impl Viewer {
                 .loaded_session
                 .as_ref()
                 .is_some_and(|session| session.reference_reverse_complement),
+            reference_show_soft_masking,
             reference_translation_frames: options
                 .loaded_session
                 .as_ref()

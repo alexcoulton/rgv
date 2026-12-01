@@ -118,8 +118,27 @@ impl Viewer {
             st.commands.server_browser_requested = true;
             ui.close();
         }
+        ui.separator();
+        if ui.button("New session").clicked() {
+            st.commands.new_session_requested = true;
+            ui.close();
+        }
         if ui.button("Open session…").clicked() {
             st.commands.open_session_requested = true;
+            ui.close();
+        }
+        if ui.button("Open session from URL…").clicked() {
+            st.commands.open_session_url_requested = true;
+            ui.close();
+        }
+        if ui
+            .add_enabled(
+                st.commands.current_session_path.is_some(),
+                egui::Button::new("Reload session"),
+            )
+            .clicked()
+        {
+            st.commands.reload_session_requested = true;
             ui.close();
         }
         let save_label = if st.commands.current_session_path.is_some() {
@@ -161,6 +180,10 @@ impl Viewer {
         ui.separator();
         if ui.button(format!("Export PNG…  {command_key}+E")).clicked() {
             st.commands.export_png_requested = true;
+            ui.close();
+        }
+        if ui.button("Export SVG…").clicked() {
+            st.commands.export_svg_requested = true;
             ui.close();
         }
     }
@@ -260,7 +283,7 @@ impl Viewer {
             .id_salt("genome-contig-list")
             .max_height(420.0)
             .show(ui, |ui| {
-                for contig in self.session.assembly.dictionary.iter() {
+                for contig in self.session.assembly.ordered_contigs() {
                     if ui.button(contig.name()).clicked() {
                         st.nav.requested_contig = Some(contig.id());
                         ui.close();

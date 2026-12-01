@@ -242,6 +242,7 @@ impl Viewer {
         let quality_weighted_alleles = settings_filters.quality_weighted_alleles;
         let show_reference = settings_filters.show_reference;
         let reference_reverse_complement = self.reference_reverse_complement;
+        let reference_show_soft_masking = self.reference_show_soft_masking;
         let reference_translation_frames = self.reference_translation_frames.clone();
         let reference_genetic_code = self.reference_genetic_code;
         let show_coverage = settings_filters.show_coverage;
@@ -384,6 +385,7 @@ impl Viewer {
             quality_weighted_alleles,
             show_reference,
             reference_reverse_complement,
+            reference_show_soft_masking,
             reference_translation_frames,
             reference_genetic_code,
             show_coverage,
@@ -728,10 +730,14 @@ impl Viewer {
         let open_landmark_folder_requested = false;
         let choose_landmark_folder_requested = false;
         let add_track_requested = pending_command == Some(UiCommand::AddTrack);
+        let new_session_requested = pending_command == Some(UiCommand::NewSession);
         let open_session_requested = pending_command == Some(UiCommand::OpenSession);
+        let open_session_url_requested = pending_command == Some(UiCommand::OpenSessionUrl);
+        let reload_session_requested = pending_command == Some(UiCommand::ReloadSession);
         let save_session_requested = pending_command == Some(UiCommand::SaveSession);
         let save_session_as_requested = false;
         let export_png_requested = pending_command == Some(UiCommand::ExportPng);
+        let export_svg_requested = pending_command == Some(UiCommand::ExportSvg);
         let clear_cache_requested = pending_command == Some(UiCommand::ClearCache);
         let settings_requested = pending_command == Some(UiCommand::Settings);
         let focus_locus_requested = pending_command == Some(UiCommand::FocusLocus);
@@ -794,10 +800,14 @@ impl Viewer {
             open_landmark_folder_requested,
             choose_landmark_folder_requested,
             add_track_requested,
+            new_session_requested,
             open_session_requested,
+            open_session_url_requested,
+            reload_session_requested,
             save_session_requested,
             save_session_as_requested,
             export_png_requested,
+            export_svg_requested,
             clear_cache_requested,
             settings_requested,
             focus_locus_requested,

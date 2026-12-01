@@ -376,6 +376,7 @@ fn import_description(
         reference_index,
         cytobands,
         contig_aliases,
+        chromosome_order: description.chromosome_order.clone(),
         default_annotations,
         asset_provenance: Vec::new(),
     };

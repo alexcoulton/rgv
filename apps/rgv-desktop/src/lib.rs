@@ -288,6 +288,7 @@ enum RemoteSourceKind {
     Alignment,
     Reference,
     IndexedTrack,
+    Session,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -336,10 +337,13 @@ fn optional_remote_url(value: &str, label: &str) -> Result<Option<String>> {
 fn validate_remote_source_editor(editor: &RemoteSourceEditor) -> Result<RemoteSourceRequest> {
     let source_url = normalized_remote_url(&editor.source_url, "Source URL")?;
     let classified_source = classify_genomic_source(&source_url);
-    let index_url = (editor.kind != RemoteSourceKind::IndexedTrack)
-        .then(|| optional_remote_url(&editor.index_url, "Index URL"))
-        .transpose()?
-        .flatten();
+    let index_url = (!matches!(
+        editor.kind,
+        RemoteSourceKind::IndexedTrack | RemoteSourceKind::Session
+    ))
+    .then(|| optional_remote_url(&editor.index_url, "Index URL"))
+    .transpose()?
+    .flatten();
     let (reference_url, reference_index_url) = if editor.kind == RemoteSourceKind::Alignment {
         (
             optional_remote_url(&editor.reference_url, "Reference FASTA URL")?,
@@ -361,7 +365,7 @@ fn validate_remote_source_editor(editor: &RemoteSourceEditor) -> Result<RemoteSo
             if classified_source.map(|source| source.format)
                 != Some(GenomicSourceFormat::Fasta) =>
         {
-            anyhow::bail!("a reference URL must end in .fa, .fasta, .fna, or .2bit")
+            anyhow::bail!("a reference URL must end in .fa, .fasta, .fna, .fa.gz, or .2bit")
         }
         RemoteSourceKind::IndexedTrack => {
             anyhow::ensure!(
@@ -391,7 +395,7 @@ fn validate_remote_source_editor(editor: &RemoteSourceEditor) -> Result<RemoteSo
                 );
             }
         }
-        RemoteSourceKind::Alignment | RemoteSourceKind::Reference => {}
+        RemoteSourceKind::Alignment | RemoteSourceKind::Reference | RemoteSourceKind::Session => {}
     }
     if reference_index_url.is_some() && reference_url.is_none() {
         anyhow::bail!("a reference FAI URL requires a reference FASTA URL")
@@ -1428,6 +1432,7 @@ struct Viewer {
     landmark_search_index: Option<LandmarkSearchIndex>,
     announced_status: String,
     reference_reverse_complement: bool,
+    reference_show_soft_masking: bool,
     reference_translation_frames: Vec<ReferenceTranslationFrame>,
     reference_genetic_code: GeneticCode,
     metadata_filter_column: usize,

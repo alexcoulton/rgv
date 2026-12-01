@@ -121,6 +121,7 @@ pub(crate) enum SessionLoadKind {
     Native,
     IgvImport,
     Recovery,
+    RemoteUrl,
 }
 
 pub(crate) struct SessionLoadTask {
@@ -526,6 +527,48 @@ impl Viewer {
                                     igv_locus,
                                 })
                             }),
+                        SessionLoadKind::RemoteUrl => {
+                            const MAX_REMOTE_SESSION_BYTES: usize = 16 * 1024 * 1024;
+                            let url = path.to_string_lossy().into_owned();
+                            rgv_hts::read_remote_object_bounded(
+                                &url,
+                                crate::sources::remote_range_config(),
+                                MAX_REMOTE_SESSION_BYTES,
+                            )
+                            .map_err(|error| error.to_string())
+                            .and_then(|(bytes, _)| {
+                                String::from_utf8(bytes).map_err(|_| {
+                                    "remote session response is not valid UTF-8 text".to_owned()
+                                })
+                            })
+                            .and_then(|text| {
+                                if text.trim_start().starts_with('<') {
+                                    let imported = SessionDocument::import_igv_with_report(&text)
+                                        .map_err(|error| error.to_string())?;
+                                    let igv_locus =
+                                        imported_locus_request(&imported.locus_resolution);
+                                    let mut document = imported.document;
+                                    let mut report = imported.report;
+                                    crate::workspace::genomes::resolve_imported_session_genome(
+                                        &mut document,
+                                        &mut report,
+                                    );
+                                    Ok(LoadedSession {
+                                        document,
+                                        igv_report: Some(report),
+                                        igv_locus,
+                                    })
+                                } else {
+                                    SessionDocument::from_json(&text)
+                                        .map(|document| LoadedSession {
+                                            document,
+                                            igv_report: None,
+                                            igv_locus: None,
+                                        })
+                                        .map_err(|error| error.to_string())
+                                }
+                            })
+                        }
                     }
                 }
             }) {
@@ -697,6 +740,25 @@ impl Viewer {
                                         "Recovered autosave {} · use Save project as… to keep it",
                                         path.display()
                                     );
+                                }
+                                SessionLoadKind::RemoteUrl => {
+                                    self.arm_newer_writer_guard(None);
+                                    self.session.current_session_path = None;
+                                    let label = rgv_core::TrackSource::Remote {
+                                        url: path.to_string_lossy().into_owned(),
+                                    }
+                                    .redacted_label();
+                                    if let Some(report) = &self.session.igv_import_report {
+                                        self.session.data_status = format!(
+                                            "Imported IGV session {label} · {}",
+                                            report.summary()
+                                        );
+                                        self.open_panel = Some(UiPanel::IgvImportReport);
+                                    } else {
+                                        self.session.document_state.mark_saved_baseline();
+                                        self.session.data_status =
+                                            format!("Opened remote session {label}");
+                                    }
                                 }
                             }
                             self.schedule_next_autosave();

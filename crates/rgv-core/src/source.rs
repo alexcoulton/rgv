@@ -10,6 +10,7 @@ use crate::TrackKind;
 pub enum GenomicSourceFormat {
     Bam,
     Cram,
+    Sam,
     Fasta,
     Bed,
     Gff3,
@@ -38,7 +39,7 @@ pub enum GenomicSourceFormat {
 impl GenomicSourceFormat {
     pub const fn kind(self) -> TrackKind {
         match self {
-            Self::Bam | Self::Cram => TrackKind::Alignment,
+            Self::Bam | Self::Cram | Self::Sam => TrackKind::Alignment,
             Self::Fasta => TrackKind::Reference,
             Self::Bed
             | Self::NarrowPeak
@@ -62,7 +63,8 @@ impl GenomicSourceFormat {
     pub const fn supports_gzip(self) -> bool {
         matches!(
             self,
-            Self::Bed
+            Self::Fasta
+                | Self::Bed
                 | Self::Gff3
                 | Self::Gtf
                 | Self::GenePred
@@ -126,6 +128,7 @@ impl GenomicSourceFormat {
         match self {
             Self::Bam => "BAM alignment",
             Self::Cram => "CRAM alignment",
+            Self::Sam => "SAM alignment",
             Self::Fasta => "FASTA reference",
             Self::Bed => "BED features",
             Self::Gff3 => "GFF3 annotations",
@@ -194,7 +197,8 @@ pub fn classify_genomic_source(value: &str) -> Option<ClassifiedGenomicSource> {
     let format = match (effective, extension.as_str(), inner_extension.as_deref()) {
         ("bam", _, _) => GenomicSourceFormat::Bam,
         ("cram", _, _) => GenomicSourceFormat::Cram,
-        ("fa" | "fasta" | "fna" | "2bit", _, _) => GenomicSourceFormat::Fasta,
+        ("sam", _, _) => GenomicSourceFormat::Sam,
+        ("fa" | "fasta" | "fna", _, _) | ("2bit", "2bit", _) => GenomicSourceFormat::Fasta,
         ("bed", _, _) => GenomicSourceFormat::Bed,
         ("gff" | "gff3", _, _) => GenomicSourceFormat::Gff3,
         ("gtf", _, _) => GenomicSourceFormat::Gtf,
@@ -245,8 +249,14 @@ mod tests {
     fn classifies_every_advertised_track_family() {
         for (source, format, kind) in [
             ("reads.bam", GenomicSourceFormat::Bam, TrackKind::Alignment),
+            ("reads.sam", GenomicSourceFormat::Sam, TrackKind::Alignment),
             (
                 "reference.fa",
+                GenomicSourceFormat::Fasta,
+                TrackKind::Reference,
+            ),
+            (
+                "reference.fa.gz",
                 GenomicSourceFormat::Fasta,
                 TrackKind::Reference,
             ),
@@ -313,6 +323,12 @@ mod tests {
         assert_eq!(classified.format, GenomicSourceFormat::Bcf);
         assert!(classified.compressed);
         assert!(!classified.is_supported());
+
+        let fasta_gz = classify_genomic_source("genome.fa.gz").unwrap();
+        assert_eq!(fasta_gz.format, GenomicSourceFormat::Fasta);
+        assert!(fasta_gz.compressed);
+        assert!(fasta_gz.is_supported());
+        assert_eq!(classify_genomic_source("genome.2bit.gz"), None);
     }
 
     #[test]

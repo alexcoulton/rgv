@@ -62,6 +62,10 @@ impl Viewer {
             &mut st.align.reference_reverse_complement,
             "Display reverse strand",
         );
+        ui.checkbox(
+            &mut st.align.reference_show_soft_masking,
+            "Show soft-masked bases (lowercase)",
+        );
         ui.separator();
         ui.label("Translation frames");
         ui.horizontal_wrapped(|ui| {

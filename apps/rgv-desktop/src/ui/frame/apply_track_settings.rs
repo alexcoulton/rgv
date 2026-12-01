@@ -161,6 +161,7 @@ impl Viewer {
     pub(super) fn apply_reference_presentation(&mut self, st: &mut ShellFrame) {
         let requested = ReferencePresentation {
             reverse_complement: st.align.reference_reverse_complement,
+            show_soft_masking: st.align.reference_show_soft_masking,
             translation_frames: std::mem::take(&mut st.align.reference_translation_frames),
             genetic_code: st.align.reference_genetic_code,
         }

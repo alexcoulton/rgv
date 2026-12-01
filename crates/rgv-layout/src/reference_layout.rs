@@ -20,6 +20,17 @@ pub fn layout_reference_slice_oriented(
     top: f32,
     reverse_complement: bool,
 ) -> DisplayList {
+    layout_reference_slice_with_options(reference, viewport, top, reverse_complement, false)
+}
+
+#[must_use]
+pub fn layout_reference_slice_with_options(
+    reference: &ReferenceSlice,
+    viewport: Viewport,
+    top: f32,
+    reverse_complement: bool,
+    show_soft_masking: bool,
+) -> DisplayList {
     let mut display = DisplayList::default();
     let visible_start = reference.interval.start().max(viewport.interval().start());
     let visible_end = reference.interval.end().min(viewport.interval().end());
@@ -27,6 +38,7 @@ pub fn layout_reference_slice_oriented(
         let Some(mut base) = reference.base_at(position) else {
             continue;
         };
+        let soft_masked = show_soft_masking && base.is_ascii_lowercase();
         if reverse_complement {
             base = complement(base);
         }
@@ -35,22 +47,34 @@ pub fn layout_reference_slice_oriented(
             continue;
         }
         let color = base_color(base);
+        let fill_alpha = if soft_masked { 0.14 } else { 0.32 };
         display.rectangles.push(RectPrimitive {
             x,
             y: top,
             width: width.max(1.0),
             height: 20.0,
-            color: Rgba::new(color.red, color.green, color.blue, 0.32),
+            color: Rgba::new(color.red, color.green, color.blue, fill_alpha),
             object_id: 0,
             shape: Default::default(),
         });
         if width >= MINIMUM_BASE_GLYPH_PIXEL_WIDTH {
+            let glyph = if soft_masked {
+                base.to_ascii_lowercase()
+            } else {
+                base.to_ascii_uppercase()
+            };
+            let text_alpha = if soft_masked { 0.72 } else { 1.0 };
             display.texts.push(TextPrimitive {
                 x: x + width * 0.5,
                 y: top + 10.0,
-                text: char::from(base.to_ascii_uppercase()).to_string(),
+                text: char::from(glyph).to_string(),
                 font_size: 12.6,
-                color: Rgba::new(color.red * 0.5, color.green * 0.5, color.blue * 0.5, 1.0),
+                color: Rgba::new(
+                    color.red * 0.5,
+                    color.green * 0.5,
+                    color.blue * 0.5,
+                    text_alpha,
+                ),
             });
         }
     }
@@ -388,5 +412,32 @@ mod tests {
             translate_codon(b"ATA", GeneticCode::VertebrateMitochondrial),
             b'M'
         );
+    }
+
+    #[test]
+    fn soft_masking_draws_lowercase_muted_bases_when_enabled() {
+        let reference = slice(0, b"AcGt");
+        let viewport = view(0, 4);
+
+        let off = layout_reference_slice_with_options(&reference, viewport, 0.0, false, false);
+        let off_glyphs: String = off.texts.iter().map(|t| t.text.as_str()).collect();
+        assert_eq!(off_glyphs, "ACGT");
+        assert!(
+            off.rectangles
+                .iter()
+                .all(|r| (r.color.alpha - 0.32).abs() < 1e-4)
+        );
+
+        let on = layout_reference_slice_with_options(&reference, viewport, 0.0, false, true);
+        let on_glyphs: String = on.texts.iter().map(|t| t.text.as_str()).collect();
+        assert_eq!(on_glyphs, "AcGt");
+        assert!((on.rectangles[0].color.alpha - 0.32).abs() < 1e-4);
+        assert!((on.rectangles[1].color.alpha - 0.14).abs() < 1e-4);
+        assert!((on.rectangles[2].color.alpha - 0.32).abs() < 1e-4);
+        assert!((on.rectangles[3].color.alpha - 0.14).abs() < 1e-4);
+
+        let rev = layout_reference_slice_with_options(&reference, viewport, 0.0, true, true);
+        let rev_glyphs: String = rev.texts.iter().map(|t| t.text.as_str()).collect();
+        assert_eq!(rev_glyphs, "TgCa");
     }
 }

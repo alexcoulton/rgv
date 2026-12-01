@@ -20,7 +20,7 @@ use rgv_engine::{MAX_REFERENCE_QUERY_BASES, TrackSnapshot, TrackSnapshotData};
 use rgv_hts::ReferenceSlice;
 use rgv_layout::{
     DisplayList, MINIMUM_BASE_GLYPH_PIXEL_WIDTH, TrackLayoutOptions, layout_presented_features,
-    layout_reference_slice_oriented, layout_reference_translation_in_contig,
+    layout_reference_slice_with_options, layout_reference_translation_in_contig,
 };
 
 /// Appends one 20-point lane per translation frame. Reverse frames are
@@ -152,11 +152,12 @@ impl Viewer {
             {
                 let source_viewport =
                     prepared_context_viewport(reference.interval, target_viewport);
-                let reference_display = layout_reference_slice_oriented(
+                let reference_display = layout_reference_slice_with_options(
                     reference,
                     source_viewport,
                     sequence_top,
                     self.reference_reverse_complement,
+                    self.reference_show_soft_masking,
                 );
                 let mut lane_display = reference_display;
                 append_reference_translation_lanes(

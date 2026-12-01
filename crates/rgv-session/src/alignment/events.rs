@@ -1105,6 +1105,7 @@ pub fn poll_alignment_events<H: PresentationHost>(host: &mut H) {
         host.finish_imported_locus(imported_feature_search);
         let session = host.session_mut();
         let default_annotation_count = session.assembly.default_annotation_count;
+        let chromosome_order = session.assembly.chromosome_order.clone();
         let (assembly, cytoband_failure) = load_assembly_reporting(
             &session.assembly_name,
             dictionary.clone(),
@@ -1116,6 +1117,7 @@ pub fn poll_alignment_events<H: PresentationHost>(host: &mut H) {
         }
         let session = host.session_mut();
         session.assembly.default_annotation_count = default_annotation_count;
+        session.assembly.chromosome_order = chromosome_order;
         session.assembly.reference_contig_count = session
             .reference_dictionary
             .as_ref()

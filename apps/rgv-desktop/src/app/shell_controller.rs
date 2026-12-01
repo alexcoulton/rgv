@@ -122,9 +122,35 @@ impl Viewer {
         }
     }
 
+    pub(crate) fn request_new_session(&mut self) {
+        if let Some(action) = self.request_guarded(GuardedAction::NewSession) {
+            self.run_guarded_action(action);
+        }
+    }
+
     fn run_guarded_action(&mut self, action: GuardedAction) {
         match action {
             GuardedAction::Exit => self.user_exit_requested = true,
+            GuardedAction::NewSession => {
+                let document = rgv_core::SessionDocument::new(rgv_core::SessionLocus {
+                    contig: "chr1".to_owned(),
+                    start: 0,
+                    end: 1_000,
+                });
+                match self.apply_session(&document) {
+                    Ok(()) => {
+                        self.bump_workspace_revision();
+                        self.session.igv_import_report = None;
+                        self.arm_newer_writer_guard(None);
+                        self.session.document_state.mark_saved_baseline();
+                        self.sync_locus_editor();
+                        self.session.data_status = "Started a new session".to_owned();
+                    }
+                    Err(error) => {
+                        self.report_error(format!("Could not start a new session: {error}"));
+                    }
+                }
+            }
             GuardedAction::LoadSession { path, kind } => self.start_session_load(path, kind),
         }
         self.window.request_redraw();

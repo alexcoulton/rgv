@@ -154,6 +154,7 @@ pub(crate) fn write_support_files(suite_root: &Path) -> Result<()> {
         reference_index: None,
         cytobands: Some(local_source("../data/tracks/cytobands.txt")),
         contig_aliases: BTreeMap::from([("variants".to_owned(), "chrVariants".to_owned())]),
+        chromosome_order: Vec::new(),
         default_annotations: vec![GenomeAnnotation {
             name: "Manual search annotations".to_owned(),
             kind: TrackKind::Feature,

@@ -28,7 +28,8 @@ pub use genome_context::{
 pub use object_id::{NO_OBJECT_ID, ObjectIdAllocator, ObjectIdRange, offset_object_id};
 pub use reference_layout::{
     MINIMUM_BASE_GLYPH_PIXEL_WIDTH, layout_reference_slice, layout_reference_slice_oriented,
-    layout_reference_translation, layout_reference_translation_in_contig,
+    layout_reference_slice_with_options, layout_reference_translation,
+    layout_reference_translation_in_contig,
 };
 pub use rgv_core::{
     AlignmentColorMode, AlignmentGroupMode, AlignmentOrderDirection, AlignmentSortMode,

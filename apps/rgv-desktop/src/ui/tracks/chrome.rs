@@ -928,8 +928,12 @@ impl GutterChromePass<'_> {
                 });
                 ui.close();
             }
-            if !group_header && ui.button("Export current view…").clicked() {
+            if !group_header && ui.button("Export PNG…").clicked() {
                 result.actions.push(TrackUiAction::Export(frame.key));
+                ui.close();
+            }
+            if !group_header && ui.button("Export SVG…").clicked() {
+                result.actions.push(TrackUiAction::ExportSvg(frame.key));
                 ui.close();
             }
             if !matches!(
