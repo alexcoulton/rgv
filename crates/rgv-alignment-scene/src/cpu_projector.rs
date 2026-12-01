@@ -417,6 +417,20 @@ pub fn arrowhead_covers(
     offset_from_centre.abs() <= allowed
 }
 
+/// Points the outermost soft-clipped base of a clip is held short of each edge of its cell
+/// when it does not carry the read's arrow, so that it never touches the next read on the row.
+pub const CLIP_GHOST_END_GAP: f64 = 1.5;
+
+/// Horizontal extent `(left, width)` of such a cell projecting to `left..right`: at least one
+/// point wide, as every shape is. Mirrors `project_instance` in `alignment_scene.wgsl`.
+#[must_use]
+pub fn clip_ghost_end_extent(left: f64, right: f64) -> (f64, f64) {
+    let right = right.max(left + MINIMUM_PRIMITIVE_EXTENT);
+    let inset_left = left + CLIP_GHOST_END_GAP;
+    let inset_right = (right - CLIP_GHOST_END_GAP).max(inset_left + MINIMUM_PRIMITIVE_EXTENT);
+    (inset_left, inset_right - inset_left)
+}
+
 /// Thickness, in points, of the outline around a faint read.
 pub const OUTLINE_THICKNESS: f64 = 1.0;
 /// Reads drawn shorter than this many points have no outline. One point is the least any read
@@ -1541,6 +1555,33 @@ pub(crate) fn project_primitive(
             width = width.max(MINIMUM_PRIMITIVE_EXTENT);
             (CpuPrimitiveShape::ClipGhostCell, row_top, body_height)
         }
+        AlignmentGeometryToken::ClipGhostEnd(end) => {
+            if !clip_ghost_visible(points_per_base) {
+                return None;
+            }
+            match end {
+                crate::ClipGhostEnd::Square => {
+                    (x, width) = clip_ghost_end_extent(x, x + width);
+                }
+                crate::ClipGhostEnd::TipLeft | crate::ClipGhostEnd::TipRight => {
+                    width = width.max(MINIMUM_PRIMITIVE_EXTENT);
+                    let points_right = end == crate::ClipGhostEnd::TipRight;
+                    // The read's tip is this cell's outer edge.
+                    arrow = Some(CpuArrowhead {
+                        tip_x: camera.x_for_position(if points_right {
+                            genomic_end
+                        } else {
+                            genomic_start
+                        }),
+                        centre_y: row_top + body_height * 0.5,
+                        height: body_height,
+                        points_per_base,
+                        points_right,
+                    });
+                }
+            }
+            (CpuPrimitiveShape::ClipGhostCell, row_top, body_height)
+        }
         AlignmentGeometryToken::DirectionalTerminalLeft => {
             (x, width) = directional_extent(x, x + width, false);
             // Every primitive cut by one read's arrow derives the tip from the same genomic
@@ -1782,6 +1823,7 @@ fn base_glyph_cannot_fit(primitive: AlignmentSemanticPrimitive, points_per_base:
         primitive.geometry,
         AlignmentGeometryToken::Rectangle
             | AlignmentGeometryToken::ClipGhost
+            | AlignmentGeometryToken::ClipGhostEnd(_)
             | AlignmentGeometryToken::InsideArrowhead(_)
             | AlignmentGeometryToken::DirectionalTerminalLeft
             | AlignmentGeometryToken::DirectionalTerminalRight
@@ -2782,5 +2824,22 @@ mod tests {
             assert!(edge.code() < 4);
         }
         assert!(outline_edge_rectangle(0.0, 9.0, 0.0, 0.5, Edge::Top).is_none());
+    }
+
+    #[test]
+    fn the_outermost_soft_clipped_base_stops_short_of_its_cell() {
+        // A 40-point cell: 1.5 points clear on each side.
+        assert_eq!(clip_ghost_end_extent(100.0, 140.0), (101.5, 37.0));
+        // Never narrower than a point, however small the cell.
+        let (left, width) = clip_ghost_end_extent(100.0, 102.0);
+        assert_eq!((left, width), (101.5, 1.0));
+        for end in [
+            crate::ClipGhostEnd::TipLeft,
+            crate::ClipGhostEnd::TipRight,
+            crate::ClipGhostEnd::Square,
+        ] {
+            assert_eq!(crate::ClipGhostEnd::from_code(end.code()), Some(end));
+        }
+        assert_eq!(crate::ClipGhostEnd::from_code(0), None);
     }
 }

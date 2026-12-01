@@ -350,6 +350,13 @@ pub fn project_alignment_gpu_instance(
     {
         // Ghost cells appear only together with their letters; zoomed out they emit no quad.
         return None;
+    } else if shape == AlignmentGpuShape::ClipGhostCell as u32
+        && rgv_alignment_scene::ClipGhostEnd::from_code(instance.bases_from_tip() as u8)
+            == Some(rgv_alignment_scene::ClipGhostEnd::Square)
+    {
+        // The outermost soft-clipped base, held short of the next read on the row.
+        let (left, width) = rgv_alignment_scene::clip_ghost_end_extent(x, right);
+        (x, right) = (left, left + width);
     } else if shape == AlignmentGpuShape::OutlineEdge as u32 {
         let edge = rgv_alignment_scene::OutlineEdge::from_code(instance.bases_from_tip() as u8);
         let (left, top, width, edge_height) =
@@ -4261,6 +4268,7 @@ fn pack_primitive(
     let bases_from_tip = match primitive.geometry {
         AlignmentGeometryToken::InsideArrowhead(token) => token.bases_from_tip(),
         AlignmentGeometryToken::Outline(edge) => edge.code(),
+        AlignmentGeometryToken::ClipGhostEnd(end) => end.code(),
         _ => 0,
     };
     AlignmentGpuInstance::new(
@@ -4285,7 +4293,9 @@ const fn shape_for(geometry: AlignmentGeometryToken) -> AlignmentGpuShape {
             AlignmentGpuShape::DirectionTerminalRight
         }
         AlignmentGeometryToken::ClipEdge(edge) => AlignmentGpuShape::clip_edge(edge),
-        AlignmentGeometryToken::ClipGhost => AlignmentGpuShape::ClipGhostCell,
+        AlignmentGeometryToken::ClipGhost | AlignmentGeometryToken::ClipGhostEnd(_) => {
+            AlignmentGpuShape::ClipGhostCell
+        }
         AlignmentGeometryToken::Outline(_) => AlignmentGpuShape::OutlineEdge,
         // Drawn as the terminal shapes are, with its distance from the tip.
         AlignmentGeometryToken::InsideArrowhead(token) => {

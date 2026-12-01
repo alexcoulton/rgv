@@ -39,6 +39,7 @@ const BOUNDARY_MARK_HAIRLINE_WIDTH: f32 = 1.0;
 const CLIP_GHOST_MINIMUM_POINTS_PER_BASE: f32 = 7.0;
 // The outline around a faint read is one point thick, and not drawn on reads shorter than the
 // minimum (the least any read is drawn). Mirrored by `outline_edge_rectangle`.
+const CLIP_GHOST_END_GAP: f32 = 1.5;
 const OUTLINE_THICKNESS: f32 = 1.0;
 const OUTLINE_MINIMUM_READ_HEIGHT: f32 = 1.0;
 // Point markers are I-beams: a bar a quarter of a base wide within [MINIMUM, MAXIMUM] points,
@@ -232,6 +233,22 @@ fn project_instance(
     } else if shape == 14u && points_per_base < CLIP_GHOST_MINIMUM_POINTS_PER_BASE {
         // Ghost cells appear only together with their letters. Mirrored by `clip_ghost_visible`.
         right = left;
+    } else if shape == 14u {
+        // The outermost soft-clipped base of a clip says so where the terminal shapes carry
+        // `tip_bases`: 1 and 2 are cut by the read's arrowhead, whose tip is the cell's left
+        // (1) or right (2) edge, and are drawn as the terminal shapes are; 3 is held short of
+        // both edges of its cell, so it never touches the next read on the row. Mirrored by
+        // `ClipGhostEnd` and `clip_ghost_end_extent` in `rgv-alignment-scene`.
+        right = max(right, left + 1.0);
+        let ghost_end = tip_bases(span);
+        if ghost_end == 1u {
+            output_shape = 4u;
+        } else if ghost_end == 2u {
+            output_shape = 3u;
+        } else if ghost_end == 3u {
+            left = left + CLIP_GHOST_END_GAP;
+            right = max(right - CLIP_GHOST_END_GAP, left + 1.0);
+        }
     } else if shape == 15u {
         // One side of the outline around a faint read: a line one point thick along the top (0),
         // bottom (1), start (2) or end (3) of the span, the side carried where the terminal
@@ -273,7 +290,12 @@ fn project_instance(
     output.size = vec2<f32>(right - left, height);
     output.shape = output_shape;
     output.head = arrowhead_length(height);
-    output.tip_offset = f32(tip_bases(span)) * points_per_base;
+    // For the terminal shapes only: a ghost cell or outline edge uses those bits otherwise, and
+    // a ghost cell cut by the arrow ends exactly on the tip.
+    output.tip_offset = 0.0;
+    if shape == 3u || shape == 4u {
+        output.tip_offset = f32(tip_bases(span)) * points_per_base;
+    }
     return output;
 }
 

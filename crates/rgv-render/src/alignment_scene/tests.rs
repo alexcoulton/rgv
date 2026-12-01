@@ -5135,6 +5135,10 @@ fn shader_mark_scaling_constants_match_the_cpu_projector() {
             "CLIP_GHOST_MINIMUM_POINTS_PER_BASE",
             rgv_alignment_scene::CLIP_GHOST_MINIMUM_POINTS_PER_BASE,
         ),
+        (
+            "CLIP_GHOST_END_GAP",
+            rgv_alignment_scene::CLIP_GHOST_END_GAP,
+        ),
         ("OUTLINE_THICKNESS", rgv_alignment_scene::OUTLINE_THICKNESS),
         (
             "OUTLINE_MINIMUM_READ_HEIGHT",

@@ -5,6 +5,11 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Soft-clipped bases read as part of their own read.** Where clipped bases are drawn beyond
+  a read's arrow end, the arrowhead is now on the outermost of them, so the read is one shape
+  from body to tip; a clip on the other end stops just short of the next read on the row.
+  Previously the arrowhead stood between a read and its clipped bases, which then looked as if
+  they belonged to the neighbouring read.
 - **Clip display.** Clips shorter than a chosen size can be left unmarked ("Mark clips ≥" in
   the track settings window; `minimum_clip_size`), and the faint soft-clipped bases drawn at
   base-level zoom can be switched off (read context menu → Display; `show_soft_clipped_bases`).

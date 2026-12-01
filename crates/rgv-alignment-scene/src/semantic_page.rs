@@ -368,10 +368,50 @@ pub enum AlignmentGeometryToken {
     /// one diagonal exactly as the [`Self::DirectionalTerminalLeft`] / `Right` primitives that
     /// end on the tip are, with the tip that many bases beyond its own tip-side edge.
     InsideArrowhead(ArrowheadCellToken),
+    /// The outermost soft-clipped base of a clip, where the read really ends: drawn as
+    /// [`Self::ClipGhost`], but either cut by the read's arrowhead (a clip on the read's
+    /// leading end carries the arrow, so the read is one shape from body to tip) or held a
+    /// little short of the cell's edges, so it never touches the next read on the row.
+    ClipGhostEnd(ClipGhostEnd),
     /// One side of the solid outline drawn around a block of a read whose body is faint (see
     /// `rgv_core::MappingQualityDisplay::outlines`): a line one point thick along that side of
     /// the primitive's span. See `outline_edge_rectangle` for the exact geometry.
     Outline(OutlineEdge),
+}
+
+/// How the outermost soft-clipped base of a clip is drawn; see
+/// [`AlignmentGeometryToken::ClipGhostEnd`].
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum ClipGhostEnd {
+    /// Cut by an arrowhead whose tip is the cell's left edge (a reverse read's leading clip).
+    TipLeft,
+    /// Cut by an arrowhead whose tip is the cell's right edge (a forward read's trailing clip).
+    TipRight,
+    /// Not the arrow end: a plain cell held short of both of its edges.
+    Square,
+}
+
+impl ClipGhostEnd {
+    /// The two-bit code this travels to the GPU as; 0 is an ordinary ghost cell.
+    #[must_use]
+    pub const fn code(self) -> u8 {
+        match self {
+            Self::TipLeft => 1,
+            Self::TipRight => 2,
+            Self::Square => 3,
+        }
+    }
+
+    /// Inverse of [`Self::code`]; `None` for 0, an ordinary ghost cell.
+    #[must_use]
+    pub const fn from_code(code: u8) -> Option<Self> {
+        match code & 3 {
+            1 => Some(Self::TipLeft),
+            2 => Some(Self::TipRight),
+            3 => Some(Self::Square),
+            _ => None,
+        }
+    }
 }
 
 /// Opacity, of 255, of the outline around a faint read.
@@ -493,7 +533,7 @@ impl AlignmentGeometryToken {
     #[must_use]
     pub const fn paint_layer(self) -> u8 {
         match self {
-            Self::ClipGhost => 0,
+            Self::ClipGhost | Self::ClipGhostEnd(_) => 0,
             Self::PointMarker | Self::PointMarkerAtEnd | Self::ClipEdge(_) | Self::Outline(_) => 2,
             Self::Rectangle
             | Self::EventLine
@@ -2636,6 +2676,24 @@ fn emit_record_primitives(
     let mut reference_position = record.start();
     let mut read_position = 0_u32;
     let cigar = record.cigar();
+    // Where soft-clipped bases are drawn beyond the read's arrow end, the arrowhead moves out
+    // to the last of them: with the arrow left on the aligned end it stood between the read and
+    // its own clipped bases, which then looked as if they belonged to the next read on the row.
+    let ghosts_at = |operation: Option<&rgv_model::CigarOp>| {
+        emit_geometry
+            && clip_ghosts_drawn
+            && hidden_sbx_tail.is_none()
+            && operation.is_some_and(|operation| {
+                operation.kind == CigarOpKind::SoftClip
+                    && operation.len >= style_contract.minimum_clip_size
+            })
+    };
+    let not_hard = |operation: &&rgv_model::CigarOp| operation.kind != CigarOpKind::HardClip;
+    let ghost_arrow_at_start = arrow_at_start && ghosts_at(cigar.iter().find(not_hard));
+    let ghost_arrow_at_end = arrow_at_end && ghosts_at(cigar.iter().rev().find(not_hard));
+    let arrow_at_start = arrow_at_start && !ghost_arrow_at_start;
+    let arrow_at_end = arrow_at_end && !ghost_arrow_at_end;
+    let arrow_bounds = arrow_bounds.filter(|_| !(ghost_arrow_at_start || ghost_arrow_at_end));
     if emit_geometry && cigar.is_empty() && hidden_sbx_tail.is_none() {
         push_span(
             output,
@@ -2930,6 +2988,11 @@ fn emit_record_primitives(
                             cigar_index,
                             reference_position,
                             at_end,
+                            if at_end {
+                                ghost_arrow_at_end
+                            } else {
+                                ghost_arrow_at_start
+                            },
                             read_position,
                             operation.len,
                             sequence,
@@ -3136,6 +3199,8 @@ fn emit_clip_ghosts(
     cigar_index: u32,
     boundary: u64,
     at_end: bool,
+    // The read's arrowhead is drawn on the outermost of these bases.
+    carries_arrow: bool,
     read_start: u32,
     length: u32,
     sequence: Option<SequenceView<'_>>,
@@ -3148,6 +3213,17 @@ fn emit_clip_ghosts(
         return Ok(());
     };
     let (span_start, span_end) = clip_ghost_span(boundary, at_end, length);
+    // The cell farthest from the read: where the read really ends.
+    let outermost = if at_end {
+        span_end.saturating_sub(1)
+    } else {
+        span_start
+    };
+    let outermost_geometry = AlignmentGeometryToken::ClipGhostEnd(match (carries_arrow, at_end) {
+        (true, false) => ClipGhostEnd::TipLeft,
+        (true, true) => ClipGhostEnd::TipRight,
+        (false, _) => ClipGhostEnd::Square,
+    });
     for position in span_start.max(tile.start())..span_end.min(tile.end()) {
         // Index of this base within the clip: a leading clip's base `i` lies `length - i` cells
         // before the boundary, a trailing clip's base `i` lies `i` cells after it. (A leading
@@ -3180,7 +3256,11 @@ fn emit_clip_ghosts(
                 base,
                 obscured: false,
             },
-            geometry: AlignmentGeometryToken::ClipGhost,
+            geometry: if position == outermost {
+                outermost_geometry
+            } else {
+                AlignmentGeometryToken::ClipGhost
+            },
             style,
             draw_order: 0,
         });
@@ -5553,6 +5633,124 @@ mod tests {
         assert!(label_count(default) > label_count(three));
         assert_eq!(label_count(three), 0);
         assert_ne!(default.fingerprint(), three.fingerprint());
+    }
+
+    /// Where soft-clipped bases are drawn beyond a read's arrow end, the arrowhead is on the
+    /// outermost of them and the aligned end is square; at the other end, and with the bases
+    /// hidden, the arrow stays where it was.
+    #[test]
+    fn the_arrowhead_moves_out_to_the_last_soft_clipped_base() {
+        let ledger = AllocationLedger::new(8 << 20, 0);
+        // Forward read clipped at both ends: the arrow end is the trailing (right) clip.
+        let mut records = vec![
+            record(
+                b"forward",
+                20,
+                30,
+                &[
+                    (CigarOpKind::SoftClip, 3),
+                    (CigarOpKind::Match, 10),
+                    (CigarOpKind::SoftClip, 4),
+                ],
+                b"TTTAAAAAAAAAAGGGG",
+            ),
+            record(
+                b"reverse",
+                60,
+                70,
+                &[
+                    (CigarOpKind::SoftClip, 2),
+                    (CigarOpKind::Match, 10),
+                    (CigarOpKind::HardClip, 5),
+                ],
+                b"TTAAAAAAAAAA",
+            ),
+        ];
+        records[1].flags = AlignmentFlags::from_bits(0x10);
+        let (evidence, atlas) =
+            evidence_and_atlas_for_records(&ledger, &records, layout_contract());
+        let shapes = |style: crate::AlignmentStyleContract, lod| {
+            let page = page_with_style(
+                &ledger,
+                &evidence,
+                &atlas,
+                0,
+                lod,
+                None,
+                style,
+                AlignmentPageFamily::ReadGeometry,
+            );
+            let mut ends = page
+                .primitives()
+                .iter()
+                .filter_map(|primitive| match primitive.geometry {
+                    AlignmentGeometryToken::ClipGhostEnd(end) => {
+                        Some((primitive.start_offset, end))
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            ends.sort();
+            let terminals = page
+                .primitives()
+                .iter()
+                .filter(|primitive| {
+                    matches!(
+                        primitive.geometry,
+                        AlignmentGeometryToken::DirectionalTerminalLeft
+                            | AlignmentGeometryToken::DirectionalTerminalRight
+                    )
+                })
+                .count();
+            let behind_arrow = page
+                .primitives()
+                .iter()
+                .filter(|primitive| {
+                    matches!(primitive.geometry, AlignmentGeometryToken::ClipEdge(edge) if edge.behind_arrow)
+                })
+                .count();
+            (ends, terminals > 0, behind_arrow)
+        };
+        let default = crate::AlignmentStyleContract::default();
+        let (ends, aligned_arrow, behind_arrow) = shapes(default, GeometryLod::Base);
+        assert_eq!(
+            ends,
+            [
+                // Forward read: leading clip's outermost base (17) is square, trailing clip's
+                // outermost (33) carries the arrow.
+                (17, ClipGhostEnd::Square),
+                (33, ClipGhostEnd::TipRight),
+                // Reverse read: its leading clip is the arrow end.
+                (58, ClipGhostEnd::TipLeft),
+            ]
+        );
+        // No arrow is left on either aligned end, and no cut edge sits behind one.
+        assert!(!aligned_arrow);
+        assert_eq!(behind_arrow, 0);
+
+        // With the clipped bases hidden, or a clip too short to mark, or zoomed out past
+        // base detail, the arrow is on the aligned end as before.
+        for (style, lod) in [
+            (
+                crate::AlignmentStyleContract {
+                    show_soft_clip_bases: false,
+                    ..default
+                },
+                GeometryLod::Base,
+            ),
+            (
+                crate::AlignmentStyleContract {
+                    minimum_clip_size: 10,
+                    ..default
+                },
+                GeometryLod::Base,
+            ),
+            (default, GeometryLod::Read),
+        ] {
+            let (ends, aligned_arrow, _) = shapes(style, lod);
+            assert!(ends.is_empty(), "{lod:?}");
+            assert!(aligned_arrow, "{lod:?}");
+        }
     }
 
     #[test]
@@ -8220,6 +8418,14 @@ mod tests {
         assert_eq!(painted(period * 0.5, hard).len(), 600);
     }
 
+    /// A soft-clipped base cell: plain, or the outermost of its clip.
+    fn is_clip_ghost_geometry(geometry: AlignmentGeometryToken) -> bool {
+        matches!(
+            geometry,
+            AlignmentGeometryToken::ClipGhost | AlignmentGeometryToken::ClipGhostEnd(_)
+        )
+    }
+
     fn ghosts_of(
         scene: &crate::AlignmentPresentationScene,
         handle: AlignmentHandle,
@@ -8239,7 +8445,7 @@ mod tests {
                             obscured,
                             ..
                         } if primitive.handle == handle => {
-                            assert_eq!(primitive.geometry, AlignmentGeometryToken::ClipGhost);
+                            assert!(is_clip_ghost_geometry(primitive.geometry));
                             assert_eq!(primitive.end_offset, primitive.start_offset + 1);
                             Some((
                                 start + primitive.start_offset,
@@ -8309,7 +8515,7 @@ mod tests {
             for page in scene.pages() {
                 assert!(
                     page.primitives().iter().all(|primitive| {
-                        primitive.geometry != AlignmentGeometryToken::ClipGhost
+                        !is_clip_ghost_geometry(primitive.geometry)
                             && !matches!(
                                 primitive.component,
                                 AlignmentComponent::ClipGhostBase { .. }
@@ -8506,7 +8712,7 @@ mod tests {
         assert!(
             row_primitives[..=last_ghost]
                 .iter()
-                .all(|primitive| primitive.geometry == AlignmentGeometryToken::ClipGhost)
+                .all(|primitive| is_clip_ghost_geometry(primitive.geometry))
         );
         // The CPU projector paints in the same order.
         let camera = clip_camera(95, 230, 1_620.0);
