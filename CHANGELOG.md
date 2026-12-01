@@ -5,6 +5,9 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Fixed: a view snapshot failed whenever no splice junction was in view.** The junction
+  lane draws its baseline even with nothing to show, which was more than the snapshot had
+  reserved, so `capture` and semantic exports ended with "allocation exceeds reservation".
 - **Fixed: a colour mode's overlay could be drawn underneath its reads and so not appear.**
   The order pages are painted in compared an internal hash before the kind of page, so for
   some modes the per-base overlay (bisulfite, modified bases, SMRT kinetics, SBX, Ultima,

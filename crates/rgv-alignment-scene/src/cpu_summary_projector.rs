@@ -542,7 +542,17 @@ impl CpuSummaryProjector {
                 Default::default()
             }
         });
-        let maximum_output = maximum_summary_output(maximum_facts, options);
+        // The junction lane draws a baseline for every row whether or not a junction is in
+        // view, so its output is not bounded by the junctions alone. Without this a lane with
+        // no junction in view produced more than it reserved and the whole projection failed.
+        let baseline_rows = match options {
+            CpuSummaryProjectionOptions::Junctions(_) => {
+                (scene.summaries().expanded_junction_row_count().max(1) as usize).saturating_add(1)
+            }
+            _ => 0,
+        };
+        let maximum_output =
+            maximum_summary_output(maximum_facts, options).saturating_add(baseline_rows);
         let mut projection_resources = scene.metadata_allocation().ledger().reserve_transient(
             TransientResourceClass::CpuSummaryProjection,
             cpu_summary_projection_scratch_bytes(
