@@ -60,6 +60,12 @@ impl GenomicSourceFormat {
         }
     }
 
+    /// The format a short name refers to: a file suffix without its dot (`bed`, `gtf`, `bw`,
+    /// `bedgraph`, …), in any case. This is what a `format` hint is written as.
+    pub fn from_name(name: &str) -> Option<Self> {
+        format_for_extension(&name.trim().trim_start_matches('.').to_ascii_lowercase())
+    }
+
     /// Whether this is a text format. Every text format is read through one text-source
     /// layer, so each opens plain or gzip-compressed, from a file or over HTTP(S).
     pub const fn is_text(self) -> bool {
@@ -181,6 +187,31 @@ impl ClassifiedGenomicSource {
 /// remote URLs are classified using the object path. Unknown extensions return
 /// `None` and can be handled according to the caller's context.
 pub fn classify_genomic_source(value: &str) -> Option<ClassifiedGenomicSource> {
+    classify_by_name(value).or_else(|| {
+        // A URL whose path does not say what it is may say so in its query, as IGV accepts:
+        // `https://example.org/download?id=7&format=bed`.
+        let format = format_hint_in_query(value)?;
+        Some(ClassifiedGenomicSource {
+            format,
+            compressed: false,
+        })
+    })
+}
+
+/// The format a `format=` parameter in the query of `value` names, if it has one.
+pub fn format_hint_in_query(value: &str) -> Option<GenomicSourceFormat> {
+    let query = value.split_once('?')?.1;
+    let query = query.split('#').next().unwrap_or(query);
+    query.split('&').find_map(|parameter| {
+        let (key, name) = parameter.split_once('=')?;
+        key.eq_ignore_ascii_case("format")
+            .then(|| GenomicSourceFormat::from_name(name))
+            .flatten()
+    })
+}
+
+/// Classifies by the file name alone, ignoring any query.
+pub fn classify_by_name(value: &str) -> Option<ClassifiedGenomicSource> {
     let path = value.split(['?', '#']).next().unwrap_or(value);
     let name = Path::new(path)
         .file_name()?
@@ -623,6 +654,45 @@ mod tests {
         assert_eq!(
             sniff_genomic_source_format(b"chr1\t0\t10\tgene\t0\t+\nchr1\t20\t3"),
             Some(Format::Bed)
+        );
+    }
+
+    #[test]
+    fn a_format_parameter_names_a_url_whose_path_does_not() {
+        for (url, expected) in [
+            (
+                "https://example.org/download?id=7&format=bed",
+                Some(GenomicSourceFormat::Bed),
+            ),
+            (
+                "https://example.org/get?FORMAT=BigWig#frag",
+                Some(GenomicSourceFormat::BigWig),
+            ),
+            (
+                "https://example.org/get?format=.gtf",
+                Some(GenomicSourceFormat::Gtf),
+            ),
+            ("https://example.org/get?format=nonsense", None),
+            ("https://example.org/get?informat=bed", None),
+            ("/local/path/without/query", None),
+        ] {
+            assert_eq!(
+                classify_genomic_source(url).map(|source| source.format),
+                expected,
+                "{url}"
+            );
+        }
+        // The path wins when it identifies the file, and a query never counts as a name.
+        assert_eq!(
+            classify_genomic_source("https://example.org/calls.vcf.gz?format=bed")
+                .unwrap()
+                .format,
+            GenomicSourceFormat::Vcf
+        );
+        assert_eq!(classify_by_name("https://example.org/get?format=bed"), None);
+        assert_eq!(
+            GenomicSourceFormat::from_name(" BEDGRAPH "),
+            Some(GenomicSourceFormat::BedGraph)
         );
     }
 }

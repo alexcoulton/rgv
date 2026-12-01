@@ -75,11 +75,14 @@ pub(crate) fn remote_source_loads(request: RemoteSourceRequest) -> Vec<TrackLoad
         }],
         RemoteSourceKind::IndexedTrack => vec![TrackLoad {
             source: source(&request.source_url),
-            kind: request
-                .index_url
-                .map_or(TrackLoadKind::Annotation, |remote_index_url| {
-                    TrackLoadKind::IndexedAnnotation { remote_index_url }
-                }),
+            kind: if request.index_url.is_none() && request.format.is_none() {
+                TrackLoadKind::Annotation
+            } else {
+                TrackLoadKind::IndexedAnnotation {
+                    remote_index_url: request.index_url,
+                    format: request.format,
+                }
+            },
             name: None,
         }],
         RemoteSourceKind::Session => Vec::new(),
@@ -613,6 +616,7 @@ impl Viewer {
                 index_url: None,
                 reference_url: None,
                 reference_index_url: None,
+                format: None,
             };
             if let Err(error) = self.load_tracks(remote_source_loads(request)) {
                 tracing::warn!(%error, "could not add a track from the server");

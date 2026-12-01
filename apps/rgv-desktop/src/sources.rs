@@ -327,39 +327,66 @@ pub(super) fn track_spec_kind(
     }
 }
 
+#[cfg(test)]
 pub(super) fn inferred_desktop_track_kind(path: &Path) -> Result<(TrackSpecKind, TrackKind)> {
-    inferred_desktop_track(path).map(|(kind, track_kind, _)| (kind, track_kind))
+    inferred_desktop_track(path, None).map(|(kind, track_kind, _)| (kind, track_kind))
 }
 
 /// How much of a file is read to recognise it by content.
 const FORMAT_SNIFF_BYTES: usize = 64 * 1024;
 
-/// The reader and track kind for `path`. The name decides when it says what the file is;
-/// otherwise a local file is recognised from its first bytes, and the format found that way is
-/// returned as well so the track can remember it.
+/// The reader and track kind for `path`.
+///
+/// A `hint` (the format chosen in the Open URL dialog) overrides everything. Otherwise the
+/// name decides when it says what the file is; failing that, a `format=` parameter in a URL's
+/// query, or the first bytes of a local file. A URL is not read to find out.
+///
+/// The third value is the format when the name alone does not give it, so that the track can
+/// remember it: a saved project keeps neither the query nor the hint.
 pub(super) fn inferred_desktop_track(
     path: &Path,
+    hint: Option<GenomicSourceFormat>,
 ) -> Result<(TrackSpecKind, TrackKind, Option<GenomicSourceFormat>)> {
     let location = path.to_string_lossy();
-    let (format, sniffed) = if let Some(classified) = classify_genomic_source(&location) {
-        anyhow::ensure!(
-            classified.is_supported(),
-            "unsupported compressed track format {}",
-            path.display()
-        );
-        (classified.format, None)
-    } else {
-        let remote = location.starts_with("http://") || location.starts_with("https://");
-        let format = (!remote)
-            .then(|| rgv_hts::read_text_head(path, FORMAT_SNIFF_BYTES).ok())
-            .flatten()
-            .and_then(|head| rgv_core::sniff_genomic_source_format(&head))
+    let named = rgv_core::classify_by_name(&location);
+    let (format, remembered) = match (hint, named) {
+        (Some(hint), Some(named)) if hint == named.format => (hint, None),
+        (Some(hint), _) => (hint, Some(hint)),
+        (None, Some(named)) => {
+            anyhow::ensure!(
+                named.is_supported(),
+                "unsupported compressed track format {}",
+                path.display()
+            );
+            (named.format, None)
+        }
+        (None, None) => {
+            let remote = location.starts_with("http://") || location.starts_with("https://");
+            let format = if remote {
+                rgv_core::format_hint_in_query(&location)
+            } else {
+                rgv_hts::read_text_head(path, FORMAT_SNIFF_BYTES)
+                    .ok()
+                    .and_then(|head| rgv_core::sniff_genomic_source_format(&head))
+            }
             .with_context(|| format!("unsupported track format {}", path.display()))?;
-        (format, Some(format))
+            (format, Some(format))
+        }
+    };
+    // A local `.bb` says in its autoSql whether it holds gene models or peaks; no special
+    // suffix or flag is needed to open it as what it is.
+    let format = if format == GenomicSourceFormat::BigBed && hint.is_none() && path.is_file() {
+        match rgv_hts::local_bigbed_declared_format(path) {
+            rgv_hts::BigBedFeatureFormat::BigGenePred => GenomicSourceFormat::BigGenePred,
+            rgv_hts::BigBedFeatureFormat::BigNarrowPeak => GenomicSourceFormat::BigNarrowPeak,
+            rgv_hts::BigBedFeatureFormat::Bed => format,
+        }
+    } else {
+        format
     };
     let specification = TrackSpecKind::for_format(format)
         .with_context(|| format!("unsupported track format {}", path.display()))?;
-    Ok((specification, format.kind(), sniffed))
+    Ok((specification, format.kind(), remembered))
 }
 
 /// What a dropped (or picked) file is opened as.

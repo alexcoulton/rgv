@@ -200,7 +200,7 @@ fn a_local_file_with_an_unhelpful_name_is_recognised_by_its_content() {
         b"chr1\t10\t20\tname\nchr1\t30\t40\tother\n",
         false,
     );
-    let (kind, track_kind, sniffed) = crate::sources::inferred_desktop_track(&bed).unwrap();
+    let (kind, track_kind, sniffed) = crate::sources::inferred_desktop_track(&bed, None).unwrap();
     assert_eq!(
         (kind, track_kind, sniffed),
         (
@@ -216,7 +216,9 @@ fn a_local_file_with_an_unhelpful_name_is_recognised_by_its_content() {
         true,
     );
     assert_eq!(
-        crate::sources::inferred_desktop_track(&vcf).unwrap().0,
+        crate::sources::inferred_desktop_track(&vcf, None)
+            .unwrap()
+            .0,
         TrackSpecKind::VcfOrBcf
     );
     // The stored format reopens the track with the same reader.
@@ -234,10 +236,10 @@ fn a_local_file_with_an_unhelpful_name_is_recognised_by_its_content() {
     );
     // A name that says what the file is wins over content, and unrecognised content is refused.
     let named = write("signal.bedGraph", b"##fileformat=VCFv4.2\n", false);
-    let (kind, _, sniffed) = crate::sources::inferred_desktop_track(&named).unwrap();
+    let (kind, _, sniffed) = crate::sources::inferred_desktop_track(&named, None).unwrap();
     assert_eq!((kind, sniffed), (TrackSpecKind::BedGraph, None));
     let prose = write("readme.dat", b"This is not genomic data.\n", false);
-    assert!(crate::sources::inferred_desktop_track(&prose).is_err());
+    assert!(crate::sources::inferred_desktop_track(&prose, None).is_err());
 }
 
 #[test]
@@ -339,8 +341,10 @@ fn a_remote_track_keeps_an_explicit_index_url_where_the_format_has_a_separate_in
         assert!(
             matches!(
                 &loads[0].kind,
-                rgv_session::action::TrackLoadKind::IndexedAnnotation { remote_index_url }
-                    if remote_index_url.contains("idx/file.tbi")
+                rgv_session::action::TrackLoadKind::IndexedAnnotation {
+                    remote_index_url: Some(remote_index_url),
+                    format: None,
+                } if remote_index_url.contains("idx/file.tbi")
             ),
             "{path}: {loads:?}"
         );
@@ -376,6 +380,7 @@ fn remote_source_editor_ignores_fields_hidden_after_changing_source_type() {
         index_url: String::new(),
         reference_url: "not a visible field".to_owned(),
         reference_index_url: "not a visible field".to_owned(),
+        format: None,
         error: None,
     };
     let request = validate_remote_source_editor(&editor).unwrap();
@@ -1063,5 +1068,120 @@ fn a_built_index_is_reported_by_file_name_with_what_to_do_next() {
     assert!(
         crate::workspace::alignment_management::sources::unindexed_bam_notice("reads.bam")
             .contains("Build index for a file")
+    );
+}
+
+#[test]
+fn a_track_url_that_does_not_name_its_format_takes_a_hint() {
+    let editor = |url: &str, format| RemoteSourceEditor {
+        kind: RemoteSourceKind::IndexedTrack,
+        source_url: url.to_owned(),
+        format,
+        ..RemoteSourceEditor::default()
+    };
+    let opaque = "https://example.test/download?id=7";
+    // Nothing says what it is: the dialog asks for the format rather than guessing.
+    let error = validate_remote_source_editor(&editor(opaque, None)).unwrap_err();
+    assert!(error.to_string().contains("choose its format"), "{error}");
+
+    // The chosen format travels with the load and is what the track remembers.
+    let request =
+        validate_remote_source_editor(&editor(opaque, Some(GenomicSourceFormat::Bed))).unwrap();
+    assert_eq!(request.format, Some(GenomicSourceFormat::Bed));
+    assert_eq!(
+        crate::ui::remote_source_loads(request)[0].kind,
+        rgv_session::action::TrackLoadKind::IndexedAnnotation {
+            remote_index_url: None,
+            format: Some(GenomicSourceFormat::Bed),
+        }
+    );
+    assert_eq!(
+        crate::sources::inferred_desktop_track(Path::new(opaque), Some(GenomicSourceFormat::Bed))
+            .unwrap(),
+        (
+            TrackSpecKind::Bed,
+            TrackKind::Feature,
+            Some(GenomicSourceFormat::Bed)
+        )
+    );
+
+    // A `format=` parameter does the same without the dialog, and is remembered too, because
+    // a saved project does not keep the query.
+    let query = "https://example.test/download?id=7&format=bedgraph";
+    assert!(validate_remote_source_editor(&editor(query, None)).is_ok());
+    assert_eq!(
+        crate::sources::inferred_desktop_track(Path::new(query), None).unwrap(),
+        (
+            TrackSpecKind::BedGraph,
+            TrackKind::Quantitative,
+            Some(GenomicSourceFormat::BedGraph)
+        )
+    );
+
+    // A hint that agrees with the name adds nothing to remember; one that differs wins.
+    let named = Path::new("https://example.test/regions.bed");
+    assert_eq!(
+        crate::sources::inferred_desktop_track(named, Some(GenomicSourceFormat::Bed))
+            .unwrap()
+            .2,
+        None
+    );
+    assert_eq!(
+        crate::sources::inferred_desktop_track(named, Some(GenomicSourceFormat::Gff3))
+            .unwrap()
+            .0,
+        TrackSpecKind::Gff3
+    );
+    // A hint is not carried by the other source kinds.
+    let alignment = validate_remote_source_editor(&RemoteSourceEditor {
+        source_url: "https://example.test/reads.bam".to_owned(),
+        format: Some(GenomicSourceFormat::Bed),
+        ..RemoteSourceEditor::default()
+    })
+    .unwrap();
+    assert_eq!(alignment.format, None);
+}
+
+/// A bigGenePred file named `.bb` opens as a gene-model track from what its autoSql declares.
+#[test]
+fn a_bigbed_named_plainly_opens_as_what_its_autosql_declares() {
+    let mane = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../benchmarks/validation/assets/grch38/mane.bb");
+    if !mane.is_file() {
+        eprintln!("skipped: {} is not present", mane.display());
+        return;
+    }
+    let declared = rgv_hts::local_bigbed_declared_format(&mane);
+    let (kind, track_kind, remembered) =
+        crate::sources::inferred_desktop_track(&mane, None).unwrap();
+    match declared {
+        rgv_hts::BigBedFeatureFormat::BigGenePred => {
+            assert_eq!(
+                (kind, track_kind),
+                (TrackSpecKind::BigGenePred, TrackKind::GeneModel)
+            );
+        }
+        rgv_hts::BigBedFeatureFormat::BigNarrowPeak => {
+            assert_eq!(
+                (kind, track_kind),
+                (TrackSpecKind::BigNarrowPeak, TrackKind::Feature)
+            );
+        }
+        rgv_hts::BigBedFeatureFormat::Bed => {
+            assert_eq!(
+                (kind, track_kind),
+                (TrackSpecKind::BigBed, TrackKind::Feature)
+            );
+        }
+    }
+    assert_eq!(remembered, None);
+    // UCSC names this table `manePred`; its columns are bigGenePred's.
+    assert_eq!(declared, rgv_hts::BigBedFeatureFormat::BigGenePred);
+    // A name that is not a file is left as plain bigBed.
+    assert_eq!(
+        crate::sources::inferred_desktop_track(Path::new("absent.bb"), None)
+            .unwrap()
+            .0,
+        TrackSpecKind::BigBed
     );
 }

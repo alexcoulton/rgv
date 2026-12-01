@@ -24,9 +24,13 @@ pub enum TrackLoadKind {
     /// An annotation, variant, interaction or signal track; the format is inferred from the
     /// file name.
     Annotation,
-    /// A remote indexed track (VCF/BCF, or a tabix-indexed text file) with the URL of an index
-    /// that is not beside it.
-    IndexedAnnotation { remote_index_url: String },
+    /// As `Annotation`, with what the source's name cannot supply: the URL of an index that is
+    /// not beside a remote VCF/BCF or tabix-indexed text file, and the format of a source
+    /// whose name does not identify it.
+    IndexedAnnotation {
+        remote_index_url: Option<String>,
+        format: Option<rgv_core::GenomicSourceFormat>,
+    },
     /// A FASTA or 2bit that becomes the workspace reference.
     Reference { remote_index_url: Option<String> },
 }

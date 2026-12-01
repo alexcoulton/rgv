@@ -6,7 +6,6 @@ use crate::automation::{AutomationAuxiliaryOpenState, AutomationRunner};
 use crate::display::hit_test::JunctionArcHitTestResult;
 use crate::launch::{LaunchOptions, RunMarker, discover_recovery_candidates};
 use crate::runtime::Application;
-use crate::sources::inferred_desktop_track_kind;
 use crate::workspace::navigation_transaction::NavigationPresentationPhase;
 use crate::workspace::panels::ViewPanelController;
 use std::{
@@ -298,6 +297,8 @@ struct RemoteSourceEditor {
     index_url: String,
     reference_url: String,
     reference_index_url: String,
+    /// Tracks only: the format of a source whose URL does not say what it is.
+    format: Option<GenomicSourceFormat>,
     error: Option<String>,
 }
 
@@ -308,6 +309,7 @@ struct RemoteSourceRequest {
     index_url: Option<String>,
     reference_url: Option<String>,
     reference_index_url: Option<String>,
+    format: Option<GenomicSourceFormat>,
 }
 
 struct CachedModificationCodes {
@@ -333,6 +335,31 @@ fn optional_remote_url(value: &str, label: &str) -> Result<Option<String>> {
         .then(|| normalized_remote_url(value, label))
         .transpose()
 }
+
+/// The formats offered for a track URL that does not name its own.
+pub(crate) const REMOTE_TRACK_FORMAT_CHOICES: [GenomicSourceFormat; 21] = [
+    GenomicSourceFormat::Bed,
+    GenomicSourceFormat::Gff3,
+    GenomicSourceFormat::Gtf,
+    GenomicSourceFormat::GenePred,
+    GenomicSourceFormat::RefFlat,
+    GenomicSourceFormat::NarrowPeak,
+    GenomicSourceFormat::BroadPeak,
+    GenomicSourceFormat::Psl,
+    GenomicSourceFormat::Vcf,
+    GenomicSourceFormat::Bcf,
+    GenomicSourceFormat::BigWig,
+    GenomicSourceFormat::Tdf,
+    GenomicSourceFormat::BedGraph,
+    GenomicSourceFormat::Wig,
+    GenomicSourceFormat::BedPe,
+    GenomicSourceFormat::Interact,
+    GenomicSourceFormat::Seg,
+    GenomicSourceFormat::MutationMaf,
+    GenomicSourceFormat::Gwas,
+    GenomicSourceFormat::BigBed,
+    GenomicSourceFormat::BigGenePred,
+];
 
 /// Whether a remote track of this kind is read through a separate tabix or CSI index.
 const fn remote_track_takes_index(kind: TrackSpecKind) -> bool {
@@ -381,13 +408,21 @@ fn validate_remote_source_editor(editor: &RemoteSourceEditor) -> Result<RemoteSo
             anyhow::bail!("a reference URL must end in .fa, .fasta, .fna, .fa.gz, or .2bit")
         }
         RemoteSourceKind::IndexedTrack => {
+            let format = editor
+                .format
+                .or(classified_source.map(|source| source.format));
             anyhow::ensure!(
-                classified_source.is_some_and(|source| source.format.supports_remote()),
+                format.is_some(),
+                "the URL does not say what kind of track this is: choose its format"
+            );
+            anyhow::ensure!(
+                format.is_some_and(GenomicSourceFormat::supports_remote),
                 "this track format is not supported for remote sources"
             );
             // Every text format is downloaded whole when it has no index, so each format that
             // opens from a file opens from a URL.
-            let (specification, _) = inferred_desktop_track_kind(Path::new(&source_url))?;
+            let (specification, _, _) =
+                crate::sources::inferred_desktop_track(Path::new(&source_url), editor.format)?;
             // bigWig, bigBed and TDF carry their index inside the file.
             anyhow::ensure!(
                 index_url.is_none() || remote_track_takes_index(specification),
@@ -405,6 +440,9 @@ fn validate_remote_source_editor(editor: &RemoteSourceEditor) -> Result<RemoteSo
         index_url,
         reference_url,
         reference_index_url,
+        format: (editor.kind == RemoteSourceKind::IndexedTrack)
+            .then_some(editor.format)
+            .flatten(),
     })
 }
 

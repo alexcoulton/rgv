@@ -177,6 +177,7 @@ impl Viewer {
                 index_url: None,
                 reference_url: reference,
                 reference_index_url: None,
+                format: None,
             }),
             (None, Some(reference)) => Some(crate::RemoteSourceRequest {
                 kind: crate::RemoteSourceKind::Reference,
@@ -184,6 +185,7 @@ impl Viewer {
                 index_url: None,
                 reference_url: None,
                 reference_index_url: None,
+                format: None,
             }),
             (None, None) => None,
         };

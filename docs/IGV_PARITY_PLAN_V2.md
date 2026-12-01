@@ -91,9 +91,11 @@ Sizes: **S** up to a day, **M** two to four days, **L** one to two weeks.
   except the items listed under [Phase A status](#phase-a-status)
 - [~] **Phase B** — Everyday correctness gaps (`B1`–`B9`): B1, B3, B4, B5, B7, B8 and B9 done; B6 mostly: one
   text opener (plain, gzip by content, HTTP/S) for every text format, suffix stripping, content
-  recognition for local files, bigBed type from autoSql. Left in B6: sniffing a URL by range
-  request, a `format` hint (dialog, automation, query string), tabix for the non-feature text
-  formats, and opening an autoSql bigGenePred as a gene-model track without the flag. B2
+  recognition for local files, bigBed type from autoSql (table name or columns; a local file opens
+  as a gene-model or peak track), and a `format` hint from the Open URL dialog or a `format=`
+  query parameter. Left in B6: reading a URL to recognise it (it would block the UI thread as
+  the open path stands; the hint covers the case), a `format` field on automation's
+  `load_track`, and tabix for the non-feature text formats. B2
   partly. B9 was checked against the 51 sessions in IGV's `test/sessions`, all of which import;
   not imported: sort options, panel assignment, attribute visibility, and bisulfite or tag
   colour modes. B7 is done: explicit index URL, multi-file open, an unindexed remote VCF read

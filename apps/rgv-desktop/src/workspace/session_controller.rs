@@ -186,7 +186,7 @@ impl Viewer {
     }
 
     pub(crate) fn add_track_source(&mut self, path: &Path) -> Result<()> {
-        self.add_track_source_with_index(path, None)
+        self.add_track_source_with_index(path, None, None)
     }
 
     /// As [`Self::add_track_source`], for a remote indexed track whose index is at
@@ -196,8 +196,10 @@ impl Viewer {
         &mut self,
         path: &Path,
         remote_index_url: Option<String>,
+        format_hint: Option<rgv_core::GenomicSourceFormat>,
     ) -> Result<()> {
-        let (kind, track_kind, sniffed) = crate::sources::inferred_desktop_track(path)?;
+        let (kind, track_kind, sniffed) =
+            crate::sources::inferred_desktop_track(path, format_hint)?;
         let source = track_source(path);
         let name = source_display_name(Some(&source), "Genomic track");
         // A format recognised from the file's content is kept with the track: its name cannot

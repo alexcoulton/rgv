@@ -55,14 +55,21 @@ A local file whose name does not say what it is, is recognised from its first 64
 `##fileformat=VCF` or `##gff-version` line, a `track type=` line, wiggle step lines, a MAF, SEG
 or association header row, or the column shape of BED, bedGraph, BEDPE, GTF and GFF3 records. The
 name wins when it does identify a format, and content that is not recognised is refused, not
-guessed. The format found is saved with the track in the project. A URL is not sniffed: its name
-must identify the format.
+guessed. The format found is saved with the track in the project.
 
-A BigBed file ending in `.bb` or `.bigBed` whose embedded autoSql declares `bigGenePred` (with at
-least 20 fields) or `bigNarrowPeak`/`narrowPeak` (with exactly 10) is decoded with that schema.
-The track is still opened as a feature track; use `--big-gene-pred` to open it as a gene-model
-track. `--big-gene-pred` and `--big-narrow-peak` remain for files without autoSql, and a saved
-RGV project retains the explicit schema.
+A URL is not read to find out what it is. When its path does not end in the file's suffix
+(`https://example.org/download?id=7`), choose the format in File → Open URL, or add
+`format=<suffix>` to the query (`…?id=7&format=bed`, as IGV accepts). The path wins over the
+query, the dialog's choice wins over both, and the format is saved with the track.
+
+A BigBed file ending in `.bb` or `.bigBed` is opened as what its embedded autoSql describes:
+bigGenePred (at least 20 fields, and either that table name or the `cdsStartStat`, `cdsEndStat`
+and `exonFrames` columns, so UCSC's renamed tables such as MANE's `manePred` are recognised) or
+bigNarrowPeak (exactly 10 fields, and that table name or the `signalValue`, `pValue`, `qValue`
+and `peak` columns). A local file opens as a gene-model or peak track accordingly; a remote one
+is decoded with the schema but opened as a feature track unless the format is chosen.
+`--big-gene-pred` and `--big-narrow-peak` remain for files without autoSql, and a saved RGV
+project retains the schema.
 
 Every embedded channel in a multi-channel TDF opens as an independent quantitative track in source
 order. The tracks share one indexed reader and bounded tile cache, while exact channel indices and

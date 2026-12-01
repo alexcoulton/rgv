@@ -409,21 +409,55 @@ impl BigBedSource {
     }
 }
 
-/// The feature schema an autoSql declaration names, for a file with `fields` columns. Anything
-/// not recognised, or whose column count does not fit the schema, is plain BED.
+/// The schema a local bigBed file declares in its autoSql: bigGenePred, bigNarrowPeak, or
+/// plain BED when it declares neither or cannot be read. Reads the file's header only.
+pub fn local_bigbed_declared_format(path: &Path) -> BigBedFeatureFormat {
+    let Ok(mut reader) = BigBedRead::open_file(path) else {
+        return BigBedFeatureFormat::Bed;
+    };
+    let fields = reader.info().header.field_count;
+    bigbed_format_from_autosql(reader.autosql().ok().flatten().as_deref(), fields)
+}
+
+/// The feature schema an autoSql declaration describes, for a file with `fields` columns.
+///
+/// A schema is recognised by its table name or, since providers rename the table (UCSC's MANE
+/// track declares `manePred`), by the columns that only that schema has. The column count must
+/// fit as well. Anything else is plain BED.
 fn bigbed_format_from_autosql(autosql: Option<&str>, fields: u16) -> BigBedFeatureFormat {
-    let table = autosql
-        .and_then(|autosql| {
-            let mut words = autosql.split_whitespace();
-            words.find(|word| *word == "table")?;
-            words.next()
+    let Some(autosql) = autosql else {
+        return BigBedFeatureFormat::Bed;
+    };
+    let table = {
+        let mut words = autosql.split_whitespace();
+        words
+            .find(|word| *word == "table")
+            .and_then(|_| words.next())
+            .unwrap_or_default()
+            .to_ascii_lowercase()
+    };
+    // Field names are the word before each `;`.
+    let declares = |names: &[&str]| {
+        names.iter().all(|name| {
+            autosql.split(';').any(|declaration| {
+                declaration
+                    .split_whitespace()
+                    .next_back()
+                    .is_some_and(|field| field == *name)
+            })
         })
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    match table.as_str() {
-        "biggenepred" if fields >= 20 => BigBedFeatureFormat::BigGenePred,
-        "bignarrowpeak" | "narrowpeak" if fields == 10 => BigBedFeatureFormat::BigNarrowPeak,
-        _ => BigBedFeatureFormat::Bed,
+    };
+    if fields >= 20
+        && (table == "biggenepred" || declares(&["cdsStartStat", "cdsEndStat", "exonFrames"]))
+    {
+        BigBedFeatureFormat::BigGenePred
+    } else if fields == 10
+        && (matches!(table.as_str(), "bignarrowpeak" | "narrowpeak")
+            || declares(&["signalValue", "pValue", "qValue", "peak"]))
+    {
+        BigBedFeatureFormat::BigNarrowPeak
+    } else {
+        BigBedFeatureFormat::Bed
     }
 }
 
@@ -1119,6 +1153,27 @@ mod autosql_tests {
         assert_eq!(
             bigbed_format_from_autosql(Some("table narrowPeak\n\"x\""), 10),
             BigBedFeatureFormat::BigNarrowPeak
+        );
+        // Providers rename the table; the columns still say what it is.
+        let mane = "table manePred\n\"MANE bigGenePred\"\n(\n string chrom; \"c\"\n string cdsStartStat; \"s\"\n string cdsEndStat;   \"e\"\n int[blockCount] exonFrames; \"f\"\n)";
+        assert_eq!(
+            bigbed_format_from_autosql(Some(mane), 27),
+            BigBedFeatureFormat::BigGenePred
+        );
+        let peaks = "table peaks \"p\" ( float signalValue; \"s\" float pValue; \"p\" float qValue; \"q\" int peak; \"k\" )";
+        assert_eq!(
+            bigbed_format_from_autosql(Some(peaks), 10),
+            BigBedFeatureFormat::BigNarrowPeak
+        );
+        // A column mentioned only in a comment is not a column.
+        assert_eq!(
+            bigbed_format_from_autosql(
+                Some(
+                    "table x \"no cdsStartStat cdsEndStat exonFrames here\" ( string chrom; \"c\" )"
+                ),
+                20
+            ),
+            BigBedFeatureFormat::Bed
         );
         // A name without the columns to match is not trusted; nor is anything else.
         for (autosql, fields) in [

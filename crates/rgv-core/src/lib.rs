@@ -91,8 +91,8 @@ pub use settings::{
     SETTINGS_SCHEMA_VERSION, SettingsError, SettingsRecovery, TrackPipeline,
 };
 pub use source::{
-    ClassifiedGenomicSource, GenomicSourceFormat, classify_genomic_source,
-    default_genomic_source_label, sniff_genomic_source_format,
+    ClassifiedGenomicSource, GenomicSourceFormat, classify_by_name, classify_genomic_source,
+    default_genomic_source_label, format_hint_in_query, sniff_genomic_source_format,
 };
 pub use track::{
     CopyNumberSortLocus, CopyNumberSortMode, CopyNumberTrackSettings, CopyNumberValueMode,

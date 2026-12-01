@@ -131,7 +131,7 @@ pub(crate) fn show_system_dialogs(
                                 ui.selectable_value(
                                     &mut draft.remote_source_editor.kind,
                                     RemoteSourceKind::IndexedTrack,
-                                    "VCF/BCF, BigWig, TDF, BigBed, bigGenePred, or bigNarrowPeak",
+                                    "Annotation, variant, signal or interaction track",
                                 );
                                 ui.selectable_value(
                                     &mut draft.remote_source_editor.kind,
@@ -167,6 +167,31 @@ pub(crate) fn show_system_dialogs(
                                     .hint_text("Leave empty to use the adjacent index"),
                             )
                             .labelled_by(index_label.id);
+                        }
+                        if draft.remote_source_editor.kind == RemoteSourceKind::IndexedTrack {
+                            // For a URL such as `…/download?id=7` that does not end in the
+                            // file's suffix.
+                            egui::ComboBox::from_label("Format")
+                                .selected_text(
+                                    draft
+                                        .remote_source_editor
+                                        .format
+                                        .map_or("From the URL", |format| format.display_name()),
+                                )
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(
+                                        &mut draft.remote_source_editor.format,
+                                        None,
+                                        "From the URL",
+                                    );
+                                    for format in crate::REMOTE_TRACK_FORMAT_CHOICES {
+                                        ui.selectable_value(
+                                            &mut draft.remote_source_editor.format,
+                                            Some(format),
+                                            format.display_name(),
+                                        );
+                                    }
+                                });
                         }
                         if draft.remote_source_editor.kind == RemoteSourceKind::Alignment {
                             ui.separator();

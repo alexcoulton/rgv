@@ -164,7 +164,8 @@ pub use tracks::{
     TextInteractionSource, TextMutationSource, TextQuantitativeSource, TrackError, VariantField,
     VariantFieldSchema, VariantFilterSchema, VariantGenotype, VariantGenotypeAllele, VariantHeader,
     VariantIdSearchHit, VariantIdSearchResults, VariantQuery, VariantQueryProvenance,
-    VariantRecord, VariantType, VariantValue, VariantValueType, variant_record_matches,
+    VariantRecord, VariantType, VariantValue, VariantValueType, local_bigbed_declared_format,
+    variant_record_matches,
 };
 pub use tracks::{
     TrackHeaderHints, apply_track_header_hints, parse_track_line, read_track_header_hints,

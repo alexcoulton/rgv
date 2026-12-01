@@ -13,8 +13,10 @@ versions follow Semantic Versioning.
   gzip-compressed; those, mutation MAF and association files now open from an HTTP/S URL.
   Compression is detected from content, `.bgz` is accepted, and a generic last suffix
   (`.bed.txt`, `.seg.tsv`) is ignored. A local file whose name does not identify it is
-  recognised from its content, and the project remembers the format. A `.bb` file is decoded as
-  bigGenePred or bigNarrowPeak when its autoSql says so.
+  recognised from its content, and the project remembers the format. A `.bb` file opens as
+  bigGenePred or bigNarrowPeak when its autoSql describes one (by table name or columns). A
+  track URL that does not end in the file's suffix takes a format from the Open URL dialog or
+  a `format=` query parameter.
 - **IGV XML sessions import more.** Signal data ranges, log scale, colours, graph type and
   windowing function; feature and variant display modes and colours; alignment colour mode,
   grouping, view-as-pairs and the duplicates option; regions of interest; explicit remote index
