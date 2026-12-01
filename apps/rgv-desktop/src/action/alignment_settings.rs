@@ -61,6 +61,8 @@ impl Viewer {
         let mut query_changed = false;
         let mut presentation_changed = false;
         let mut sashimi_presentation_changed = false;
+        // Tracks whose scene contract may have changed without a new query being owed.
+        let mut restyled = Vec::new();
         for change in &applied.changes {
             let track_id = change.track_id;
             let query = change.query_changed();
@@ -114,6 +116,9 @@ impl Viewer {
                 );
             }
             presentation_changed |= change.presentation_changed();
+            if change.presentation_changed() {
+                restyled.push(track_id);
+            }
             sashimi_presentation_changed |= change.sashimi_presentation_changed();
             query_changed |= query;
             if change.primary {
@@ -144,6 +149,31 @@ impl Viewer {
         }
         if refresh_query_options {
             self.query_options_changed();
+        }
+        // Every display setting is part of the track's scene contract (colours, shading, clip
+        // and base display, layout). Ask for a scene under the new contract, as the read
+        // context menu does: without this a change made in the settings window or by
+        // automation was stored but not drawn until something else rebuilt the scene. Pages the
+        // change does not touch are reused by identity.
+        let panel_ids = self
+            .session
+            .panels
+            .iter()
+            .map(|panel| panel.id)
+            .collect::<Vec<_>>();
+        for track_id in restyled {
+            for panel_id in &panel_ids {
+                if let Some(track) = self
+                    .session
+                    .alignment_tracks
+                    .iter_mut()
+                    .find(|track| track.config.id == track_id)
+                    && !matches!(track.lifecycle, AlignmentTrackLifecycle::Failed(_))
+                {
+                    track.projection_mut(*panel_id).advance_scene_generation();
+                    self.request_alignment_scene_camera_update(*panel_id, track_id);
+                }
+            }
         }
         if request_alignments {
             self.session.panels.active_mut().pending_queries.alignment = true;
