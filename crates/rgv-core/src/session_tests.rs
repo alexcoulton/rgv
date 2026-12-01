@@ -3670,7 +3670,7 @@ fn igv_session_examples_import_without_error() {
 }
 
 #[test]
-fn mapping_quality_fades_reads_by_igvs_quantities() {
+fn mapping_quality_fades_reads_between_igvs_thresholds() {
     use crate::{MappingQualityDisplay, MappingQualityShading};
     let minimum = MappingQualityDisplay::MINIMUM_OPACITY;
     // A new track flags mapping quality 0 and nothing else.
@@ -3695,8 +3695,12 @@ fn mapping_quality_fades_reads_by_igvs_quantities() {
     assert_eq!(high.opacity(Some(10)), minimum);
     assert_eq!(high.opacity(Some(50)), 255);
     assert_eq!(high.opacity(Some(200)), 255);
-    let middle = high.opacity(Some(30));
-    assert!((145..=148).contains(&middle), "{middle}");
+    // Half-way between the thresholds is half-way between the two opacities.
+    let middle = i32::from(high.opacity(Some(30)));
+    assert!(
+        (middle - (i32::from(minimum) + 255) / 2).abs() <= 1,
+        "{middle}"
+    );
     // The low direction is the mirror image.
     let low = MappingQualityDisplay {
         shading: MappingQualityShading::Low,

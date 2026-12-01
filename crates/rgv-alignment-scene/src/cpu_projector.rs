@@ -417,6 +417,42 @@ pub fn arrowhead_covers(
     offset_from_centre.abs() <= allowed
 }
 
+/// Thickness, in points, of the outline around a faint read.
+pub const OUTLINE_THICKNESS: f64 = 1.0;
+/// Reads drawn shorter than this many points have no outline. One point is the least any read
+/// is drawn, so every read is outlined; a short one is simply filled by its outline, which is
+/// fainter than an ordinary read.
+pub const OUTLINE_MINIMUM_READ_HEIGHT: f64 = 1.0;
+
+/// The rectangle `(left, top, width, height)` of one side of a faint read's outline, for a
+/// span projecting to `left..right` on a read drawn `height` points tall from `top`; `None`
+/// when the read is too short to outline. The span is at least one point wide, as a body is.
+/// Mirrors `project_instance` in `alignment_scene.wgsl`.
+#[must_use]
+pub fn outline_edge_rectangle(
+    left: f64,
+    right: f64,
+    top: f64,
+    height: f64,
+    edge: crate::OutlineEdge,
+) -> Option<(f64, f64, f64, f64)> {
+    if height < OUTLINE_MINIMUM_READ_HEIGHT {
+        return None;
+    }
+    let right = right.max(left + MINIMUM_PRIMITIVE_EXTENT);
+    Some(match edge {
+        crate::OutlineEdge::Top => (left, top, right - left, OUTLINE_THICKNESS),
+        crate::OutlineEdge::Bottom => (
+            left,
+            top + height - OUTLINE_THICKNESS,
+            right - left,
+            OUTLINE_THICKNESS,
+        ),
+        crate::OutlineEdge::Start => (left, top, OUTLINE_THICKNESS, height),
+        crate::OutlineEdge::End => (right - OUTLINE_THICKNESS, top, OUTLINE_THICKNESS, height),
+    })
+}
+
 /// Horizontal extent `(left, width)` of a direction-terminal shape whose span projects to
 /// `left..right`: at least one point wide (the minimum-size policy), grown away from its tip so
 /// the tip stays on the read's end (leftwards when `points_right`, rightwards otherwise).
@@ -1559,6 +1595,12 @@ pub(crate) fn project_primitive(
         AlignmentGeometryToken::Rectangle => {
             width = width.max(MINIMUM_PRIMITIVE_EXTENT);
             (rectangle_shape(primitive.component), row_top, body_height)
+        }
+        AlignmentGeometryToken::Outline(edge) => {
+            let (left, top, edge_width, edge_height) =
+                outline_edge_rectangle(x, x + width, row_top, body_height, edge)?;
+            (x, width) = (left, edge_width);
+            (CpuPrimitiveShape::ReadBody, top, edge_height)
         }
     };
     let clip_right = camera.clip.x + camera.clip.width;
@@ -2718,5 +2760,27 @@ mod tests {
             detailed,
         );
         assert!(empty.is_none());
+    }
+
+    #[test]
+    fn an_outline_is_four_thin_lines_just_inside_the_block() {
+        use crate::OutlineEdge as Edge;
+        // A block projecting to x 100..160 on a read 10 points tall from y 50.
+        let side = |edge| outline_edge_rectangle(100.0, 160.0, 50.0, 10.0, edge).unwrap();
+        assert_eq!(side(Edge::Top), (100.0, 50.0, 60.0, 1.0));
+        assert_eq!(side(Edge::Bottom), (100.0, 59.0, 60.0, 1.0));
+        assert_eq!(side(Edge::Start), (100.0, 50.0, 1.0, 10.0));
+        assert_eq!(side(Edge::End), (159.0, 50.0, 1.0, 10.0));
+        // A block narrower than a point is as wide as its body would be drawn.
+        assert_eq!(
+            outline_edge_rectangle(100.0, 100.2, 50.0, 10.0, Edge::End),
+            Some((100.0, 50.0, 1.0, 10.0))
+        );
+        // The codes round-trip through the two bits the GPU instance has for them.
+        for edge in Edge::ALL {
+            assert_eq!(Edge::from_code(edge.code()), edge);
+            assert!(edge.code() < 4);
+        }
+        assert!(outline_edge_rectangle(0.0, 9.0, 0.0, 0.5, Edge::Top).is_none());
     }
 }

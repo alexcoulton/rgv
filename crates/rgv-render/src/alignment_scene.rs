@@ -231,6 +231,11 @@ pub enum AlignmentGpuShape {
     /// A soft-clipped ghost base cell: a rectangle drawn in the translucent ghost tint of its
     /// read's colour (`AlignmentPalette::clip_ghost_color`).
     ClipGhostCell = 14,
+    /// One side of the outline around a faint read: a line one point thick along the top,
+    /// bottom, start or end of its span. Which side travels in the bits the direction-terminal
+    /// shapes use for their distance from the tip (`rgv_alignment_scene::OutlineEdge::code`);
+    /// see `rgv_alignment_scene::outline_edge_rectangle`.
+    OutlineEdge = 15,
 }
 
 impl AlignmentGpuShape {
@@ -345,6 +350,11 @@ pub fn project_alignment_gpu_instance(
     {
         // Ghost cells appear only together with their letters; zoomed out they emit no quad.
         return None;
+    } else if shape == AlignmentGpuShape::OutlineEdge as u32 {
+        let edge = rgv_alignment_scene::OutlineEdge::from_code(instance.bases_from_tip() as u8);
+        let (left, top, width, edge_height) =
+            rgv_alignment_scene::outline_edge_rectangle(x, right, y, height, edge)?;
+        (x, right, y, height) = (left, left + width, top, edge_height);
     } else {
         right = right.max(x + 1.0);
     }
@@ -4246,8 +4256,11 @@ fn pack_primitive(
     if matches!(primitive.component, AlignmentComponent::Label { .. }) {
         return Ok(None);
     }
+    // The two spare bits carry the distance from the tip for an arrowhead cell, and which side
+    // it is for an outline edge.
     let bases_from_tip = match primitive.geometry {
         AlignmentGeometryToken::InsideArrowhead(token) => token.bases_from_tip(),
+        AlignmentGeometryToken::Outline(edge) => edge.code(),
         _ => 0,
     };
     AlignmentGpuInstance::new(
@@ -4273,6 +4286,7 @@ const fn shape_for(geometry: AlignmentGeometryToken) -> AlignmentGpuShape {
         }
         AlignmentGeometryToken::ClipEdge(edge) => AlignmentGpuShape::clip_edge(edge),
         AlignmentGeometryToken::ClipGhost => AlignmentGpuShape::ClipGhostCell,
+        AlignmentGeometryToken::Outline(_) => AlignmentGpuShape::OutlineEdge,
         // Drawn as the terminal shapes are, with its distance from the tip.
         AlignmentGeometryToken::InsideArrowhead(token) => {
             if token.points_right() {

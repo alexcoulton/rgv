@@ -12,8 +12,8 @@ versions follow Semantic Versioning.
   read context menu has "Apply to all alignment tracks": colour, display and arrangement
   choices then go to every track (filters and highlights stay with the track clicked). `S`
   sorts every alignment track by the base at the centre of the view.
-- **Reads faded by mapping quality.** Reads of mapping quality 0 are drawn faint on new
-  alignment tracks, as in IGV, and any track can shade every read by mapping quality between
+- **Reads faded by mapping quality.** Reads of mapping quality 0 are drawn faint with a thin
+  outline on new alignment tracks, as in IGV (the outline is in exports and snapshots too), and any track can shade every read by mapping quality between
   two thresholds (fading either the low or the high end). This is independent of the colour
   mode, and is set from the read context menu, the track settings window or automation
   (`flag_zero_mapping_quality`, `mapping_quality_shading`). Existing sessions are unchanged.

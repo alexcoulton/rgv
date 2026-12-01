@@ -368,6 +368,52 @@ pub enum AlignmentGeometryToken {
     /// one diagonal exactly as the [`Self::DirectionalTerminalLeft`] / `Right` primitives that
     /// end on the tip are, with the tip that many bases beyond its own tip-side edge.
     InsideArrowhead(ArrowheadCellToken),
+    /// One side of the solid outline drawn around a block of a read whose body is faint (see
+    /// `rgv_core::MappingQualityDisplay::outlines`): a line one point thick along that side of
+    /// the primitive's span. See `outline_edge_rectangle` for the exact geometry.
+    Outline(OutlineEdge),
+}
+
+/// Opacity, of 255, of the outline around a faint read.
+pub const OUTLINE_OPACITY: u8 = 200;
+
+/// Which side of a block an [`AlignmentGeometryToken::Outline`] primitive draws.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum OutlineEdge {
+    /// Along the top of the span.
+    Top,
+    /// Along the bottom of the span.
+    Bottom,
+    /// Down the start (left) edge of the span.
+    Start,
+    /// Down the end (right) edge of the span.
+    End,
+}
+
+impl OutlineEdge {
+    pub const ALL: [Self; 4] = [Self::Top, Self::Bottom, Self::Start, Self::End];
+
+    /// The two-bit code this edge travels to the GPU as.
+    #[must_use]
+    pub const fn code(self) -> u8 {
+        match self {
+            Self::Top => 0,
+            Self::Bottom => 1,
+            Self::Start => 2,
+            Self::End => 3,
+        }
+    }
+
+    /// Inverse of [`Self::code`], for its low two bits.
+    #[must_use]
+    pub const fn from_code(code: u8) -> Self {
+        match code & 3 {
+            0 => Self::Top,
+            1 => Self::Bottom,
+            2 => Self::Start,
+            _ => Self::End,
+        }
+    }
 }
 
 /// Where a [`AlignmentGeometryToken::InsideArrowhead`] rectangle lies relative to its read's
@@ -448,7 +494,7 @@ impl AlignmentGeometryToken {
     pub const fn paint_layer(self) -> u8 {
         match self {
             Self::ClipGhost => 0,
-            Self::PointMarker | Self::PointMarkerAtEnd | Self::ClipEdge(_) => 2,
+            Self::PointMarker | Self::PointMarkerAtEnd | Self::ClipEdge(_) | Self::Outline(_) => 2,
             Self::Rectangle
             | Self::EventLine
             | Self::DirectionalTerminalLeft
@@ -1098,6 +1144,10 @@ impl AlignmentSemanticPage {
                 interval,
                 key.lod,
                 presentation.style.minimum_event_label_size,
+                presentation
+                    .style
+                    .mapping_quality_display
+                    .outlines(record.mapping_quality()),
             );
             let event_labels = if key.family == AlignmentPageFamily::Labels {
                 bound.event_labels
@@ -2494,6 +2544,10 @@ fn emit_record_primitives(
         operation: None,
         body,
     };
+    // A read whose body is faint keeps a solid outline, so it can still be found.
+    let outlined = style_contract
+        .mapping_quality_display
+        .outlines(record.mapping_quality());
     let mut draw_order = 0_u32;
     if lod == GeometryLod::Overview {
         if emit_geometry
@@ -2512,6 +2566,21 @@ fn emit_record_primitives(
                 style,
                 draw_order,
             );
+            if outlined {
+                draw_order = 1;
+                push_outline(
+                    output,
+                    handle,
+                    row_offset,
+                    visible_start,
+                    visible_end,
+                    tile,
+                    tile_start,
+                    AlignmentComponent::ReadSpan,
+                    style,
+                    &mut draw_order,
+                );
+            }
         }
         return Ok(());
     }
@@ -2567,6 +2636,21 @@ fn emit_record_primitives(
             style,
             draw_order,
         );
+        if outlined {
+            draw_order = draw_order.saturating_add(1);
+            push_outline(
+                output,
+                handle,
+                row_offset,
+                record.start(),
+                record.end(),
+                tile,
+                tile_start,
+                AlignmentComponent::ReadSpan,
+                style,
+                &mut draw_order,
+            );
+        }
     }
     for (index, operation) in cigar.iter().copied().enumerate() {
         let cigar_index =
@@ -2602,6 +2686,23 @@ fn emit_record_primitives(
                         draw_order,
                     );
                     draw_order = draw_order.saturating_add(1);
+                    if outlined {
+                        push_outline(
+                            output,
+                            handle,
+                            row_offset,
+                            visible_start,
+                            visible_end,
+                            tile,
+                            tile_start,
+                            AlignmentComponent::AlignedSegment {
+                                cigar_index,
+                                operation: operation.kind.into(),
+                            },
+                            operation_style,
+                            &mut draw_order,
+                        );
+                    }
                 }
                 if emit_geometry && lod == GeometryLod::Base {
                     emit_bases(
@@ -2931,6 +3032,8 @@ fn mark_directional_read_geometry(
             primitive.handle == handle
                 && primitive.row_offset == row_offset
                 && primitive.contains_offset(offset)
+                // An outline keeps its own thin shape; only the body is cut by the arrow.
+                && !matches!(primitive.geometry, AlignmentGeometryToken::Outline(_))
                 && matches!(
                     primitive.component,
                     AlignmentComponent::ReadSpan
@@ -3462,6 +3565,55 @@ fn push_span(
         style,
         draw_order,
     });
+}
+
+/// The four sides of the outline of the block `start..end` of a read whose body is faint.
+/// The top and bottom follow the block across tiles; each end is drawn in the tile holding it,
+/// so a block cut by a tile boundary is not closed there. The lines are the read's colour at
+/// [`OUTLINE_OPACITY`]: stronger than the faint body, weaker than an ordinary read, so that a
+/// read too short for its outline to leave any body showing still does not pass for one.
+#[allow(clippy::too_many_arguments)]
+fn push_outline(
+    output: &mut Vec<AlignmentSemanticPrimitive>,
+    handle: AlignmentHandle,
+    row_offset: u32,
+    start: u64,
+    end: u64,
+    tile: GenomicInterval,
+    tile_start: u64,
+    component: AlignmentComponent,
+    style: AlignmentStyleToken,
+    draw_order: &mut u32,
+) {
+    if start >= end {
+        return;
+    }
+    let style = AlignmentStyleToken {
+        opacity: OUTLINE_OPACITY,
+        ..style
+    };
+    for edge in OutlineEdge::ALL {
+        let (edge_start, edge_end) = match edge {
+            OutlineEdge::Top | OutlineEdge::Bottom => (start, end),
+            OutlineEdge::Start => (start, start + 1),
+            OutlineEdge::End => (end - 1, end),
+        };
+        let (clipped_start, clipped_end) = (edge_start.max(tile.start()), edge_end.min(tile.end()));
+        if clipped_start >= clipped_end {
+            continue;
+        }
+        output.push(AlignmentSemanticPrimitive {
+            start_offset: clipped_start - tile_start,
+            end_offset: clipped_end - tile_start,
+            row_offset,
+            handle,
+            component,
+            geometry: AlignmentGeometryToken::Outline(edge),
+            style,
+            draw_order: *draw_order,
+        });
+        *draw_order = draw_order.saturating_add(1);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -4058,10 +4210,13 @@ fn record_primitive_bound(
     tile: GenomicInterval,
     lod: GeometryLod,
     minimum_event_label_size: u32,
+    outlined: bool,
 ) -> RecordPrimitiveBound {
+    // The four sides of an outline, for each body span that has one.
+    let outline = if outlined { OutlineEdge::ALL.len() } else { 0 };
     if lod == GeometryLod::Overview {
         return RecordPrimitiveBound {
-            geometry: 1,
+            geometry: 1 + outline,
             event_labels: 0,
         };
     }
@@ -4072,7 +4227,7 @@ fn record_primitive_bound(
     let cigar = record.cigar();
     // The direction terminal, plus the whole-read span of a record without a CIGAR.
     let mut bound = RecordPrimitiveBound {
-        geometry: 1 + usize::from(cigar.is_empty()),
+        geometry: 1 + usize::from(cigar.is_empty()) * (1 + outline),
         event_labels: 0,
     };
     let mut reference_position = record_start;
@@ -4086,7 +4241,7 @@ fn record_primitive_bound(
             CigarOpKind::Match | CigarOpKind::SequenceMatch | CigarOpKind::SequenceMismatch => {
                 let inside = clipped_len(reference_position, end, tile);
                 if inside > 0 {
-                    bound.geometry = bound.geometry.saturating_add(1);
+                    bound.geometry = bound.geometry.saturating_add(1 + outline);
                     if lod == GeometryLod::Base {
                         bound.geometry = bound.geometry.saturating_add(inside);
                     }
@@ -4968,6 +5123,154 @@ mod tests {
                 !matches!(primitive.component, AlignmentComponent::Base { .. })
             })
         );
+    }
+
+    /// A flagged read of mapping quality 0 has a faint body and, around each aligned block, four
+    /// outline primitives that keep their own thin geometry even where the arrow cuts the body.
+    #[test]
+    fn a_faint_read_is_outlined_block_by_block_at_every_detail() {
+        let ledger = AllocationLedger::new(8 << 20, 0);
+        let mut records = vec![
+            record(
+                b"spliced",
+                20,
+                60,
+                &[
+                    (CigarOpKind::Match, 10),
+                    (CigarOpKind::ReferenceSkip, 20),
+                    (CigarOpKind::Match, 10),
+                ],
+                b"AAAAAAAAAAAAAAAAAAAA",
+            ),
+            record(
+                b"confident",
+                70,
+                80,
+                &[(CigarOpKind::Match, 10)],
+                b"AAAAAAAAAA",
+            ),
+        ];
+        records[0].mapping_quality = Some(0);
+        let (evidence, atlas) =
+            evidence_and_atlas_for_records(&ledger, &records, layout_contract());
+        let flagged = crate::AlignmentStyleContract {
+            mapping_quality_display: rgv_core::MappingQualityDisplay::default(),
+            ..crate::AlignmentStyleContract::default()
+        };
+        let outline_edges = |page: &AlignmentSemanticPage| {
+            page.primitives()
+                .iter()
+                .filter_map(|primitive| match primitive.geometry {
+                    AlignmentGeometryToken::Outline(edge) => Some((
+                        edge,
+                        primitive.start_offset,
+                        primitive.end_offset,
+                        primitive.style.opacity,
+                    )),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        // In genomic order by block, then top, bottom, start, end.
+        let outline_edges = |page: &AlignmentSemanticPage| {
+            let mut edges = outline_edges(page);
+            edges.sort_by_key(|(edge, start, end, _)| (*start / 10, edge.code(), *end));
+            edges
+        };
+        for lod in [GeometryLod::Read, GeometryLod::Base] {
+            let page = page_with_style(
+                &ledger,
+                &evidence,
+                &atlas,
+                0,
+                lod,
+                None,
+                flagged,
+                AlignmentPageFamily::ReadGeometry,
+            );
+            // Two blocks, four sides each; none for the confident read, and none across the
+            // intron between the blocks.
+            assert_eq!(
+                outline_edges(&page),
+                [
+                    (OutlineEdge::Top, 20, 30, OUTLINE_OPACITY),
+                    (OutlineEdge::Bottom, 20, 30, OUTLINE_OPACITY),
+                    (OutlineEdge::Start, 20, 21, OUTLINE_OPACITY),
+                    (OutlineEdge::End, 29, 30, OUTLINE_OPACITY),
+                    (OutlineEdge::Top, 50, 60, OUTLINE_OPACITY),
+                    (OutlineEdge::Bottom, 50, 60, OUTLINE_OPACITY),
+                    (OutlineEdge::Start, 50, 51, OUTLINE_OPACITY),
+                    (OutlineEdge::End, 59, 60, OUTLINE_OPACITY),
+                ],
+                "{lod:?}"
+            );
+            // The body is faint, and the arrow still cuts it at the read's tip.
+            let bodies = page
+                .primitives()
+                .iter()
+                .filter(|primitive| {
+                    primitive.start_offset < 60
+                        && matches!(
+                            primitive.component,
+                            AlignmentComponent::AlignedSegment { .. }
+                        )
+                        && !matches!(primitive.geometry, AlignmentGeometryToken::Outline(_))
+                })
+                .collect::<Vec<_>>();
+            assert!(!bodies.is_empty());
+            assert!(bodies.iter().all(|primitive| primitive.style.opacity
+                == rgv_core::MappingQualityDisplay::MINIMUM_OPACITY));
+            assert!(page.primitives().iter().any(|primitive| matches!(
+                primitive.geometry,
+                AlignmentGeometryToken::DirectionalTerminalRight
+            )));
+        }
+        // Zoomed out a read is one span, with one outline.
+        let overview = page_with_style(
+            &ledger,
+            &evidence,
+            &atlas,
+            0,
+            GeometryLod::Overview,
+            None,
+            flagged,
+            AlignmentPageFamily::ReadGeometry,
+        );
+        assert_eq!(
+            outline_edges(&overview)
+                .iter()
+                .map(|(edge, start, end, _)| (*edge, *start, *end))
+                .collect::<Vec<_>>(),
+            [
+                (OutlineEdge::Top, 20, 60),
+                (OutlineEdge::Bottom, 20, 60),
+                (OutlineEdge::Start, 20, 21),
+                (OutlineEdge::End, 59, 60),
+            ]
+        );
+        // Without the flag nothing is outlined, and shading alone never outlines.
+        for display in [
+            rgv_core::MappingQualityDisplay::legacy(),
+            rgv_core::MappingQualityDisplay {
+                shading: rgv_core::MappingQualityShading::High,
+                ..rgv_core::MappingQualityDisplay::legacy()
+            },
+        ] {
+            let page = page_with_style(
+                &ledger,
+                &evidence,
+                &atlas,
+                0,
+                GeometryLod::Read,
+                None,
+                crate::AlignmentStyleContract {
+                    mapping_quality_display: display,
+                    ..crate::AlignmentStyleContract::default()
+                },
+                AlignmentPageFamily::ReadGeometry,
+            );
+            assert!(outline_edges(&page).is_empty(), "{display:?}");
+        }
     }
 
     #[test]
@@ -5955,7 +6258,7 @@ mod tests {
                         GeometryLod::Read,
                         GeometryLod::Base,
                     ] {
-                        let bound = record_primitive_bound(view, tile, lod, 1);
+                        let bound = record_primitive_bound(view, tile, lod, 1, false);
                         for family in [
                             AlignmentPageFamily::ReadGeometry,
                             AlignmentPageFamily::Labels,

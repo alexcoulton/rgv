@@ -37,6 +37,10 @@ const BOUNDARY_MARK_HAIRLINE_WIDTH: f32 = 1.0;
 // Soft-clip ghost cells are drawn only once their lowercase letters fit (the CPU label
 // projector's minimum base glyph width), so no pale letterless blocks appear zoomed out.
 const CLIP_GHOST_MINIMUM_POINTS_PER_BASE: f32 = 7.0;
+// The outline around a faint read is one point thick, and not drawn on reads shorter than the
+// minimum (the least any read is drawn). Mirrored by `outline_edge_rectangle`.
+const OUTLINE_THICKNESS: f32 = 1.0;
+const OUTLINE_MINIMUM_READ_HEIGHT: f32 = 1.0;
 // Point markers are I-beams: a bar a quarter of a base wide within [MINIMUM, MAXIMUM] points,
 // with serifs across the top and bottom of the read reaching `INSERTION_SERIF_WIDTH` points
 // beyond the bar on each side, `INSERTION_SERIF_THICKNESS_FRACTION` of the read height thick
@@ -228,6 +232,26 @@ fn project_instance(
     } else if shape == 14u && points_per_base < CLIP_GHOST_MINIMUM_POINTS_PER_BASE {
         // Ghost cells appear only together with their letters. Mirrored by `clip_ghost_visible`.
         right = left;
+    } else if shape == 15u {
+        // One side of the outline around a faint read: a line one point thick along the top (0),
+        // bottom (1), start (2) or end (3) of the span, the side carried where the terminal
+        // shapes carry `tip_bases`. A read too short to outline draws none. Drawn as a plain
+        // rectangle. Mirrored by `outline_edge_rectangle` in `rgv-alignment-scene`.
+        output_shape = 0u;
+        right = max(right, left + 1.0);
+        let edge = tip_bases(span);
+        if height < OUTLINE_MINIMUM_READ_HEIGHT {
+            right = left;
+        } else if edge == 0u {
+            height = OUTLINE_THICKNESS;
+        } else if edge == 1u {
+            top = top + height - OUTLINE_THICKNESS;
+            height = OUTLINE_THICKNESS;
+        } else if edge == 2u {
+            right = left + OUTLINE_THICKNESS;
+        } else {
+            left = right - OUTLINE_THICKNESS;
+        }
     } else {
         right = max(right, left + 1.0);
     }

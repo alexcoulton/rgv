@@ -68,10 +68,11 @@ pub use cpu_projector::{
     INSERTION_BAR_BASE_FRACTION, INSERTION_BAR_MAXIMUM_WIDTH, INSERTION_BAR_MINIMUM_WIDTH,
     INSERTION_LABEL_MAXIMUM_BASES, INSERTION_LABEL_MINIMUM_HEIGHT,
     INSERTION_SERIF_MAXIMUM_THICKNESS, INSERTION_SERIF_MINIMUM_THICKNESS,
-    INSERTION_SERIF_THICKNESS_FRACTION, INSERTION_SERIF_WIDTH, arrowhead_covers, arrowhead_length,
-    boundary_mark_detail, clip_edge_covers, clip_edge_extent, clip_ghost_visible,
-    directional_extent, insertion_bar_width, insertion_label_text, insertion_mark_covers,
-    insertion_serif_thickness, is_insertion_label, point_marker_extent,
+    INSERTION_SERIF_THICKNESS_FRACTION, INSERTION_SERIF_WIDTH, OUTLINE_MINIMUM_READ_HEIGHT,
+    OUTLINE_THICKNESS, arrowhead_covers, arrowhead_length, boundary_mark_detail, clip_edge_covers,
+    clip_edge_extent, clip_ghost_visible, directional_extent, insertion_bar_width,
+    insertion_label_text, insertion_mark_covers, insertion_serif_thickness, is_insertion_label,
+    outline_edge_rectangle, point_marker_extent,
 };
 pub use cpu_summary_projector::{
     CoverageAlleleInterpretation, CpuAlleleProjectionOptions, CpuAlleleToken,
@@ -176,9 +177,9 @@ pub use semantic_page::{
     AlignmentBodyColorToken, AlignmentComponent, AlignmentGeometryToken, AlignmentLabelKind,
     AlignmentOperation, AlignmentPageKey, AlignmentSemanticLabel, AlignmentSemanticPage,
     AlignmentSemanticPrimitive, AlignmentStyleToken, ArrowheadCellToken, BisulfiteObservationToken,
-    CanonicalRowBlock, ClipEdgeToken, ModificationState, SbxInsertionToken, SemanticPageError,
-    SemanticPageHit, SpecialistMode, SpecialistUnavailableReason, UltimaIndelToken,
-    UltimaQualitySourceToken, UltimaUnavailableToken,
+    CanonicalRowBlock, ClipEdgeToken, ModificationState, OutlineEdge, SbxInsertionToken,
+    SemanticPageError, SemanticPageHit, SpecialistMode, SpecialistUnavailableReason,
+    UltimaIndelToken, UltimaQualitySourceToken, UltimaUnavailableToken,
 };
 pub use store::{
     BoundedCacheTrim, EvidenceCandidate, EvidenceStore, EvidenceStoreError, ExactSummaryCandidate,

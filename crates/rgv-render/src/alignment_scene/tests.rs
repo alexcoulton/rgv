@@ -5134,6 +5134,11 @@ fn shader_mark_scaling_constants_match_the_cpu_projector() {
             "CLIP_GHOST_MINIMUM_POINTS_PER_BASE",
             rgv_alignment_scene::CLIP_GHOST_MINIMUM_POINTS_PER_BASE,
         ),
+        ("OUTLINE_THICKNESS", rgv_alignment_scene::OUTLINE_THICKNESS),
+        (
+            "OUTLINE_MINIMUM_READ_HEIGHT",
+            rgv_alignment_scene::OUTLINE_MINIMUM_READ_HEIGHT,
+        ),
         (
             "BOUNDARY_MARK_HAIRLINE",
             rgv_alignment_scene::BOUNDARY_MARK_HAIRLINE_POINTS_PER_BASE,
@@ -5233,4 +5238,28 @@ fn a_read_body_is_faded_by_its_opacity_and_nothing_else_is() {
         ),
         PaletteColor::Token(PaletteToken::DELETION)
     );
+}
+
+#[test]
+fn an_outline_edge_is_packed_with_its_side_in_the_spare_bits() {
+    for edge in rgv_alignment_scene::OutlineEdge::ALL {
+        let instance = AlignmentGpuInstance::new(
+            40,
+            90,
+            7,
+            AlignmentGpuShape::OutlineEdge,
+            PaletteColor::Token(PaletteToken::STRAND_FORWARD).with_opacity(200),
+            edge.code(),
+        )
+        .unwrap();
+        assert_eq!(instance.shape(), AlignmentGpuShape::OutlineEdge as u32);
+        assert_eq!(instance.shape(), 15);
+        // The span and row are untouched by the side stored beside them.
+        assert_eq!((instance.start_offset(), instance.end_offset()), (40, 90));
+        assert_eq!(instance.row_offset(), 7);
+        assert_eq!(
+            rgv_alignment_scene::OutlineEdge::from_code(instance.bases_from_tip() as u8),
+            edge
+        );
+    }
 }

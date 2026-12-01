@@ -947,8 +947,8 @@ pub enum MappingQualityShading {
 
 /// How mapping quality fades a read's body, independently of what colours it.
 ///
-/// The quantities are IGV's: a read of mapping quality 0 is drawn at 15% opacity when flagged,
-/// and shading runs linearly from 15% to 100% between the two thresholds.
+/// The quantities are IGV's: a read of mapping quality 0 is drawn at 15% opacity with a solid
+/// outline when flagged, and shading runs linearly from 15% to 100% between the two thresholds.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct MappingQualityDisplay {
@@ -1001,6 +1001,13 @@ impl MappingQualityDisplay {
         let high = if self.high == 0 { 1 } else { self.high };
         let low = if self.low >= high { high - 1 } else { self.low };
         (low, high)
+    }
+
+    /// Whether a read with this mapping quality is drawn with a solid outline, so that its faint
+    /// body can still be found: a flagged read of mapping quality 0.
+    #[must_use]
+    pub const fn outlines(self, mapping_quality: Option<u8>) -> bool {
+        self.flag_zero && matches!(mapping_quality, Some(0))
     }
 
     /// Opacity, of 255, of the body of a read with this mapping quality. A read without a
