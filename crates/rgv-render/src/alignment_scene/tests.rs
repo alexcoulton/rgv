@@ -5263,3 +5263,34 @@ fn an_outline_edge_is_packed_with_its_side_in_the_spare_bits() {
         );
     }
 }
+
+#[test]
+fn a_base_cell_is_drawn_at_its_own_opacity() {
+    use rgv_alignment_scene::{AlignmentBodyColorToken, AlignmentComponent, AlignmentStyleToken};
+    let cell = |opacity| {
+        semantic_alignment_color(
+            AlignmentComponent::Base {
+                cigar_index: 0,
+                read_index: 0,
+                base: b'A',
+                quality: Some(5),
+                classification: rgv_model::AlignedBaseClassification::Substitution,
+            },
+            AlignmentStyleToken {
+                flags: 0,
+                mapping_quality: Some(60),
+                operation: None,
+                body: AlignmentBodyColorToken::Neutral,
+                opacity,
+            },
+        )
+    };
+    assert_eq!(cell(255), PaletteColor::Token(PaletteToken::BASE_A));
+    assert_eq!(
+        cell(51),
+        PaletteColor::Faded {
+            token: PaletteToken::BASE_A,
+            transparency: 204
+        }
+    );
+}

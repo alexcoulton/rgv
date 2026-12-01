@@ -301,6 +301,8 @@ pub enum AlignmentOption {
     ShowCoverageCenterLine(bool),
     ShowReadCenterLine(bool),
     FlagUnmappedMate(bool),
+    BaseQualityShadingMinimum(u8),
+    BaseQualityShadingMaximum(u8),
     ViewAsPairs(bool),
     QualityWeightedAlleles(bool),
     ShadeReadBasesByQuality(bool),
@@ -355,6 +357,12 @@ pub fn alignment_option_actions<P: Panel>(
             }
             AlignmentOption::ShowReadCenterLine(value) => filters.show_read_center_line = value,
             AlignmentOption::FlagUnmappedMate(value) => filters.flag_unmapped_mate = value,
+            AlignmentOption::BaseQualityShadingMinimum(value) => {
+                filters.base_quality_shading.minimum = value;
+            }
+            AlignmentOption::BaseQualityShadingMaximum(value) => {
+                filters.base_quality_shading.maximum = value;
+            }
             AlignmentOption::ViewAsPairs(value) => filters.view_as_pairs = value,
             AlignmentOption::QualityWeightedAlleles(value) => {
                 filters.quality_weighted_alleles = value;

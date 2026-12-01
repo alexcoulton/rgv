@@ -4312,7 +4312,10 @@ pub fn semantic_alignment_color(
 ) -> PaletteColor {
     use PaletteToken as T;
     PaletteColor::Token(match component {
-        AlignmentComponent::Base { base, .. } => T::base(base),
+        // Shaded by its base quality when that is on; see `emit_bases`.
+        AlignmentComponent::Base { base, .. } => {
+            return PaletteColor::Token(T::base(base)).with_opacity(style.opacity);
+        }
         AlignmentComponent::ModifiedBase {
             code,
             probability,

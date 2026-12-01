@@ -97,6 +97,7 @@ fn drafted_alignment_settings(
     filters.inspector_activation = align.inspector_activation;
     filters.read_base_display_mode = align.read_base_display_mode;
     filters.shade_read_bases_by_quality = align.shade_read_bases_by_quality;
+    filters.base_quality_shading = align.base_quality_shading;
     filters.mapping_quality_display = align.mapping_quality_display;
     filters.minimum_indel_size = align.minimum_indel_size;
     filters.minimum_event_label_size = align.minimum_event_label_size;

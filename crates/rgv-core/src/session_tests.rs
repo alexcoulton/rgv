@@ -3758,3 +3758,43 @@ fn the_read_centre_line_is_on_for_new_tracks_and_off_for_old_sessions() {
         serde_json::from_value(serde_json::to_value(&filters).unwrap()).unwrap();
     assert!(kept.show_read_center_line);
 }
+
+#[test]
+fn base_quality_shading_follows_igvs_formula() {
+    use crate::BaseQualityShading;
+    let shading = BaseQualityShading::default();
+    assert_eq!((shading.minimum, shading.maximum), (5, 20));
+    // Below the minimum: 20%. From the maximum up: solid. No quality: solid.
+    assert_eq!(shading.opacity(Some(0)), 51);
+    assert_eq!(shading.opacity(Some(4)), 51);
+    assert_eq!(shading.opacity(Some(20)), 255);
+    assert_eq!(shading.opacity(Some(40)), 255);
+    assert_eq!(shading.opacity(None), 255);
+    // Between: 10% + 90% of the way, never under 20%.
+    assert_eq!(shading.opacity(Some(5)), 51);
+    assert_eq!(shading.opacity(Some(8)), (0.28_f32 * 255.0).round() as u8);
+    assert_eq!(shading.opacity(Some(14)), (0.64_f32 * 255.0).round() as u8);
+    // It rises with quality and never divides by an empty range.
+    let opacities = (0..=25)
+        .map(|quality| shading.opacity(Some(quality)))
+        .collect::<Vec<_>>();
+    assert!(
+        opacities.windows(2).all(|pair| pair[0] <= pair[1]),
+        "{opacities:?}"
+    );
+    let degenerate = BaseQualityShading {
+        minimum: 30,
+        maximum: 10,
+    };
+    assert_eq!(degenerate.opacity(Some(20)), 255);
+    assert_eq!(degenerate.opacity(Some(5)), 51);
+    // Stored with the track; a session without it gets IGV's thresholds.
+    let filters = SessionFilters::default();
+    let mut value = serde_json::to_value(&filters).unwrap();
+    value
+        .as_object_mut()
+        .unwrap()
+        .remove("base_quality_shading");
+    let old: SessionFilters = serde_json::from_value(value).unwrap();
+    assert_eq!(old.base_quality_shading, shading);
+}

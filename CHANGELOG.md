@@ -5,6 +5,11 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Base-quality shading now works.** "Shade read bases by quality" had no visible effect on
+  the read stack; base cells are now shaded by their base quality, with IGV's thresholds (faint
+  below 5, solid from 20) adjustable in the track settings window and automation
+  (`base_quality_shading_minimum`, `base_quality_shading_maximum`). The setting was already on
+  in most sessions, so low-quality mismatches will look fainter than before.
 - **Unmapped-mate flag.** Reads whose mate is unmapped can be outlined in the unmapped-mate
   colour (off by default, as in IGV): read context menu → Display, the track settings window,
   or automation (`flag_unmapped_mate`).

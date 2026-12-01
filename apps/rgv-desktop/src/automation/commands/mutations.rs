@@ -80,6 +80,12 @@ pub(crate) fn workspace_alignment_option(
         "include_supplementary" => {
             AlignmentOption::IncludeSupplementary(automation_bool(value, key)?)
         }
+        "base_quality_shading_minimum" => AlignmentOption::BaseQualityShadingMinimum(
+            automation_u8(automation_u64(value, key)?, key)?,
+        ),
+        "base_quality_shading_maximum" => AlignmentOption::BaseQualityShadingMaximum(
+            automation_u8(automation_u64(value, key)?, key)?,
+        ),
         "minimum_base_quality" => {
             AlignmentOption::MinimumBaseQuality(automation_u8(automation_u64(value, key)?, key)?)
         }

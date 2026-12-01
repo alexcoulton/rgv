@@ -728,6 +728,17 @@ impl Viewer {
             &mut st.align.shade_read_bases_by_quality,
             "Shade read bases by quality",
         );
+        if st.align.shade_read_bases_by_quality {
+            let shading = &mut st.align.base_quality_shading;
+            ui.horizontal(|ui| {
+                ui.label("faintest below quality");
+                ui.add(egui::DragValue::new(&mut shading.minimum).range(0..=92));
+                ui.label("solid from");
+                ui.add(egui::DragValue::new(&mut shading.maximum).range(1..=93));
+            });
+            shading.maximum = shading.maximum.max(1);
+            shading.minimum = shading.minimum.min(shading.maximum - 1);
+        }
         mapping_quality_display_ui(ui, &mut st.align.mapping_quality_display);
         ui.checkbox(
             &mut st.align.flag_unmapped_mate,

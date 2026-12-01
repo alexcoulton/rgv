@@ -539,6 +539,8 @@ pub struct AlignmentStyleContract {
     pub color_mode: AlignmentColorMode,
     pub base_display: ReadBaseDisplayMode,
     pub shade_bases_by_quality: bool,
+    /// The base-quality range the shading runs over.
+    pub base_quality_shading: rgv_core::BaseQualityShading,
     /// How mapping quality fades a read's body, whatever colours it.
     pub mapping_quality_display: rgv_core::MappingQualityDisplay,
     /// Outline reads whose mate is unmapped.
@@ -561,6 +563,10 @@ impl Default for AlignmentStyleContract {
             color_mode: AlignmentColorMode::Strand,
             base_display: ReadBaseDisplayMode::Mismatches,
             shade_bases_by_quality: true,
+            base_quality_shading: rgv_core::BaseQualityShading {
+                minimum: 5,
+                maximum: 20,
+            },
             mapping_quality_display: rgv_core::MappingQualityDisplay::legacy(),
             flag_unmapped_mate: false,
             minimum_indel_size: 1,
@@ -658,6 +664,8 @@ impl AlignmentStyleContract {
             self.mapping_quality_display.low,
             self.mapping_quality_display.high,
             u8::from(self.flag_unmapped_mate),
+            self.base_quality_shading.minimum,
+            self.base_quality_shading.maximum,
         ]);
         match self.read_labels {
             AlignmentReadLabelMode::Hidden => hash.write(&[0]),

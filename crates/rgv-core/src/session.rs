@@ -931,6 +931,50 @@ pub enum ReadStackingTransitionReason {
     Repack,
 }
 
+/// The base-quality range over which read bases are shaded. The quantities are IGV's: a base
+/// below `minimum` is drawn at 20% opacity, one at or above `maximum` solid, and between them
+/// the opacity runs linearly from 10% (never less than 20%) to 100%.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct BaseQualityShading {
+    /// Bases below this quality are faintest.
+    pub minimum: u8,
+    /// Bases at or above this quality are solid.
+    pub maximum: u8,
+}
+
+impl Default for BaseQualityShading {
+    fn default() -> Self {
+        Self {
+            minimum: 5,
+            maximum: 20,
+        }
+    }
+}
+
+impl BaseQualityShading {
+    /// Opacity, of 255, of the faintest base.
+    pub const MINIMUM_OPACITY: u8 = 51;
+
+    /// Opacity, of 255, of a base of this quality. A base without a quality is solid.
+    #[must_use]
+    pub fn opacity(self, quality: Option<u8>) -> u8 {
+        let Some(quality) = quality else {
+            return u8::MAX;
+        };
+        if quality >= self.maximum {
+            return u8::MAX;
+        }
+        if quality < self.minimum {
+            return Self::MINIMUM_OPACITY;
+        }
+        // `minimum <= quality < maximum`, so the range is not empty.
+        let position = f32::from(quality - self.minimum) / f32::from(self.maximum - self.minimum);
+        let alpha = (0.1 + 0.9 * position).clamp(0.2, 1.0);
+        (alpha * 255.0).round() as u8
+    }
+}
+
 /// Which end of the mapping-quality range is faded when reads are shaded by it.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -1130,6 +1174,10 @@ pub struct SessionFilters {
     pub read_base_display_mode: ReadBaseDisplayMode,
     #[serde(default = "default_true")]
     pub shade_read_bases_by_quality: bool,
+    /// Base qualities between which read bases are shaded when
+    /// `shade_read_bases_by_quality` is on: faintest below the first, solid from the second.
+    #[serde(default)]
+    pub base_quality_shading: BaseQualityShading,
     /// How a read's mapping quality fades its body. Sessions saved before the setting existed
     /// load with no fading, as they were drawn.
     #[serde(default = "MappingQualityDisplay::legacy")]
@@ -1232,6 +1280,7 @@ impl Default for SessionFilters {
             inspector_activation: InspectorActivation::default(),
             read_base_display_mode: ReadBaseDisplayMode::default(),
             shade_read_bases_by_quality: true,
+            base_quality_shading: BaseQualityShading::default(),
             mapping_quality_display: MappingQualityDisplay::default(),
             minimum_indel_size: 1,
             minimum_event_label_size: 10,

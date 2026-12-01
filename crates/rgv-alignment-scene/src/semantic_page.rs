@@ -2734,6 +2734,9 @@ fn emit_record_primitives(
                         tile_start,
                         reference,
                         style_contract.base_display,
+                        style_contract
+                            .shade_bases_by_quality
+                            .then_some(style_contract.base_quality_shading),
                         hidden_sbx_tail,
                         operation_style,
                         &mut draw_order,
@@ -3242,6 +3245,8 @@ fn emit_bases(
     tile_start: u64,
     reference: Option<&ReferenceSlice>,
     base_display: ReadBaseDisplayMode,
+    // The range base cells are shaded over, or `None` to draw every base solid.
+    quality_shading: Option<rgv_core::BaseQualityShading>,
     hidden_sbx_tail: Option<SbxTailBounds>,
     style: AlignmentStyleToken,
     draw_order: &mut u32,
@@ -3302,7 +3307,12 @@ fn emit_bases(
                 classification,
             },
             geometry: AlignmentGeometryToken::Rectangle,
-            style,
+            // A base cell's opacity is its own: its base quality's, never the fade of the
+            // read it lies on, so a mismatch in a poorly mapped read is still seen.
+            style: AlignmentStyleToken {
+                opacity: quality_shading.map_or(u8::MAX, |shading| shading.opacity(quality)),
+                ..style
+            },
             draw_order: *draw_order,
         });
         *draw_order = draw_order.saturating_add(1);
@@ -5379,6 +5389,81 @@ mod tests {
             }
             .fingerprint()
         );
+    }
+
+    /// Base cells are shaded by their own base quality when that is on, whatever fades the
+    /// read they lie on, and are solid when it is off.
+    #[test]
+    fn base_cells_are_shaded_by_base_quality_and_not_by_the_reads_fade() {
+        let ledger = AllocationLedger::new(8 << 20, 0);
+        // The "events" fixture read has base quality 5 on its first three bases and its last,
+        // and 35 elsewhere.
+        let mut records = vec![record(
+            b"events",
+            20,
+            31,
+            &[(CigarOpKind::Match, 11)],
+            b"AAACCCCCCCC",
+        )];
+        records[0].mapping_quality = Some(0);
+        let (evidence, atlas) =
+            evidence_and_atlas_for_records(&ledger, &records, layout_contract());
+        let base_opacities = |style: crate::AlignmentStyleContract| {
+            let page = page_with_style(
+                &ledger,
+                &evidence,
+                &atlas,
+                0,
+                GeometryLod::Base,
+                None,
+                style,
+                AlignmentPageFamily::ReadGeometry,
+            );
+            let mut cells = page
+                .primitives()
+                .iter()
+                .filter_map(|primitive| match primitive.component {
+                    AlignmentComponent::Base { quality, .. } => {
+                        Some((primitive.start_offset, quality, primitive.style.opacity))
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            cells.sort_by_key(|(start, ..)| *start);
+            cells
+        };
+        let all_bases = crate::AlignmentStyleContract {
+            base_display: ReadBaseDisplayMode::All,
+            // The read itself is faint: mapping quality 0, flagged.
+            mapping_quality_display: rgv_core::MappingQualityDisplay::default(),
+            ..crate::AlignmentStyleContract::default()
+        };
+        let shaded = base_opacities(all_bases);
+        assert_eq!(shaded.len(), 11);
+        let faint = rgv_core::BaseQualityShading::MINIMUM_OPACITY;
+        for (start, quality, opacity) in &shaded {
+            let expected = if *quality == Some(5) { faint } else { 255 };
+            assert_eq!(
+                *opacity, expected,
+                "base at {start} with quality {quality:?}"
+            );
+        }
+        assert_eq!(shaded.iter().filter(|cell| cell.2 == faint).count(), 4);
+        // A wider range reaches the quality-35 bases too.
+        let wide = base_opacities(crate::AlignmentStyleContract {
+            base_quality_shading: rgv_core::BaseQualityShading {
+                minimum: 30,
+                maximum: 40,
+            },
+            ..all_bases
+        });
+        assert!(wide.iter().all(|cell| cell.2 < 255));
+        // Off: every base solid, though the read under them is faint.
+        let solid = base_opacities(crate::AlignmentStyleContract {
+            shade_bases_by_quality: false,
+            ..all_bases
+        });
+        assert!(solid.iter().all(|cell| cell.2 == 255));
     }
 
     #[test]

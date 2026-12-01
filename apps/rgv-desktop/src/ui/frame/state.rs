@@ -116,6 +116,7 @@ pub(super) struct AlignmentSettingsFrame {
     pub(super) inspector_activation: InspectorActivation,
     pub(super) read_base_display_mode: ReadBaseDisplayMode,
     pub(super) shade_read_bases_by_quality: bool,
+    pub(super) base_quality_shading: rgv_core::BaseQualityShading,
     pub(super) mapping_quality_display: rgv_core::MappingQualityDisplay,
     pub(super) minimum_indel_size: u32,
     pub(super) minimum_event_label_size: u32,
