@@ -96,7 +96,8 @@ Sizes: **S** up to a day, **M** two to four days, **L** one to two weeks.
   query parameter. Left in B6: reading a URL to recognise it (it would block the UI thread as
   the open path stands; the hint covers the case), a `format` field on automation's
   `load_track`, and tabix for the non-feature text formats. B2
-  partly. B9 was checked against the 51 sessions in IGV's `test/sessions`, all of which import;
+  partly (a lane whose file lacks the contig in view now says so; alias tables, the tile
+  pipeline and `rgv+ssh` tracks remain). B9 was checked against the 51 sessions in IGV's `test/sessions`, all of which import;
   not imported: sort options, panel assignment, attribute visibility, and bisulfite or tag
   colour modes. B7 is done: explicit index URL, multi-file open, an unindexed remote VCF read
   whole under 128 MiB, and File > Build index for a file… (the index is built on request, not

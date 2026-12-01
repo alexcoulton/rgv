@@ -165,6 +165,10 @@ pub struct TrackSnapshot {
     pub id: TrackId,
     pub name: String,
     pub data: TrackSnapshotData,
+    /// The source has no contig of the queried name under any spelling, so the lane is empty
+    /// because the file does not cover this contig, not because nothing lies in view. `false`
+    /// for a source that cannot list its contigs.
+    pub contig_absent: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1291,7 +1295,9 @@ fn query_one(
         return None;
     }
     match result {
-        Ok(snapshot) => {
+        Ok(mut snapshot) => {
+            // `query_contig` is already the source's own spelling where it has one.
+            snapshot.contig_absent = contig_is_absent(track, query_contig);
             let id = snapshot.id;
             send_event(
                 &context.output,
@@ -1436,6 +1442,12 @@ fn track_query_contig(
         .skip(1)
         .find(|spelling| track.source.has_contig(spelling) == Some(true))
         .unwrap_or_else(|| workspace_contig.to_owned())
+}
+
+/// Whether `track`'s source positively has no contig called `query_contig`, the name
+/// [`track_query_contig`] settled on. A source that cannot list its contigs is never absent.
+fn contig_is_absent(track: &OpenTrack, query_contig: &str) -> bool {
+    track.source.has_contig(query_contig) == Some(false)
 }
 
 pub(crate) type TdfSourceCache = HashMap<PathBuf, Arc<Mutex<TdfSource>>>;
@@ -1682,6 +1694,7 @@ fn query_track(
             id,
             name: track.name.clone(),
             data,
+            contig_absent: false,
         })
         .map_err(|message| (id, message))
 }
@@ -2203,6 +2216,16 @@ mod tests {
         // alone (the query then finds nothing, as it should).
         assert_eq!(track_query_contig(&none, &track, "chr7"), "chr7");
         assert_eq!(track_query_contig(&none, &track, "chr9"), "chr9");
+        // Only the last of these is reported as absent from the file.
+        for (workspace, absent) in [
+            ("chr1", false),
+            ("chrM", false),
+            ("chr7", false),
+            ("chr9", true),
+        ] {
+            let query = track_query_contig(&none, &track, workspace);
+            assert_eq!(contig_is_absent(&track, &query), absent, "{workspace}");
+        }
         // An explicit alias for the track still wins.
         let explicit = HashMap::from([(
             TrackId::new(3),

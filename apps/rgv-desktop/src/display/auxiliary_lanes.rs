@@ -70,6 +70,15 @@ pub(crate) fn variant_matrix_note(
     }
 }
 
+/// What the gutter says beside a track whose file has no contig the view's contig matches
+/// under any spelling (`chr1`, `1`, …).
+pub(crate) fn contig_absent_note(contig: &str) -> (&'static str, String) {
+    (
+        "Not in this file",
+        format!("the file has no contig matching {contig}"),
+    )
+}
+
 impl Viewer {
     /// Every auxiliary track except the pinned gene model, with quantitative
     /// overlay groups drawn once at their first member.
@@ -243,6 +252,21 @@ impl Viewer {
                         feature_alt_color: member.feature.negative_strand_color,
                         ..TrackLayoutOptions::default()
                     };
+                    if snapshot.contig_absent {
+                        // Said on the track: an empty lane because the file does not cover
+                        // this contig is not the same as nothing lying in view.
+                        let (label, detail) =
+                            contig_absent_note(&self.session.panels.panel(panel_id).contig_name);
+                        subtracks.push(TrackSubtrack {
+                            alignment_subtrack: None,
+                            label: label.to_owned(),
+                            detail: Some(detail),
+                            top,
+                            bottom,
+                            collapsed: false,
+                            composite_member: None,
+                        });
+                    }
                     let track_display = self.layout_auxiliary_member(
                         panel_id,
                         AuxiliaryMemberLane {

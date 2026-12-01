@@ -46,6 +46,7 @@ fn settled_auxiliary_snapshot_supports_exact_base_selection_without_refetch() {
         id: track_id,
         name: "Genes".to_owned(),
         data: TrackSnapshotData::Features(Vec::new()),
+        contig_absent: false,
     });
     panel.track_snapshot_intervals.insert(track_id, interval);
     let generation = panel.generation_clock.current().get();
@@ -709,6 +710,7 @@ fn automation_auxiliary_exports_preserve_active_interval_semantics() {
                 ..rgv_hts::VariantQueryProvenance::default()
             },
         })),
+        contig_absent: false,
     };
     let quantitative = TrackSnapshot {
         id: TrackId::new(3),
@@ -726,6 +728,7 @@ fn automation_auxiliary_exports_preserve_active_interval_semantics() {
             },
             source_metadata: None,
         })),
+        contig_absent: false,
     };
     let variants = automation_variants_export("GRCh38", "chr1", interval, &[variant]);
     let quantitative = automation_quantitative_export("GRCh38", "chr1", interval, &[quantitative]);

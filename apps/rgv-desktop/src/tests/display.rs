@@ -1621,6 +1621,7 @@ fn shared_quantitative_range_uses_visible_compatible_participants_only() {
             provenance: rgv_hts::QuantitativeQueryProvenance::default(),
             source_metadata: None,
         })),
+        contig_absent: false,
     };
     let snapshots = vec![
         snapshot(1, -2.0),
@@ -1812,6 +1813,7 @@ fn shared_quantitative_scale_groups_are_independent() {
             provenance: rgv_hts::QuantitativeQueryProvenance::default(),
             source_metadata: None,
         })),
+        contig_absent: false,
     };
     let snapshots = vec![snapshot(1, -2.0), snapshot(2, 8.0), snapshot(3, 100.0)];
     let viewport = Viewport::new(
@@ -1872,6 +1874,7 @@ fn shared_copy_number_range_uses_only_visible_semantically_compatible_matrices()
             inferred_value_semantics: rgv_hts::CopyNumberValueSemantics::Absolute,
             provenance: rgv_hts::CopyNumberQueryProvenance::default(),
         })),
+        contig_absent: false,
     };
     let snapshots = vec![
         snapshot(1, 1.0),
@@ -2783,4 +2786,11 @@ fn interaction_document_uses_semantic_endpoints_and_preserves_actions_and_compat
             .any(|notice| notice.id == "interaction-query-bound")
     );
     assert_eq!(document.flatten_automation_fields(), compatibility);
+}
+
+#[test]
+fn a_track_without_the_views_contig_says_so_by_name() {
+    let (label, detail) = crate::display::auxiliary_lanes::contig_absent_note("chr9");
+    assert_eq!(label, "Not in this file");
+    assert_eq!(detail, "the file has no contig matching chr9");
 }

@@ -263,6 +263,7 @@ mod tests {
             id: TrackId::new(id),
             name: "genes".to_owned(),
             data: TrackSnapshotData::Features(records),
+            contig_absent: false,
         }
     }
 
@@ -332,6 +333,7 @@ mod tests {
             id: TrackId::new(4),
             name: "calls".to_owned(),
             data: TrackSnapshotData::Mutations(std::sync::Arc::default()),
+            contig_absent: false,
         };
         assert_eq!(
             reresolve_auxiliary_selections(selected(4, 0), Some(&before), &after),

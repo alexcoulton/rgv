@@ -5,6 +5,9 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **A track says when its file lacks the contig.** A lane that is empty because the file has no
+  contig matching the one in view (under any spelling) is labelled "Not in this file" in the
+  gutter, instead of looking like a region with nothing in it.
 - **Missing indexes.** File > Build index for a file… writes the `.bai`, `.crai`, `.tbi`, `.csi`
   or `.fai` a local BAM, CRAM, bgzipped VCF, BCF or FASTA lacks, in the background; an existing
   index is never replaced. A remote VCF/BCF with no index beside it (or a plain `.vcf`) is

@@ -225,6 +225,7 @@ mod tests {
             id: TrackId::new(5),
             name: "peaks".to_owned(),
             data: TrackSnapshotData::Features(records),
+            contig_absent: false,
         }
     }
 

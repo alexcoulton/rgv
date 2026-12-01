@@ -2230,11 +2230,13 @@ fn auxiliary_removal_clears_every_track_owned_panel_reference() {
             id: removed_id,
             name: "removed".to_owned(),
             data: TrackSnapshotData::Features(Vec::new()),
+            contig_absent: false,
         },
         TrackSnapshot {
             id: surviving_id,
             name: "surviving".to_owned(),
             data: TrackSnapshotData::Features(Vec::new()),
+            contig_absent: false,
         },
     ];
     for id in [removed_id, surviving_id] {
