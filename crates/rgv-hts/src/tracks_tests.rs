@@ -88,6 +88,91 @@ fn variant_eligibility_does_not_depend_on_viewport_or_retained_genotype_budget()
     );
 }
 
+/// A BCF with records at the given zero-based starts: `(start, reference length)`.
+fn sparse_variant_fixture(records: &[(u64, usize)]) -> (tempfile::TempDir, PathBuf) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("sparse.bcf");
+    let mut header = Header::new();
+    header.push_record(br"##contig=<ID=chr1,length=200000000>");
+    header.push_record(br"##contig=<ID=chr2,length=200000000>");
+    {
+        let mut writer = Writer::from_path(&path, &header, false, Format::Bcf).unwrap();
+        for &(start, length) in records {
+            let mut record = writer.empty_record();
+            record.set_rid(Some(0));
+            record.set_pos(i64::try_from(start).unwrap());
+            let reference = vec![b'A'; length];
+            record.set_alleles(&[&reference, b"A"]).unwrap();
+            writer.write(&record).unwrap();
+        }
+    }
+    index::build(&path, None, 1, index::Type::Csi(14)).unwrap();
+    (directory, path)
+}
+
+#[test]
+fn the_next_and_previous_variant_are_found_however_far_away() {
+    // A long deletion at 1,000 that spans 1,000..6,000, then variants 150 Mb apart.
+    let (_directory, path) = sparse_variant_fixture(&[
+        (1_000, 5_001),
+        (2_000, 1),
+        (150_000_000, 1),
+        (150_000_010, 1),
+    ]);
+    let mut source = LocalVariantSource::open(path).unwrap();
+    let mut step = |position: u64, forward: bool| {
+        source
+            .adjacent_record("chr1", position, forward)
+            .unwrap()
+            .map(|record| record.start)
+    };
+    // Forward: the first record starting at or after the position, across a 150 Mb gap.
+    assert_eq!(step(0, true), Some(1_000));
+    assert_eq!(step(1_001, true), Some(2_000));
+    assert_eq!(step(2_001, true), Some(150_000_000));
+    assert_eq!(step(150_000_001, true), Some(150_000_010));
+    assert_eq!(step(150_000_011, true), None);
+    // Backward: the last record ending at or before the position. Inside the long deletion
+    // (it ends at 6,001) the previous record is the one at 2,000, not the deletion itself.
+    assert_eq!(step(150_000_010, false), Some(150_000_000));
+    assert_eq!(step(150_000_000, false), Some(2_000));
+    assert_eq!(step(4_000, false), Some(2_000));
+    assert_eq!(step(2_000, false), None);
+    assert_eq!(step(6_001, false), Some(2_000));
+    assert_eq!(step(1_000, false), None);
+    // A contig with no records, and one the file does not have.
+    assert_eq!(
+        source
+            .adjacent_record("chr2", 10, true)
+            .unwrap()
+            .map(|record| record.start),
+        None
+    );
+    assert!(source.adjacent_record("chrAbsent", 10, true).is_err());
+}
+
+#[test]
+fn the_previous_variant_is_found_in_a_region_denser_than_one_probe() {
+    // 1,001 adjacent records: far more than one probe keeps, so the search must halve.
+    let (_directory, path) = cohort_filter_fixture(1, 1001, false);
+    let mut source = LocalVariantSource::open(path).unwrap();
+    let mut step = |position: u64, forward: bool| {
+        source
+            .adjacent_record("chr1", position, forward)
+            .unwrap()
+            .map(|record| record.start)
+    };
+    assert_eq!(step(900, false), Some(899));
+    assert_eq!(step(900_000, false), Some(1_000));
+    assert_eq!(step(1, false), Some(0));
+    assert_eq!(step(0, false), None);
+    assert_eq!(step(500, true), Some(500));
+    assert_eq!(step(1_001, true), None);
+    // No genotype is decoded on the way.
+    let record = source.adjacent_record("chr1", 500, true).unwrap().unwrap();
+    assert!(record.genotypes.is_empty());
+}
+
 #[test]
 fn variant_predicates_find_samples_beyond_the_display_sample_cap() {
     let (_directory, path) = cohort_filter_fixture(MAX_GENOTYPE_SAMPLES_PER_RECORD + 1, 1, true);

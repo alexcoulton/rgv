@@ -89,7 +89,8 @@ Sizes: **S** up to a day, **M** two to four days, **L** one to two weeks.
 
 - [~] **Phase A** — Finish Phase 1 and Phase 2 properly (`A1`–`A9`): implemented 1 December 2026
   except the items listed under [Phase A status](#phase-a-status)
-- [ ] **Phase B** — Everyday correctness gaps (`B1`–`B9`)
+- [~] **Phase B** — Everyday correctness gaps (`B1`–`B9`): B1 and B4 done. B1's third
+  duplicate state ("Mark", a hatch on duplicates left visible) is not done.
 - [ ] **Phase C** — Alignment tracks (`C1`–`C10`)
 - [ ] **Phase D** — Annotation, quantitative, interaction and copy-number tracks (`D1`–`D8`)
 - [ ] **Phase E** — Navigation, whole-genome view, regions and sample attributes (`E1`–`E8`)
@@ -253,7 +254,7 @@ shows IGV's `AC ÷ AN`. The previous quantity is available as "Carrier fraction"
 Things a first-time user coming from IGV will hit in the first hour. None were in the old plan
 unless noted.
 
-### [ ] B1 — Duplicate and QC-fail reads (**M**) *(extends T3.1)*
+### [x] B1 — Duplicate and QC-fail reads (**M**) *(extends T3.1)*
 - **Problem.** `AlignmentFilter` defaults to `excluded_flags = 0`, so duplicates and
   vendor-failed reads are shown and counted. The only desktop "Duplicate" control keeps
   duplicates *only*. IGV hides both by default.
@@ -290,7 +291,7 @@ unless noted.
 - **Better than IGV.** Per-feature colours are adjusted for contrast against the active theme, so
   an `itemRgb` chosen for a white background stays legible in dark mode.
 
-### [ ] B4 — Next and previous variant (**S**)
+### [x] B4 — Next and previous variant (**S**)
 - Implement `adjacent_feature` for local and remote variant sources using the tabix/CSI index.
   Bind plain `F`/`B` and scope the jump to the selected track when one is selected.
 

@@ -761,8 +761,18 @@ mod tests {
 
     #[test]
     fn eligibility_follows_the_track_filter_settings() {
-        let filters = SessionFilters::default();
+        // A new track's filters leave duplicates and QC-failed reads out of coverage, as they
+        // are left out of the reads drawn; a track from an older session counts every read.
+        let fresh =
+            alignment_coverage_eligibility(&SessionFilters::default(), &active(None, true, true));
+        assert_eq!(fresh.unapplied_view_predicates, 0);
+        assert_eq!(
+            fresh.eligibility.filter.excluded_flags,
+            SAM_FLAG_DUPLICATE | SAM_FLAG_FAILED_QC
+        );
+        let filters = SessionFilters::legacy();
         let base = alignment_coverage_eligibility(&filters, &active(None, true, true));
+        assert_eq!(base.eligibility.filter.excluded_flags, 0);
         assert_eq!(base.unapplied_view_predicates, 0);
         assert!(base.eligibility.include_secondary);
         assert!(base.eligibility.include_supplementary);
@@ -784,7 +794,7 @@ mod tests {
         assert_ne!(primary_only.eligibility, base.eligibility);
 
         // Duplicates and other SAM flags from the view filter.
-        let mut flagged = SessionFilters::default();
+        let mut flagged = SessionFilters::legacy();
         flagged.alignment_view_filter.all = vec![
             AlignmentViewPredicate::Flag {
                 flag: AlignmentFlagPredicate::Duplicate,
@@ -810,7 +820,7 @@ mod tests {
         assert_ne!(flags.eligibility, base.eligibility);
 
         // Overlapping-mate policy.
-        let mut mates = SessionFilters::default();
+        let mut mates = SessionFilters::legacy();
         mates.overlapping_mate_policy = match mates.overlapping_mate_policy {
             OverlappingMatePolicy::CountOnce => OverlappingMatePolicy::CountBoth,
             OverlappingMatePolicy::CountBoth => OverlappingMatePolicy::CountOnce,
@@ -821,7 +831,7 @@ mod tests {
         );
 
         // A predicate the pyramid cannot evaluate is counted, never silently dropped.
-        let mut template = SessionFilters::default();
+        let mut template = SessionFilters::legacy();
         template.alignment_view_filter.all = vec![AlignmentViewPredicate::TemplateLength {
             minimum: Some(100),
             maximum: None,

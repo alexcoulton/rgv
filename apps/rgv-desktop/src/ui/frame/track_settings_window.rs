@@ -929,6 +929,29 @@ impl Viewer {
             &mut st.align.include_supplementary,
             "Include supplementary alignments",
         );
+        // Duplicates and QC failures are hidden on a new track. They are view predicates, so
+        // these boxes and the "Active read filters" list below show the same state.
+        for (flag, label) in [
+            (
+                rgv_core::AlignmentFlagPredicate::Duplicate,
+                "Show duplicate reads",
+            ),
+            (
+                rgv_core::AlignmentFlagPredicate::FailedQualityControl,
+                "Show reads that failed quality checks",
+            ),
+        ] {
+            let view = &mut st.align.settings_filters.alignment_view_filter;
+            let mut shown = !view.hides_flag(flag);
+            if ui
+                .checkbox(&mut shown, label)
+                .on_hover_text("Applies to the reads drawn and to coverage and summaries.")
+                .changed()
+            {
+                view.set_flag_hidden(flag, !shown);
+                st.align.typed_alignment_predicates_changed = true;
+            }
+        }
         ui.horizontal(|ui| {
             ui.label("SAM tags");
             ui.add(

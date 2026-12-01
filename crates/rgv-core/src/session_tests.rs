@@ -3195,3 +3195,85 @@ fn chromosome_order_round_trips_and_is_omitted_when_empty() {
     let restored = SessionDocument::from_json(&document.to_json().unwrap()).unwrap();
     assert_eq!(restored.chromosome_order, document.chromosome_order);
 }
+
+#[test]
+fn a_new_alignment_track_hides_duplicates_and_qc_failures_and_an_older_one_does_not() {
+    use crate::{AlignmentFlagPredicate as Flag, AlignmentViewPredicate};
+    let fresh = SessionAlignmentTrack::new(
+        TrackId::new(1),
+        "reads".to_owned(),
+        TrackSource::Local {
+            path: "reads.bam".to_owned(),
+        },
+    );
+    let view = &fresh.filters.alignment_view_filter;
+    assert!(view.hides_flag(Flag::Duplicate) && view.hides_flag(Flag::FailedQualityControl));
+    assert!(!view.hides_flag(Flag::Secondary));
+
+    // The choice survives a save, including the choice to show them again.
+    let mut document = SessionDocument::new(SessionLocus {
+        contig: "chr1".to_owned(),
+        start: 0,
+        end: 1_000,
+    });
+    let mut shown = fresh.clone();
+    shown
+        .filters
+        .alignment_view_filter
+        .set_flag_hidden(Flag::Duplicate, false);
+    document.alignment_tracks = vec![fresh, {
+        shown.id = TrackId::new(2);
+        shown
+    }];
+    document.normalize_presentation();
+    let json = document.to_json().unwrap();
+    let restored = SessionDocument::from_json(&json).unwrap();
+    let hides = |index: usize, flag| {
+        restored.alignment_tracks[index]
+            .filters
+            .alignment_view_filter
+            .hides_flag(flag)
+    };
+    assert!(hides(0, Flag::Duplicate) && hides(0, Flag::FailedQualityControl));
+    assert!(!hides(1, Flag::Duplicate) && hides(1, Flag::FailedQualityControl));
+
+    // A session written before the view filter existed stored none: it keeps showing every read.
+    let mut value: serde_json::Value = serde_json::from_str(&json).unwrap();
+    value["alignment_tracks"][0]["filters"]
+        .as_object_mut()
+        .unwrap()
+        .remove("alignment_view_filter");
+    let older = SessionDocument::from_json(&value.to_string()).unwrap();
+    assert!(
+        older.alignment_tracks[0]
+            .filters
+            .alignment_view_filter
+            .all
+            .is_empty()
+    );
+    assert!(
+        SessionFilters::legacy()
+            .alignment_view_filter
+            .all
+            .is_empty()
+    );
+
+    // Hiding replaces a predicate that required the flag; showing removes only the exclusion.
+    let mut expression = crate::AlignmentPredicateExpression::default();
+    expression.all.push(AlignmentViewPredicate::Flag {
+        flag: Flag::Duplicate,
+        expected: true,
+    });
+    expression.set_flag_hidden(Flag::Duplicate, true);
+    assert_eq!(
+        expression.all,
+        [AlignmentViewPredicate::Flag {
+            flag: Flag::Duplicate,
+            expected: false
+        }]
+    );
+    expression.set_flag_hidden(Flag::Duplicate, true);
+    assert_eq!(expression.all.len(), 1);
+    expression.set_flag_hidden(Flag::Duplicate, false);
+    assert!(expression.all.is_empty());
+}

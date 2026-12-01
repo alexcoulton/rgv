@@ -5,6 +5,13 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **New alignment tracks hide duplicates and reads that failed quality checks**, as IGV does.
+  This applies to coverage and summaries as well as to the reads drawn, so coverage on a newly
+  opened BAM can be lower than before. Track settings has **Show duplicate reads** and **Show
+  reads that failed quality checks**; projects saved earlier keep showing every read.
+- **Next and previous variant.** `F` and `B` (with or without Ctrl/Cmd) now jump between
+  variants of a VCF or BCF, found through the index however far away. With a track selected the
+  jump stays within that track.
 - **Variant tracks show the same numbers as IGV.** "Allele fraction" is now `AC ÷ AN`, as in IGV;
   the previous quantity (the share of called samples carrying an alternate allele) is kept as
   **Carrier fraction**. Allele frequency reads `AF`, then `GMAF`, and sums across alternate

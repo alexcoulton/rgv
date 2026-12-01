@@ -561,9 +561,9 @@ impl Viewer {
                 (true, "z") => {
                     self.pending_command = Some(undo_shortcut_command(self.modifiers.shift_key()));
                 }
-                // IGV's feature-jump shortcuts.
-                (true, "f") => self.request_adjacent_feature(true),
-                (true, "b") => self.request_adjacent_feature(false),
+                // IGV's feature-jump shortcuts, with and without the modifier.
+                (_, "f") => self.request_adjacent_feature(true),
+                (_, "b") => self.request_adjacent_feature(false),
                 (true, "d") => {
                     self.diagnostics_open = ui::toggled_diagnostics(self.diagnostics_open);
                 }

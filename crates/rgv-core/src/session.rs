@@ -1128,8 +1128,62 @@ impl Default for SessionFilters {
             include_secondary: false,
             include_supplementary: true,
             auxiliary_predicates: Vec::new(),
-            alignment_view_filter: AlignmentPredicateExpression::default(),
+            // A new alignment track hides duplicates and reads that failed vendor quality
+            // checks, as IGV does. They are ordinary view predicates: listed with the track's
+            // other filters, removable there, and applied to coverage and summaries as well as
+            // to the reads drawn.
+            alignment_view_filter: AlignmentPredicateExpression::hiding_duplicates_and_failed(),
             alignment_highlight_filter: AlignmentPredicateExpression::default(),
+        }
+    }
+}
+
+impl SessionFilters {
+    /// Filters for an alignment track read from a session that stored none: every read shown,
+    /// as such a session showed them. The filters of a newly added track are [`Self::default`].
+    #[must_use]
+    pub fn legacy() -> Self {
+        Self {
+            alignment_view_filter: AlignmentPredicateExpression::default(),
+            ..Self::default()
+        }
+    }
+}
+
+impl AlignmentPredicateExpression {
+    /// The view filter of a new alignment track: no duplicates, no QC-failed reads.
+    #[must_use]
+    pub fn hiding_duplicates_and_failed() -> Self {
+        let mut expression = Self::default();
+        expression.set_flag_hidden(AlignmentFlagPredicate::Duplicate, true);
+        expression.set_flag_hidden(AlignmentFlagPredicate::FailedQualityControl, true);
+        expression
+    }
+
+    /// Whether the expression excludes every record with `flag` set.
+    #[must_use]
+    pub fn hides_flag(&self, flag: AlignmentFlagPredicate) -> bool {
+        self.all.iter().any(|predicate| {
+            *predicate
+                == AlignmentViewPredicate::Flag {
+                    flag,
+                    expected: false,
+                }
+        })
+    }
+
+    /// Adds or removes the predicate that excludes records with `flag` set. A predicate that
+    /// *requires* the flag contradicts hiding it and is removed when hiding is turned on.
+    pub fn set_flag_hidden(&mut self, flag: AlignmentFlagPredicate, hidden: bool) {
+        self.all.retain(|predicate| {
+            !matches!(predicate, AlignmentViewPredicate::Flag { flag: existing, expected }
+                if *existing == flag && (!*expected || hidden))
+        });
+        if hidden {
+            self.all.push(AlignmentViewPredicate::Flag {
+                flag,
+                expected: false,
+            });
         }
     }
 }
@@ -1186,7 +1240,7 @@ pub struct SessionAlignmentTrack {
     /// Legacy read preferred height, read only during migration.
     #[serde(default, skip_serializing)]
     pub read_group_height: Option<f32>,
-    #[serde(default)]
+    #[serde(default = "SessionFilters::legacy")]
     pub filters: SessionFilters,
     #[serde(default = "default_maximum_alignments")]
     pub maximum_alignments: usize,

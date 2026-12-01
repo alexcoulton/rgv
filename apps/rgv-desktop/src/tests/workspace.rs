@@ -3871,8 +3871,19 @@ fn scene_acquisition_retains_a_broad_filterable_superset() {
 
     let dictionary = ReferenceDictionary::from_contigs([("chr7".to_owned(), 100_000)]);
     let view = alignment_view_filter_contract(&config.filters, &active, &dictionary);
-    assert_eq!(view.predicates().len(), 4);
+    // The four set above, and the two a new track starts with: no duplicates, no QC failures.
+    assert_eq!(view.predicates().len(), 6);
     assert!(!view.is_empty());
+    assert!(
+        config
+            .filters
+            .alignment_view_filter
+            .hides_flag(rgv_core::AlignmentFlagPredicate::Duplicate)
+            && config
+                .filters
+                .alignment_view_filter
+                .hides_flag(rgv_core::AlignmentFlagPredicate::FailedQualityControl)
+    );
 }
 
 #[test]

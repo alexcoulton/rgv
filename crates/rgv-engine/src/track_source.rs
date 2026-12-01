@@ -372,6 +372,30 @@ impl TrackSource for LocalVariantSource {
         .map_err(|error| error.to_string())
     }
 
+    fn adjacent_feature(
+        &mut self,
+        contig: &str,
+        position: u64,
+        forward: bool,
+    ) -> Result<Option<FeatureRecord>, String> {
+        Ok(self
+            .adjacent_record(contig, position, forward)
+            .map_err(|error| error.to_string())?
+            .map(|record| FeatureRecord {
+                contig: record.contig,
+                start: record.start,
+                end: record.end,
+                name: record.id,
+                feature_type: Some("variant".to_owned()),
+                score: record.quality,
+                strand: Strand::Unstranded,
+                blocks: Vec::new(),
+                coding_interval: None,
+                peak: None,
+                attributes: Vec::new(),
+            }))
+    }
+
     fn search(&mut self, request: SearchRequest<'_>) -> Result<Option<SourceSearch>, String> {
         if !request.include_variant_ids {
             return Ok(None);

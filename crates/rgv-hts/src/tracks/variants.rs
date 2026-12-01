@@ -42,6 +42,12 @@ pub struct LocalVariantSource {
 /// reader). Beyond it the iterator it builds is null and `_reader_seek` aborts the process.
 const MAX_INDEXED_VARIANT_START: u64 = (1 << 44) - 2;
 
+/// Next/previous-variant search: the first window tried, how fast it widens, and the most
+/// records one probe keeps.
+const ADJACENT_VARIANT_FIRST_WINDOW: u64 = 100_000;
+const ADJACENT_VARIANT_WINDOW_GROWTH: u64 = 8;
+const ADJACENT_VARIANT_QUERY_RECORDS: usize = 256;
+
 /// Placeholder for a FILTER value the header of an index-backed local file does not declare.
 const UNDECLARED_FILTER: &str = "(undeclared filter)";
 
@@ -199,6 +205,108 @@ impl LocalVariantSource {
             maximum_records,
             &VariantTrackSettings::default(),
         )
+    }
+
+    /// The nearest record starting at or after `position` (`forward`), or the last one ending
+    /// at or before it. Found through the index in a handful of bounded range queries, however
+    /// far away it is, and without decoding any genotype.
+    pub fn adjacent_record(
+        &mut self,
+        contig: &str,
+        position: u64,
+        forward: bool,
+    ) -> Result<Option<VariantRecord>, TrackError> {
+        // An empty sample subset: sites only.
+        let sites_only = VariantTrackSettings {
+            sample_subset_enabled: true,
+            ..VariantTrackSettings::legacy()
+        };
+        let limit = MAX_INDEXED_VARIANT_START.saturating_add(1);
+        let mut window = ADJACENT_VARIANT_FIRST_WINDOW;
+        if forward {
+            let mut from = position;
+            while from < limit {
+                let to = from.saturating_add(window).min(limit);
+                let query = self.query_with_settings(
+                    contig,
+                    from,
+                    to,
+                    ADJACENT_VARIANT_QUERY_RECORDS,
+                    &sites_only,
+                )?;
+                if let Some(record) = query
+                    .records
+                    .iter()
+                    .filter(|record| record.start >= position)
+                    .min_by_key(|record| (record.start, record.end))
+                {
+                    return Ok(Some(record.clone()));
+                }
+                if query.provenance.records_truncated {
+                    // Only records spanning `position` so far; continue just past them.
+                    from = query
+                        .records
+                        .iter()
+                        .map(|record| record.start.saturating_add(1))
+                        .max()
+                        .unwrap_or(to)
+                        .max(from.saturating_add(1));
+                } else {
+                    from = to;
+                    window = window.saturating_mul(ADJACENT_VARIANT_WINDOW_GROWTH);
+                }
+            }
+            return Ok(None);
+        }
+        loop {
+            let from = position.saturating_sub(window);
+            if let Some(record) =
+                self.last_record_ending_by(contig, from, position, position, &sites_only)?
+            {
+                return Ok(Some(record));
+            }
+            if from == 0 {
+                return Ok(None);
+            }
+            window = window.saturating_mul(ADJACENT_VARIANT_WINDOW_GROWTH);
+        }
+    }
+
+    /// The record with the greatest start among those overlapping `[from, to)` that end at or
+    /// before `position`. A range holding more records than one query returns is halved, the
+    /// later half first, so a dense region costs a logarithmic number of queries.
+    fn last_record_ending_by(
+        &mut self,
+        contig: &str,
+        from: u64,
+        to: u64,
+        position: u64,
+        settings: &VariantTrackSettings,
+    ) -> Result<Option<VariantRecord>, TrackError> {
+        if from >= to {
+            return Ok(None);
+        }
+        let query =
+            self.query_with_settings(contig, from, to, ADJACENT_VARIANT_QUERY_RECORDS, settings)?;
+        if !query.provenance.records_truncated || to - from <= 1 {
+            return Ok(query
+                .records
+                .into_iter()
+                .filter(|record| record.end <= position)
+                .max_by_key(|record| (record.start, record.end)));
+        }
+        let middle = from + (to - from) / 2;
+        let later = self.last_record_ending_by(contig, middle, to, position, settings)?;
+        // A record found in the later half that starts inside it is the answer. One that only
+        // reaches into it may start before a record lying wholly in the earlier half.
+        if later.as_ref().is_some_and(|record| record.start >= middle) {
+            return Ok(later);
+        }
+        let earlier = self.last_record_ending_by(contig, from, middle, position, settings)?;
+        Ok(later
+            .into_iter()
+            .chain(earlier)
+            .max_by_key(|record| (record.start, record.end)))
     }
 
     pub fn query_with_settings(

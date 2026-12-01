@@ -1843,7 +1843,7 @@ mod tests {
             let mut filters = SessionFilters {
                 include_secondary: false,
                 include_supplementary: false,
-                ..SessionFilters::default()
+                ..SessionFilters::legacy()
             };
             add_quick_alignment_filter(&mut filters, quick, "chr7", 100);
             let active = active_filters_from_session(&filters).unwrap();
@@ -1872,7 +1872,7 @@ mod tests {
         let mut filters = SessionFilters {
             include_secondary: true,
             include_supplementary: true,
-            ..SessionFilters::default()
+            ..SessionFilters::legacy()
         };
         add_quick_alignment_filter(
             &mut filters,

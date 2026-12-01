@@ -180,11 +180,18 @@ impl Viewer {
         } else {
             interval.start()
         };
+        // With an annotation or variant track selected, the jump stays within it, as in IGV;
+        // otherwise it goes to the nearest feature of any track.
+        let only = match self.session.panels.active().selected_track {
+            Some(crate::ui::TrackFrameKey::Auxiliary(track_id)) => Some(track_id),
+            _ => None,
+        };
         if let Err(error) = engine.try_adjacent_feature(
             self.annotation_navigation_generation,
             self.session.panels.active_mut().contig_name.clone(),
             position,
             forward,
+            only,
         ) {
             self.report_error(error.to_string());
         }

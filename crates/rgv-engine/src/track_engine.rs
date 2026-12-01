@@ -233,6 +233,8 @@ enum TrackEngineRequest {
         contig: String,
         position: u64,
         forward: bool,
+        /// Search this track only; `None` searches every track.
+        track: Option<TrackId>,
     },
 }
 
@@ -596,6 +598,7 @@ impl TrackEngine {
         contig: String,
         position: u64,
         forward: bool,
+        track: Option<TrackId>,
     ) -> Result<(), EngineQueueError> {
         let Some(input) = &self.input else {
             return Err(EngineQueueError::Disconnected);
@@ -606,6 +609,7 @@ impl TrackEngine {
                 contig,
                 position,
                 forward,
+                track,
             })
             .map_err(map_send_error)
     }
@@ -789,6 +793,7 @@ fn worker_loop(
                 contig,
                 position,
                 forward,
+                track,
             } => send_event(
                 output,
                 TrackEngineEvent::AdjacentFeatureCompleted {
@@ -799,6 +804,7 @@ fn worker_loop(
                         &contig,
                         position,
                         forward,
+                        track,
                     )
                     .map(Box::new),
                 },
@@ -945,9 +951,11 @@ fn adjacent_feature(
     contig: &str,
     position: u64,
     forward: bool,
+    only: Option<TrackId>,
 ) -> Option<TrackSearchHit> {
     let mut hits = tracks
         .iter_mut()
+        .filter(|track| only.is_none_or(|only| track.id() == only))
         .filter_map(|track| {
             let query_contig = track_query_contig(query_contig_aliases, track.id(), contig);
             track
@@ -2151,7 +2159,7 @@ mod tests {
         assert_eq!(results.hits[0].record.name.as_deref(), Some("BRCA"));
         assert_eq!(results.hits[1].record.name.as_deref(), Some("BRCA2"));
         assert_eq!(
-            adjacent_feature(&mut tracks, &HashMap::new(), "chr2", 0, true)
+            adjacent_feature(&mut tracks, &HashMap::new(), "chr2", 0, true, None)
                 .and_then(|hit| hit.record.name),
             Some("BRCA2".to_owned())
         );
@@ -2357,7 +2365,7 @@ mod tests {
             search_tracks(&mut tracks, "query-1".to_owned(), 10, false, &|| false).unwrap();
         assert_eq!(search.hits[0].track_id, TrackId::new(13));
         assert_eq!(
-            adjacent_feature(&mut tracks, &HashMap::new(), "chr1", 0, true)
+            adjacent_feature(&mut tracks, &HashMap::new(), "chr1", 0, true, None)
                 .unwrap()
                 .record
                 .start,
@@ -2393,7 +2401,32 @@ mod tests {
         assert_eq!(search.hits.len(), 1);
         assert_eq!(search.hits[0].record.name.as_deref(), Some("rs-first"));
         assert_eq!(search.hits[0].record.start, 100);
-        let adjacent = adjacent_feature(&mut tracks, &HashMap::new(), "chr6", 101, true).unwrap();
+        let adjacent =
+            adjacent_feature(&mut tracks, &HashMap::new(), "chr6", 101, true, None).unwrap();
+        // Scoped to a track: this one answers, and a track that is not open answers nothing.
+        assert_eq!(
+            adjacent_feature(
+                &mut tracks,
+                &HashMap::new(),
+                "chr6",
+                101,
+                true,
+                Some(TrackId::new(14))
+            )
+            .map(|hit| hit.record.start),
+            Some(adjacent.record.start)
+        );
+        assert!(
+            adjacent_feature(
+                &mut tracks,
+                &HashMap::new(),
+                "chr6",
+                101,
+                true,
+                Some(TrackId::new(99))
+            )
+            .is_none()
+        );
         assert_eq!(adjacent.record.name.as_deref(), Some("rs-second"));
     }
 
