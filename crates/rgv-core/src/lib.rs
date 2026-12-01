@@ -43,7 +43,10 @@ pub use landmarks::{
     MAXIMUM_LANDMARK_ASSETS, MAXIMUM_LANDMARK_BUNDLES, dictionary_sha256, discover_landmark_root,
     landmark_catalogue_directory, parse_landmark_aliases, parse_landmark_search_index,
 };
-pub use locus::{Locus, LocusError, LocusRange, ResolvedLocus, resolve_contig_name, split_loci};
+pub use locus::{
+    Locus, LocusError, LocusRange, ResolvedLocus, contig_names_match, contig_spellings,
+    resolve_contig_name, split_loci,
+};
 pub use lod::{DetailLevel, MAXIMUM_BASE_MARK_BASES_PER_PIXEL, RenderBudget};
 pub use navigation::{NamedNavigationHistory, NavigationEntry, NavigationHistory};
 pub use panel::{PanelGeneration, PanelId, PanelTrackId};

@@ -361,10 +361,8 @@ fn draw_variant_lane(
             let Some(id) = record.id.as_deref() else {
                 continue;
             };
-            if record.contig != presentation.contig_name
-                || record.start < interval.start()
-                || record.start >= interval.end()
-            {
+            // The answer is already this panel's contig, under whatever name the file uses.
+            if record.start < interval.start() || record.start >= interval.end() {
                 continue;
             }
             // Text is centred on its x, so the label is offset by half its estimated width
@@ -495,10 +493,9 @@ fn draw_track_lane(
     if let Some(TrackSnapshotData::Features(features)) =
         lane.snapshot.as_ref().map(|snapshot| &snapshot.data)
     {
-        for feature in features
-            .iter()
-            .filter(|feature| feature.contig == presentation.contig_name)
-        {
+        // Every feature in the answer is on this panel's contig, whatever the file calls it
+        // (`1` for the workspace's `chr1`): the engine resolved the name when it queried.
+        for feature in features.iter() {
             draw(feature.start, feature.end, feature.name.as_deref(), FEATURE);
         }
     }

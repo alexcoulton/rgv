@@ -344,3 +344,39 @@ fn a_session_file_carries_variant_settings_into_the_headless_figure() {
             && (rectangle.color.blue - 30.0 / 255.0).abs() < 0.01
     }));
 }
+
+#[test]
+fn tracks_that_omit_the_chr_prefix_are_drawn_on_a_chr_named_genome() {
+    let Some(bam) = mixed_bam() else {
+        return;
+    };
+    // The BAM names its contig `chr1`; these two files call it `1`.
+    let directory = tempfile::tempdir().unwrap();
+    let bed = directory.path().join("ensembl.bed");
+    std::fs::write(&bed, "1\t904000\t906000\tNOCHR_FEATURE\n").unwrap();
+    let vcf = directory.path().join("ensembl.vcf");
+    std::fs::write(
+        &vcf,
+        "##fileformat=VCFv4.2\n##contig=<ID=1,length=248956422>\n\
+         #CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n\
+         1\t908001\tNOCHR_SNV\tA\tT\t50\tPASS\t.\n",
+    )
+    .unwrap();
+    let mut host = open_host(&SnapshotRequest {
+        session_file: None,
+        reference: None,
+        tracks: vec![bam, bed, vcf],
+        locus: Some(LOCUS.to_owned()),
+        width: WIDTH,
+        height: HEIGHT,
+    })
+    .unwrap();
+    host.settle(Duration::from_secs(120)).unwrap();
+    let display = render_display_list(&host).unwrap();
+    for label in ["NOCHR_FEATURE", "NOCHR_SNV"] {
+        assert!(
+            display.texts.iter().any(|text| text.text == label),
+            "{label} is missing: the track was queried under the wrong contig name"
+        );
+    }
+}

@@ -207,6 +207,21 @@ impl LocalVariantSource {
         )
     }
 
+    /// Whether the file's header declares a contig of exactly this name. A VCF whose header
+    /// declares no contigs answers false for every name; callers then query with the name they
+    /// have, as before.
+    #[must_use]
+    pub fn has_contig(&self, name: &str) -> bool {
+        if name.contains('\0') {
+            return false;
+        }
+        match &self.backend {
+            VariantBackend::Htslib(reader) => reader.header().name2rid(name.as_bytes()).is_ok(),
+            VariantBackend::Memory(file) => file.header().name2rid(name.as_bytes()).is_ok(),
+            VariantBackend::Remote(remote) => remote.raw_header().name2rid(name.as_bytes()).is_ok(),
+        }
+    }
+
     /// The nearest record starting at or after `position` (`forward`), or the last one ending
     /// at or before it. Found through the index in a handful of bounded range queries, however
     /// far away it is, and without decoding any genotype.

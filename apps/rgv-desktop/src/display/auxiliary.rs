@@ -493,7 +493,7 @@ pub(crate) fn interaction_record_index_at_position(
         .filter_map(|(index, record)| {
             let endpoint_distance = [&record.source, &record.target]
                 .into_iter()
-                .filter(|endpoint| endpoint.contig == contig)
+                .filter(|endpoint| rgv_core::contig_names_match(&endpoint.contig, contig))
                 .map(|endpoint| {
                     genomic_distance_to_interval(position, endpoint.start, endpoint.end)
                 })
@@ -501,7 +501,9 @@ pub(crate) fn interaction_record_index_at_position(
             let (distance_class, distance) =
                 if endpoint_distance.is_some_and(|value| value <= tolerance) {
                     (0_u8, endpoint_distance.unwrap_or_default())
-                } else if record.source.contig == contig && record.target.contig == contig {
+                } else if rgv_core::contig_names_match(&record.source.contig, contig)
+                    && rgv_core::contig_names_match(&record.target.contig, contig)
+                {
                     let source = record
                         .source
                         .start

@@ -245,8 +245,20 @@ pub fn split_loci(expression: &str) -> Vec<&str> {
     tokens
 }
 
-/// `name` followed by its `chr`-prefix and mitochondrial equivalents.
-pub(crate) fn contig_spellings(name: &str) -> Vec<String> {
+/// Whether two contig names are the same contig under the spellings RGV reconciles (`1` and
+/// `chr1`, `MT` and `chrM`). Exact equality is the fast path.
+#[must_use]
+pub fn contig_names_match(left: &str, right: &str) -> bool {
+    left == right
+        || contig_spellings(left)
+            .iter()
+            .any(|spelling| spelling == right)
+}
+
+/// `name` followed by its `chr`-prefix and mitochondrial equivalents. This is the one list of
+/// spellings every part of RGV tries when two files name the same contig differently.
+#[must_use]
+pub fn contig_spellings(name: &str) -> Vec<String> {
     let has_prefix = name
         .get(..3)
         .is_some_and(|prefix| prefix.eq_ignore_ascii_case("chr"));
@@ -330,6 +342,28 @@ fn parse_range(text: &str) -> Result<LocusRange, LocusError> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn contig_names_match_across_prefix_and_mitochondrial_spellings() {
+        for (left, right) in [
+            ("chr1", "1"),
+            ("1", "chr1"),
+            ("chrM", "MT"),
+            ("MT", "chrM"),
+            ("chrX", "X"),
+            ("chr1", "chr1"),
+        ] {
+            assert!(super::contig_names_match(left, right), "{left} / {right}");
+        }
+        for (left, right) in [
+            ("chr1", "chr2"),
+            ("1", "10"),
+            ("chrX", "chrY"),
+            ("chr1", ""),
+        ] {
+            assert!(!super::contig_names_match(left, right), "{left} / {right}");
+        }
+    }
+
     use super::*;
 
     #[test]

@@ -65,6 +65,16 @@ impl BigWigSource {
         self.remote.as_ref().map(RemoteReaderControl::stats)
     }
 
+    /// Whether the file has a chromosome of exactly this name. Answered from the chromosome
+    /// list read when the file was opened.
+    #[must_use]
+    pub fn has_contig(&self, name: &str) -> bool {
+        match &self.reader {
+            BigWigBackend::Local(reader) => reader.chroms().iter().any(|chrom| chrom.name == name),
+            BigWigBackend::Remote(reader) => reader.chroms().iter().any(|chrom| chrom.name == name),
+        }
+    }
+
     pub fn query(
         &mut self,
         contig: &str,
@@ -156,6 +166,16 @@ enum BigBedBackend {
 impl BigBedSource {
     pub fn open(path: impl AsRef<Path>) -> Result<Self, TrackError> {
         Self::open_with_format(path, BigBedFeatureFormat::Bed)
+    }
+
+    /// Whether the file has a chromosome of exactly this name. Answered from the chromosome
+    /// list read when the file was opened.
+    #[must_use]
+    pub fn has_contig(&self, name: &str) -> bool {
+        match &self.reader {
+            BigBedBackend::Local(reader) => reader.chroms().iter().any(|chrom| chrom.name == name),
+            BigBedBackend::Remote(reader) => reader.chroms().iter().any(|chrom| chrom.name == name),
+        }
     }
 
     pub fn open_with_format(

@@ -100,6 +100,12 @@ impl TextInteractionSource {
         Ok(Self { records, endpoints })
     }
 
+    /// Whether any interaction has an end on a contig of exactly this name.
+    #[must_use]
+    pub fn has_contig(&self, name: &str) -> bool {
+        self.endpoints.contains_key(name)
+    }
+
     #[must_use]
     pub fn query(
         &self,

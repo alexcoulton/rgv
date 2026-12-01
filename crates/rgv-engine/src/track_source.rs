@@ -90,6 +90,13 @@ pub(crate) trait TrackSource: Send {
         Ok(None)
     }
 
+    /// Whether the source holds a contig of exactly this name; `None` when it cannot say
+    /// without a query (it resolves names itself, or is read on another machine). The engine
+    /// uses this to query a file that says `1` when the workspace says `chr1`.
+    fn has_contig(&self, _name: &str) -> Option<bool> {
+        None
+    }
+
     /// For a multi-channel archive: every channel name and the channel this track shows.
     fn channels(&self) -> Option<(Vec<String>, usize)> {
         None
@@ -187,6 +194,10 @@ impl SharedTrackSource {
 }
 
 impl TrackSource for SharedTrackSource {
+    fn has_contig(&self, name: &str) -> Option<bool> {
+        self.reader.lock().ok()?.has_contig(name)
+    }
+
     fn query(
         &mut self,
         contig: &str,
@@ -252,6 +263,10 @@ impl TrackSource for ClosedTrackSource {
 }
 
 impl TrackSource for TextFeatureSource {
+    fn has_contig(&self, name: &str) -> Option<bool> {
+        Some(self.contigs().any(|contig| contig == name))
+    }
+
     fn query(
         &mut self,
         contig: &str,
@@ -302,6 +317,10 @@ impl TrackSource for TextFeatureSource {
 }
 
 impl TrackSource for BigBedSource {
+    fn has_contig(&self, name: &str) -> Option<bool> {
+        Some(BigBedSource::has_contig(self, name))
+    }
+
     fn query(
         &mut self,
         contig: &str,
@@ -353,6 +372,10 @@ impl TrackSource for BigBedSource {
 }
 
 impl TrackSource for LocalVariantSource {
+    fn has_contig(&self, name: &str) -> Option<bool> {
+        Some(LocalVariantSource::has_contig(self, name))
+    }
+
     fn query(
         &mut self,
         contig: &str,
@@ -442,6 +465,10 @@ impl TrackSource for LocalVariantSource {
 }
 
 impl TrackSource for TextGwasSource {
+    fn has_contig(&self, name: &str) -> Option<bool> {
+        Some(self.contigs().any(|contig| contig == name))
+    }
+
     fn query(
         &mut self,
         contig: &str,
@@ -480,6 +507,10 @@ impl TrackSource for TextGwasSource {
 }
 
 impl TrackSource for BigWigSource {
+    fn has_contig(&self, name: &str) -> Option<bool> {
+        Some(BigWigSource::has_contig(self, name))
+    }
+
     fn query(
         &mut self,
         contig: &str,
@@ -507,6 +538,10 @@ impl TrackSource for BigWigSource {
 }
 
 impl TrackSource for TextQuantitativeSource {
+    fn has_contig(&self, name: &str) -> Option<bool> {
+        Some(self.contigs().any(|contig| contig == name))
+    }
+
     fn query(
         &mut self,
         contig: &str,
@@ -521,6 +556,10 @@ impl TrackSource for TextQuantitativeSource {
 }
 
 impl TrackSource for TextInteractionSource {
+    fn has_contig(&self, name: &str) -> Option<bool> {
+        Some(TextInteractionSource::has_contig(self, name))
+    }
+
     fn query(
         &mut self,
         contig: &str,
@@ -542,6 +581,10 @@ impl TrackSource for TextInteractionSource {
 }
 
 impl TrackSource for TextCopyNumberSource {
+    fn has_contig(&self, name: &str) -> Option<bool> {
+        Some(self.contigs().any(|contig| contig == name))
+    }
+
     fn query(
         &mut self,
         contig: &str,
@@ -563,6 +606,10 @@ impl TrackSource for TextCopyNumberSource {
 }
 
 impl TrackSource for TextMutationSource {
+    fn has_contig(&self, name: &str) -> Option<bool> {
+        Some(self.contigs().any(|contig| contig == name))
+    }
+
     fn query(
         &mut self,
         contig: &str,

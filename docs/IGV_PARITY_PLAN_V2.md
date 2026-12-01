@@ -89,7 +89,12 @@ Sizes: **S** up to a day, **M** two to four days, **L** one to two weeks.
 
 - [~] **Phase A** — Finish Phase 1 and Phase 2 properly (`A1`–`A9`): implemented 1 December 2026
   except the items listed under [Phase A status](#phase-a-status)
-- [~] **Phase B** — Everyday correctness gaps (`B1`–`B9`): B1, B3 and B4 done. Not done within those: B1's
+- [~] **Phase B** — Everyday correctness gaps (`B1`–`B9`): B1, B3 and B4 done; B2 partly. In B2 the `chr`
+  prefix and mitochondrial spellings are reconciled for every local and HTTP track kind, verified
+  by reproducing the empty track first. Still open in B2: using the genome's alias table and
+  `chromAliasBbURL` (RefSeq/GenBank accessions), telling the user on the track when none of a
+  file's contigs match, and the opt-in tile pipeline and `rgv+ssh://` tracks, which resolve
+  names on their own paths. Not done within the others: B1's
   third duplicate state ("Mark", a hatch on duplicates left visible); in B3, adjusting a file's
   colours for contrast against the theme, `track` lines of remote files, and the less common
   directives (`useScore`, `yLineMark`, `gffTags`, `featureVisibilityWindow`).
@@ -268,7 +273,7 @@ unless noted.
   how many reads the filter removed, so hidden duplicates are never invisible.
 - **Decision needed.** Changing the default changes coverage numbers for new tracks. See §11.
 
-### [ ] B2 — One contig-name resolver for every source (**M**) **verify first**
+### [~] B2 — One contig-name resolver for every source (**M**) **verify first**
 - **Problem.** User-opened BED, VCF, bigWig and similar tracks are registered with an empty alias
   map (`apps/rgv-desktop/src/workspace/session_controller.rs:220-225`) and queried verbatim, so a
   `1`-named file on a `chr1` genome appears empty. Only alignments, locus typing and TDF

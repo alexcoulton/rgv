@@ -957,13 +957,13 @@ fn adjacent_feature(
         .iter_mut()
         .filter(|track| only.is_none_or(|only| track.id() == only))
         .filter_map(|track| {
-            let query_contig = track_query_contig(query_contig_aliases, track.id(), contig);
+            let query_contig = track_query_contig(query_contig_aliases, track, contig);
             track
                 .source
                 .set_remote_control(None, Some(REMOTE_TRACK_OPERATION_TRANSFER_BUDGET));
             let record = match track
                 .source
-                .adjacent_feature(query_contig, position, forward)
+                .adjacent_feature(&query_contig, position, forward)
             {
                 Ok(record) => record?,
                 Err(error) => {
@@ -1309,8 +1309,7 @@ fn query_tracks(
     if wanted.len().min(parallelism) <= 1 {
         for index in wanted {
             let track = &mut tracks[index];
-            let query_contig =
-                track_query_contig(query_contig_aliases, track.id(), &context.contig).to_owned();
+            let query_contig = track_query_contig(query_contig_aliases, track, &context.contig);
             if let Some(id) = query_one_contained(track, &query_contig, context) {
                 completed.push((index, id));
             }
@@ -1329,8 +1328,7 @@ fn query_tracks(
             let track = lent[index]
                 .take()
                 .expect("each wanted track index is lent exactly once");
-            let query_contig =
-                track_query_contig(query_contig_aliases, track.id(), &context.contig).to_owned();
+            let query_contig = track_query_contig(query_contig_aliases, &track, &context.contig);
             match pool.submit(TrackQueryJob {
                 index,
                 track,
@@ -1379,15 +1377,30 @@ fn query_tracks(
     }
 }
 
-fn track_query_contig<'a>(
-    aliases: &'a HashMap<TrackId, BTreeMap<String, String>>,
-    track_id: TrackId,
-    workspace_contig: &'a str,
-) -> &'a str {
-    aliases
-        .get(&track_id)
+/// The name `track` knows `workspace_contig` by. An explicit alias for the track wins. Without
+/// one, a source that has no contig of the workspace's name is asked for its other spellings
+/// (`1` for `chr1`, `MT` for `chrM`; see [`rgv_core::contig_spellings`]), so a file is not
+/// shown empty merely because it names its contigs differently. A source that cannot list its
+/// contigs is queried with the workspace's name, as before.
+fn track_query_contig(
+    aliases: &HashMap<TrackId, BTreeMap<String, String>>,
+    track: &OpenTrack,
+    workspace_contig: &str,
+) -> String {
+    if let Some(alias) = aliases
+        .get(&track.id())
         .and_then(|aliases| aliases.get(workspace_contig))
-        .map_or(workspace_contig, String::as_str)
+    {
+        return alias.clone();
+    }
+    if track.source.has_contig(workspace_contig) != Some(false) {
+        return workspace_contig.to_owned();
+    }
+    rgv_core::contig_spellings(workspace_contig)
+        .into_iter()
+        .skip(1)
+        .find(|spelling| track.source.has_contig(spelling) == Some(true))
+        .unwrap_or_else(|| workspace_contig.to_owned())
 }
 
 pub(crate) type TdfSourceCache = HashMap<PathBuf, Arc<Mutex<TdfSource>>>;
@@ -2118,6 +2131,52 @@ mod tests {
             completed,
             Some(expected),
             "completion lists tracks in order"
+        );
+    }
+
+    #[test]
+    fn a_track_is_queried_by_its_own_spelling_of_the_workspace_contig() {
+        let directory = tempfile::tempdir().unwrap();
+        let bed = directory.path().join("ensembl-style.bed");
+        // Named without the `chr` prefix, with `MT` for the mitochondrion, and with one contig
+        // spelled the workspace's way.
+        std::fs::write(&bed, "1\t10\t50\tA\nMT\t5\t9\tB\nchr7\t1\t2\tC\n").unwrap();
+        let track = open_track(&TrackSpec {
+            id: TrackId::new(3),
+            name: "Ensembl-style".to_owned(),
+            path: bed,
+            kind: TrackSpecKind::Bed,
+        })
+        .unwrap();
+        let none = HashMap::new();
+        assert_eq!(track_query_contig(&none, &track, "chr1"), "1");
+        assert_eq!(track_query_contig(&none, &track, "chrM"), "MT");
+        // A name the file has is used as it is, and one it has under no spelling is left
+        // alone (the query then finds nothing, as it should).
+        assert_eq!(track_query_contig(&none, &track, "chr7"), "chr7");
+        assert_eq!(track_query_contig(&none, &track, "chr9"), "chr9");
+        // An explicit alias for the track still wins.
+        let explicit = HashMap::from([(
+            TrackId::new(3),
+            BTreeMap::from([("chr1".to_owned(), "MT".to_owned())]),
+        )]);
+        assert_eq!(track_query_contig(&explicit, &track, "chr1"), "MT");
+
+        // The query, feature navigation and search all reach the records.
+        let mut tracks = vec![track];
+        let snapshot = query_track(&mut tracks[0], "1", 0, 100, &[], &[], &[]).unwrap();
+        assert!(
+            matches!(snapshot.data, TrackSnapshotData::Features(features) if features.len() == 1)
+        );
+        let hit = adjacent_feature(&mut tracks, &none, "chr1", 0, true, None).unwrap();
+        assert_eq!(hit.record.name.as_deref(), Some("A"));
+        assert_eq!(
+            adjacent_feature(&mut tracks, &none, "chrM", 0, true, None)
+                .unwrap()
+                .record
+                .name
+                .as_deref(),
+            Some("B")
         );
     }
 

@@ -5,6 +5,9 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Tracks that name contigs differently now show their data.** A BED, GFF, VCF/BCF, bigWig,
+  bigBed, bedGraph/WIG, BEDPE, SEG, MAF or GWAS file that says `1` where the genome says `chr1`
+  (or `MT` for `chrM`) is queried under its own spelling instead of appearing empty.
 - **Feature colours from the file.** BED `itemRgb` and a GFF/GTF `color` attribute colour each
   feature. A UCSC `track` line at the top of a local BED, bedGraph, WIG or GFF sets a newly added
   track's name, colour and reverse-strand colour, and for signal tracks its range, autoscale,

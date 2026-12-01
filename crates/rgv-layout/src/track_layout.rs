@@ -867,8 +867,9 @@ pub fn layout_interactions(
     // file order, so capping first starved everything after the first
     // `MAX_RENDERED_INTERACTIONS` records regardless of what was on screen.
     let drawable = |record: &InteractionRecord| {
-        let source_here = record.source.contig == contig;
-        let target_here = record.target.contig == contig;
+        // The file may spell this contig differently from the workspace (`1` for `chr1`).
+        let source_here = rgv_core::contig_names_match(&record.source.contig, contig);
+        let target_here = rgv_core::contig_names_match(&record.target.contig, contig);
         if source_here && target_here {
             let source = endpoint_center(record.source.start, record.source.end);
             let target = endpoint_center(record.target.start, record.target.end);
@@ -907,8 +908,9 @@ pub fn layout_interactions(
     let mut labels = 0_usize;
     let eligible_count = eligible.len();
     for (index, record) in eligible {
-        let source_here = record.source.contig == contig;
-        let target_here = record.target.contig == contig;
+        // The file may spell this contig differently from the workspace (`1` for `chr1`).
+        let source_here = rgv_core::contig_names_match(&record.source.contig, contig);
+        let target_here = rgv_core::contig_names_match(&record.target.contig, contig);
         if !source_here && !target_here {
             continue;
         }
