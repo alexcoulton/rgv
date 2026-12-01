@@ -581,7 +581,7 @@ members. If parent columns are unavailable, RGV states that it is retaining VCF 
 - Read controls select strand/MAPQ/read-group/haplotype or arbitrary two-character SAM-tag colour
   and grouping. Sorting supports position, the displayed base at each panel's centre, strand,
   first-of-pair strand, name, MAPQ, read group, haplotype, and a custom tag. Pair-aware choices
-  include template length, orientation, unexpected status, mate chromosome, and read order.
+  include insert size, orientation, unexpected status, mate chromosome, and read order.
   Chimeric, supplementary, left-clip, and right-clip grouping and aligned-length/clip sorting are
   also available. Group and sort order can be reversed independently; **Re-pack** restores natural
   position packing without discarding the selected grouping. Colour, grouping, ordering, pair
@@ -755,7 +755,7 @@ alignment track under the pointer and, for the "clicked position" entries, on th
 position under the pointer.
 
 **Arrange reads → Sort by** offers Start position, Strand, First-of-pair strand, Mapping quality,
-Read name, Read group, Haplotype, Aligned length, Left clip, Right clip, Template length, Pair
+Read name, Read group, Haplotype, Aligned length, Left clip, Right clip, Insert size, Pair
 orientation, Mate contig, Pair status, Read order, and Base at clicked position.
 **Arrange reads → Group by** offers None, Strand, Read group, Haplotype, Chimeric, Supplementary,
 Left clip, Right clip, Pair orientation, Unexpected pair, Mate contig, Read order, First-of-pair
@@ -929,7 +929,7 @@ name on one stable row. Both loaded ends and their single connector share one pi
 click opens one template-level inspection instead of selecting disconnected primitives. Secondary,
 supplementary, unpaired, and unnamed records remain independent.
 
-RGV classifies each selected record as proper, concordant, discordant by template length or
+RGV classifies each selected record as proper, concordant, discordant by insert size or
 orientation, inter-chromosomal, mate-unmapped, mate-missing, read-unmapped, or unpaired. The
 inspector also reports orientation, read order, whether the mate is visible, outside the viewport,
 on another chromosome, unmapped, or unavailable, and a stable non-identifying template hash.

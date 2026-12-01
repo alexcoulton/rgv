@@ -284,7 +284,7 @@ pub(crate) fn alignment_style_controls(
                     ui.selectable_value(
                         color_mode,
                         AlignmentColorMode::TemplateLength,
-                        "Template length",
+                        "Insert size",
                     );
                     ui.selectable_value(
                         color_mode,
@@ -452,7 +452,7 @@ pub(crate) fn alignment_style_controls(
                     ui.selectable_value(
                         sort_mode,
                         AlignmentSortMode::TemplateLength,
-                        "Template length",
+                        "Insert size",
                     );
                     ui.selectable_value(
                         sort_mode,
@@ -662,7 +662,7 @@ pub(crate) fn alignment_color_mode_label(mode: AlignmentColorMode) -> String {
         AlignmentColorMode::MappingQuality => "Mapping quality".to_owned(),
         AlignmentColorMode::ReadGroup => "Read group (RG)".to_owned(),
         AlignmentColorMode::Haplotype => "Haplotype (HP)".to_owned(),
-        AlignmentColorMode::TemplateLength => "Template length".to_owned(),
+        AlignmentColorMode::TemplateLength => "Insert size".to_owned(),
         AlignmentColorMode::PairOrientation => "Pair orientation".to_owned(),
         AlignmentColorMode::UnexpectedPair => "Unexpected pair".to_owned(),
         AlignmentColorMode::MateContig => "Mate chromosome".to_owned(),

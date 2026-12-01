@@ -5,6 +5,9 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **"Insert size" in menus.** The colour and sort modes and the bounds setting formerly
+  labelled "Template length" now say "Insert size", the term IGV users look for. The read
+  inspector still reports the SAM field as "Template length".
 - **Insert-size bounds from the data, fixed once.** A new alignment track sets its expected
   template length from its own reads the first time enough proper pairs are in view: the
   lengths at IGV's 0.5th and 99.5th percentiles. They are then stored with the track and do

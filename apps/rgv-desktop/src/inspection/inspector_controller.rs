@@ -300,7 +300,7 @@ impl Viewer {
                 "Template identity".to_owned(),
                 format!("{:016x}", pair.template_id.get()),
             ),
-            ("Expected template length".to_owned(), pair_bounds_label),
+            ("Expected insert size".to_owned(), pair_bounds_label),
             (
                 "Pair state".to_owned(),
                 pair_classification_label(pair.classification).to_owned(),

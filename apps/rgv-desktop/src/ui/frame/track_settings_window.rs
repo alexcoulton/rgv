@@ -638,11 +638,11 @@ impl Viewer {
             );
         ui.checkbox(
             &mut st.align.override_pair_bounds,
-            "Override inferred template-length bounds",
+            "Set expected insert-size bounds",
         );
         if st.align.override_pair_bounds {
             ui.horizontal(|ui| {
-                ui.label("Expected template length");
+                ui.label("Expected insert size");
                 ui.add(
                     egui::DragValue::new(&mut st.align.minimum_template_length)
                         .range(0..=10_000_000)
@@ -693,7 +693,7 @@ impl Viewer {
             ));
         } else {
             ui.small(format!(
-                "Template-length inference unavailable: {} proper templates ({} required)",
+                "Insert-size inference unavailable: {} proper templates ({} required)",
                 st.align.pair_summary.sampled_templates,
                 rgv_hts::MIN_TEMPLATE_LENGTH_SAMPLES,
             ));
