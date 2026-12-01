@@ -5,6 +5,11 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Grouped reads are named.** Each group of a grouped read stack has its name at the top-left
+  of its first row (the sample, the strand, the tag value, and so on) and a thin line above
+  it. Previously groups were drawn with no indication of what each one was.
+- **Read inspector and copy.** The inspector shows a read's read group, sample and library. The
+  read context menu can copy the left or right soft clip, or the insertion at the click.
 - **More ways to colour, group and sort reads.** Colour by sample, library, read order, read
   name, PacBio movie or ZMW, split reads, or a read's own colour (`YC` tag). Group by sample,
   library, movie, ZMW, mapping quality or duplicate flag. Sort by sample, library or

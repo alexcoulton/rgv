@@ -76,6 +76,75 @@ pub(crate) fn alignment_label_backdrop(
     })
 }
 
+/// Height, in points, of a row group's name chip.
+const GROUP_CHIP_HEIGHT: f64 = 13.0;
+
+/// What a row group is called on screen.
+pub(crate) fn row_group_label(key: &rgv_alignment_scene::AlignmentRowGroupKey) -> String {
+    use rgv_alignment_scene::AlignmentRowGroupKey as Key;
+    match key {
+        Key::All => "All reads".to_owned(),
+        Key::Forward => "Forward strand".to_owned(),
+        Key::Reverse => "Reverse strand".to_owned(),
+        Key::Tagged(label) => label.trim().to_owned(),
+        Key::Missing => "No value".to_owned(),
+    }
+}
+
+/// The name chip of each row group (`label`, first row) of one read stack, and a thin line
+/// above every group but the first, for a stack drawn through `camera` into `clip`. A group
+/// whose first row is scrolled off draws nothing, and a stack with a single group has no names:
+/// there is nothing to tell apart.
+pub(crate) fn row_group_chips(
+    groups: &[(String, u32)],
+    camera: rgv_alignment_scene::AlignmentCamera,
+    clip: rgv_alignment_scene::CpuClipRect,
+    chip_fill: Rgba,
+    ink: Rgba,
+) -> (Vec<RectPrimitive>, Vec<TextPrimitive>) {
+    let (mut backdrops, mut texts) = (Vec::new(), Vec::new());
+    if groups.len() < 2 {
+        return (backdrops, texts);
+    }
+    for (index, (label, first_row)) in groups.iter().enumerate() {
+        let (row_top, _) = camera.read_extent(*first_row);
+        if row_top < clip.y - 0.5 || row_top + GROUP_CHIP_HEIGHT > clip.y + clip.height {
+            continue;
+        }
+        if index > 0 {
+            backdrops.push(RectPrimitive {
+                x: clip.x as f32,
+                y: (row_top - 1.5) as f32,
+                width: clip.width as f32,
+                height: 1.0,
+                color: Rgba::new(ink.red, ink.green, ink.blue, 0.28),
+                object_id: 0,
+                shape: RectShape::Rectangle,
+            });
+        }
+        // About six points a character at this size, plus padding; long names are cut short.
+        let shown = label.chars().take(40).collect::<String>();
+        let width = (shown.chars().count() as f64 * 6.2 + 10.0).min(clip.width);
+        backdrops.push(RectPrimitive {
+            x: clip.x as f32,
+            y: row_top as f32,
+            width: width as f32,
+            height: GROUP_CHIP_HEIGHT as f32,
+            color: chip_fill,
+            object_id: 0,
+            shape: RectShape::Rectangle,
+        });
+        texts.push(TextPrimitive {
+            x: (clip.x + width * 0.5) as f32,
+            y: (row_top + GROUP_CHIP_HEIGHT * 0.5) as f32,
+            text: shown,
+            font_size: 10.0,
+            color: ink,
+        });
+    }
+    (backdrops, texts)
+}
+
 /// The label chips of every panel accepted by the caller, from the same label frames as
 /// [`presented_label_texts`], in the same panel order.
 pub(crate) fn presented_label_backdrops(
@@ -281,6 +350,54 @@ impl Viewer {
         backdrops
     }
 
+    /// Name chips and separators for the row groups of every presented read stack; see
+    /// [`row_group_chips`]. Laid out from the camera of the frame the GPU draws, so they stay on
+    /// their rows while the stack scrolls.
+    pub(crate) fn presented_row_group_chips(&self) -> (Vec<RectPrimitive>, Vec<TextPrimitive>) {
+        let (mut backdrops, mut texts) = (Vec::new(), Vec::new());
+        let Some(bundle) = self.drawable_alignment_gpu_bundle() else {
+            return (backdrops, texts);
+        };
+        let Some(frame) = bundle.reads.as_ref() else {
+            return (backdrops, texts);
+        };
+        let [red, green, blue, _] =
+            crate::theme::adapt(egui::Color32::from_rgba_unmultiplied(255, 255, 255, 255))
+                .to_normalized_gamma_f32();
+        let [ink_red, ink_green, ink_blue, _] =
+            crate::theme::adapt(egui::Color32::from_rgba_unmultiplied(40, 44, 52, 255))
+                .to_normalized_gamma_f32();
+        for (authority, labels) in bundle.read_authorities.iter().zip(frame.label_frames()) {
+            let Some(groups) = self
+                .presented_alignment_lane(authority.panel_id, authority.track_id)
+                .and_then(|presented| {
+                    let snapshot = presented.lane.snapshot.as_ref()?;
+                    Some(
+                        snapshot
+                            .reads()
+                            .atlas()
+                            .groups()
+                            .iter()
+                            .map(|group| (row_group_label(group.key()), group.row_range().start))
+                            .collect::<Vec<_>>(),
+                    )
+                })
+            else {
+                continue;
+            };
+            let (chips, names) = row_group_chips(
+                &groups,
+                labels.camera,
+                authority.clip,
+                Rgba::new(red, green, blue, 0.88),
+                Rgba::new(ink_red, ink_green, ink_blue, 0.95),
+            );
+            backdrops.extend(chips);
+            texts.extend(names);
+        }
+        (backdrops, texts)
+    }
+
     /// The presented label frame (and its read authority's clip) of `track_id` in `panel_id`,
     /// when it shows scene `scene_revision`.
     fn presented_read_label_frame(
@@ -462,8 +579,11 @@ impl Viewer {
         paint_jobs: &mut Vec<egui::ClippedPrimitive>,
         pixels_per_point: f32,
     ) {
-        let texts = self.presented_alignment_label_texts(|_| true);
-        let backdrops = self.presented_alignment_label_backdrops(|_| true);
+        let mut texts = self.presented_alignment_label_texts(|_| true);
+        let mut backdrops = self.presented_alignment_label_backdrops(|_| true);
+        let (group_chips, group_names) = self.presented_row_group_chips();
+        backdrops.extend(group_chips);
+        texts.extend(group_names);
         let genomic = self.workspace_layout.canvas_geometry().genomic;
         let highlights = self.presented_read_hover_highlights(std::time::Instant::now(), genomic);
         let context = self.egui_context.clone();
@@ -747,5 +867,65 @@ mod tests {
                 "display/presented_labels.rs",
             ]
         );
+    }
+
+    #[test]
+    fn row_groups_are_named_at_their_first_row_and_separated() {
+        use rgv_alignment_scene::{AlignmentCamera, AlignmentRowGroupKey as Key, CpuClipRect};
+        let clip = CpuClipRect {
+            x: 200.0,
+            y: 100.0,
+            width: 800.0,
+            height: 300.0,
+        };
+        // Rows 10 points apart, scrolled so that row 5 is at the top of the pane.
+        let camera = AlignmentCamera::new(
+            rgv_core::GenomicInterval::new(rgv_core::ContigId::new(0), 0, 800).unwrap(),
+            5.0,
+            10.0,
+            8.0,
+            clip,
+        )
+        .unwrap();
+        let (ink, fill) = (Rgba::new(0.1, 0.1, 0.1, 1.0), Rgba::new(1.0, 1.0, 1.0, 0.9));
+        let groups = vec![
+            ("normal".to_owned(), 0_u32),
+            ("tumour".to_owned(), 8),
+            ("other".to_owned(), 20),
+            ("below".to_owned(), 60),
+        ];
+        let (backdrops, texts) = row_group_chips(&groups, camera, clip, fill, ink);
+        // "normal" starts above the pane and "below" under it: only the two in view are named.
+        assert_eq!(
+            texts
+                .iter()
+                .map(|text| text.text.as_str())
+                .collect::<Vec<_>>(),
+            ["tumour", "other"]
+        );
+        // Each sits on its group's first row, at the left edge of the stack.
+        let (row_top, _) = camera.read_extent(8);
+        assert!((f64::from(texts[0].y) - (row_top + GROUP_CHIP_HEIGHT * 0.5)).abs() < 1e-3);
+        let chips = backdrops
+            .iter()
+            .filter(|rectangle| rectangle.height > 1.0)
+            .collect::<Vec<_>>();
+        assert_eq!(chips.len(), 2);
+        assert!(chips.iter().all(|chip| (chip.x - 200.0).abs() < 1e-3));
+        // A line above each named group but the first of the stack.
+        let lines = backdrops
+            .iter()
+            .filter(|rectangle| (rectangle.height - 1.0).abs() < f32::EPSILON)
+            .collect::<Vec<_>>();
+        assert_eq!(lines.len(), 2);
+        assert!(lines.iter().all(|line| (line.width - 800.0).abs() < 1e-3));
+
+        // One group is not named: there is nothing to tell apart.
+        let single = row_group_chips(&groups[..1], camera, clip, fill, ink);
+        assert!(single.0.is_empty() && single.1.is_empty());
+
+        assert_eq!(row_group_label(&Key::Forward), "Forward strand");
+        assert_eq!(row_group_label(&Key::Missing), "No value");
+        assert_eq!(row_group_label(&Key::Tagged("MAPQ   7".into())), "MAPQ   7");
     }
 }
