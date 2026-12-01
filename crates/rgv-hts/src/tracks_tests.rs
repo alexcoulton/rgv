@@ -2539,3 +2539,15 @@ fn maf_lite_files_read_with_igv_column_aliases_and_no_gene_or_class() {
         Some(rgv_core::GenomicSourceFormat::MutationMaf)
     );
 }
+
+#[test]
+fn gwas_headers_accept_the_extra_column_names_igv_does() {
+    let source = TextGwasSource::from_reader(Cursor::new(
+        b"CHR_ID\tCHR_POS\tSNPS\tP-VALUE\n1\t1000\trs1\t1e-8\n".as_slice(),
+    ))
+    .unwrap();
+    let query = source.query("1", 0, 2_000);
+    assert_eq!(query.records.len(), 1);
+    assert_eq!(query.records[0].identifier, "rs1");
+    assert_eq!(query.records[0].position, 999);
+}

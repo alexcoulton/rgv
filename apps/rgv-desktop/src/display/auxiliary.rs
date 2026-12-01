@@ -757,16 +757,19 @@ pub(crate) fn gwas_record_index_at_point(
     height: f32,
     settings: &GwasTrackSettings,
 ) -> Option<usize> {
-    let tolerance = settings.point_size * 0.5 + 6.0;
-    let tolerance_squared = tolerance * tolerance;
+    // The scale and the point sizes as the lane draws them.
+    let maximum_score = rgv_layout::gwas_display_maximum(records, settings);
     records
         .iter()
         .enumerate()
         .filter_map(|(record_index, record)| {
             let point_x = viewport.pixel_at_genomic(record.position) as f32;
-            let point_y = gwas_point_y(record.minus_log10_p, top, height, settings.maximum_score);
+            let point_y = gwas_point_y(record.minus_log10_p, top, height, maximum_score);
+            let tolerance =
+                rgv_layout::gwas_point_size(record.minus_log10_p, maximum_score, settings) * 0.5
+                    + 6.0;
             let distance_squared = (local_x - point_x).powi(2) + (content_y - point_y).powi(2);
-            (distance_squared <= tolerance_squared).then_some((distance_squared, record_index))
+            (distance_squared <= tolerance * tolerance).then_some((distance_squared, record_index))
         })
         .min_by(|left, right| {
             left.0

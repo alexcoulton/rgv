@@ -437,6 +437,7 @@ fn gwas_inspector_preserves_exact_source_p_value_and_all_columns() {
         record_index: 0,
         settings: GwasTrackSettings {
             maximum_score: 25.0,
+            automatic_maximum: false,
             ..GwasTrackSettings::default()
         },
     };
@@ -500,7 +501,13 @@ fn gwas_picking_uses_both_point_position_and_transformed_height() {
     ];
     let settings = GwasTrackSettings::default();
     let x = viewport.pixel_at_genomic(150) as f32;
-    let high_y = gwas_point_y(20.0, 100.0, 200.0, settings.maximum_score);
+    // The scale the lane draws with: new tracks take it from the data.
+    let high_y = gwas_point_y(
+        20.0,
+        100.0,
+        200.0,
+        rgv_layout::gwas_display_maximum(&records, &settings),
+    );
     assert_eq!(
         gwas_record_index_at_point(&records, viewport, x, high_y, 100.0, 200.0, &settings),
         Some(1)

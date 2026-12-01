@@ -208,11 +208,33 @@ pub struct GwasTrackSettings {
     pub alternating_color_one: [u8; 4],
     #[serde(default = "default_gwas_alternating_color_two")]
     pub alternating_color_two: [u8; 4],
+    /// Take the top of the scale from the loaded associations (the largest -log10 p, rounded
+    /// up) and ignore `maximum_score`. New tracks do; a track saved before this existed keeps
+    /// its fixed maximum.
+    #[serde(default)]
+    pub automatic_maximum: bool,
+    /// Draw a more significant association as a larger point, from `point_size` at the
+    /// bottom of the scale to `maximum_point_size` at its top.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub scale_points_by_value: bool,
+    #[serde(default = "default_gwas_maximum_point_size")]
+    pub maximum_point_size: f32,
+    /// Draw the axis line and its two scale labels.
+    #[serde(default = "default_true")]
+    pub show_axis: bool,
+}
+
+const fn default_gwas_maximum_point_size() -> f32 {
+    10.0
 }
 
 impl Default for GwasTrackSettings {
     fn default() -> Self {
         Self {
+            automatic_maximum: true,
+            scale_points_by_value: false,
+            maximum_point_size: default_gwas_maximum_point_size(),
+            show_axis: true,
             color_mode: GwasColorMode::Chromosome,
             point_size: default_gwas_point_size(),
             maximum_score: default_gwas_maximum_score(),
@@ -230,6 +252,8 @@ impl GwasTrackSettings {
             && (1.0..=16.0).contains(&self.point_size)
             && self.maximum_score.is_finite()
             && (1.0..=1_000.0).contains(&self.maximum_score)
+            && self.maximum_point_size.is_finite()
+            && (1.0..=24.0).contains(&self.maximum_point_size)
     }
 }
 

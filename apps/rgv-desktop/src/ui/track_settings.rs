@@ -165,11 +165,31 @@ pub(crate) fn gwas_track_settings_ui(ui: &mut egui::Ui, settings: &mut GwasTrack
             ui.selectable_value(&mut settings.color_mode, GwasColorMode::Uniform, "Uniform");
         });
     ui.add(egui::Slider::new(&mut settings.point_size, 1.0..=16.0).text("Point size (px)"));
-    ui.add(
+    ui.checkbox(
+        &mut settings.scale_points_by_value,
+        "Larger points for more significant associations",
+    );
+    if settings.scale_points_by_value {
+        ui.add(
+            egui::Slider::new(&mut settings.maximum_point_size, 1.0..=24.0)
+                .text("Largest point (px)"),
+        );
+    }
+    ui.checkbox(
+        &mut settings.automatic_maximum,
+        "Scale to the loaded associations",
+    )
+    .on_hover_text(
+        "The top of the scale is the largest -log10(p) loaded, rounded up. Unticked, it is \
+         the fixed maximum below.",
+    );
+    ui.add_enabled(
+        !settings.automatic_maximum,
         egui::Slider::new(&mut settings.maximum_score, 1.0..=100.0)
             .logarithmic(true)
             .text("Maximum -log10(p)"),
     );
+    ui.checkbox(&mut settings.show_axis, "Show the axis and scale labels");
     match settings.color_mode {
         GwasColorMode::Chromosome => {
             ui.small("Chromosome names map deterministically to a bounded palette.");

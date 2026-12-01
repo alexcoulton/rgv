@@ -1849,6 +1849,7 @@ fn gwas_layout_transforms_p_values_and_preserves_selectable_point_identity() {
         color_mode: GwasColorMode::Uniform,
         uniform_color: [10, 20, 30, 255],
         maximum_score: 25.0,
+        automatic_maximum: false,
         point_size: 5.0,
         ..GwasTrackSettings::default()
     };
@@ -3072,4 +3073,68 @@ fn mutation_rows_follow_the_sample_table_and_classes_take_their_set_colours() {
     // Without the table the file's own rows are drawn.
     let plain = layout_mutations(&query, viewport(), options, &settings, 0.0, 300.0);
     assert_eq!(plain.visible_rows.len(), 4);
+}
+
+#[test]
+fn a_gwas_scale_follows_the_data_points_grow_with_significance_and_the_axis_can_be_hidden() {
+    let record = |position: u64, score: f32| GwasRecord {
+        contig: "chr1".to_owned(),
+        position,
+        identifier: format!("rs{position}"),
+        p_value: 10.0_f64.powf(-f64::from(score)),
+        minus_log10_p: score,
+        fields: Vec::new(),
+    };
+    let records = [record(120, 2.0), record(150, 7.3), record(180, 0.0)];
+    let automatic = GwasTrackSettings {
+        point_size: 2.0,
+        ..GwasTrackSettings::default()
+    };
+    // New tracks scale to the data: the top is the largest score rounded up.
+    assert!(automatic.automatic_maximum);
+    assert_eq!(gwas_display_maximum(&records, &automatic), 8.0);
+    let (display, stats) = layout_gwas(
+        &records,
+        viewport(),
+        TrackLayoutOptions::default(),
+        &automatic,
+    );
+    assert_eq!(stats.quantitative_maximum, Some(8.0));
+    assert_eq!(display.texts[0].text, "8.0");
+    // A fixed maximum is used as it is.
+    let fixed = GwasTrackSettings {
+        automatic_maximum: false,
+        maximum_score: 25.0,
+        ..automatic.clone()
+    };
+    assert_eq!(gwas_display_maximum(&records, &fixed), 25.0);
+
+    // Scaled by value, a point grows from the point size to the largest size at the top.
+    let scaled = GwasTrackSettings {
+        scale_points_by_value: true,
+        maximum_point_size: 10.0,
+        ..automatic.clone()
+    };
+    assert_eq!(gwas_point_size(0.0, 8.0, &scaled), 2.0);
+    assert_eq!(gwas_point_size(8.0, 8.0, &scaled), 10.0);
+    assert_eq!(gwas_point_size(4.0, 8.0, &scaled), 6.0);
+    assert_eq!(gwas_point_size(f32::INFINITY, 8.0, &scaled), 10.0);
+    assert_eq!(gwas_point_size(8.0, 8.0, &automatic), 2.0);
+    let (display, _) = layout_gwas(&records, viewport(), TrackLayoutOptions::default(), &scaled);
+    let sizes = display
+        .rectangles
+        .iter()
+        .filter(|rectangle| rectangle.object_id != 0)
+        .map(|rectangle| rectangle.width)
+        .collect::<Vec<_>>();
+    assert!(sizes[1] > sizes[0] && sizes[0] > sizes[2]);
+
+    // Without the axis there is no axis line and no scale label.
+    let bare = GwasTrackSettings {
+        show_axis: false,
+        ..automatic
+    };
+    let (display, _) = layout_gwas(&records, viewport(), TrackLayoutOptions::default(), &bare);
+    assert!(display.texts.is_empty());
+    assert_eq!(display.rectangles.len(), 3);
 }

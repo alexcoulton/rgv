@@ -823,6 +823,48 @@ impl Viewer {
                     self.mark_display_dirty("explicit display invalidation");
                     return Ok(());
                 }
+                // A GWAS track's own display settings.
+                if key.starts_with("gwas_") {
+                    let track = self
+                        .session
+                        .tracks
+                        .tracks()
+                        .iter()
+                        .find(|track| track.id == track_id)
+                        .ok_or_else(|| anyhow::anyhow!("track {} was not found", track_id.get()))?;
+                    anyhow::ensure!(
+                        track.kind == rgv_core::TrackKind::Gwas,
+                        "track {} is not a GWAS track",
+                        track_id.get()
+                    );
+                    let mut config = track.clone();
+                    match key {
+                        "gwas_automatic_maximum" => {
+                            config.gwas.automatic_maximum = automation_bool(value, key)?;
+                        }
+                        "gwas_maximum_score" => {
+                            config.gwas.maximum_score = automation_f32(value, key)?;
+                            config.gwas.automatic_maximum = false;
+                        }
+                        "gwas_scale_points_by_value" => {
+                            config.gwas.scale_points_by_value = automation_bool(value, key)?;
+                        }
+                        "gwas_point_size" => config.gwas.point_size = automation_f32(value, key)?,
+                        "gwas_maximum_point_size" => {
+                            config.gwas.maximum_point_size = automation_f32(value, key)?;
+                        }
+                        "gwas_show_axis" => config.gwas.show_axis = automation_bool(value, key)?,
+                        _ => anyhow::bail!("unknown GWAS-track option {key}"),
+                    }
+                    anyhow::ensure!(config.gwas.is_valid(), "{key} is out of range");
+                    if config != *track {
+                        self.apply_action(crate::action::Action::SetTrackConfigs {
+                            tracks: vec![config],
+                        })?;
+                    }
+                    self.rebuild_all_panel_displays();
+                    return Ok(());
+                }
                 // A copy-number or mutation track's cohort and display settings.
                 if key.starts_with("cohort_")
                     || key.starts_with("copy_number_")

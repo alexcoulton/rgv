@@ -325,10 +325,19 @@ fn gwas_columns(headers: &[String]) -> Result<GwasColumns, String> {
         }
     };
     Ok(GwasColumns {
-        chromosome: find(&["chr", "chrom", "chromosome"], "CHR/chromosome")?,
-        position: find(&["bp", "pos", "position"], "BP/position")?,
+        chromosome: find(&["chr", "chrom", "chromosome", "chr_id"], "CHR/chromosome")?,
+        position: find(&["bp", "pos", "position", "chr_pos"], "BP/position")?,
         identifier: find(
-            &["snp", "rs", "rsid", "rsnum", "id", "marker", "markername"],
+            &[
+                "snp",
+                "snps",
+                "rs",
+                "rsid",
+                "rsnum",
+                "id",
+                "marker",
+                "markername",
+            ],
             "SNP/identifier",
         )?,
         p_value: find(&["p", "pval", "p-value", "pvalue", "p.value"], "P/p-value")?,

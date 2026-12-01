@@ -117,7 +117,7 @@ Sizes: **S** up to a day, **M** two to four days, **L** one to two weeks.
   colours for contrast against the theme, `track` lines of remote files, and the less common
   directives (`useScore`, `yLineMark`, `gffTags`, `featureVisibilityWindow`).
 - [ ] **Phase C** — Alignment tracks (`C1`–`C10`)
-- [ ] **Phase D** — Annotation, quantitative, interaction and copy-number tracks (`D1`–`D8`)
+- [x] **Phase D** — Annotation, quantitative, interaction and copy-number tracks (`D1`–`D8`)
 - [ ] **Phase E** — Navigation, whole-genome view, regions and sample attributes (`E1`–`E8`)
 - [ ] **Phase F** — IGV ecosystem compatibility (`F1`–`F6`)
 - [ ] **Phase G** — Network, hubs and cloud (`G1`–`G6`)
@@ -535,7 +535,7 @@ both. See §11.
   copy-number rows. SEG as bar, points or line. Configurable mutation class colours. `.mut` and
   MAF-lite files.
 
-### [ ] D8 — GWAS (**S**)
+### [x] D8 — GWAS (**S**)
 - Data-driven Y maximum, value-scaled points, axis toggle, the extra column aliases IGV accepts.
   The whole-genome Manhattan view lands with E1.
 

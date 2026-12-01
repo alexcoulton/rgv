@@ -357,7 +357,10 @@ pub enum AutomationCommand {
         /// (`heatmap`, `bar`, `points`, `line`), `copy_number_frequency_summary`,
         /// `copy_number_amplification_threshold`, `copy_number_deletion_threshold` and
         /// `copy_number_overlay_mutation_track` (a mutation track's id, or null); on a
-        /// mutation track `mutation_class_colors` (class name to `[red, green, blue]`).
+        /// mutation track `mutation_class_colors` (class name to `[red, green, blue]`); on a
+        /// GWAS track `gwas_automatic_maximum`, `gwas_maximum_score` (which also turns the
+        /// automatic maximum off), `gwas_scale_points_by_value`, `gwas_point_size`,
+        /// `gwas_maximum_point_size` and `gwas_show_axis`.
         /// Panel keys: `vertical_scroll_points`, `annotation_scroll_points`. An
         /// unknown key fails with `invalid_command`.
         key: String,

@@ -755,6 +755,10 @@ fn gwas_track_state_round_trips_and_is_validated() {
         uniform_color: [1, 2, 3, 255],
         alternating_color_one: [4, 5, 6, 255],
         alternating_color_two: [7, 8, 9, 255],
+        automatic_maximum: false,
+        scale_points_by_value: true,
+        maximum_point_size: 14.0,
+        show_axis: false,
     };
     document.tracks.push(track);
     document.normalize_presentation();

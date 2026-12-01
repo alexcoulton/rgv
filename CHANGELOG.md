@@ -5,6 +5,12 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **GWAS track options.** New GWAS tracks take the top of their scale from the loaded
+  associations (the largest -log10 p, rounded up) so no point is cut off or squashed; a fixed
+  maximum is still available, and tracks in saved projects keep theirs. Points can grow with
+  significance, between the point size and a largest size. The axis and its scale labels can
+  be hidden. Headers also accept the column names `CHR_ID`, `CHR_POS` and `SNPS`, as IGV does.
+  Automation: the `gwas_*` track keys.
 - **Cohort samples by attribute.** Copy-number (SEG) and mutation tracks can sort their samples
   by columns of the sample table, group them by a column (a line separates the groups and the
   label column names each sample's group), and show only the samples that meet conditions on

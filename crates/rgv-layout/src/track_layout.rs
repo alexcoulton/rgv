@@ -954,30 +954,32 @@ pub fn layout_gwas(
 ) -> (DisplayList, TrackLayoutStats) {
     let mut display = DisplayList::default();
     let plot_bottom = options.top + (options.height - 12.0).max(8.0);
-    display.rectangles.push(RectPrimitive {
-        x: 0.0,
-        y: plot_bottom,
-        width: viewport.pixel_width() as f32,
-        height: 1.0,
-        color: Rgba::new(0.72, 0.74, 0.77, 0.85),
-        object_id: 0,
-        shape: Default::default(),
-    });
-    display.texts.push(TextPrimitive {
-        x: 18.0,
-        y: options.top + 7.0,
-        text: format!("{:.1}", settings.maximum_score),
-        font_size: 9.0,
-        color: Rgba::new(0.20, 0.22, 0.25, 0.90),
-    });
-    display.texts.push(TextPrimitive {
-        x: 6.0,
-        y: plot_bottom - 5.0,
-        text: "0".to_owned(),
-        font_size: 9.0,
-        color: Rgba::new(0.20, 0.22, 0.25, 0.90),
-    });
-    let point_size = settings.point_size.clamp(1.0, 16.0);
+    let maximum_score = gwas_display_maximum(records, settings);
+    if settings.show_axis {
+        display.rectangles.push(RectPrimitive {
+            x: 0.0,
+            y: plot_bottom,
+            width: viewport.pixel_width() as f32,
+            height: 1.0,
+            color: Rgba::new(0.72, 0.74, 0.77, 0.85),
+            object_id: 0,
+            shape: Default::default(),
+        });
+        display.texts.push(TextPrimitive {
+            x: 18.0,
+            y: options.top + 7.0,
+            text: format!("{maximum_score:.1}"),
+            font_size: 9.0,
+            color: Rgba::new(0.20, 0.22, 0.25, 0.90),
+        });
+        display.texts.push(TextPrimitive {
+            x: 6.0,
+            y: plot_bottom - 5.0,
+            text: "0".to_owned(),
+            font_size: 9.0,
+            color: Rgba::new(0.20, 0.22, 0.25, 0.90),
+        });
+    }
     let mut rendered = 0_usize;
     for (index, record) in records.iter().enumerate() {
         if record.position < viewport.interval().start()
@@ -993,8 +995,9 @@ pub fn layout_gwas(
             record.minus_log10_p,
             options.top,
             options.height,
-            settings.maximum_score,
+            maximum_score,
         );
+        let point_size = gwas_point_size(record.minus_log10_p, maximum_score, settings);
         let object_id = crate::offset_object_id(options.object_id_base, index);
         if options.selected_record == Some(index) {
             let halo = point_size + 8.0;
@@ -1028,10 +1031,46 @@ pub fn layout_gwas(
             hidden_records: records.len().saturating_sub(rendered),
             primitive_count,
             quantitative_minimum: Some(0.0),
-            quantitative_maximum: Some(settings.maximum_score),
+            quantitative_maximum: Some(maximum_score),
             ..TrackLayoutStats::default()
         },
     )
+}
+
+/// The top of a GWAS track's scale: its fixed maximum, or with an automatic scale the largest
+/// finite -log10 p among `records` rounded up to a whole number (at least 1). A scale taken
+/// from the loaded associations holds still while panning within them.
+#[must_use]
+pub fn gwas_display_maximum(records: &[GwasRecord], settings: &GwasTrackSettings) -> f32 {
+    if !settings.automatic_maximum {
+        return settings.maximum_score.clamp(1.0, 1_000.0);
+    }
+    records
+        .iter()
+        .map(|record| record.minus_log10_p)
+        .filter(|score| score.is_finite())
+        .fold(1.0_f32, f32::max)
+        .ceil()
+        .clamp(1.0, 1_000.0)
+}
+
+/// The side of the point drawn for an association of -log10 p `score`: the track's point
+/// size, or with value scaling a size growing with the score towards the largest point size
+/// at the top of the scale.
+#[must_use]
+pub fn gwas_point_size(score: f32, maximum_score: f32, settings: &GwasTrackSettings) -> f32 {
+    let smallest = settings.point_size.clamp(1.0, 16.0);
+    if !settings.scale_points_by_value {
+        return smallest;
+    }
+    let largest = settings.maximum_point_size.clamp(smallest, 24.0);
+    let maximum = maximum_score.clamp(1.0, 1_000.0);
+    let fraction = if score.is_infinite() && score.is_sign_positive() {
+        1.0
+    } else {
+        (score.clamp(0.0, maximum) / maximum).clamp(0.0, 1.0)
+    };
+    smallest + (largest - smallest) * fraction
 }
 
 #[must_use]

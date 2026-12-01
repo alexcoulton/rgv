@@ -1361,7 +1361,11 @@ fn gwas_inspector_legacy_fields(inspector: &GwasInspectorSnapshot) -> Vec<(Strin
             format!(
                 "{} px points · maximum -log10(p) {} · {} colours",
                 inspector.settings.point_size,
-                inspector.settings.maximum_score,
+                if inspector.settings.automatic_maximum {
+                    "from the data".to_owned()
+                } else {
+                    inspector.settings.maximum_score.to_string()
+                },
                 match inspector.settings.color_mode {
                     GwasColorMode::Chromosome => "chromosome palette",
                     GwasColorMode::Alternating => "alternating chromosome",
