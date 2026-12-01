@@ -62,6 +62,9 @@ pub(crate) struct AlignmentContextMenuView {
     /// Whether colour, display and arrangement choices go to every alignment track; `None`
     /// when there is only one, and nothing to choose.
     pub(crate) apply_to_all_tracks: Option<bool>,
+    /// Every preset on offer, built-in ones first, and the one new tracks start with.
+    pub(crate) presets: Vec<String>,
+    pub(crate) default_preset: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -125,6 +128,12 @@ pub(crate) enum AlignmentContextAction {
     /// Send colour, display and arrangement choices to every alignment track, or only to the
     /// one clicked.
     ToggleApplyToAllTracks,
+    /// Give the track the settings of the preset at this place in the preset list.
+    ApplyPreset(u16),
+    /// Save the track's settings as a preset named after the track.
+    SavePreset,
+    /// Choose the preset new alignment tracks start with (by place in the list), or none.
+    SetDefaultPreset(Option<u16>),
     AddFilter(AlignmentQuickPredicate),
     RemoveFilter(AlignmentQuickPredicate),
     AddHighlight(AlignmentQuickPredicate),
@@ -363,6 +372,9 @@ impl AlignmentContextAction {
             | Self::LeaveChimericSplit
             | Self::OpenTrackSettings
             | Self::ToggleApplyToAllTracks
+            | Self::ApplyPreset(_)
+            | Self::SavePreset
+            | Self::SetDefaultPreset(_)
             | Self::ToggleShowAllJunctions
             | Self::ShowTranscriptJunctions
             | Self::ClearJunctionFilters => AlignmentContextEffect::ReadAction,
@@ -927,6 +939,32 @@ impl Viewer {
             AlignmentContextAction::ToggleApplyToAllTracks => {
                 self.alignment_actions_apply_to_all = !self.alignment_actions_apply_to_all;
             }
+            AlignmentContextAction::ApplyPreset(_)
+            | AlignmentContextAction::SavePreset
+            | AlignmentContextAction::SetDefaultPreset(_) => {
+                let names = self.alignment_preset_names();
+                let named = |index: u16| names.get(usize::from(index)).cloned();
+                let result = match action {
+                    AlignmentContextAction::ApplyPreset(index) => named(index)
+                        .map_or(Ok(()), |name| {
+                            self.apply_alignment_preset(target.track_id, &name)
+                        }),
+                    AlignmentContextAction::SavePreset => {
+                        let name = self.alignment_track_name_for_id(target.track_id);
+                        self.save_alignment_preset(target.track_id, &name)
+                    }
+                    AlignmentContextAction::SetDefaultPreset(index) => {
+                        let name = index.and_then(named);
+                        self.set_default_alignment_preset(name.as_deref())
+                    }
+                    _ => Ok(()),
+                };
+                if let Err(error) = result {
+                    self.report_error(error.to_string());
+                    action_outcome = "failed";
+                    action_reason = Some("preset_rejected");
+                }
+            }
             AlignmentContextAction::LeaveChimericSplit => {
                 if let Err(error) = self.leave_chimeric_split() {
                     self.report_error(error.to_string());
@@ -1137,6 +1175,9 @@ impl Viewer {
                     | AlignmentContextAction::ShowSupplementaryDiagram
                     | AlignmentContextAction::LeaveChimericSplit
                     | AlignmentContextAction::OpenTrackSettings
+                    | AlignmentContextAction::ApplyPreset(_)
+                    | AlignmentContextAction::SavePreset
+                    | AlignmentContextAction::SetDefaultPreset(_)
                     | AlignmentContextAction::ToggleApplyToAllTracks
                     | AlignmentContextAction::ToggleShowAllJunctions
                     | AlignmentContextAction::ShowTranscriptJunctions
@@ -1680,6 +1721,45 @@ pub(crate) fn show_alignment_context_menu(
                 menu.target,
             );
         }
+        ui.menu_button("Presets", |ui| {
+            for (index, name) in view.presets.iter().enumerate() {
+                context_button(
+                    ui,
+                    name,
+                    AlignmentContextAction::ApplyPreset(index as u16),
+                    action,
+                    menu.target,
+                );
+            }
+            ui.separator();
+            context_button(
+                ui,
+                "Save this track's settings as a preset",
+                AlignmentContextAction::SavePreset,
+                action,
+                menu.target,
+            );
+            ui.menu_button("New tracks start with", |ui| {
+                context_radio(
+                    ui,
+                    "Standard settings",
+                    view.default_preset.is_none(),
+                    AlignmentContextAction::SetDefaultPreset(None),
+                    action,
+                    menu.target,
+                );
+                for (index, name) in view.presets.iter().enumerate() {
+                    context_radio(
+                        ui,
+                        name,
+                        view.default_preset.as_deref() == Some(name.as_str()),
+                        AlignmentContextAction::SetDefaultPreset(Some(index as u16)),
+                        action,
+                        menu.target,
+                    );
+                }
+            });
+        });
         ui.menu_button("Arrange reads", |ui| {
             ui.menu_button("Sort by", |ui| {
                 for (label, mode) in [

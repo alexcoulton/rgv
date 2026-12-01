@@ -349,6 +349,20 @@ impl Viewer {
                 }])?;
                 self.rebuild_all_panel_displays();
             }
+            // Presets are not single settings: they replace a track's settings, or are app
+            // preferences.
+            AutomationOptionScope::Workspace if key == "alignment_preset" => {
+                self.apply_alignment_preset(alignment_track, &automation_name(value, key)?)?;
+            }
+            AutomationOptionScope::Workspace if key == "save_alignment_preset" => {
+                self.save_alignment_preset(alignment_track, &automation_name(value, key)?)?;
+            }
+            AutomationOptionScope::Workspace if key == "default_alignment_preset" => {
+                let name = (!value.is_null())
+                    .then(|| automation_name(value, key))
+                    .transpose()?;
+                self.set_default_alignment_preset(name.as_deref())?;
+            }
             AutomationOptionScope::Workspace => {
                 // A thin translation: every other workspace key is an alignment settings edit.
                 let actions = crate::action::translate::alignment_option_actions(

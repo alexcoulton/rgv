@@ -1,5 +1,6 @@
 pub(crate) mod actions;
 pub(crate) mod alignment_context;
+mod alignment_presets;
 mod display_invalidation;
 pub(crate) mod document_state;
 pub(crate) mod settings_writer;

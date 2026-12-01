@@ -39,6 +39,9 @@ impl Viewer {
             .collect::<Vec<_>>();
         let next_id = self.allocate_track_id();
         let mut config = SessionAlignmentTrack::new(next_id, opened_name.to_owned(), source);
+        if let Some(filters) = self.new_alignment_track_filters() {
+            config.filters = filters;
+        }
         config.remote_index_url = remote_index_url;
         config.maximum_alignments = config
             .maximum_alignments
@@ -106,7 +109,12 @@ impl Viewer {
             &name,
         );
         config.remote_index_url = remote_index_url;
-        config.filters = self.primary_alignment_filters().clone();
+        // A different file starts from the user's default preset when there is one; the same
+        // file reopened keeps what it had.
+        config.filters = source_changed
+            .then(|| self.new_alignment_track_filters())
+            .flatten()
+            .unwrap_or_else(|| self.primary_alignment_filters().clone());
         config.maximum_alignments = self
             .primary_alignment_limit()
             .min(self.session.workspace_alignment_limit)

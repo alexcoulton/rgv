@@ -5,6 +5,12 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Alignment presets.** A preset is a named copy of a track's whole display settings. Three
+  are built in with IGV's per-experiment values (Short reads, RNA, Long reads); any track's
+  settings can be saved as another, and one can be chosen as the starting point for new tracks.
+  Read context menu → Presets, or automation (`alignment_preset`, `save_alignment_preset`,
+  `default_alignment_preset`). A file whose read groups say PacBio or ONT is pointed to the
+  Long reads preset in the status line; nothing is applied without being chosen.
 - **Linked reads.** Reads can be joined on one row with a line across each gap: by read name
   (the parts of a split alignment, and both mates) or by a tag such as the barcode `BX` or
   molecule `MI`. Reads can also be grouped into linked and not linked. Read context menu →

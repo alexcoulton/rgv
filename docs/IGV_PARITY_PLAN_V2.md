@@ -433,7 +433,11 @@ unless noted.
 - Link supplementary alignments by read name, or by tag (`BX`, `MI` presets) onto one row with
   connectors, plus "group by linked". Implemented in the row oracle so stable stacking holds.
 
-### [ ] C6 — Experiment presets and defaults for new tracks (**M**)
+### [x] C6 — Experiment presets and defaults for new tracks (**M**)
+- **Status.** Done: three built-in presets with IGV's per-type values, user presets saved in the
+  desktop settings, a default for new tracks, and a status-line pointer for long-read files.
+  A saved preset is named after its track (there is no name prompt), presets are not separate
+  exportable files, and RNA is not detected from the header (it has no reliable marker).
 - **Problem.** IGV has experiment types (Other, RNA, third-generation, SBX) with per-type
   defaults, and global preferences for new alignment tracks. RGV settings live only per track in
   the session.

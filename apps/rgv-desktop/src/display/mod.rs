@@ -1343,6 +1343,7 @@ impl Viewer {
         // Before layout, so a sort anchor or colour range fixed here is what gets drawn.
         self.latch_variant_track_state();
         self.latch_alignment_template_length_bounds();
+        self.suggest_alignment_presets();
         let panel_ids = self
             .session
             .panels

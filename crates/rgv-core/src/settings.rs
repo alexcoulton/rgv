@@ -115,6 +115,10 @@ pub struct DesktopSettings {
     /// subfolder with one), chosen with **Genomes → Choose landmark folder**. Consulted after
     /// `--landmark-resource-root` and `RGV_LANDMARK_RESOURCE_ROOT`. Absent in older files.
     pub landmark_resource_root: Option<PathBuf>,
+    /// Alignment display presets the user saved, besides the built-in ones.
+    pub alignment_presets: Vec<crate::AlignmentPreset>,
+    /// The preset given to a newly added alignment track; `None` gives the standard settings.
+    pub default_alignment_preset: Option<String>,
 }
 
 impl Default for DesktopSettings {
@@ -140,6 +144,8 @@ impl Default for DesktopSettings {
             coverage_cache_enabled: true,
             track_pipeline: TrackPipeline::Legacy,
             landmark_resource_root: None,
+            alignment_presets: Vec::new(),
+            default_alignment_preset: None,
         }
     }
 }
