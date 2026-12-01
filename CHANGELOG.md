@@ -5,6 +5,10 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Opening files.** File > Open alignment and Tracks > Add track take several files at once;
+  index files selected with their data are skipped. Open URL accepts an explicit tabix or CSI
+  index URL for a remote VCF/BCF or bgzipped text track, for indexes that are not beside the
+  data or are signed separately, and the project remembers it.
 - **IGV JSON sessions open.** The format IGV Desktop now saves (and igv.js uses) is imported
   from File > Open session, drag-and-drop and Open session from URL: tracks in IGV's order with
   name, height and visibility; alignment index URLs and the duplicates option; signal colour,

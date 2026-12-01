@@ -44,7 +44,7 @@ pub(crate) fn resolve_open_panel(
 
 /// The remote-source dialog's request as the sources it opens: an alignment with its optional
 /// reference, a reference, or an indexed annotation or signal track.
-fn remote_source_loads(request: RemoteSourceRequest) -> Vec<TrackLoad> {
+pub(crate) fn remote_source_loads(request: RemoteSourceRequest) -> Vec<TrackLoad> {
     let source = |url: &str| track_source(std::path::Path::new(url));
     match request.kind {
         RemoteSourceKind::Alignment => request
@@ -75,7 +75,11 @@ fn remote_source_loads(request: RemoteSourceRequest) -> Vec<TrackLoad> {
         }],
         RemoteSourceKind::IndexedTrack => vec![TrackLoad {
             source: source(&request.source_url),
-            kind: TrackLoadKind::Annotation,
+            kind: request
+                .index_url
+                .map_or(TrackLoadKind::Annotation, |remote_index_url| {
+                    TrackLoadKind::IndexedAnnotation { remote_index_url }
+                }),
             name: None,
         }],
         RemoteSourceKind::Session => Vec::new(),

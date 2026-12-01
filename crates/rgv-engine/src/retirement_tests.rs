@@ -33,6 +33,7 @@ fn retirement_returns_before_blocked_io_and_abandons_queued_opens() {
                 name: "blocked".into(),
                 path: path.into(),
                 kind: TrackSpecKind::BigWig,
+                index_url: None,
             };
             let engine = TrackEngine::spawn(vec![spec.clone(), spec.clone()], 4);
             engine.try_add(spec).unwrap();
@@ -81,6 +82,7 @@ fn engine_blocked_on(kind: &str, url: String) -> Box<dyn FnOnce() + Send> {
                     name: "blocked".into(),
                     path: url.into(),
                     kind: TrackSpecKind::BigWig,
+                    index_url: None,
                 }],
                 4,
             );

@@ -59,6 +59,9 @@ impl Viewer {
                     remote_index_url: Some(index),
                 } => self.open_alignment_source_with_remote_index(&path, Some(index.clone())),
                 TrackLoadKind::Annotation => self.add_track_source(&path)?,
+                TrackLoadKind::IndexedAnnotation { remote_index_url } => {
+                    self.add_track_source_with_index(&path, Some(remote_index_url.clone()))?;
+                }
             }
             let added = self
                 .open_track_ids()

@@ -358,7 +358,14 @@ impl Viewer {
             configuration.reference_index.clone(),
         );
         for (annotation_path, kind, track_kind, name, format) in annotations {
-            self.add_configured_track_source(&annotation_path, kind, track_kind, name, format)?;
+            self.add_configured_track_source(
+                &annotation_path,
+                kind,
+                track_kind,
+                name,
+                format,
+                None,
+            )?;
         }
         Ok(())
     }

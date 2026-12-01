@@ -911,6 +911,7 @@ impl Connection {
             name: String::new(),
             path: path.clone(),
             kind: open.kind,
+            index_url: None,
         };
         let reader = open_local_track_reader(&specification, &mut lock(&self.track_cache))
             .map_err(|error| {

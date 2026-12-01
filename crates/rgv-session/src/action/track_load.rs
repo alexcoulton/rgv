@@ -24,6 +24,9 @@ pub enum TrackLoadKind {
     /// An annotation, variant, interaction or signal track; the format is inferred from the
     /// file name.
     Annotation,
+    /// A remote indexed track (VCF/BCF, or a tabix-indexed text file) with the URL of an index
+    /// that is not beside it.
+    IndexedAnnotation { remote_index_url: String },
     /// A FASTA or 2bit that becomes the workspace reference.
     Reference { remote_index_url: Option<String> },
 }

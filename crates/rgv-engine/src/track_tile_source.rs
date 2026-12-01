@@ -1306,6 +1306,7 @@ mod tests {
                 name: "track".to_owned(),
                 path: path.to_owned(),
                 kind,
+                index_url: None,
             },
             &mut HashMap::new(),
             &rgv_hts::HttpRangeConfig::default(),

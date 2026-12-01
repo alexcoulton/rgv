@@ -334,16 +334,29 @@ fn optional_remote_url(value: &str, label: &str) -> Result<Option<String>> {
         .transpose()
 }
 
+/// Whether a remote track of this kind is read through a separate tabix or CSI index.
+const fn remote_track_takes_index(kind: TrackSpecKind) -> bool {
+    matches!(
+        kind,
+        TrackSpecKind::VcfOrBcf
+            | TrackSpecKind::Bed
+            | TrackSpecKind::Gff3
+            | TrackSpecKind::Gtf
+            | TrackSpecKind::GenePred
+            | TrackSpecKind::RefFlat
+            | TrackSpecKind::NarrowPeak
+            | TrackSpecKind::BroadPeak
+            | TrackSpecKind::Psl
+    )
+}
+
 fn validate_remote_source_editor(editor: &RemoteSourceEditor) -> Result<RemoteSourceRequest> {
     let source_url = normalized_remote_url(&editor.source_url, "Source URL")?;
     let classified_source = classify_genomic_source(&source_url);
-    let index_url = (!matches!(
-        editor.kind,
-        RemoteSourceKind::IndexedTrack | RemoteSourceKind::Session
-    ))
-    .then(|| optional_remote_url(&editor.index_url, "Index URL"))
-    .transpose()?
-    .flatten();
+    let index_url = (editor.kind != RemoteSourceKind::Session)
+        .then(|| optional_remote_url(&editor.index_url, "Index URL"))
+        .transpose()?
+        .flatten();
     let (reference_url, reference_index_url) = if editor.kind == RemoteSourceKind::Alignment {
         (
             optional_remote_url(&editor.reference_url, "Reference FASTA URL")?,
@@ -394,6 +407,11 @@ fn validate_remote_source_editor(editor: &RemoteSourceEditor) -> Result<RemoteSo
                     "remote desktop tracks currently require indexed VCF/BCF, BigWig, TDF, BigBed, bigGenePred, or bigNarrowPeak data, or a BED, GFF3, GTF, genePred, refFlat, peak, or PSL text file"
                 );
             }
+            // bigWig, bigBed and TDF carry their index inside the file.
+            anyhow::ensure!(
+                index_url.is_none() || remote_track_takes_index(specification),
+                "this track format has its index inside the file; leave the index URL empty"
+            );
         }
         RemoteSourceKind::Alignment | RemoteSourceKind::Reference | RemoteSourceKind::Session => {}
     }

@@ -89,7 +89,9 @@ Sizes: **S** up to a day, **M** two to four days, **L** one to two weeks.
 
 - [~] **Phase A** — Finish Phase 1 and Phase 2 properly (`A1`–`A9`): implemented 1 December 2026
   except the items listed under [Phase A status](#phase-a-status)
-- [~] **Phase B** — Everyday correctness gaps (`B1`–`B9`): B1, B3, B4, B5 and B8 done; B2 partly. B8 was
+- [~] **Phase B** — Everyday correctness gaps (`B1`–`B9`): B1, B3, B4, B5 and B8 done; B2 and B7 partly. B7
+  has the explicit index URL and multi-file open; an unindexed remote VCF and the offer to build
+  a missing index are not done. B8 was
   checked against the 36 valid JSON sessions in IGV's own test suite, all of which import; XML
   and JSON still have separate parsers rather than one intermediate model, and several loci
   import as the first only. B5 leaves one
@@ -331,7 +333,7 @@ unless noted.
 - **Done when.** Every text format opens plain, gzipped, tabix-indexed and remote from the same
   code path.
 
-### [ ] B7 — Opening files: index URLs and multiple files (**S**)
+### [~] B7 — Opening files: index URLs and multiple files (**S**)
 - The Open URL dialog keeps an explicit index URL for VCF and tabix tracks. File → Open accepts
   several files and pairs data files with their indexes. Unindexed remote VCF opens under the
   in-memory cap. Offer to build a missing `.bai`, `.tbi`, `.csi` or `.fai` off-thread for local

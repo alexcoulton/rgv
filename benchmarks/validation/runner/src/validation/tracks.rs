@@ -28,6 +28,7 @@ pub(crate) fn verify_mixed_track_truth(root: &Path, manifest: &FixtureManifest) 
                 name: track.name.clone(),
                 path: PathBuf::from(path),
                 kind: fixture_track_spec_kind(track.kind, track.format, Path::new(path))?,
+                index_url: None,
             })
         })
         .collect::<Result<Vec<_>>>()?;

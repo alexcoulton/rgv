@@ -566,6 +566,7 @@ mod tracks {
             name: "local".to_owned(),
             path: path.to_path_buf(),
             kind,
+            index_url: None,
         };
         let remote = TrackSpec {
             path: PathBuf::from(served(path)),
@@ -664,6 +665,7 @@ mod tracks {
                 name: "missing".to_owned(),
                 path: PathBuf::from(served(&missing)),
                 kind: TrackSpecKind::Bed,
+                index_url: None,
             },
         )
         .err()

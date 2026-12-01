@@ -31,6 +31,7 @@ impl<P: Panel> Session<P> {
             name: config.name.clone(),
             path: path.to_path_buf(),
             kind,
+            index_url: config.remote_index_url.clone(),
         };
         if let Some(engine) = &self.track_engine {
             if query_contig_aliases.is_empty() {

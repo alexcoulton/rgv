@@ -1182,6 +1182,7 @@ mod tests {
             name: format!("track {id}"),
             path: path.to_owned(),
             kind: TrackSpecKind::Bed,
+            index_url: None,
         };
         let engine = TrackEngine::spawn(vec![spec(1, &genes), spec(2, &peaks)], 16);
 

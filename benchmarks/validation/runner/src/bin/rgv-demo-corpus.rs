@@ -649,6 +649,7 @@ fn demo_track_specs(output: &Path) -> Vec<TrackSpec> {
             name: demo.name.to_owned(),
             path: output.join(demo.file),
             kind: demo.engine_kind,
+            index_url: None,
         })
         .collect()
 }

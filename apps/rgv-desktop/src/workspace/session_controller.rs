@@ -187,6 +187,17 @@ impl Viewer {
     }
 
     pub(crate) fn add_track_source(&mut self, path: &Path) -> Result<()> {
+        self.add_track_source_with_index(path, None)
+    }
+
+    /// As [`Self::add_track_source`], for a remote indexed track whose index is at
+    /// `remote_index_url` instead of beside the data. The URL is kept with the track, so a
+    /// saved project reopens it the same way.
+    pub(crate) fn add_track_source_with_index(
+        &mut self,
+        path: &Path,
+        remote_index_url: Option<String>,
+    ) -> Result<()> {
         let (kind, track_kind) = inferred_desktop_track_kind(path)?;
         let source = track_source(path);
         let name = source_display_name(Some(&source), "Genomic track");
@@ -196,7 +207,7 @@ impl Viewer {
             TrackSpecKind::TdfChannel { index } => Some(TrackFormat::TdfChannel { index }),
             _ => None,
         };
-        self.add_configured_track_source(path, kind, track_kind, name, format)
+        self.add_configured_track_source(path, kind, track_kind, name, format, remote_index_url)
             .map(|_| ())
     }
 
@@ -207,10 +218,12 @@ impl Viewer {
         track_kind: TrackKind,
         name: String,
         format: Option<TrackFormat>,
+        remote_index_url: Option<String>,
     ) -> Result<TrackId> {
         let id = self.allocate_track_id();
         let mut config = TrackConfig::new(id, name, track_kind, track_source(path));
         config.format = format;
+        config.remote_index_url = remote_index_url;
         // A UCSC `track` line in a local text file sets the new track's name, colours and
         // scale, as its author described them. Read from a bounded prefix of the file.
         if !path.to_string_lossy().contains("://") {

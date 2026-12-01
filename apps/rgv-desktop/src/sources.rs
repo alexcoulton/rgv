@@ -143,6 +143,7 @@ pub(super) fn build_track_specs(options: &LaunchOptions) -> (Vec<TrackSpec>, Tra
                 name: name.clone(),
                 path: path.clone(),
                 kind: specification_kind,
+                index_url: None,
             });
             let mut config = TrackConfig::new(id, name, track_kind, track_source(path));
             config.format = format;
@@ -163,6 +164,7 @@ pub(super) fn build_track_specs(options: &LaunchOptions) -> (Vec<TrackSpec>, Tra
                 name: annotation.name.clone(),
                 path: source_path(&annotation.source),
                 kind,
+                index_url: None,
             });
             let mut config = TrackConfig::new(
                 id,
@@ -189,6 +191,7 @@ pub(super) fn session_track_specs(session: &SessionDocument) -> (Vec<TrackSpec>,
             name: track.name.clone(),
             path: source_path(&track.source),
             kind,
+            index_url: track.remote_index_url.clone(),
         });
         tracks.push(track.clone());
     }
@@ -442,4 +445,22 @@ pub(super) fn track_source(path: &std::path::Path) -> TrackSource {
     } else {
         TrackSource::Local { path: value }
     }
+}
+
+/// The files to open from a multiple selection: index files are dropped (a data file finds its
+/// own index beside it) and a file chosen twice is opened once. Order is kept.
+pub(crate) fn data_files_to_open(paths: Vec<std::path::PathBuf>) -> Vec<std::path::PathBuf> {
+    const INDEX_EXTENSIONS: [&str; 7] = ["bai", "csi", "tbi", "crai", "fai", "gzi", "idx"];
+    let mut opened = Vec::new();
+    for path in paths {
+        let is_index = path.extension().is_some_and(|extension| {
+            INDEX_EXTENSIONS
+                .iter()
+                .any(|index| extension.eq_ignore_ascii_case(index))
+        });
+        if !is_index && !opened.contains(&path) {
+            opened.push(path);
+        }
+    }
+    opened
 }

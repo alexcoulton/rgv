@@ -112,6 +112,9 @@ pub struct TrackSpec {
     pub name: String,
     pub path: PathBuf,
     pub kind: TrackSpecKind,
+    /// Explicit index URL for a remote indexed file (VCF/BCF, or a tabix-indexed text track)
+    /// whose index is not beside it or is signed separately. `None` looks beside the data.
+    pub index_url: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1505,15 +1508,22 @@ fn open_track_with(
                 TrackSpecKind::Psl => FeatureFormat::Psl,
                 _ => unreachable!(),
             };
-            TextFeatureSource::open_with_remote_config(&specification.path, format, remote)
-                .map(|source| OpenTrack::new(id, name, source))
-                .map_err(|error| error.to_string())
+            TextFeatureSource::open_with_remote_index_and_config(
+                &specification.path,
+                format,
+                specification.index_url.as_deref(),
+                remote,
+            )
+            .map(|source| OpenTrack::new(id, name, source))
+            .map_err(|error| error.to_string())
         }
-        TrackSpecKind::VcfOrBcf => {
-            LocalVariantSource::open_with_remote_config(&specification.path, remote.clone())
-                .map(|source| OpenTrack::new(id, name, source))
-                .map_err(|error| error.to_string())
-        }
+        TrackSpecKind::VcfOrBcf => LocalVariantSource::open_with_remote_index_and_config(
+            &specification.path,
+            specification.index_url.as_deref(),
+            remote.clone(),
+        )
+        .map(|source| OpenTrack::new(id, name, source))
+        .map_err(|error| error.to_string()),
         TrackSpecKind::Gwas => TextGwasSource::open(&specification.path)
             .map(|source| OpenTrack::new(id, name, source))
             .map_err(|error| error.to_string()),
@@ -2076,6 +2086,7 @@ mod tests {
                     name: format!("track {index}"),
                     path,
                     kind: TrackSpecKind::Bed,
+                    index_url: None,
                 })
                 .unwrap(),
             );
@@ -2146,6 +2157,7 @@ mod tests {
             name: "Ensembl-style".to_owned(),
             path: bed,
             kind: TrackSpecKind::Bed,
+            index_url: None,
         })
         .unwrap();
         let none = HashMap::new();
@@ -2201,6 +2213,7 @@ mod tests {
                 name: "Genes B".to_owned(),
                 path: first,
                 kind: TrackSpecKind::Gff3,
+                index_url: None,
             })
             .unwrap(),
             open_track(&TrackSpec {
@@ -2208,6 +2221,7 @@ mod tests {
                 name: "Genes A".to_owned(),
                 path: second,
                 kind: TrackSpecKind::Gff3,
+                index_url: None,
             })
             .unwrap(),
         ];
@@ -2239,6 +2253,7 @@ mod tests {
             name: "somatic".to_owned(),
             path,
             kind: TrackSpecKind::MutationMaf,
+            index_url: None,
         })
         .unwrap();
 
@@ -2268,6 +2283,7 @@ mod tests {
             name: "genes".to_owned(),
             path: gene_path,
             kind: TrackSpecKind::GenePred,
+            index_url: None,
         })
         .unwrap();
         let mut peak_track = open_track(&TrackSpec {
@@ -2275,6 +2291,7 @@ mod tests {
             name: "peaks".to_owned(),
             path: peak_path,
             kind: TrackSpecKind::NarrowPeak,
+            index_url: None,
         })
         .unwrap();
 
@@ -2310,6 +2327,7 @@ mod tests {
                     name: "Genes".to_owned(),
                     path: gene_path,
                     kind: TrackSpecKind::GenePred,
+                    index_url: None,
                 },
                 BTreeMap::from([("1".to_owned(), "chr1".to_owned())]),
             )
@@ -2350,6 +2368,7 @@ mod tests {
                 name: "Genes".to_owned(),
                 path: gene_path,
                 kind: TrackSpecKind::GenePred,
+                index_url: None,
             }],
             8,
         );
@@ -2398,6 +2417,7 @@ mod tests {
             name: "broad peaks".to_owned(),
             path: broad_path,
             kind: TrackSpecKind::BroadPeak,
+            index_url: None,
         })
         .unwrap();
         let psl = open_track(&TrackSpec {
@@ -2405,6 +2425,7 @@ mod tests {
             name: "PSL".to_owned(),
             path: psl_path,
             kind: TrackSpecKind::Psl,
+            index_url: None,
         })
         .unwrap();
         let mut tracks = vec![broad, psl];
@@ -2446,6 +2467,7 @@ mod tests {
             name: "GWAS".to_owned(),
             path,
             kind: TrackSpecKind::Gwas,
+            index_url: None,
         })
         .unwrap();
         let mut tracks = vec![track];
@@ -2499,6 +2521,7 @@ mod tests {
             name: "engine signal".to_owned(),
             path,
             kind: TrackSpecKind::Tdf,
+            index_url: None,
         })
         .unwrap();
 
@@ -2525,12 +2548,14 @@ mod tests {
             name: "archive.tdf".to_owned(),
             path: path.clone(),
             kind: TrackSpecKind::Tdf,
+            index_url: None,
         };
         let channel_specification = TrackSpec {
             id: TrackId::new(21),
             name: "second signal".to_owned(),
             path,
             kind: TrackSpecKind::TdfChannel { index: 1 },
+            index_url: None,
         };
         let mut cache = TdfSourceCache::new();
         let mut parent = open_track_cached(&parent_specification, &mut cache).unwrap();
@@ -2576,6 +2601,7 @@ mod tests {
                     name: "engine signal".to_owned(),
                     path: path.clone(),
                     kind: TrackSpecKind::TdfChannel { index: 0 },
+                    index_url: None,
                 },
                 &mut cache,
             )
@@ -2586,6 +2612,7 @@ mod tests {
                     name: "second signal".to_owned(),
                     path,
                     kind: TrackSpecKind::TdfChannel { index: 1 },
+                    index_url: None,
                 },
                 &mut cache,
             )
@@ -2630,6 +2657,7 @@ mod tests {
                 name: "archive.tdf".to_owned(),
                 path: path.clone(),
                 kind: TrackSpecKind::Tdf,
+                index_url: None,
             }],
             8,
         );
@@ -2656,6 +2684,7 @@ mod tests {
                 name: "second signal".to_owned(),
                 path,
                 kind: TrackSpecKind::TdfChannel { index: 1 },
+                index_url: None,
             }])
             .unwrap();
         deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
@@ -2851,6 +2880,7 @@ mod tests {
             name: "engine signal".to_owned(),
             path: PathBuf::from(&server.url),
             kind: TrackSpecKind::Tdf,
+            index_url: None,
         };
         // The anonymous default configuration is refused by the server.
         assert!(
@@ -2959,6 +2989,7 @@ mod tests {
             name: "engine variants".to_owned(),
             path: PathBuf::from(&server.url),
             kind: TrackSpecKind::VcfOrBcf,
+            index_url: None,
         };
         // The server refuses every request without the bearer token, so opening with the
         // anonymous default fails and opening at all proves the engine's configuration (and
@@ -3056,6 +3087,7 @@ mod tests {
             name: format!("track-{id}"),
             path: path.to_path_buf(),
             kind: TrackSpecKind::Bed,
+            index_url: None,
         };
         let engine = TrackEngine::spawn(vec![spec(50, &path), spec(51, &clean)], 4);
         let wait_for = |wanted: &dyn Fn(&TrackEngineEvent) -> bool| {
@@ -3109,6 +3141,7 @@ mod tests {
                 name: "genes".to_owned(),
                 path,
                 kind: TrackSpecKind::Bed,
+                index_url: None,
             })
             .unwrap(),
         ];

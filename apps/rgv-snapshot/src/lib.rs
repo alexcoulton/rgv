@@ -229,6 +229,7 @@ pub fn open_host(request: &SnapshotRequest) -> Result<HeadlessHost> {
                 name: config.name.clone(),
                 path,
                 kind,
+                index_url: None,
             },
             BTreeMap::new(),
         ));

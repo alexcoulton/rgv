@@ -217,6 +217,53 @@ fn remote_source_editor_accepts_range_indexed_and_small_text_auxiliary_formats()
 }
 
 #[test]
+fn a_remote_track_keeps_an_explicit_index_url_where_the_format_has_a_separate_index() {
+    let request = |path: &str, index: &str| {
+        validate_remote_source_editor(&RemoteSourceEditor {
+            kind: RemoteSourceKind::IndexedTrack,
+            source_url: format!("https://example.test/{path}"),
+            index_url: index.to_owned(),
+            ..RemoteSourceEditor::default()
+        })
+    };
+    // VCF/BCF and bgzipped text tracks are read through a tabix or CSI index.
+    for path in [
+        "calls.vcf.gz",
+        "calls.bcf",
+        "features.bed.gz",
+        "genes.gtf.gz",
+    ] {
+        let request = request(path, "https://signed.example.test/idx/file.tbi?sig=abc").unwrap();
+        assert_eq!(
+            request.index_url.as_deref(),
+            Some("https://signed.example.test/idx/file.tbi?sig=abc"),
+            "{path}"
+        );
+        // It reaches the load, and from there the track's saved configuration.
+        let loads = crate::ui::remote_source_loads(request);
+        assert!(
+            matches!(
+                &loads[0].kind,
+                rgv_session::action::TrackLoadKind::IndexedAnnotation { remote_index_url }
+                    if remote_index_url.contains("idx/file.tbi")
+            ),
+            "{path}: {loads:?}"
+        );
+    }
+    // Without one the track loads as before, from the index beside the data.
+    let plain = request("calls.vcf.gz", "").unwrap();
+    assert_eq!(plain.index_url, None);
+    assert_eq!(
+        crate::ui::remote_source_loads(plain)[0].kind,
+        rgv_session::action::TrackLoadKind::Annotation
+    );
+    // Formats that carry their index inside the file refuse one, and a bad URL is an error.
+    assert!(request("signal.bw", "https://example.test/x.tbi").is_err());
+    assert!(request("archive.tdf", "https://example.test/x.tbi").is_err());
+    assert!(request("calls.vcf.gz", "ftp://example.test/x.tbi").is_err());
+}
+
+#[test]
 fn remote_source_editor_requires_complete_reference_companions() {
     let editor = RemoteSourceEditor {
         source_url: "https://example.test/reads.cram".to_owned(),
@@ -231,7 +278,7 @@ fn remote_source_editor_ignores_fields_hidden_after_changing_source_type() {
     let editor = RemoteSourceEditor {
         kind: RemoteSourceKind::IndexedTrack,
         source_url: "https://example.test/archive.tdf".to_owned(),
-        index_url: "not a visible field".to_owned(),
+        index_url: String::new(),
         reference_url: "not a visible field".to_owned(),
         reference_index_url: "not a visible field".to_owned(),
         error: None,
@@ -885,4 +932,25 @@ fn an_unindexed_bam_notice_says_what_happened_and_how_to_avoid_it() {
         crate::workspace::alignment_management::sources::unindexed_bam_notice("sample.bam");
     assert!(notice.starts_with("sample.bam has no .bai or .csi index"));
     assert!(notice.contains("samtools index"));
+}
+
+#[test]
+fn a_multiple_selection_opens_each_data_file_once_and_no_index_file() {
+    let paths = [
+        "/data/a.bam",
+        "/data/a.bam.bai",
+        "/data/b.cram",
+        "/data/b.cram.crai",
+        "/data/calls.vcf.gz",
+        "/data/calls.vcf.gz.TBI",
+        "/data/a.bam",
+        "/data/genes.gtf.gz.csi",
+    ]
+    .map(std::path::PathBuf::from)
+    .to_vec();
+    assert_eq!(
+        crate::sources::data_files_to_open(paths),
+        ["/data/a.bam", "/data/b.cram", "/data/calls.vcf.gz"].map(std::path::PathBuf::from)
+    );
+    assert!(crate::sources::data_files_to_open(Vec::new()).is_empty());
 }

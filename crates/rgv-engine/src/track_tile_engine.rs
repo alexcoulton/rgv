@@ -2587,6 +2587,7 @@ mod tests {
                 name: "genes".to_owned(),
                 path,
                 kind: TrackSpecKind::Bed,
+                index_url: None,
             },
             BTreeMap::from([("1".to_owned(), "chr1".to_owned())]),
         );
@@ -2596,6 +2597,7 @@ mod tests {
                 name: "missing".to_owned(),
                 path: directory.path().join("absent.bed"),
                 kind: TrackSpecKind::Bed,
+                index_url: None,
             },
             BTreeMap::new(),
         );
@@ -2934,6 +2936,7 @@ mod tests {
             name: "genes".to_owned(),
             path: path.clone(),
             kind: TrackSpecKind::Bed,
+            index_url: None,
         };
         let legacy = crate::TrackEngine::spawn_with_query_contig_aliases(
             vec![(
@@ -3415,6 +3418,7 @@ mod tests {
                 name: "missing".to_owned(),
                 path: directory.path().join("absent.bed"),
                 kind: TrackSpecKind::Bed,
+                index_url: None,
             },
             BTreeMap::new(),
         );
@@ -3506,6 +3510,7 @@ chr1\tsrc\texon\t20001\t21000\t.\t-\t.\tgene_id \"G2\"; transcript_id \"T2\";\n"
                 name: name.to_owned(),
                 path: path.clone(),
                 kind,
+                index_url: None,
             };
             // What the legacy inspector is given: the legacy query's own records.
             let legacy = crate::track_engine::legacy_feature_records(

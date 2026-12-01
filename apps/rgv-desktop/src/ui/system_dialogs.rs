@@ -151,18 +151,16 @@ pub(crate) fn show_system_dialogs(
                                 .hint_text(source_hint),
                         )
                         .labelled_by(source_label.id);
-                        if !matches!(
-                            draft.remote_source_editor.kind,
-                            RemoteSourceKind::IndexedTrack | RemoteSourceKind::Session
-                        ) {
+                        if draft.remote_source_editor.kind != RemoteSourceKind::Session {
                             let index_label = ui.label(match draft.remote_source_editor.kind {
                                 RemoteSourceKind::Alignment => {
                                     "Custom BAI, CSI, or CRAI URL (optional)"
                                 }
                                 RemoteSourceKind::Reference => "Custom FAI URL (optional)",
-                                RemoteSourceKind::IndexedTrack | RemoteSourceKind::Session => {
-                                    unreachable!()
+                                RemoteSourceKind::IndexedTrack => {
+                                    "Custom tabix or CSI index URL (optional; VCF/BCF and bgzipped text)"
                                 }
+                                RemoteSourceKind::Session => unreachable!(),
                             });
                             ui.add(
                                 egui::TextEdit::singleline(&mut draft.remote_source_editor.index_url)

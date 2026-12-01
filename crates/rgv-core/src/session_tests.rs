@@ -3491,3 +3491,31 @@ fn igv_json_examples_import_without_error() {
     assert!(imported > 0);
     eprintln!("imported {imported} sessions");
 }
+
+#[test]
+fn a_tracks_explicit_index_url_round_trips_and_is_omitted_when_absent() {
+    let mut document = SessionDocument::new(SessionLocus {
+        contig: "chr1".to_owned(),
+        start: 0,
+        end: 1_000,
+    });
+    let mut track = TrackConfig::new(
+        TrackId::new(1),
+        "calls".to_owned(),
+        TrackKind::Variant,
+        TrackSource::Remote {
+            url: "https://example.org/calls.vcf.gz".to_owned(),
+        },
+    );
+    document.tracks.push(track.clone());
+    document.normalize_presentation();
+    assert!(!document.to_json().unwrap().contains("remote_index_url"));
+
+    track.remote_index_url = Some("https://example.org/idx/calls.tbi".to_owned());
+    document.tracks = vec![track];
+    let restored = SessionDocument::from_json(&document.to_json().unwrap()).unwrap();
+    assert_eq!(
+        restored.tracks[0].remote_index_url.as_deref(),
+        Some("https://example.org/idx/calls.tbi")
+    );
+}

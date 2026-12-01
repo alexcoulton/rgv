@@ -310,17 +310,21 @@ impl Viewer {
     /// Open/save/export requests that go through native file dialogs, plus genome requests.
     #[allow(clippy::too_many_lines)]
     pub(super) fn apply_file_requests(&mut self, st: &mut ShellFrame) {
+        // Several files may be chosen at once. Index files selected along with their data are
+        // not opened themselves: each data file finds its index beside it.
         if st.commands.open_alignment_requested
-            && let Some(path) = rfd::FileDialog::new()
-                .add_filter("Alignment", &["bam", "cram", "sam"])
-                .pick_file()
+            && let Some(paths) = rfd::FileDialog::new()
+                .add_filter("Alignment", &["bam", "cram", "sam", "bai", "csi", "crai"])
+                .pick_files()
         {
-            self.load_requested_track(
-                &path,
-                TrackLoadKind::Alignment {
-                    remote_index_url: None,
-                },
-            );
+            for path in crate::sources::data_files_to_open(paths) {
+                self.load_requested_track(
+                    &path,
+                    TrackLoadKind::Alignment {
+                        remote_index_url: None,
+                    },
+                );
+            }
         }
         if st.commands.open_reference_requested
             && let Some(path) = rfd::FileDialog::new()
@@ -380,7 +384,7 @@ impl Viewer {
             self.report_error(error.to_string());
         }
         if st.commands.add_track_requested
-            && let Some(path) = rfd::FileDialog::new()
+            && let Some(paths) = rfd::FileDialog::new()
                 .add_filter(
                     "Genomic track",
                     &[
@@ -418,11 +422,15 @@ impl Viewer {
                         "qassoc",
                         "gwas",
                         "gz",
+                        "tbi",
+                        "csi",
                     ],
                 )
-                .pick_file()
+                .pick_files()
         {
-            self.load_requested_track(&path, TrackLoadKind::Annotation);
+            for path in crate::sources::data_files_to_open(paths) {
+                self.load_requested_track(&path, TrackLoadKind::Annotation);
+            }
         }
         if let Some(path) = st.commands.recovery_requested.take() {
             self.request_session_load(path, SessionLoadKind::Recovery);

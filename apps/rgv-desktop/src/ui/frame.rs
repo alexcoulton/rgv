@@ -28,6 +28,8 @@ mod apply_requests;
 mod apply_track_settings;
 mod canvas;
 mod commit;
+#[cfg(test)]
+pub(crate) use commit::remote_source_loads;
 mod menus;
 mod prepare;
 mod read_hover_overlay;

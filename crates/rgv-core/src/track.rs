@@ -1301,6 +1301,10 @@ pub struct TrackConfig {
     pub name: String,
     pub kind: TrackKind,
     pub source: TrackSource,
+    /// Explicit index URL for a remote indexed track (VCF/BCF, or a tabix-indexed text file)
+    /// whose index is not beside the data or is signed separately.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_index_url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub format: Option<TrackFormat>,
     /// Stable application-resource identity. Sessions re-resolve this through
@@ -1354,6 +1358,7 @@ impl TrackConfig {
             name,
             kind,
             source,
+            remote_index_url: None,
             format: None,
             built_in: None,
             sample_key: None,

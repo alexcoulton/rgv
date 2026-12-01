@@ -129,6 +129,7 @@ pub fn build_tdf_channel_expansion(
             name: name.clone(),
             path: path.to_path_buf(),
             kind: TrackSpecKind::TdfChannel { index },
+            index_url: None,
         });
         let mut child = parent.clone();
         child.id = id;
