@@ -265,6 +265,7 @@ impl Viewer {
         let coverage_scale_transform = settings_filters.coverage_scale_transform;
         let show_coverage_center_line = settings_filters.show_coverage_center_line;
         let show_read_center_line = settings_filters.show_read_center_line;
+        let flag_unmapped_mate = settings_filters.flag_unmapped_mate;
         let alignment_density = settings_filters.alignment_density;
         let inspector_activation = settings_filters.inspector_activation;
         let read_base_display_mode = settings_filters.read_base_display_mode;
@@ -406,6 +407,7 @@ impl Viewer {
             coverage_scale_transform,
             show_coverage_center_line,
             show_read_center_line,
+            flag_unmapped_mate,
             alignment_density,
             inspector_activation,
             read_base_display_mode,

@@ -302,7 +302,7 @@ pub enum AutomationCommand {
         /// `show_coverage`, `show_reads`, `show_junctions`, `show_junction_labels`,
         /// `show_coverage_center_line`, `show_read_center_line`, `view_as_pairs`,
         /// `quality_weighted_alleles`,
-        /// `shade_read_bases_by_quality`, `flag_zero_mapping_quality`, `mapping_quality_shading`
+        /// `shade_read_bases_by_quality`, `flag_zero_mapping_quality`, `flag_unmapped_mate`, `mapping_quality_shading`
         /// (`none`, `high` or `low`), `show_modified_bases`, `show_modification_frequency`,
         /// `minimum_mapping_quality`, `include_secondary`, `include_supplementary`,
         /// `minimum_base_quality`, `minimum_allele_fraction`, `vertical_density`,

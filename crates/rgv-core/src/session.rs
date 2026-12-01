@@ -1115,6 +1115,9 @@ pub struct SessionFilters {
     pub coverage_scale_transform: CoverageScaleTransform,
     #[serde(default = "default_true")]
     pub show_coverage_center_line: bool,
+    /// Outline reads whose mate is unmapped, in the colour of an unmapped mate.
+    #[serde(default)]
+    pub flag_unmapped_mate: bool,
     /// Draw a guide line down the centre of the panel, over the reads. Sessions saved before
     /// the setting existed load without it.
     #[serde(default)]
@@ -1224,6 +1227,7 @@ impl Default for SessionFilters {
             coverage_scale_transform: CoverageScaleTransform::Linear,
             show_coverage_center_line: true,
             show_read_center_line: true,
+            flag_unmapped_mate: false,
             alignment_density: default_alignment_density(),
             inspector_activation: InspectorActivation::default(),
             read_base_display_mode: ReadBaseDisplayMode::default(),

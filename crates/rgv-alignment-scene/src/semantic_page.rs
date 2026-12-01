@@ -1146,8 +1146,7 @@ impl AlignmentSemanticPage {
                 presentation.style.minimum_event_label_size,
                 presentation
                     .style
-                    .mapping_quality_display
-                    .outlines(record.mapping_quality()),
+                    .outlines(record.flags(), record.mapping_quality()),
             );
             let event_labels = if key.family == AlignmentPageFamily::Labels {
                 bound.event_labels
@@ -2544,10 +2543,23 @@ fn emit_record_primitives(
         operation: None,
         body,
     };
-    // A read whose body is faint keeps a solid outline, so it can still be found.
-    let outlined = style_contract
-        .mapping_quality_display
-        .outlines(record.mapping_quality());
+    // A read whose body is faint keeps an outline, so it can still be found; a read whose mate
+    // is unmapped is outlined in the colour of an unmapped mate, which takes precedence.
+    let outlined = style_contract.outlines(record.flags(), record.mapping_quality());
+    let outline_style = if style_contract.flags_unmapped_mate_of(record.flags()) {
+        AlignmentStyleToken {
+            opacity: u8::MAX,
+            body: AlignmentBodyColorToken::PairStatus(classification_rank(
+                PairClassification::MateUnmapped,
+            )),
+            ..style
+        }
+    } else {
+        AlignmentStyleToken {
+            opacity: OUTLINE_OPACITY,
+            ..style
+        }
+    };
     let mut draw_order = 0_u32;
     if lod == GeometryLod::Overview {
         if emit_geometry
@@ -2577,7 +2589,7 @@ fn emit_record_primitives(
                     tile,
                     tile_start,
                     AlignmentComponent::ReadSpan,
-                    style,
+                    outline_style,
                     &mut draw_order,
                 );
             }
@@ -2647,7 +2659,7 @@ fn emit_record_primitives(
                 tile,
                 tile_start,
                 AlignmentComponent::ReadSpan,
-                style,
+                outline_style,
                 &mut draw_order,
             );
         }
@@ -2699,7 +2711,10 @@ fn emit_record_primitives(
                                 cigar_index,
                                 operation: operation.kind.into(),
                             },
-                            operation_style,
+                            AlignmentStyleToken {
+                                operation: operation_style.operation,
+                                ..outline_style
+                            },
                             &mut draw_order,
                         );
                     }
@@ -3569,9 +3584,10 @@ fn push_span(
 
 /// The four sides of the outline of the block `start..end` of a read whose body is faint.
 /// The top and bottom follow the block across tiles; each end is drawn in the tile holding it,
-/// so a block cut by a tile boundary is not closed there. The lines are the read's colour at
-/// [`OUTLINE_OPACITY`]: stronger than the faint body, weaker than an ordinary read, so that a
-/// read too short for its outline to leave any body showing still does not pass for one.
+/// so a block cut by a tile boundary is not closed there. The lines are drawn in `style`: for
+/// a faint read its own colour at [`OUTLINE_OPACITY`] (stronger than the faint body, weaker
+/// than an ordinary read, so that a read too short for its outline to leave any body showing
+/// still does not pass for one); for an unmapped mate that colour at full strength.
 #[allow(clippy::too_many_arguments)]
 fn push_outline(
     output: &mut Vec<AlignmentSemanticPrimitive>,
@@ -3588,10 +3604,6 @@ fn push_outline(
     if start >= end {
         return;
     }
-    let style = AlignmentStyleToken {
-        opacity: OUTLINE_OPACITY,
-        ..style
-    };
     for edge in OutlineEdge::ALL {
         let (edge_start, edge_end) = match edge {
             OutlineEdge::Top | OutlineEdge::Bottom => (start, end),
@@ -5271,6 +5283,102 @@ mod tests {
             );
             assert!(outline_edges(&page).is_empty(), "{display:?}");
         }
+    }
+
+    /// A read whose mate is unmapped is outlined in the colour of an unmapped mate at full
+    /// strength when that is flagged, and its body is left as it was.
+    #[test]
+    fn a_read_with_an_unmapped_mate_is_outlined_in_that_colour() {
+        let ledger = AllocationLedger::new(8 << 20, 0);
+        let mut records = vec![
+            record(
+                b"lonely",
+                20,
+                30,
+                &[(CigarOpKind::Match, 10)],
+                b"AAAAAAAAAA",
+            ),
+            record(
+                b"lonely-and-ambiguous",
+                40,
+                50,
+                &[(CigarOpKind::Match, 10)],
+                b"AAAAAAAAAA",
+            ),
+            record(
+                b"unpaired",
+                60,
+                70,
+                &[(CigarOpKind::Match, 10)],
+                b"AAAAAAAAAA",
+            ),
+        ];
+        // Paired with the mate unmapped; the third carries the mate bit without being paired.
+        records[0].flags = AlignmentFlags::from_bits(0x1 | 0x8);
+        records[1].flags = AlignmentFlags::from_bits(0x1 | 0x8);
+        records[1].mapping_quality = Some(0);
+        records[2].flags = AlignmentFlags::from_bits(0x8);
+        let (evidence, atlas) =
+            evidence_and_atlas_for_records(&ledger, &records, layout_contract());
+        let outlines = |style: crate::AlignmentStyleContract| {
+            let page = page_with_style(
+                &ledger,
+                &evidence,
+                &atlas,
+                0,
+                GeometryLod::Read,
+                None,
+                style,
+                AlignmentPageFamily::ReadGeometry,
+            );
+            let mut found = page
+                .primitives()
+                .iter()
+                .filter(|primitive| {
+                    primitive.geometry == AlignmentGeometryToken::Outline(OutlineEdge::Top)
+                })
+                .map(|primitive| {
+                    (
+                        primitive.start_offset,
+                        primitive.style.body,
+                        primitive.style.opacity,
+                    )
+                })
+                .collect::<Vec<_>>();
+            found.sort_by_key(|(start, ..)| *start);
+            found
+        };
+        let unmapped_mate = AlignmentBodyColorToken::PairStatus(classification_rank(
+            PairClassification::MateUnmapped,
+        ));
+        let flagged = crate::AlignmentStyleContract {
+            flag_unmapped_mate: true,
+            mapping_quality_display: rgv_core::MappingQualityDisplay::default(),
+            ..crate::AlignmentStyleContract::default()
+        };
+        // Both paired reads, the second although its mapping quality is 0: the mate takes
+        // precedence. The unpaired read is not outlined.
+        assert_eq!(
+            outlines(flagged),
+            [(20, unmapped_mate, 255), (40, unmapped_mate, 255)]
+        );
+        // Off: only the faint read is outlined, in its own colour.
+        let found = outlines(crate::AlignmentStyleContract {
+            flag_unmapped_mate: false,
+            ..flagged
+        });
+        assert_eq!(found.len(), 1);
+        assert_eq!((found[0].0, found[0].2), (40, OUTLINE_OPACITY));
+        assert_ne!(found[0].1, unmapped_mate);
+        // The flag is part of the page's identity.
+        assert_ne!(
+            flagged.fingerprint(),
+            crate::AlignmentStyleContract {
+                flag_unmapped_mate: false,
+                ..flagged
+            }
+            .fingerprint()
+        );
     }
 
     #[test]

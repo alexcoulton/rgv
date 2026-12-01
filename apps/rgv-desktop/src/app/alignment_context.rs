@@ -114,6 +114,7 @@ pub(crate) enum AlignmentContextAction {
     ToggleBaseQualityShading,
     ToggleZeroMappingQualityFlag,
     ToggleReadCenterLine,
+    ToggleUnmappedMateFlag,
     SetMappingQualityShading(rgv_core::MappingQualityShading),
     /// Send colour, display and arrangement choices to every alignment track, or only to the
     /// one clicked.
@@ -184,6 +185,9 @@ pub(crate) fn copy_context_choice(
         AlignmentContextAction::ToggleReadCenterLine => {
             to.show_read_center_line = from.show_read_center_line;
         }
+        AlignmentContextAction::ToggleUnmappedMateFlag => {
+            to.flag_unmapped_mate = from.flag_unmapped_mate;
+        }
         AlignmentContextAction::SetGroup(_) => {
             to.alignment_group_mode = from.alignment_group_mode;
             to.alignment_sort_anchor = from.alignment_sort_anchor;
@@ -222,6 +226,7 @@ impl AlignmentContextAction {
             | Self::ToggleBaseQualityShading
             | Self::ToggleZeroMappingQualityFlag
             | Self::ToggleReadCenterLine
+            | Self::ToggleUnmappedMateFlag
             | Self::SetMappingQualityShading(_) => AlignmentContextEffect::Appearance,
             Self::SetGroup(_)
             | Self::SetSort(_)
@@ -931,6 +936,9 @@ impl Viewer {
                     }
                     AlignmentContextAction::ToggleReadCenterLine => {
                         filters.show_read_center_line = !filters.show_read_center_line;
+                    }
+                    AlignmentContextAction::ToggleUnmappedMateFlag => {
+                        filters.flag_unmapped_mate = !filters.flag_unmapped_mate;
                     }
                     AlignmentContextAction::AddFilter(predicate) => {
                         add_quick_alignment_filter(
@@ -1692,6 +1700,14 @@ pub(crate) fn show_alignment_context_menu(
                 "Shade bases by quality",
                 view.filters.shade_read_bases_by_quality,
                 AlignmentContextAction::ToggleBaseQualityShading,
+                action,
+                menu.target,
+            );
+            context_check(
+                ui,
+                "Outline reads with an unmapped mate",
+                view.filters.flag_unmapped_mate,
+                AlignmentContextAction::ToggleUnmappedMateFlag,
                 action,
                 menu.target,
             );

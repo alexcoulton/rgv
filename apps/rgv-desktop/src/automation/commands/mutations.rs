@@ -42,6 +42,7 @@ pub(crate) fn workspace_alignment_option(
         "show_coverage" => AlignmentOption::ShowCoverage(automation_bool(value, key)?),
         "show_junctions" => AlignmentOption::ShowJunctions(automation_bool(value, key)?),
         "show_junction_labels" => AlignmentOption::ShowJunctionLabels(automation_bool(value, key)?),
+        "flag_unmapped_mate" => AlignmentOption::FlagUnmappedMate(automation_bool(value, key)?),
         "show_read_center_line" => {
             AlignmentOption::ShowReadCenterLine(automation_bool(value, key)?)
         }

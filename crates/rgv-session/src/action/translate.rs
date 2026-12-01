@@ -300,6 +300,7 @@ pub enum AlignmentOption {
     ShowJunctionLabels(bool),
     ShowCoverageCenterLine(bool),
     ShowReadCenterLine(bool),
+    FlagUnmappedMate(bool),
     ViewAsPairs(bool),
     QualityWeightedAlleles(bool),
     ShadeReadBasesByQuality(bool),
@@ -353,6 +354,7 @@ pub fn alignment_option_actions<P: Panel>(
                 filters.show_coverage_center_line = value;
             }
             AlignmentOption::ShowReadCenterLine(value) => filters.show_read_center_line = value,
+            AlignmentOption::FlagUnmappedMate(value) => filters.flag_unmapped_mate = value,
             AlignmentOption::ViewAsPairs(value) => filters.view_as_pairs = value,
             AlignmentOption::QualityWeightedAlleles(value) => {
                 filters.quality_weighted_alleles = value;

@@ -1632,6 +1632,7 @@ pub fn alignment_scene_build_contract(
                 base_display: filters.read_base_display_mode,
                 shade_bases_by_quality: filters.shade_read_bases_by_quality,
                 mapping_quality_display: filters.mapping_quality_display,
+                flag_unmapped_mate: filters.flag_unmapped_mate,
                 minimum_indel_size: filters.minimum_indel_size,
                 minimum_event_label_size: filters.minimum_event_label_size,
                 read_labels: AlignmentReadLabelMode::Hidden,
@@ -1892,6 +1893,7 @@ pub fn copy_compatible_alignment_appearance(target: &mut SessionFilters, source:
     target.coverage_scale_transform = source.coverage_scale_transform;
     target.show_coverage_center_line = source.show_coverage_center_line;
     target.show_read_center_line = source.show_read_center_line;
+    target.flag_unmapped_mate = source.flag_unmapped_mate;
     target.alignment_density = source.alignment_density;
     target.inspector_activation = source.inspector_activation;
     target.read_base_display_mode = source.read_base_display_mode;

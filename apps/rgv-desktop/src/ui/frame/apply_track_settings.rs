@@ -90,6 +90,7 @@ fn drafted_alignment_settings(
     filters.coverage_scale_transform = align.coverage_scale_transform;
     filters.show_coverage_center_line = align.show_coverage_center_line;
     filters.show_read_center_line = align.show_read_center_line;
+    filters.flag_unmapped_mate = align.flag_unmapped_mate;
     filters.alignment_density = align
         .alignment_density
         .clamp(MIN_VERTICAL_DENSITY, MAX_VERTICAL_DENSITY);

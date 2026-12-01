@@ -541,6 +541,8 @@ pub struct AlignmentStyleContract {
     pub shade_bases_by_quality: bool,
     /// How mapping quality fades a read's body, whatever colours it.
     pub mapping_quality_display: rgv_core::MappingQualityDisplay,
+    /// Outline reads whose mate is unmapped.
+    pub flag_unmapped_mate: bool,
     pub minimum_indel_size: u32,
     pub minimum_event_label_size: u32,
     pub read_labels: AlignmentReadLabelMode,
@@ -560,6 +562,7 @@ impl Default for AlignmentStyleContract {
             base_display: ReadBaseDisplayMode::Mismatches,
             shade_bases_by_quality: true,
             mapping_quality_display: rgv_core::MappingQualityDisplay::legacy(),
+            flag_unmapped_mate: false,
             minimum_indel_size: 1,
             minimum_event_label_size: 1,
             read_labels: AlignmentReadLabelMode::Hidden,
@@ -574,6 +577,24 @@ impl Default for AlignmentStyleContract {
 }
 
 impl AlignmentStyleContract {
+    /// Whether a read with these flags and this mapping quality is drawn with an outline: its
+    /// mate is unmapped and that is flagged, or its body is faint (see
+    /// [`rgv_core::MappingQualityDisplay::outlines`]).
+    #[must_use]
+    pub const fn outlines(
+        self,
+        flags: rgv_model::AlignmentFlags,
+        mapping_quality: Option<u8>,
+    ) -> bool {
+        self.flags_unmapped_mate_of(flags) || self.mapping_quality_display.outlines(mapping_quality)
+    }
+
+    /// Whether a read with these flags is outlined for its unmapped mate.
+    #[must_use]
+    pub const fn flags_unmapped_mate_of(self, flags: rgv_model::AlignmentFlags) -> bool {
+        self.flag_unmapped_mate && flags.is_paired() && flags.is_mate_unmapped()
+    }
+
     /// Whether the read stack draws unmodified calls: the 2-colour display, or the legacy
     /// modified-versus-unmodified colouring, which always drew them.
     #[must_use]
@@ -636,6 +657,7 @@ impl AlignmentStyleContract {
             },
             self.mapping_quality_display.low,
             self.mapping_quality_display.high,
+            u8::from(self.flag_unmapped_mate),
         ]);
         match self.read_labels {
             AlignmentReadLabelMode::Hidden => hash.write(&[0]),

@@ -5,6 +5,9 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Unmapped-mate flag.** Reads whose mate is unmapped can be outlined in the unmapped-mate
+  colour (off by default, as in IGV): read context menu → Display, the track settings window,
+  or automation (`flag_unmapped_mate`).
 - **Centre line.** New alignment tracks draw a guide line down the centre of the panel, the
   position `S` sorts by. Toggle it from the read context menu (Display), the track settings
   window, or automation (`show_read_center_line`). Existing sessions load without it.

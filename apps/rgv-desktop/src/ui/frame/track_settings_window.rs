@@ -730,6 +730,10 @@ impl Viewer {
         );
         mapping_quality_display_ui(ui, &mut st.align.mapping_quality_display);
         ui.checkbox(
+            &mut st.align.flag_unmapped_mate,
+            "Outline reads with an unmapped mate",
+        );
+        ui.checkbox(
             &mut st.align.show_read_center_line,
             "Show centre line over reads",
         );

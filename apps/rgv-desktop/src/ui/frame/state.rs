@@ -111,6 +111,7 @@ pub(super) struct AlignmentSettingsFrame {
     pub(super) coverage_scale_transform: CoverageScaleTransform,
     pub(super) show_coverage_center_line: bool,
     pub(super) show_read_center_line: bool,
+    pub(super) flag_unmapped_mate: bool,
     pub(super) alignment_density: f32,
     pub(super) inspector_activation: InspectorActivation,
     pub(super) read_base_display_mode: ReadBaseDisplayMode,
