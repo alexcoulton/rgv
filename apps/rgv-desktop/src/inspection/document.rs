@@ -634,6 +634,8 @@ pub(crate) enum InspectorActionId {
     ShowAllTranscriptsForGene(String),
     /// Shows every transcript of the selected transcript's gene, or its representative only.
     ToggleGeneTranscripts,
+    /// Copies the strand-aware reference sequence of a part of the selected feature.
+    CopyFeatureSequence(rgv_layout::FeatureSequencePart),
     ClearSelection,
 }
 

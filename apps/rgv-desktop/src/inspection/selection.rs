@@ -145,6 +145,19 @@ impl Viewer {
             self.session.panels.active_mut().selected_chain = None;
         } else if let Some(selection) = self.feature_at_cursor() {
             self.session.panels.active_mut().selected_feature = Some(selection);
+            let panel_x = self.cursor.x / self.window.scale_factor()
+                - f64::from(self.active_panel_rect().left());
+            self.feature_click = Some(crate::app::feature_export::FeatureClick {
+                track_id: selection.track_id,
+                record_index: selection.record_index,
+                position: self
+                    .session
+                    .panels
+                    .active()
+                    .viewport
+                    .genomic_at_pixel(panel_x)
+                    .max(0.0) as u64,
+            });
             self.toggle_gene_transcripts_on_click(selection);
             self.session.panels.active_mut().selected_alignment_track = None;
             self.session.panels.active_mut().selected_pileup_position = None;
@@ -923,6 +936,7 @@ impl Viewer {
                     let mut record = records[selection.record_index].clone();
                     self.enrich_builtin_feature_record(selection.track_id, &mut record);
                     Some(FeatureInspectorSnapshot {
+                        exon: self.selected_feature_exon(),
                         url: self
                             .session
                             .tracks

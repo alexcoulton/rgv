@@ -4,6 +4,7 @@ pub(crate) mod alignment_file_export;
 mod alignment_presets;
 mod display_invalidation;
 pub(crate) mod document_state;
+pub(crate) mod feature_export;
 pub(crate) mod marked_reads;
 pub(crate) mod settings_writer;
 pub(crate) mod shell_controller;

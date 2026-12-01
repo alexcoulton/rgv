@@ -160,6 +160,22 @@ impl Viewer {
                 )?;
                 self.start_automation_export_job(command_index, path, job)
             }
+            AutomationExportKind::Features => {
+                let contents = self.visible_features_bed()?;
+                self.start_automation_export_job(command_index, path, move |path| {
+                    std::fs::write(path, contents)
+                })
+            }
+            AutomationExportKind::SourceFeatures => {
+                let job = self.source_feature_export_job(None)?;
+                self.start_automation_export_job(command_index, path, job)
+            }
+            AutomationExportKind::FeatureSequence => {
+                let contents = self.selected_feature_fasta()?;
+                self.start_automation_export_job(command_index, path, move |path| {
+                    std::fs::write(path, contents)
+                })
+            }
             AutomationExportKind::Consensus => {
                 let track_id = self
                     .first_shown_alignment_track()

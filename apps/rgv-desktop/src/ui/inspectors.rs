@@ -46,6 +46,7 @@ pub(crate) struct InspectorUiActions {
     pub(crate) show_all_transcripts_requested: Option<String>,
     pub(crate) gene_transcripts_toggled:
         Option<crate::inspection::gene_transcripts::GeneTranscriptsTarget>,
+    pub(crate) copy_feature_sequence: Option<rgv_layout::FeatureSequencePart>,
     pub(crate) review_open: bool,
     pub(crate) variant_sample_search: String,
 }
@@ -767,6 +768,7 @@ pub(crate) fn show_properties(
     let mut add_selected_feature_to_review = false;
     let mut show_all_transcripts_requested = None;
     let mut gene_transcripts_toggled = None;
+    let mut copy_feature_sequence = None;
     let mut review_open = false;
 
     let has_inspector = inspector.is_some()
@@ -923,6 +925,9 @@ pub(crate) fn show_properties(
                 InspectorActionId::ToggleGeneTranscripts => {
                     gene_transcripts_toggled.clone_from(&inspector.gene_transcripts.toggle);
                 }
+                InspectorActionId::CopyFeatureSequence(part) => {
+                    copy_feature_sequence = Some(part);
+                }
                 InspectorActionId::ClearSelection => clear_selection = true,
                 InspectorActionId::CopyDetails
                 | InspectorActionId::CopyCigar
@@ -1062,6 +1067,7 @@ pub(crate) fn show_properties(
         add_selected_feature_to_review,
         show_all_transcripts_requested,
         gene_transcripts_toggled,
+        copy_feature_sequence,
         review_open,
         variant_sample_search,
     }

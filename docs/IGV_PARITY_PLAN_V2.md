@@ -514,7 +514,7 @@ both. See §11.
   junctions, reusing the six-frame translation code. All standard NCBI translation tables, with
   a per-contig default (mitochondrial for `chrM`).
 
-### [ ] D4 — Feature export and sequence copy (**S**) *(was T4.1)*
+### [x] D4 — Feature export and sequence copy (**S**) *(was T4.1)*
 - Copy the strand-aware reference sequence of a feature or exon. Export visible features as BED
   or in the source format. Reachable from automation.
 

@@ -25,6 +25,10 @@ mod summary_index;
 mod tdf;
 mod tracks;
 pub use tracks::read_text_head;
+pub use tracks::{
+    SourceFeatureExport, export_source_feature_lines, export_source_feature_lines_from,
+    source_feature_export_supported,
+};
 mod two_bit;
 #[cfg(all(test, feature = "wire"))]
 mod wire_tests;

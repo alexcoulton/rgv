@@ -563,6 +563,10 @@ impl Viewer {
                                 inspector_actions.sashimi_svg_export_requested;
                             st.lists.add_selected_feature_to_review |=
                                 inspector_actions.add_selected_feature_to_review;
+                            if inspector_actions.copy_feature_sequence.is_some() {
+                                st.feature_sequence_action =
+                                    inspector_actions.copy_feature_sequence;
+                            }
                             if inspector_actions.gene_transcripts_toggled.is_some() {
                                 st.gene_transcripts_action =
                                     inspector_actions.gene_transcripts_toggled;

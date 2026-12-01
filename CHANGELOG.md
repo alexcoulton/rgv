@@ -5,6 +5,19 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Copy a feature's sequence.** A selected feature's inspector offers *Copy sequence* (its
+  genomic extent), and for gene models *Copy spliced sequence* (exons joined), *Copy coding
+  sequence*, and *Copy exon N sequence* for the exon that was clicked. Each is the reference
+  as the feature's strand reads it (reverse-complemented on the reverse strand; soft-masking
+  case is kept). Bases come from what is loaded, or from a local reference file when the
+  feature is wider than the view; with a remote reference the feature must be in view.
+  Automation: `copy_feature_sequence`.
+- **Export features.** `rgv_export` gains `features` (the features drawn in view on the shown
+  feature and gene tracks, as BED6 or BED12 with a `track` line per track; features a track's
+  settings hide are left out), `source_features` (the overlapping lines of the first shown
+  text feature file, unchanged, in its own format: BED, GFF3, GTF, genePred, refFlat,
+  narrowPeak, broadPeak or PSL; local files) and `feature_sequence` (FASTA of the selected
+  feature: genomic, spliced, coding and each exon).
 - **Amino acids in coding exons.** At base resolution (3 pixels a base or more) the coding
   exons of gene models and of BED features with a thick region are divided into codons, each
   lettered with its residue, the start codon green and stop codons red. Codons are counted

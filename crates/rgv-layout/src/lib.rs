@@ -15,7 +15,10 @@ mod variant_layout;
 pub use alignment_style::{
     MAX_HIDDEN_MODIFICATION_CODES, alignment_read_name_hash, ultima_quality_color,
 };
-pub use coding_layout::{CodingSequenceContext, CodonPiece, coding_segments, feature_codon_pieces};
+pub use coding_layout::{
+    CodingSequenceContext, CodonPiece, FeatureSequencePart, coding_segments, exon_at, exon_number,
+    feature_codon_pieces, feature_part_segments, feature_sequence, features_bed,
+};
 pub use display::{
     Direction, DisplayList, JunctionArcGeometrySample, RectPrimitive, RectShape, Rgba,
     TextPrimitive, breakend_bracket_dimensions, junction_arc_distance_to_point,

@@ -429,6 +429,39 @@ impl Viewer {
                 }])?;
                 self.rebuild_all_panel_displays();
             }
+            // The properties panel's copy-sequence actions for the selected feature.
+            AutomationOptionScope::Workspace if key == "copy_feature_sequence" => {
+                let name = automation_name(value, key)?;
+                let part = match name.as_str() {
+                    "genomic" => rgv_layout::FeatureSequencePart::Span,
+                    "spliced" => rgv_layout::FeatureSequencePart::Spliced,
+                    "coding" => rgv_layout::FeatureSequencePart::Coding,
+                    "exon" => rgv_layout::FeatureSequencePart::Exon(
+                        self.selected_feature_exon()
+                            .ok_or_else(|| anyhow::anyhow!("no exon of the feature was clicked"))?,
+                    ),
+                    other => {
+                        let number = other
+                            .strip_prefix("exon:")
+                            .and_then(|number| number.parse::<usize>().ok())
+                            .filter(|number| *number > 0)
+                            .ok_or_else(|| {
+                                anyhow::anyhow!("{key} is genomic, spliced, coding, exon or exon:N")
+                            })?;
+                        // `exon:N` counts along the transcript, as the panel labels exons.
+                        let (_, record) = self
+                            .selected_feature_record()
+                            .ok_or_else(|| anyhow::anyhow!("no feature is selected"))?;
+                        let index = (0..record.blocks.len().max(1))
+                            .find(|index| rgv_layout::exon_number(&record, *index) == number)
+                            .ok_or_else(|| anyhow::anyhow!("the feature has no exon {number}"))?;
+                        rgv_layout::FeatureSequencePart::Exon(index)
+                    }
+                };
+                let sequence = self.selected_feature_sequence(part)?;
+                self.egui_context.copy_text(sequence);
+                return Ok(());
+            }
             // A read context-menu action, run as the menu runs it.
             AutomationOptionScope::Workspace if key == "read_menu_action" => {
                 let name = value

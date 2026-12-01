@@ -606,6 +606,37 @@ pub(crate) fn feature_inspector_document(
         ),
         InspectorAction::new(InspectorActionId::ClearSelection, "Clear selection").low_emphasis(),
     ];
+    // The sequence as the feature's strand reads it.
+    let mut sequence_actions = vec![InspectorAction::new(
+        InspectorActionId::CopyFeatureSequence(rgv_layout::FeatureSequencePart::Span),
+        if record.blocks.len() > 1 {
+            "Copy genomic sequence"
+        } else {
+            "Copy sequence"
+        },
+    )];
+    if record.blocks.len() > 1 {
+        sequence_actions.push(InspectorAction::new(
+            InspectorActionId::CopyFeatureSequence(rgv_layout::FeatureSequencePart::Spliced),
+            "Copy spliced sequence",
+        ));
+    }
+    if !rgv_layout::coding_segments(record).is_empty() {
+        sequence_actions.push(InspectorAction::new(
+            InspectorActionId::CopyFeatureSequence(rgv_layout::FeatureSequencePart::Coding),
+            "Copy coding sequence",
+        ));
+    }
+    if let Some(exon) = inspector.exon {
+        sequence_actions.push(InspectorAction::new(
+            InspectorActionId::CopyFeatureSequence(rgv_layout::FeatureSequencePart::Exon(exon)),
+            format!(
+                "Copy exon {} sequence",
+                rgv_layout::exon_number(record, exon)
+            ),
+        ));
+    }
+    document.actions.splice(1..1, sequence_actions);
     if let Some(target) = &inspector.gene_transcripts.toggle {
         document.actions.insert(
             1,

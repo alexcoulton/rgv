@@ -310,6 +310,8 @@ pub enum AutomationCommand {
         /// context-menu action on the selected read, e.g. `toggle_marked_read`,
         /// `mark_reads_with_base_here`, `hide_read_group`, `only_read_group`, `clear_filters`,
         /// `copy_consensus`, `apply_preset`, `save_preset`, `set_default_preset`),
+        /// `copy_feature_sequence` (`genomic`, `spliced`, `coding`, `exon` for the clicked
+        /// exon, or `exon:N`: copies that strand-aware sequence of the selected feature),
         /// `marked_reads` (read names as a list or a comma-separated string; null clears),
         /// `mark_reads_with_base` (`{"position": 1-based, "base": "A"}`),
         /// `alignment_preset` (a preset name, applied to the track), `save_alignment_preset`
@@ -3543,6 +3545,18 @@ pub enum AutomationExportKind {
     Variants,
     /// Value windows of the visible quantitative tracks.
     Quantitative,
+    /// The features drawn in the view on the shown feature and gene-model tracks, as BED (six
+    /// columns, or twelve for features with exon blocks, a coding interval or a colour), one
+    /// `track` line per track. Features a track's settings hide are left out.
+    Features,
+    /// The lines of the first shown text feature track's file (BED, GFF3, GTF, genePred,
+    /// refFlat, narrowPeak, broadPeak, PSL) that overlap the view, unchanged, under the
+    /// file's header lines. Local files only.
+    SourceFeatures,
+    /// The reference sequence of the selected feature as FASTA, as its strand reads it: its
+    /// genomic extent, its exons joined, its coding sequence and each exon. Fails with
+    /// `no_selection`-style detail when no feature is selected.
+    FeatureSequence,
     /// The workspace's regions of interest in BED format (zero-based, half-open).
     Regions,
     /// The names of the workspace's tracks.

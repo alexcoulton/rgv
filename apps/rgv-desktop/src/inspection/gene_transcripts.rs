@@ -419,6 +419,7 @@ mod tests {
         let settings = FeatureTrackSettings::default();
         let selected = records[0].clone();
         let inspector = FeatureInspectorSnapshot {
+            exon: None,
             url: None,
             track_name: "GENCODE".to_owned(),
             gene_transcripts: GeneTranscriptsSummary {

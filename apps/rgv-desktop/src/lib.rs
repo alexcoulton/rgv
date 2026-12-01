@@ -1588,6 +1588,8 @@ struct Viewer {
     feature_row_scroll: std::cell::RefCell<
         std::collections::HashMap<(PanelId, TrackId), display::auxiliary::FeatureRowScroll>,
     >,
+    /// Where the selected feature was clicked, for the actions that act on one exon.
+    feature_click: Option<app::feature_export::FeatureClick>,
     locus_editor: String,
     resizing_annotation_track: Option<(TrackFrameKey, f32)>,
     resizing_read_track: Option<(TrackId, f32)>,

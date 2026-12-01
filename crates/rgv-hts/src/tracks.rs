@@ -41,6 +41,8 @@ mod text_source;
 use text_feature::FeatureIndex;
 pub use text_feature::*;
 pub use text_source::read_text_head;
+mod feature_line_export;
+pub use feature_line_export::*;
 
 mod text_quantitative;
 pub use text_quantitative::*;

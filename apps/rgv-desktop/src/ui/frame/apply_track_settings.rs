@@ -468,6 +468,9 @@ impl Viewer {
             self.request_alignment_scene_camera_update(panel_id, track_id);
             self.mark_display_dirty("read panel retry requested");
         }
+        if let Some(part) = st.feature_sequence_action.take() {
+            self.copy_selected_feature_sequence(part);
+        }
         if let Some(target) = st.gene_transcripts_action.take() {
             self.set_gene_transcripts_expanded(target.track_id, &target.gene_key, !target.expanded);
         }
