@@ -909,6 +909,7 @@ impl Viewer {
         self.poll_settings_writer();
         self.poll_export_tasks();
         self.poll_workspace_list_import_tasks();
+        self.poll_index_build_tasks();
         self.poll_genome_tasks();
         self.retry_pending_queries();
         self.update_navigation_readiness();

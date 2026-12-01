@@ -1049,3 +1049,19 @@ fn a_multiple_selection_opens_each_data_file_once_and_no_index_file() {
     );
     assert!(crate::sources::data_files_to_open(Vec::new()).is_empty());
 }
+
+#[test]
+fn a_built_index_is_reported_by_file_name_with_what_to_do_next() {
+    let status = crate::app::tasks::index_built_status(
+        Path::new("/data/private/run7/reads.bam"),
+        Path::new("/data/private/run7/reads.bam.bai"),
+    );
+    assert_eq!(
+        status,
+        "Built reads.bam.bai for reads.bam. Open the file again to read it through the index."
+    );
+    assert!(
+        crate::workspace::alignment_management::sources::unindexed_bam_notice("reads.bam")
+            .contains("Build index for a file")
+    );
+}

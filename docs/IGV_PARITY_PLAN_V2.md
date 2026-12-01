@@ -89,16 +89,17 @@ Sizes: **S** up to a day, **M** two to four days, **L** one to two weeks.
 
 - [~] **Phase A** — Finish Phase 1 and Phase 2 properly (`A1`–`A9`): implemented 1 December 2026
   except the items listed under [Phase A status](#phase-a-status)
-- [~] **Phase B** — Everyday correctness gaps (`B1`–`B9`): B1, B3, B4, B5, B8 and B9 done; B6 mostly: one
+- [~] **Phase B** — Everyday correctness gaps (`B1`–`B9`): B1, B3, B4, B5, B7, B8 and B9 done; B6 mostly: one
   text opener (plain, gzip by content, HTTP/S) for every text format, suffix stripping, content
   recognition for local files, bigBed type from autoSql. Left in B6: sniffing a URL by range
   request, a `format` hint (dialog, automation, query string), tabix for the non-feature text
-  formats, and opening an autoSql bigGenePred as a gene-model track without the flag. B2 and B7
+  formats, and opening an autoSql bigGenePred as a gene-model track without the flag. B2
   partly. B9 was checked against the 51 sessions in IGV's `test/sessions`, all of which import;
   not imported: sort options, panel assignment, attribute visibility, and bisulfite or tag
-  colour modes. B7
-  has the explicit index URL and multi-file open; an unindexed remote VCF and the offer to build
-  a missing index are not done. B8 was
+  colour modes. B7 is done: explicit index URL, multi-file open, an unindexed remote VCF read
+  whole under 128 MiB, and File > Build index for a file… (the index is built on request, not
+  offered automatically when a file is opened, and an open file must be reopened to use it).
+  B8 was
   checked against the 36 valid JSON sessions in IGV's own test suite, all of which import; XML
   and JSON still have separate parsers rather than one intermediate model, and several loci
   import as the first only. B5 leaves one
@@ -340,7 +341,7 @@ unless noted.
 - **Done when.** Every text format opens plain, gzipped, tabix-indexed and remote from the same
   code path.
 
-### [~] B7 — Opening files: index URLs and multiple files (**S**)
+### [x] B7 — Opening files: index URLs and multiple files (**S**)
 - The Open URL dialog keeps an explicit index URL for VCF and tabix tracks. File → Open accepts
   several files and pairs data files with their indexes. Unindexed remote VCF opens under the
   in-memory cap. Offer to build a missing `.bai`, `.tbi`, `.csi` or `.fai` off-thread for local

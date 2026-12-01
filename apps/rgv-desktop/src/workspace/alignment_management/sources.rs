@@ -458,6 +458,7 @@ impl Viewer {
 pub(crate) fn unindexed_bam_notice(name: &str) -> String {
     format!(
         "{name} has no .bai or .csi index, so it is being read whole into memory. \
-         Run `samtools index` to open it like an indexed BAM; a large unindexed file is refused."
+         Use File > Build index for a file… (or `samtools index`) and open it again to read \
+         it like an indexed BAM; a large unindexed file is refused."
     )
 }

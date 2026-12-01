@@ -65,6 +65,7 @@ impl Viewer {
             || !self.session_save_tasks.is_empty()
             || !self.session_load_tasks.is_empty()
             || !self.workspace_list_import_tasks.is_empty()
+            || !self.index_build_tasks.is_empty()
             // A built-in Genes track is still being verified and decoded.
             || self.genome_tasks.iter().any(|task| task.landmark.is_some())
         {
@@ -137,6 +138,7 @@ impl Viewer {
             ("session_saves", self.session_save_tasks.len()),
             ("session_loads", self.session_load_tasks.len()),
             ("list_imports", self.workspace_list_import_tasks.len()),
+            ("index_builds", self.index_build_tasks.len()),
         ] {
             if count > 0 {
                 reasons.push(format!("{label}={count}"));

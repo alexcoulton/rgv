@@ -1462,6 +1462,7 @@ struct Viewer {
     session_save_tasks: Vec<SessionSaveTask>,
     session_load_tasks: Vec<SessionLoadTask>,
     workspace_list_import_tasks: Vec<WorkspaceListImportTask>,
+    index_build_tasks: Vec<crate::app::tasks::IndexBuildTask>,
     genome_tasks: Vec<crate::workspace::genomes::GenomeTask>,
     /// The most recent landmark install request; older completions are stale.
     landmark_install_ticket: u64,

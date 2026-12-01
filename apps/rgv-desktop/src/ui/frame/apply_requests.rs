@@ -341,6 +341,18 @@ impl Viewer {
                 },
             );
         }
+        if st.commands.build_index_requested
+            && let Some(paths) = rfd::FileDialog::new()
+                .add_filter(
+                    "BAM, CRAM, bgzipped VCF, BCF or FASTA",
+                    &["bam", "cram", "gz", "bgz", "bcf", "fa", "fasta", "fna"],
+                )
+                .pick_files()
+        {
+            for path in paths {
+                self.start_index_build(path);
+            }
+        }
         if st.commands.open_genome_config_requested
             && let Some(path) = rfd::FileDialog::new()
                 .add_filter("RGV or IGV genome description", &["json", "rgvgenome"])

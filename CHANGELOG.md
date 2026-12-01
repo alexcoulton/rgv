@@ -5,6 +5,10 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Missing indexes.** File > Build index for a file… writes the `.bai`, `.crai`, `.tbi`, `.csi`
+  or `.fai` a local BAM, CRAM, bgzipped VCF, BCF or FASTA lacks, in the background; an existing
+  index is never replaced. A remote VCF/BCF with no index beside it (or a plain `.vcf`) is
+  downloaded and read whole when it is under 128 MiB, instead of failing to open.
 - **Text tracks open the same way everywhere.** bedGraph, WIG, BEDPE, interact and SEG now open
   gzip-compressed; those, mutation MAF and association files now open from an HTTP/S URL.
   Compression is detected from content, `.bgz` is accepted, and a generic last suffix

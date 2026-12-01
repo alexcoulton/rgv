@@ -776,7 +776,7 @@ fn remote_vcf_writes_nothing_into_the_working_directory() {
 }
 
 #[test]
-fn remote_vcf_accepts_an_explicit_index_url_and_reports_a_missing_index() {
+fn remote_vcf_accepts_an_explicit_index_url_and_reads_an_unindexed_file_whole() {
     let directory = tempfile::tempdir().unwrap();
     let (path, index_path) =
         write_indexed_vcf(directory.path(), &cohort_vcf_text(), index::Type::Tbx);
@@ -787,30 +787,50 @@ fn remote_vcf_accepts_an_explicit_index_url_and_reports_a_missing_index() {
                 std::fs::read(&path).unwrap(),
             ),
             (
+                "/plain/calls.vcf".to_owned(),
+                cohort_vcf_text().into_bytes(),
+            ),
+            (
                 "/indexes/calls.tbi".to_owned(),
                 std::fs::read(&index_path).unwrap(),
             ),
         ]),
         false,
     );
-    let missing = LocalVariantSource::open(server.url("data/calls.vcf.gz"))
-        .err()
-        .unwrap();
-    assert!(
-        missing.to_string().contains("no .csi or .tbi index"),
-        "{missing}"
-    );
+    let mut local = LocalVariantSource::open(&path).unwrap();
+    let expected = local.query("chr2", 0, 5_000_000, 1_000).unwrap();
+    assert!(!expected.records.is_empty());
+
     let mut remote = LocalVariantSource::open_with_remote_index_and_config(
         server.url("data/calls.vcf.gz"),
         Some(&server.url("indexes/calls.tbi")),
         HttpRangeConfig::default(),
     )
     .unwrap();
-    let mut local = LocalVariantSource::open(&path).unwrap();
-    assert_eq!(
-        remote.query("chr2", 0, 5_000_000, 1_000).unwrap(),
-        local.query("chr2", 0, 5_000_000, 1_000).unwrap()
+    assert!(remote.remote_io_stats().is_some());
+    assert_eq!(remote.query("chr2", 0, 5_000_000, 1_000).unwrap(), expected);
+
+    // No index beside it, and a VCF that is not compressed at all: neither can be read by
+    // range request, so each is downloaded and read as an unindexed local file is.
+    for name in ["data/calls.vcf.gz", "plain/calls.vcf"] {
+        let mut whole = LocalVariantSource::open(server.url(name)).unwrap();
+        assert!(whole.remote_io_stats().is_none(), "{name}");
+        assert_eq!(
+            whole.query("chr2", 0, 5_000_000, 1_000).unwrap().records,
+            expected.records,
+            "{name}"
+        );
+    }
+
+    // An explicit index that is missing is an error: the file is not quietly read whole.
+    let explicit = LocalVariantSource::open_with_remote_index_and_config(
+        server.url("data/calls.vcf.gz"),
+        Some(&server.url("indexes/absent.tbi")),
+        HttpRangeConfig::default(),
     );
+    assert!(explicit.is_err());
+    // Nor is a file that cannot be reached, or one that is not a variant file.
+    assert!(LocalVariantSource::open(server.url("data/absent.vcf.gz")).is_err());
 }
 
 #[test]

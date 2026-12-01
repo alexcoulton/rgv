@@ -90,6 +90,22 @@ mod file_identity_tests {
     }
 }
 
+/// What the user is told when an index has been built. A file that is already open keeps
+/// being read the way it was opened.
+pub(crate) fn index_built_status(data: &Path, index: &Path) -> String {
+    let name = |path: &Path| {
+        path.file_name().map_or_else(
+            || path.display().to_string(),
+            |name| name.to_string_lossy().into_owned(),
+        )
+    };
+    format!(
+        "Built {} for {}. Open the file again to read it through the index.",
+        name(index),
+        name(data)
+    )
+}
+
 pub(crate) struct ExportTask {
     pub(crate) path: PathBuf,
     pub(crate) automation_command: Option<usize>,
@@ -183,6 +199,12 @@ pub(crate) struct LoadedSession {
     pub(crate) igv_report: Option<IgvImportReport>,
     /// Set when an imported IGV session's locus was not an interval.
     pub(crate) igv_locus: Option<ImportedLocusRequest>,
+}
+
+/// An index being built for a local file, off the UI thread.
+pub(crate) struct IndexBuildTask {
+    pub(crate) path: PathBuf,
+    pub(crate) worker: JoinHandle<std::result::Result<PathBuf, String>>,
 }
 
 pub(crate) struct WorkspaceListImportTask {
@@ -908,6 +930,69 @@ impl Viewer {
                 Ok(Ok(())) => {}
                 Ok(Err(error)) => tracing::warn!(%error, %path, "export failed during shutdown"),
                 Err(_) => tracing::warn!(%path, "export worker panicked during shutdown"),
+            }
+        }
+    }
+
+    /// Builds the index `path` lacks on a worker thread. The whole file is read, which can
+    /// take minutes for a large BAM, so the window stays usable meanwhile.
+    pub(crate) fn start_index_build(&mut self, path: PathBuf) {
+        let display_path = path.display().to_string();
+        if rgv_hts::buildable_index_path(&path).is_none() {
+            self.report_error(format!(
+                "Cannot build an index for {display_path}: choose a BAM, CRAM, bgzipped VCF, BCF or FASTA file"
+            ));
+            return;
+        }
+        if self.index_build_tasks.iter().any(|task| task.path == path) {
+            self.session.data_status = format!("Already indexing {display_path}…");
+            return;
+        }
+        match std::thread::Builder::new()
+            .name("rgv-index-build".to_owned())
+            .spawn({
+                let path = path.clone();
+                move || rgv_hts::build_missing_index(&path)
+            }) {
+            Ok(worker) => {
+                self.index_build_tasks.push(IndexBuildTask { path, worker });
+                self.session.data_status = format!("Indexing {display_path}…");
+            }
+            Err(error) => self.report_error(format!("Could not start indexing: {error}")),
+        }
+    }
+
+    pub(crate) fn poll_index_build_tasks(&mut self) {
+        let mut index = 0;
+        while index < self.index_build_tasks.len() {
+            if !self.index_build_tasks[index].worker.is_finished() {
+                index += 1;
+                continue;
+            }
+            let task = self.index_build_tasks.remove(index);
+            let path = task.path.display().to_string();
+            match task.worker.join() {
+                Ok(Ok(built)) => {
+                    self.session.data_status = index_built_status(&task.path, &built);
+                }
+                Ok(Err(error)) => self.report_error(error),
+                Err(_) => self.report_error(format!("Indexing worker failed on {path}")),
+            }
+            self.window.request_redraw();
+        }
+    }
+
+    /// Waits for index builds at shutdown: an abandoned build would otherwise be killed
+    /// mid-write. The index is written under a temporary name until it is complete.
+    pub(crate) fn finish_index_build_tasks(&mut self) {
+        for task in self.index_build_tasks.drain(..) {
+            let path = task.path.display().to_string();
+            match task.worker.join() {
+                Ok(Ok(_)) => {}
+                Ok(Err(error)) => {
+                    tracing::warn!(%error, %path, "index build failed during shutdown")
+                }
+                Err(_) => tracing::warn!(%path, "index build worker panicked"),
             }
         }
     }

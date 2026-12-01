@@ -1067,6 +1067,7 @@ impl Viewer {
             session_save_tasks: Vec::new(),
             session_load_tasks: Vec::new(),
             workspace_list_import_tasks: Vec::new(),
+            index_build_tasks: Vec::new(),
             genome_tasks: Vec::new(),
             landmark_install_ticket: 0,
             hosted_genomes: crate::workspace::genomes::HostedGenomes::default(),

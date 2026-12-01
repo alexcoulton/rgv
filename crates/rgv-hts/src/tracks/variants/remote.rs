@@ -524,14 +524,23 @@ fn bcf_record_location(record: &[u8]) -> (i32, i32, i32) {
     (field(0), field(4), field(8))
 }
 
+const NOT_BGZIP: &str = "remote variant file is not bgzip-compressed";
+const NO_INDEX: &str = "remote variant file has no";
+
+/// Whether `error` says that the file cannot be read by range request (it has no index beside
+/// it, or is not block-compressed) rather than that it could not be reached or is not a
+/// variant file. Such a file can still be read whole.
+pub(super) fn needs_whole_file(error: &TrackError) -> bool {
+    matches!(error, TrackError::Backend(message)
+        if message.starts_with(NOT_BGZIP) || message.starts_with(NO_INDEX))
+}
+
 fn sniff_format(
     reader: &mut bgzf::io::Reader<HttpRangeReader>,
 ) -> Result<VariantFileFormat, TrackError> {
     let start = reader.fill_buf().map_err(|error| {
         if error.kind() == std::io::ErrorKind::InvalidData {
-            TrackError::Backend(format!(
-                "remote variant file is not bgzip-compressed: {error}"
-            ))
+            TrackError::Backend(format!("{NOT_BGZIP}: {error}"))
         } else {
             TrackError::Io(error)
         }
@@ -848,7 +857,7 @@ fn open_index(
         }
     }
     Err(TrackError::Backend(format!(
-        "remote variant file has no {} index: {}",
+        "{NO_INDEX} {} index: {}",
         suffixes.join(" or "),
         not_found.expect("every index candidate was tried")
     )))

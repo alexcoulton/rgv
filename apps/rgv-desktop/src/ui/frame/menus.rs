@@ -114,6 +114,16 @@ impl Viewer {
             st.commands.remote_source_open = true;
             ui.close();
         }
+        if ui
+            .button("Build index for a file…")
+            .on_hover_text(
+                "Write the missing .bai, .crai, .tbi, .csi or .fai beside a local BAM, CRAM, bgzipped VCF, BCF or FASTA file. Runs in the background.",
+            )
+            .clicked()
+        {
+            st.commands.build_index_requested = true;
+            ui.close();
+        }
         if ui.button("Connect to server…").clicked() {
             st.commands.server_browser_requested = true;
             ui.close();

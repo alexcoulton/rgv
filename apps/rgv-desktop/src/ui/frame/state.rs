@@ -202,6 +202,7 @@ pub(super) struct CommandDraft {
     pub(super) open_alignment_requested: bool,
     pub(super) open_reference_requested: bool,
     pub(super) open_genome_config_requested: bool,
+    pub(super) build_index_requested: bool,
     pub(super) hosted_genome_filter: String,
     pub(super) hosted_genome_requested: Option<String>,
     pub(super) refresh_hosted_genomes_requested: bool,

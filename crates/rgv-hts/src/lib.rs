@@ -5,6 +5,8 @@ mod coverage_sidecar;
 mod coverage_stream;
 mod htslib_guard;
 mod igv_genome;
+mod index_build;
+pub use index_build::{build_missing_index, buildable_index_path};
 mod index_overview;
 mod local;
 mod positioned_resume;

@@ -41,6 +41,15 @@ pub(super) fn local_text_file(
     path: &Path,
     remote: &crate::HttpRangeConfig,
 ) -> Result<PathBuf, TrackError> {
+    local_file_bounded(path, remote, MAX_REMOTE_TEXT_TRACK_BYTES)
+}
+
+/// As [`local_text_file`], refusing a URL whose content is larger than `maximum_bytes`.
+pub(super) fn local_file_bounded(
+    path: &Path,
+    remote: &crate::HttpRangeConfig,
+    maximum_bytes: usize,
+) -> Result<PathBuf, TrackError> {
     let location = path.to_string_lossy();
     if !is_remote_location(&location) {
         return Ok(path.to_path_buf());
@@ -51,7 +60,7 @@ pub(super) fn local_text_file(
         name,
         &remote_text_track_directory(),
         remote,
-        MAX_REMOTE_TEXT_TRACK_BYTES,
+        maximum_bytes,
         crate::igv_genome::Freshness::PreferNetwork,
     )
     .map_err(|error| {

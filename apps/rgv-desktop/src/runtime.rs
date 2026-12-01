@@ -462,6 +462,7 @@ impl ApplicationHandler for Application {
                 || !viewer.session_save_tasks.is_empty()
                 || !viewer.session_load_tasks.is_empty()
                 || !viewer.workspace_list_import_tasks.is_empty()
+                || !viewer.index_build_tasks.is_empty()
                 || !viewer.genome_tasks.is_empty()
                 || !viewer.session.alignment_retirement_tasks.is_empty()
                 || !viewer
@@ -510,6 +511,7 @@ impl ApplicationHandler for Application {
             viewer.finish_session_save_tasks();
             viewer.finish_export_tasks();
             viewer.finish_workspace_list_import_tasks();
+            viewer.finish_index_build_tasks();
             viewer.finish_alignment_retirement_tasks();
             viewer.finish_engine_retirement_tasks();
             viewer.finish_automation_tasks();

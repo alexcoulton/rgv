@@ -723,6 +723,7 @@ impl Viewer {
         let open_alignment_requested = pending_command == Some(UiCommand::OpenAlignment);
         let open_reference_requested = false;
         let open_genome_config_requested = false;
+        let build_index_requested = false;
         let hosted_genome_filter = self.hosted_genomes.filter.clone();
         let hosted_genome_requested = None::<String>;
         let refresh_hosted_genomes_requested = false;
@@ -794,6 +795,7 @@ impl Viewer {
             open_alignment_requested,
             open_reference_requested,
             open_genome_config_requested,
+            build_index_requested,
             hosted_genome_filter,
             hosted_genome_requested,
             refresh_hosted_genomes_requested,

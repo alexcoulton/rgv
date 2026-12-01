@@ -113,11 +113,29 @@ impl LocalVariantSource {
             )));
         }
         let backend = if is_remote_url(&raw) {
-            VariantBackend::Remote(Box::new(remote::RemoteVariantFile::open(
-                &raw,
-                remote_index_url,
-                remote,
-            )?))
+            match remote::RemoteVariantFile::open(&raw, remote_index_url, remote.clone()) {
+                Ok(file) => VariantBackend::Remote(Box::new(file)),
+                // No index beside it (and none given), or not block-compressed: a file small
+                // enough to hold in memory is downloaded and read as an unindexed local file
+                // is. A larger one is refused by the download, which names the limit.
+                Err(error) if remote_index_url.is_none() && remote::needs_whole_file(&error) => {
+                    let copy = super::text_source::local_file_bounded(
+                        path,
+                        &remote,
+                        usize::try_from(local::MAX_IN_MEMORY_VARIANT_BYTES).unwrap_or(usize::MAX),
+                    )
+                    .map_err(|download| {
+                        TrackError::Backend(format!(
+                            "{error}; reading it whole instead also failed: {download}"
+                        ))
+                    })?;
+                    match local::open(&copy)? {
+                        local::LocalVariantFile::Indexed(reader) => VariantBackend::Htslib(reader),
+                        local::LocalVariantFile::Memory(file) => VariantBackend::Memory(file),
+                    }
+                }
+                Err(error) => return Err(error),
+            }
         } else {
             match local::open(path)? {
                 local::LocalVariantFile::Indexed(reader) => VariantBackend::Htslib(reader),
