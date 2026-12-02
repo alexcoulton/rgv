@@ -178,6 +178,8 @@ pub(crate) const MAX_INSPECTOR_GENE_TRANSCRIPTS: usize = 64;
 
 #[derive(Clone)]
 pub(crate) struct InteractionInspectorSnapshot {
+    /// The end of the interaction that is selected, when one is.
+    pub(crate) end: Option<crate::ui::frame::annotation_parts::InteractionEnd>,
     pub(crate) track_name: String,
     pub(crate) query: Arc<rgv_hts::InteractionQuery>,
     pub(crate) record_index: usize,

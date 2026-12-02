@@ -1540,9 +1540,15 @@ fn mutation_selection_requires_the_exact_sample_and_half_open_interval() {
         mutation(1, 120, 130),
     ];
 
-    assert_eq!(mutation_record_index_at_position(&records, 0, 125), Some(1));
-    assert_eq!(mutation_record_index_at_position(&records, 1, 125), Some(2));
-    assert_eq!(mutation_record_index_at_position(&records, 1, 130), None);
+    assert_eq!(
+        mutation_record_index_at_position(&records, 0, 125, 0),
+        Some(1)
+    );
+    assert_eq!(
+        mutation_record_index_at_position(&records, 1, 125, 0),
+        Some(2)
+    );
+    assert_eq!(mutation_record_index_at_position(&records, 1, 130, 0), None);
 }
 
 #[test]
@@ -2734,6 +2740,7 @@ fn feature_documents_keep_genepred_and_refflat_model_geometry() {
 #[test]
 fn interaction_document_uses_semantic_endpoints_and_preserves_actions_and_compatibility() {
     let inspector = InteractionInspectorSnapshot {
+        end: None,
         track_name: "loops".to_owned(),
         query: Arc::new(rgv_hts::InteractionQuery {
             records: vec![rgv_hts::InteractionRecord {

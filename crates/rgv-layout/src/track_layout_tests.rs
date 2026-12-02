@@ -3306,3 +3306,44 @@ fn every_value_reaches_a_window_when_windows_are_not_whole_bases() {
         assert_eq!(value, 35.0);
     }
 }
+
+#[test]
+fn the_frequency_at_a_position_counts_the_drawn_samples_either_way() {
+    // Values 0.8, 0.5, -0.9 and 0.02 over 100 to 200.
+    let query = cohort_copy_number();
+    let settings = CopyNumberTrackSettings::default();
+    assert_eq!(copy_number_baseline(&query, &settings), 0.0);
+    assert_eq!(
+        copy_number_frequency_at(&query, &settings, None, 150),
+        (2, 1, 4)
+    );
+    assert_eq!(
+        copy_number_frequency_at(&query, &settings, None, 250),
+        (0, 0, 4)
+    );
+    // A higher bar for amplification leaves one sample over it.
+    let strict = CopyNumberTrackSettings {
+        amplification_threshold: 0.6,
+        ..settings.clone()
+    };
+    assert_eq!(
+        copy_number_frequency_at(&query, &strict, None, 150),
+        (1, 1, 4)
+    );
+    // Filtered to the liver samples (S1 at 0.8, S3 at -0.9): one each of two.
+    let liver = CopyNumberTrackSettings {
+        cohort: rgv_core::CohortSampleSettings {
+            filters: vec![rgv_core::VariantSampleAttributeFilter {
+                column: "tissue".to_owned(),
+                value: "liver".to_owned(),
+                operator: rgv_core::VariantSampleAttributeOperator::Equals,
+            }],
+            ..rgv_core::CohortSampleSettings::default()
+        },
+        ..settings
+    };
+    assert_eq!(
+        copy_number_frequency_at(&query, &liver, Some(&cohort_table()), 150),
+        (1, 1, 2)
+    );
+}

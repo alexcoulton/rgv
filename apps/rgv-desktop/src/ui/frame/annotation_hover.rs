@@ -21,6 +21,7 @@ use rgv_session::selection::{
     QuantitativeSelection,
 };
 
+use super::annotation_parts::InteractionEnd;
 use crate::Viewer;
 use crate::ui::TrackFrameKey;
 use crate::ui::read_hover::{TooltipCard, TooltipLine};
@@ -36,6 +37,23 @@ pub(crate) enum AnnotationHoverTarget {
     CopyNumber(CopyNumberSelection),
     Mutation(MutationSelection),
     Interaction(InteractionSelection),
+    /// One end of an interaction.
+    InteractionEnd(InteractionSelection, InteractionEnd),
+    /// The amplification and deletion frequency band of a copy-number lane, at a position.
+    CopyNumberFrequency {
+        track_id: rgv_core::TrackId,
+        position: u64,
+    },
+    /// A mutation of another track, marked on a sample's row of copy-number lane `lane`.
+    OverlayMutation {
+        lane: rgv_core::TrackId,
+        mutation: MutationSelection,
+    },
+    /// A column of a feature lane's density view, at a position.
+    FeatureDensity {
+        track_id: rgv_core::TrackId,
+        position: u64,
+    },
 }
 
 impl AnnotationHoverTarget {
@@ -46,7 +64,11 @@ impl AnnotationHoverTarget {
             Self::Quantitative(selection) => selection.track_id,
             Self::CopyNumber(selection) => selection.track_id,
             Self::Mutation(selection) => selection.track_id,
-            Self::Interaction(selection) => selection.track_id,
+            Self::Interaction(selection) | Self::InteractionEnd(selection, _) => selection.track_id,
+            Self::CopyNumberFrequency { track_id, .. } | Self::FeatureDensity { track_id, .. } => {
+                track_id
+            }
+            Self::OverlayMutation { lane, .. } => lane,
         }
     }
 
@@ -58,7 +80,11 @@ impl AnnotationHoverTarget {
             Self::Quantitative(selection) => selection.record_index,
             Self::CopyNumber(selection) => selection.segment_index,
             Self::Mutation(selection) => selection.record_index,
-            Self::Interaction(selection) => selection.record_index,
+            Self::Interaction(selection) | Self::InteractionEnd(selection, _) => {
+                selection.record_index
+            }
+            Self::OverlayMutation { mutation, .. } => mutation.record_index,
+            Self::CopyNumberFrequency { .. } | Self::FeatureDensity { .. } => 0,
         }
     }
 }
@@ -88,7 +114,7 @@ pub(crate) struct TargetOutlines {
 const ARC_OUTLINE_STEPS: usize = 28;
 
 /// The stroke the rectangle shader gives an arc of this height (`rectangle_shapes.wgsl`).
-fn arc_stroke(height: f32) -> f32 {
+pub(super) fn arc_stroke(height: f32) -> f32 {
     height.mul_add(0.075, 1.0).clamp(1.25, 4.5)
 }
 
@@ -167,6 +193,69 @@ pub(crate) fn outline_of(primitives: &[RectPrimitive]) -> Option<(egui::Rect, Op
         .map(|rect| (rect, None))
 }
 
+/// What a mutation's tooltip says: its gene, class and sample, where it lies and its alleles.
+/// Where several calls sit on the same spot in the sample, each is listed.
+fn mutation_tooltip_lines(
+    query: &rgv_hts::MutationQuery,
+    record_index: usize,
+    contig: &str,
+) -> Vec<TooltipLine> {
+    let Some(record) = query.records.get(record_index) else {
+        return Vec::new();
+    };
+    let sample = query
+        .samples
+        .get(record.sample_index)
+        .map_or("sample", String::as_str);
+    let class = |record: &rgv_hts::MutationRecord| {
+        if record.classification.is_empty() {
+            "mutation".to_owned()
+        } else {
+            record.classification.clone()
+        }
+    };
+    let alleles = |record: &rgv_hts::MutationRecord| {
+        let alternate = if record.tumor_allele_two.is_empty() {
+            record.tumor_allele_one.as_str()
+        } else {
+            record.tumor_allele_two.as_str()
+        };
+        (!record.reference.is_empty() || !alternate.is_empty())
+            .then(|| format!("{}>{alternate}", record.reference))
+    };
+    let mut lines = vec![line(if record.gene.is_empty() {
+        format!("{} · {sample}", class(record))
+    } else {
+        format!("{} · {} · {sample}", record.gene, class(record))
+    })];
+    lines.push(line(locus(contig, record.start, record.end)));
+    let stack = crate::display::auxiliary::mutation_stack(&query.records, record_index);
+    if stack.len() > 1 {
+        // Several calls on one spot: this one's place among them, then each.
+        let place = stack
+            .iter()
+            .position(|index| *index == record_index)
+            .map_or(1, |place| place + 1);
+        lines.push(line(format!(
+            "Call {place} of {} here; click again for the next",
+            stack.len()
+        )));
+        for index in stack.iter().take(6) {
+            let call = &query.records[*index];
+            lines.push(line(match alleles(call) {
+                Some(alleles) => format!("{} {alleles}", class(call)),
+                None => class(call),
+            }));
+        }
+    } else if let Some(alleles) = alleles(record) {
+        lines.push(TooltipLine {
+            text: alleles,
+            monospace: true,
+        });
+    }
+    lines
+}
+
 fn line(text: String) -> TooltipLine {
     TooltipLine {
         text,
@@ -226,6 +315,10 @@ impl Viewer {
         })?;
         let target = match frame.kind {
             Kind::Feature | Kind::GeneModel => {
+                // Beyond its visibility window the lane draws density, not features.
+                if let Some(density) = self.feature_density_at_cursor() {
+                    return Some((density, pointer));
+                }
                 let hit = self.feature_hit_at_cursor()?;
                 match hit.part {
                     Some(part) => AnnotationHoverTarget::FeaturePart(hit.selection, part),
@@ -236,9 +329,17 @@ impl Viewer {
             Kind::Quantitative => {
                 AnnotationHoverTarget::Quantitative(self.quantitative_at_cursor()?)
             }
-            Kind::CopyNumber => AnnotationHoverTarget::CopyNumber(self.copy_number_at_cursor()?),
+            // The frequency band and a mutation marked on a row come before the segment
+            // under them.
+            Kind::CopyNumber => match self.copy_number_extra_at_cursor() {
+                Some(extra) => extra,
+                None => AnnotationHoverTarget::CopyNumber(self.copy_number_at_cursor()?),
+            },
             Kind::Mutation => AnnotationHoverTarget::Mutation(self.mutation_at_cursor()?),
-            Kind::Interaction => AnnotationHoverTarget::Interaction(self.interaction_at_cursor()?),
+            Kind::Interaction => match self.interaction_hit_at_cursor()? {
+                (selection, Some(end)) => AnnotationHoverTarget::InteractionEnd(selection, end),
+                (selection, None) => AnnotationHoverTarget::Interaction(selection),
+            },
             _ => return None,
         };
         Some((target, pointer))
@@ -246,7 +347,124 @@ impl Viewer {
 
     /// Where the lane draws `target`, on screen. `None` when it is not presented, or scrolled
     /// or panned out of its lane.
+    /// The outline of a target that is not a record of its lane: the frequency band at a
+    /// position, a mutation marked on a copy-number row, a density column. `None` for any
+    /// other target; `Some(None)` when such a target is not on screen.
+    fn derived_target_outline(
+        &self,
+        target: &AnnotationHoverTarget,
+    ) -> Option<Option<TargetOutlines>> {
+        let panel = self.session.panels.active();
+        let left = self.active_panel_rect().left();
+        let scroll = self.session.panels.annotation_scroll_points;
+        let item_of = |track_id: rgv_core::TrackId| {
+            panel
+                .pane_layout
+                .annotation
+                .items
+                .iter()
+                .find(|item| item.frame.key == TrackFrameKey::Auxiliary(track_id))
+        };
+        let single = |rect: egui::Rect, row_rect: egui::Rect| {
+            rect.intersects(row_rect).then(|| TargetOutlines {
+                rings: vec![HoverOutline::Rect(rect)],
+                parent: None,
+            })
+        };
+        match target {
+            AnnotationHoverTarget::CopyNumberFrequency { track_id, position } => Some((|| {
+                let item = item_of(*track_id)?;
+                let x = left + panel.viewport.pixel_at_genomic(*position) as f32;
+                let top = item.frame.top + rgv_layout::COPY_NUMBER_HEADER_HEIGHT - scroll;
+                single(
+                    egui::Rect::from_min_max(
+                        egui::pos2(x - 1.5, top + 1.0),
+                        egui::pos2(
+                            x + 1.5,
+                            top + rgv_layout::COPY_NUMBER_FREQUENCY_BAND_HEIGHT - 1.0,
+                        ),
+                    ),
+                    item.row_rect,
+                )
+            })(
+            )),
+            AnnotationHoverTarget::OverlayMutation { lane, mutation } => Some((|| {
+                let item = item_of(*lane)?;
+                let settings = &self
+                    .session
+                    .tracks
+                    .tracks()
+                    .iter()
+                    .find(|track| track.id == *lane)?
+                    .copy_number;
+                let snapshot = |track_id: rgv_core::TrackId| {
+                    panel
+                        .track_snapshots
+                        .iter()
+                        .find(|snapshot| snapshot.id == track_id)
+                        .map(|snapshot| &snapshot.data)
+                };
+                let TrackSnapshotData::CopyNumber(query) = snapshot(*lane)? else {
+                    return None;
+                };
+                let TrackSnapshotData::Mutations(mutations) = snapshot(mutation.track_id)? else {
+                    return None;
+                };
+                let record = mutations.records.get(mutation.record_index)?;
+                let sample = mutations.samples.get(record.sample_index)?;
+                let sample_index = query.samples.iter().position(|name| name == sample)?;
+                let order = rgv_layout::copy_number_rows(
+                    query,
+                    settings,
+                    self.session.sample_metadata.as_ref(),
+                )
+                .order;
+                let row = order.iter().position(|index| *index == sample_index)?;
+                let rows_offset = rgv_layout::copy_number_rows_offset(settings);
+                let row_height = rgv_layout::cohort_row_height(
+                    true,
+                    item.frame.bottom - item.frame.top,
+                    rows_offset,
+                    order.len(),
+                    settings.row_height.clamp(6.0, 40.0),
+                );
+                let top = item.frame.top + rows_offset + row as f32 * row_height - scroll;
+                let start = left + panel.viewport.pixel_at_genomic(record.start) as f32;
+                let end = left + panel.viewport.pixel_at_genomic(record.end) as f32;
+                single(
+                    egui::Rect::from_min_max(
+                        egui::pos2(start - 1.0, top),
+                        egui::pos2(end.max(start + 3.0) + 1.0, top + row_height),
+                    ),
+                    item.row_rect,
+                )
+            })()),
+            AnnotationHoverTarget::FeatureDensity { track_id, position } => Some((|| {
+                let item = item_of(*track_id)?;
+                let (display, _, _, laid_out) = self.auxiliary_lane_hover_display(*track_id)?;
+                let x = laid_out.pixel_at_genomic(*position) as f32;
+                let column = display
+                    .rectangles
+                    .iter()
+                    .find(|primitive| primitive.x <= x && x < primitive.x + primitive.width)?;
+                let view_start =
+                    laid_out.pixel_at_genomic(panel.viewport.interval().start()) as f32;
+                single(
+                    egui::Rect::from_min_size(
+                        egui::pos2(column.x + left - view_start, column.y - scroll),
+                        egui::vec2(column.width, column.height),
+                    ),
+                    item.row_rect,
+                )
+            })()),
+            _ => None,
+        }
+    }
+
     fn annotation_target_outline(&self, target: &AnnotationHoverTarget) -> Option<TargetOutlines> {
+        if let Some(derived) = self.derived_target_outline(target) {
+            return derived;
+        }
         let panel = self.session.panels.active();
         // The layout the lane was drawn from, and the viewport it was laid out over.
         let (display, base, frame_key, laid_out) = match target {
@@ -322,6 +540,41 @@ impl Viewer {
             Some(down) => HoverOutline::Arc { rect, down },
             None => HoverOutline::Rect(rect),
         };
+        if let AnnotationHoverTarget::InteractionEnd(selection, end) = target {
+            // The end's own block, as tall as it is drawn; the interaction outlined behind.
+            let TrackSnapshotData::Interactions(query) = panel
+                .track_snapshots
+                .iter()
+                .find(|snapshot| snapshot.id == selection.track_id)
+                .map(|snapshot| &snapshot.data)?
+            else {
+                return None;
+            };
+            let (endpoint, _) = end.of(query.records.get(selection.record_index)?);
+            let start = laid_out.pixel_at_genomic(endpoint.start) as f32;
+            let finish = (laid_out.pixel_at_genomic(endpoint.end) as f32).max(start + 3.0);
+            let block = primitives
+                .iter()
+                .filter(|primitive| {
+                    !matches!(
+                        primitive.shape,
+                        RectShape::JunctionArcUp | RectShape::JunctionArcDown
+                    ) && primitive.x < finish + 1.0
+                        && primitive.x + primitive.width > start - 1.0
+                })
+                .map(|primitive| (primitive.y, primitive.y + primitive.height))
+                .reduce(|left, right| (left.0.min(right.0), left.1.max(right.1)))?;
+            let ring =
+                egui::Rect::from_min_max(egui::pos2(start, block.0), egui::pos2(finish, block.1))
+                    .translate(egui::vec2(
+                        self.active_panel_rect().left() - view_start,
+                        -self.session.panels.annotation_scroll_points,
+                    ));
+            return Some(TargetOutlines {
+                rings: vec![HoverOutline::Rect(ring)],
+                parent: Some(whole),
+            });
+        }
         let AnnotationHoverTarget::FeaturePart(selection, part) = target else {
             return Some(TargetOutlines {
                 rings: vec![whole],
@@ -431,9 +684,140 @@ impl Viewer {
 
     /// The tooltip of `target`: what it is, where it lies, and its value.
     #[allow(clippy::too_many_lines)]
+    /// The tooltip of a target that is not a record of its lane.
+    fn derived_tooltip_lines(&self, target: &AnnotationHoverTarget) -> Option<Vec<TooltipLine>> {
+        let panel = self.session.panels.active();
+        let contig = panel.contig_name.as_str();
+        let snapshot = |track_id: rgv_core::TrackId| {
+            panel
+                .track_snapshots
+                .iter()
+                .find(|snapshot| snapshot.id == track_id)
+                .map(|snapshot| &snapshot.data)
+        };
+        let track = |track_id: rgv_core::TrackId| {
+            self.session
+                .tracks
+                .tracks()
+                .iter()
+                .find(|track| track.id == track_id)
+        };
+        match target {
+            AnnotationHoverTarget::CopyNumberFrequency { track_id, position } => {
+                let TrackSnapshotData::CopyNumber(query) = snapshot(*track_id)? else {
+                    return None;
+                };
+                let settings = &track(*track_id)?.copy_number;
+                let (amplified, deleted, samples) = rgv_layout::copy_number_frequency_at(
+                    query,
+                    settings,
+                    self.session.sample_metadata.as_ref(),
+                    *position,
+                );
+                let share = |count: usize| {
+                    if samples == 0 {
+                        0.0
+                    } else {
+                        count as f64 * 100.0 / samples as f64
+                    }
+                };
+                Some(vec![
+                    line(format!(
+                        "Frequency · {}",
+                        locus(contig, *position, *position + 1)
+                    )),
+                    line(format!(
+                        "Amplified in {amplified} of {samples} samples ({:.0}%)",
+                        share(amplified)
+                    )),
+                    line(format!(
+                        "Deleted in {deleted} of {samples} samples ({:.0}%)",
+                        share(deleted)
+                    )),
+                ])
+            }
+            AnnotationHoverTarget::OverlayMutation { mutation, .. } => {
+                let TrackSnapshotData::Mutations(query) = snapshot(mutation.track_id)? else {
+                    return None;
+                };
+                let mut lines = mutation_tooltip_lines(query, mutation.record_index, contig);
+                if let Some(source) = track(mutation.track_id) {
+                    lines.push(line(format!("From {}", source.name)));
+                }
+                lines.push(line(crate::ui::read_hover::CLICK_HINT.to_owned()));
+                Some(lines)
+            }
+            AnnotationHoverTarget::FeatureDensity { track_id, position } => {
+                let TrackSnapshotData::Features(records) = snapshot(*track_id)? else {
+                    return None;
+                };
+                let config = track(*track_id)?;
+                // The column under the pointer: as many bases as its few pixels cover.
+                let span = (panel.viewport.bases_per_pixel() * 4.0).ceil().max(1.0) as u64;
+                let (start, end) = (*position, position.saturating_add(span));
+                let presentation = crate::display::auxiliary::feature_presentation(config, records);
+                let count = records
+                    .iter()
+                    .enumerate()
+                    .filter(|(index, record)| {
+                        record.end > start
+                            && record.start < end
+                            && !presentation
+                                .as_ref()
+                                .is_some_and(|presentation| presentation.is_hidden(*index))
+                    })
+                    .count();
+                Some(vec![
+                    line(format!(
+                        "{} feature{} · {}",
+                        grouped(count as u64),
+                        if count == 1 { "" } else { "s" },
+                        config.name
+                    )),
+                    line(locus(contig, start, end)),
+                    line(match config.feature.visibility_window {
+                        Some(window) => {
+                            format!("Zoom in to {} bp to see them", grouped(window))
+                        }
+                        None => "Zoom in to see them".to_owned(),
+                    }),
+                ])
+            }
+            AnnotationHoverTarget::InteractionEnd(selection, end) => {
+                let TrackSnapshotData::Interactions(query) = snapshot(selection.track_id)? else {
+                    return None;
+                };
+                let record = query.records.get(selection.record_index)?;
+                let (endpoint, other) = end.of(record);
+                let place = |endpoint: &rgv_hts::InteractionEndpoint| {
+                    locus(&endpoint.contig, endpoint.start, endpoint.end)
+                };
+                let mut lines = vec![line(match &record.name {
+                    Some(name) => format!("{} · {name}", end.label()),
+                    None => end.label().to_owned(),
+                })];
+                lines.push(line(format!(
+                    "{} ({} bp)",
+                    place(endpoint),
+                    grouped(endpoint.end.saturating_sub(endpoint.start))
+                )));
+                if let Some(name) = endpoint.name.as_deref().filter(|name| !name.is_empty()) {
+                    lines.push(line(name.to_owned()));
+                }
+                lines.push(line(format!("Other end {}", place(other))));
+                lines.push(line(crate::ui::read_hover::CLICK_HINT.to_owned()));
+                Some(lines)
+            }
+            _ => None,
+        }
+    }
+
     fn annotation_tooltip_lines(&self, target: &AnnotationHoverTarget) -> Vec<TooltipLine> {
         if let AnnotationHoverTarget::FeaturePart(selection, part) = target {
             return self.feature_part_tooltip_lines(selection, *part);
+        }
+        if let Some(lines) = self.derived_tooltip_lines(target) {
+            return lines;
         }
         let panel = self.session.panels.active();
         let contig = panel.contig_name.as_str();
@@ -550,35 +934,11 @@ impl Viewer {
                 }
             }
             (AnnotationHoverTarget::Mutation(selection), TrackSnapshotData::Mutations(query)) => {
-                let Some(record) = query.records.get(selection.record_index) else {
-                    return lines;
-                };
-                let sample = query
-                    .samples
-                    .get(record.sample_index)
-                    .map_or("sample", String::as_str);
-                let class = if record.classification.is_empty() {
-                    "mutation"
-                } else {
-                    record.classification.as_str()
-                };
-                lines.push(line(if record.gene.is_empty() {
-                    format!("{class} · {sample}")
-                } else {
-                    format!("{} · {class} · {sample}", record.gene)
-                }));
-                lines.push(line(locus(contig, record.start, record.end)));
-                let alternate = if record.tumor_allele_two.is_empty() {
-                    record.tumor_allele_one.as_str()
-                } else {
-                    record.tumor_allele_two.as_str()
-                };
-                if !record.reference.is_empty() || !alternate.is_empty() {
-                    lines.push(TooltipLine {
-                        text: format!("{}>{alternate}", record.reference),
-                        monospace: true,
-                    });
-                }
+                lines.extend(mutation_tooltip_lines(
+                    query,
+                    selection.record_index,
+                    contig,
+                ));
             }
             (
                 AnnotationHoverTarget::Interaction(selection),

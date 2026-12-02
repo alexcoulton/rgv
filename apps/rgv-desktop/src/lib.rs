@@ -1605,6 +1605,11 @@ struct Viewer {
     /// The experimental track tile pipeline: its engine, renderer and per-lane state. Empty
     /// and untouched while `settings.track_pipeline` is `Legacy`.
     track_tiles: workspace::track_tiles::TrackTilePipelineState,
+    /// The end of the selected interaction that is selected, when one is.
+    interaction_end: Option<(
+        rgv_session::selection::InteractionSelection,
+        ui::frame::annotation_parts::InteractionEnd,
+    )>,
     /// The part of the selected feature that is selected, when one is.
     feature_part: Option<app::feature_export::SelectedFeaturePart>,
     locus_editor: String,

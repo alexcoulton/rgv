@@ -2481,6 +2481,56 @@ pub fn layout_copy_number(
     )
 }
 
+/// The value a copy-number track treats as neutral: 0 for log ratios, 2 for absolute copy
+/// number, as the track's value mode (or the file, when automatic) says.
+#[must_use]
+pub fn copy_number_baseline(query: &CopyNumberQuery, settings: &CopyNumberTrackSettings) -> f32 {
+    let semantics = match settings.value_mode {
+        CopyNumberValueMode::Automatic => query.inferred_value_semantics,
+        CopyNumberValueMode::LogRatio => CopyNumberValueSemantics::LogRatio,
+        CopyNumberValueMode::Absolute => CopyNumberValueSemantics::Absolute,
+    };
+    match semantics {
+        CopyNumberValueSemantics::LogRatio => 0.0,
+        CopyNumberValueSemantics::Absolute => 2.0,
+    }
+}
+
+/// How many of the drawn samples of a copy-number track are amplified and how many deleted at
+/// `position`, by the track's thresholds, and how many samples are drawn: what its frequency
+/// band shows there. A sample with segments both ways at the position counts in both.
+#[must_use]
+pub fn copy_number_frequency_at(
+    query: &CopyNumberQuery,
+    settings: &CopyNumberTrackSettings,
+    sample_metadata: Option<&rgv_core::SampleMetadataTable>,
+    position: u64,
+) -> (usize, usize, usize) {
+    let rows = copy_number_rows(query, settings, sample_metadata);
+    let drawn = rows.rows_by_sample(query.samples.len());
+    let baseline = copy_number_baseline(query, settings);
+    let mut amplified = std::collections::BTreeSet::new();
+    let mut deleted = std::collections::BTreeSet::new();
+    for segment in &query.segments {
+        if !(segment.start <= position && position < segment.end && segment.value.is_finite())
+            || drawn.get(segment.sample_index).copied().flatten().is_none()
+        {
+            continue;
+        }
+        let difference = segment.value - baseline;
+        if difference >= settings.amplification_threshold && settings.amplification_threshold > 0.0
+            || difference > 0.0 && settings.amplification_threshold == 0.0
+        {
+            amplified.insert(segment.sample_index);
+        } else if -difference >= settings.deletion_threshold && settings.deletion_threshold > 0.0
+            || difference < 0.0 && settings.deletion_threshold == 0.0
+        {
+            deleted.insert(segment.sample_index);
+        }
+    }
+    (amplified.len(), deleted.len(), rows.order.len())
+}
+
 /// The share of `rows`' samples amplified and deleted in each few pixels of the view, drawn as
 /// bars up (amplified) and down (deleted) from the middle of a band at `band_top`.
 #[allow(clippy::too_many_arguments)]

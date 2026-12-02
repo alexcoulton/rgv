@@ -1,7 +1,6 @@
 use crate::display::auxiliary::{
     feature_presentation, feature_record_index_at_display_point, genomic_distance_to_interval,
-    gwas_record_index_at_point, interaction_record_index_at_position,
-    measured_feature_label_widths, mutation_record_index_at_position,
+    gwas_record_index_at_point, measured_feature_label_widths, mutation_record_index_at_position,
     pinned_gene_layout_maximum_rows, quantitative_record_index_at_position,
     quantitative_track_y_at_position,
 };
@@ -128,6 +127,9 @@ impl Viewer {
             return;
         }
         self.clear_promoted_read();
+        // What was selected before this click: a click on a stack of mutations moves on from it.
+        let previous_mutation = self.session.panels.active().selected_mutation;
+        self.interaction_end = None;
         self.session.panels.active_mut().retained_evidence = None;
         self.session.panels.active_mut().pending_read_selection = None;
         self.session.panels.active_mut().pending_alignment_reveal = None;
@@ -190,7 +192,19 @@ impl Viewer {
                 .selected_modification_position = None;
             self.session.panels.active_mut().selected_junction = None;
             self.session.panels.active_mut().selected_chain = None;
-        } else if let Some(selection) = self.mutation_at_cursor() {
+        } else if let Some(selection) = self.mutation_at_cursor().or_else(|| {
+            match self.copy_number_extra_at_cursor() {
+                // A mutation marked on a copy-number row is that mutation.
+                Some(
+                    crate::ui::frame::annotation_hover::AnnotationHoverTarget::OverlayMutation {
+                        mutation,
+                        ..
+                    },
+                ) => Some(mutation),
+                _ => None,
+            }
+        }) {
+            let selection = self.next_mutation_in_stack(selection, previous_mutation);
             self.session.panels.active_mut().selected_mutation = Some(selection);
             self.session.panels.active_mut().selected_alignment_track = None;
             self.session.panels.active_mut().selected_pileup_position = None;
@@ -210,8 +224,10 @@ impl Viewer {
                 .selected_modification_position = None;
             self.session.panels.active_mut().selected_junction = None;
             self.session.panels.active_mut().selected_chain = None;
-        } else if let Some(selection) = self.interaction_at_cursor() {
+        } else if let Some((selection, end)) = self.interaction_hit_at_cursor() {
             self.session.panels.active_mut().selected_interaction = Some(selection);
+            // The end that was clicked is what is selected; the interaction is its parent.
+            self.interaction_end = end.map(|end| (selection, end));
             self.session.panels.active_mut().selected_alignment_track = None;
             self.session.panels.active_mut().selected_pileup_position = None;
             self.session
@@ -862,7 +878,10 @@ impl Viewer {
             .genomic_at_pixel(f64::from(x - panel_rect.left()))
             .floor()
             .max(0.0) as u64;
-        mutation_record_index_at_position(&query.records, sample_index, position).map(
+        // A mutation is drawn a few pixels wide whatever the scale: the pointer has that margin.
+        let tolerance =
+            (self.session.panels.active().viewport.bases_per_pixel() * 4.0).ceil() as u64;
+        mutation_record_index_at_position(&query.records, sample_index, position, tolerance).map(
             |record_index| MutationSelection {
                 track_id,
                 record_index,
@@ -948,56 +967,37 @@ impl Viewer {
             })
     }
 
-    pub(crate) fn interaction_at_cursor(&self) -> Option<InteractionSelection> {
-        let scale = self.window.scale_factor();
-        let x = (self.cursor.x / scale) as f32;
-        let y = (self.cursor.y / scale) as f32;
-        let panel_rect = self.active_panel_rect();
-        if x < panel_rect.left() || x >= panel_rect.right() {
-            return None;
-        }
-        let (frame, _) =
-            self.visible_track_frame_at_screen_y(y, |frame| frame.kind == TrackKind::Interaction)?;
-        let TrackFrameKey::Auxiliary(track_id) = frame.key else {
-            return None;
+    /// The mutation a click on `hit` selects: `hit` itself, or, when the selected mutation is
+    /// one of several calls on that same spot, the call after it, so repeated clicks go
+    /// through them all.
+    fn next_mutation_in_stack(
+        &self,
+        hit: MutationSelection,
+        previous: Option<MutationSelection>,
+    ) -> MutationSelection {
+        let panel = self.session.panels.active();
+        let Some(selected) = previous.filter(|selected| selected.track_id == hit.track_id) else {
+            return hit;
         };
-        let query = self
-            .session
-            .panels
-            .active()
+        let Some(TrackSnapshotData::Mutations(query)) = panel
             .track_snapshots
             .iter()
-            .find(|snapshot| snapshot.id == track_id)
-            .and_then(|snapshot| match &snapshot.data {
-                TrackSnapshotData::Interactions(query) => Some(query.as_ref()),
-                TrackSnapshotData::Features(_)
-                | TrackSnapshotData::Variants(_)
-                | TrackSnapshotData::Quantitative(_)
-                | TrackSnapshotData::CopyNumber(_)
-                | TrackSnapshotData::Mutations(_)
-                | TrackSnapshotData::Gwas(_) => None,
-            })?;
-        let position = self
-            .session
-            .panels
-            .active()
-            .viewport
-            .genomic_at_pixel(f64::from(x - panel_rect.left()))
-            .floor()
-            .max(0.0) as u64;
-        let tolerance = (self.session.panels.active().viewport.bases_per_pixel() * 6.0)
-            .ceil()
-            .max(1.0) as u64;
-        interaction_record_index_at_position(
-            &query.records,
-            &self.session.panels.active().contig_name,
-            position,
-            tolerance,
-        )
-        .map(|record_index| InteractionSelection {
-            track_id,
-            record_index,
-        })
+            .find(|snapshot| snapshot.id == hit.track_id)
+            .map(|snapshot| &snapshot.data)
+        else {
+            return hit;
+        };
+        let stack = crate::display::auxiliary::mutation_stack(&query.records, hit.record_index);
+        match stack
+            .iter()
+            .position(|index| *index == selected.record_index)
+        {
+            Some(place) => MutationSelection {
+                track_id: hit.track_id,
+                record_index: stack[(place + 1) % stack.len()],
+            },
+            None => hit,
+        }
     }
 
     pub(crate) fn feature_inspector_snapshot(&self) -> Option<FeatureInspectorSnapshot> {
@@ -1082,6 +1082,10 @@ impl Viewer {
                             track.interaction.clone()
                         });
                     Some(InteractionInspectorSnapshot {
+                        end: self
+                            .interaction_end
+                            .filter(|(selected, _)| *selected == selection)
+                            .map(|(_, end)| end),
                         track_name: snapshot.name.clone(),
                         query: Arc::clone(query),
                         record_index: selection.record_index,

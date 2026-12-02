@@ -5,6 +5,17 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **The other annotation lanes have targets of their own too.** An interaction is picked by
+  what is drawn under the pointer: its arc when the pointer is on the curve (no longer
+  anywhere beneath it), or either of its ends, which is ringed by itself with the arc
+  outlined behind, says where it and the other end lie, and when clicked is shown as the
+  selected part of the interaction. The frequency band of a copy-number lane says how many of
+  the drawn samples are amplified and deleted at the pointer. A mutation of another track
+  marked on a copy-number row can be pointed at and clicked like the mutation it is. Where
+  several mutation calls sit on one spot in a sample, the tooltip lists them and each further
+  click selects the next. A column of a feature lane's density view says how many features
+  it stands for. Mutations and features only a pixel or two wide can be picked from a few
+  points to either side.
 - **The parts of a feature can be pointed at and selected, as the events on a read can.** On
   gene and feature lanes the pointer takes the most specific part under it: an exon, an
   intron, the untranslated or coding region of an exon that has both, and at base resolution

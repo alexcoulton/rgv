@@ -902,6 +902,33 @@ pub(crate) fn interaction_inspector_document(
             .collapsed()
             .with_fields(provenance),
     ];
+    if let Some(end) = inspector.end {
+        // What is selected within the interaction, above everything about the interaction.
+        let (endpoint, other) = end.of(record);
+        let place = |endpoint: &rgv_hts::InteractionEndpoint| {
+            format!(
+                "{}:{}-{}",
+                endpoint.contig,
+                endpoint.start.saturating_add(1),
+                endpoint.end
+            )
+        };
+        document.sections.push(
+            InspectorSection::new("selected-part", "Selected part", -10).with_fields(vec![
+                InspectorField::new("part", "Part", InspectorValue::Text(end.label().to_owned())),
+                InspectorField::new(
+                    "part-location",
+                    "Location",
+                    InspectorValue::Text(place(endpoint)),
+                ),
+                InspectorField::new(
+                    "part-other-end",
+                    "Other end",
+                    InspectorValue::Text(place(other)),
+                ),
+            ]),
+        );
+    }
     document.header.location = document
         .sections
         .iter()
@@ -971,7 +998,13 @@ fn interaction_inspector_legacy_fields(
         )
     };
     let provenance = inspector.query.provenance;
-    vec![
+    let selected_end = inspector.end.map(|end| {
+        (
+            "Selected part".to_owned(),
+            format!("{} · {}", end.label(), endpoint(end.of(record).0)),
+        )
+    });
+    let mut fields = vec![
         ("Track".to_owned(), inspector.track_name.clone()),
         (
             "Name".to_owned(),
@@ -1044,7 +1077,12 @@ fn interaction_inspector_legacy_fields(
                 },
             ),
         ),
-    ]
+    ];
+    // After the track and name, so the legacy order of the rest is unchanged.
+    if let Some(selected_end) = selected_end {
+        fields.insert(2, selected_end);
+    }
+    fields
 }
 
 pub(crate) fn endpoint_center_position(start: u64, end: u64) -> u64 {

@@ -1135,6 +1135,7 @@ impl Viewer {
             context_lane_gpu_budget_bytes,
             track_tiles: crate::workspace::track_tiles::TrackTilePipelineState::default(),
             feature_part: None,
+            interaction_end: None,
             locus_editor,
             resizing_annotation_track: None,
             resizing_read_track: None,

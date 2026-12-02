@@ -549,13 +549,36 @@ pub(crate) fn feature_record_index_at_display_point(
             })
             .or_insert((rectangle.x, rectangle.y, right, bottom));
     }
-    shortest(
+    let within = shortest(
         &mut extents
-            .into_iter()
+            .iter()
             .filter(|(_, (left, top, right, bottom))| contains(*left, *top, *right, *bottom))
-            .map(|(record_index, _)| record_index),
-    )
+            .map(|(record_index, _)| *record_index),
+    );
+    if within.is_some() {
+        return within;
+    }
+    // Else a feature the pointer is only just beside: one a pixel or two wide is hard to
+    // land on exactly, so the nearest within a small margin in its own row is taken.
+    extents
+        .into_iter()
+        .filter(|(_, (_, top, _, bottom))| y >= *top && y < *bottom)
+        .map(|(record_index, (left, _, right, _))| {
+            let distance = if x < left {
+                left - x
+            } else {
+                (x - right).max(0.0)
+            };
+            (distance, record_index)
+        })
+        .filter(|(distance, _)| *distance <= SMALL_FEATURE_POINTER_MARGIN)
+        .min_by(|left, right| left.0.total_cmp(&right.0).then(left.1.cmp(&right.1)))
+        .map(|(_, record_index)| record_index)
 }
+
+/// How far beside a feature, in points, the pointer still counts as on it when it is on
+/// nothing else.
+const SMALL_FEATURE_POINTER_MARGIN: f32 = 4.0;
 
 pub(crate) fn quantitative_record_index_at_position(
     records: &[rgv_hts::QuantitativeRecord],
@@ -574,6 +597,7 @@ pub(crate) fn quantitative_record_index_at_position(
         .map(|(index, _)| index)
 }
 
+#[cfg(test)]
 pub(crate) fn interaction_record_index_at_position(
     records: &[rgv_hts::InteractionRecord],
     contig: &str,
@@ -638,19 +662,47 @@ pub(crate) fn interaction_record_index_at_position(
 
 pub(crate) use rgv_session::alignment::track::alignment_sort_position;
 
+/// The mutation of sample `sample_index` at `position`, or the nearest within `tolerance`
+/// bases of it: a mutation is a few pixels wide however the view is scaled, so the pointer is
+/// given the same margin. The nearest wins, then the shortest.
 pub(crate) fn mutation_record_index_at_position(
     records: &[rgv_hts::MutationRecord],
     sample_index: usize,
     position: u64,
+    tolerance: u64,
 ) -> Option<usize> {
     records
         .iter()
         .enumerate()
-        .filter(|(_, record)| {
-            record.sample_index == sample_index && record.start <= position && position < record.end
+        .filter(|(_, record)| record.sample_index == sample_index)
+        .map(|(index, record)| {
+            (
+                genomic_distance_to_interval(position, record.start, record.end),
+                record.end.saturating_sub(record.start),
+                index,
+            )
         })
-        .min_by_key(|(index, record)| (record.end.saturating_sub(record.start), *index))
+        .filter(|(distance, _, _)| *distance <= tolerance)
+        .min()
+        .map(|(_, _, index)| index)
+}
+
+/// The calls that sit on the same spot as mutation `index`: those of its sample with its
+/// extent, in file order, itself among them.
+pub(crate) fn mutation_stack(records: &[rgv_hts::MutationRecord], index: usize) -> Vec<usize> {
+    let Some(target) = records.get(index) else {
+        return Vec::new();
+    };
+    records
+        .iter()
+        .enumerate()
+        .filter(|(_, record)| {
+            record.sample_index == target.sample_index
+                && record.start == target.start
+                && record.end == target.end
+        })
         .map(|(index, _)| index)
+        .collect()
 }
 
 pub(crate) fn genomic_distance_to_interval(position: u64, start: u64, end: u64) -> u64 {
@@ -778,6 +830,8 @@ mod feature_pick_tests {
         assert_eq!(pick(&display, 10.0, 12.0), Some(0));
         assert_eq!(pick(&display, 50.0, 12.0), Some(0));
         assert_eq!(pick(&display, 50.0, 30.0), None);
+        // Just beside its last exon the pointer is still on it; further off it is not.
+        assert_eq!(pick(&display, 103.0, 12.0), Some(0));
         assert_eq!(pick(&display, 120.0, 12.0), None);
         // A feature drawn in the gap is what the pointer is on.
         display.rectangles.push(rectangle(1, 45.0, 10.0));
