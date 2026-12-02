@@ -5,6 +5,11 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **More of IGV's script language runs.** `overlay` and `separate` for signal tracks;
+  `colorBy` (strand, insert size, sample, read group, a tag, and more); `sort` and `group` by
+  a tag, `reverse` on a sort, and more of IGV's sort and group options; `load` with
+  `format=` and `index=`; and `genome hg38` to pick a hosted genome by name, which the rest
+  of the script waits for.
 - **A button from the whole-genome view into a chromosome.** Where reads would be, the
   whole-genome view now offers **Go into chrN here**, which opens the chromosome at the
   middle of the view at the place being looked at. Zooming never leaves the genome view by

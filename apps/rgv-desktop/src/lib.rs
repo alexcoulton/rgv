@@ -1582,6 +1582,8 @@ struct Viewer {
     launch_files: Vec<(std::path::PathBuf, Option<String>)>,
     /// Where an IGV script's `snapshot` lines write, once `snapshotDirectory` has said.
     igv_snapshot_directory: Option<std::path::PathBuf>,
+    /// The names IGV scripts gave their overlays, for `separate <name>`.
+    igv_overlay_names: std::collections::HashMap<String, u32>,
     /// The gene lists window: what is selected, the page last opened, the entry editor.
     gene_lists_ui: ui::gene_lists::GeneListsUi,
     /// Sample sorts asked for during a frame, applied once it has committed.

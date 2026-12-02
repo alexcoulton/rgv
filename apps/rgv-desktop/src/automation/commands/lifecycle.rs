@@ -68,6 +68,8 @@ impl Viewer {
             || !self.index_build_tasks.is_empty()
             // A built-in Genes track is still being verified and decoded.
             || self.genome_tasks.iter().any(|task| task.landmark.is_some())
+            // A genome is being fetched and opened.
+            || self.genome_tasks.iter().any(|task| !task.is_list)
         {
             return false;
         }
@@ -155,6 +157,9 @@ impl Viewer {
         }
         if self.genome_tasks.iter().any(|task| task.landmark.is_some()) {
             reasons.push("builtin_genes_loading".to_owned());
+        }
+        if self.genome_tasks.iter().any(|task| !task.is_list) {
+            reasons.push("genome_loading".to_owned());
         }
         for track in &self.session.alignment_tracks {
             if matches!(track.lifecycle, AlignmentTrackLifecycle::Opening) {

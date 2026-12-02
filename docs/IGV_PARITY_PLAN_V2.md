@@ -692,9 +692,10 @@ All of this is translation into RGV's typed automation model. There is one execu
   tuning commands (`setSleepInterval`, `maxPanelHeight`, …) are accepted and do nothing.
 - A command RGV cannot run stops the script before anything runs, naming the command and its
   line; a failure while running names the line.
-- More commands run since F2 (see there). Still refused: `overlay`, `separate`, `colorBy`,
-  `preference` and the rest listed as unsupported; `load` with `index=` or `format=`;
-  `genome` by hosted id; IGV session files from a script. `rgv-snapshot` does not run scripts.
+- More commands run since F2 (see there). Still refused: `preference` (IGV's preferences
+  have no RGV equivalent), `setSequenceStrand`, `setSequenceShowTranslation`,
+  `scrollToTrack`, `fitTracks`, `showDataRange`, `setRowHeight`; `load` of a local file with
+  an index anywhere but beside it. `rgv-snapshot` does not run scripts.
 
 ### [~] F2 — Fill the automation gaps (**M**)
 - Done, as options any batch can set and as the IGV commands that use them: a region
@@ -706,10 +707,23 @@ All of this is translation into RGV's typed automation model. There is one execu
   and name (`setTrackHeight`, `renameTrack`), sort by attribute and show attributes
   (`sort_tracks_by_attribute`, `sample_strip`; `sortByAttribute`, `showAttributes`), and
   `scrollToTop`. `load` takes `name=`.
-- Not yet: `overlay` and `separate`; sequence strand and translation; `scrollToTrack` and
-  `fitTracks`; `load` with `index=`, `format=` and a locus; (a script's `load` of an IGV
-  session `.xml` now opens it, and what follows waits for it); `collapse`/`squish`/`expand` for alignment tracks (RGV packs reads with the read
-  pane's density, which has no three-way equivalent); `colorBy`; `sort` and `group` by tag.
+- Done since: `overlay <name> <track>…` and `separate [<name>]` (signal tracks share a lane
+  and scale; the name is kept for `separate`, as RGV makes no merged track); `colorBy`
+  (strand, first-of-pair strand, insert size, pair orientation, unexpected pair, read order,
+  sample, read group, library, movie, ZMW, split, YC tag, molecular annotation, bisulfite,
+  `TAG <tag>`, none); `sort tag <tag>` and a trailing `reverse` on any sort, plus sample,
+  library, readOrder, mateChr and supplementary; `group tag <tag>` and sample, library,
+  firstOfPairStrand, readOrder, movie, zmw, linked, mappingQuality, duplicate,
+  referenceConcordance, `base_at_pos` and `insertion_at_pos` with a locus; `load` with
+  `format=` and with `index=` (a URL's index; a local index beside its file); `genome` by
+  hosted id (`genome hg38`), URL or genome description, which the next line waits for;
+  a script's `load` of an IGV session `.xml`.
+- Not yet: sequence strand and translation; `scrollToTrack` and `fitTracks`; a local index
+  kept somewhere other than beside its file; `collapse`/`squish`/`expand` for alignment
+  tracks (RGV packs reads with the read pane's density, which has no three-way equivalent);
+  `colorBy` base modification, SMRT kinetics, NOMe-seq, mapped size and link strand (RGV
+  sets these elsewhere or not at all); `group` by cluster or selected.
+- Not verified: `load` of a URL with `index=` (no server to test against).
 
 ### [x] F3 — IGV port protocol, opt-in (**M**) *(was T5.6)*
 - Done: `--igv-port <port>` (`-p`) answers IGV's batch commands over a socket (`OK`, `ERROR …`,

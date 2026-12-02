@@ -20,9 +20,10 @@ use serde::{Deserialize, Serialize};
 pub enum IgvStatement {
     /// `new`: close every track.
     New,
-    /// `genome <path or URL>`.
+    /// `genome <id, path or URL>`.
     Genome {
-        /// The genome's FASTA, 2bit or genome description, as a path or URL.
+        /// A hosted genome's id (`hg38`), or the genome's FASTA, 2bit or genome description as
+        /// a path or URL.
         genome: String,
     },
     /// `load <file>[,<file>…] [index=…] [name=…] [format=…]`: one statement to a file.
@@ -31,9 +32,11 @@ pub enum IgvStatement {
         path: String,
         /// The name to give the track (`name=`).
         name: Option<String>,
-        /// The file's index (`index=`). Not supported yet: a statement with one fails.
+        /// The file's index (`index=`): the index's URL for a file at a URL. A local file's
+        /// index is found beside it, so one named anywhere else fails.
         index: Option<String>,
-        /// The file's format (`format=`). Not supported yet: a statement with one fails.
+        /// The file's format (`format=`), for a file whose name does not say it: `bed`,
+        /// `vcf`, `bedgraph`, `gff3`, ….
         format: Option<String>,
     },
     /// `goto <locus or name>…`.
@@ -62,19 +65,45 @@ pub enum IgvStatement {
         /// The region's description, which becomes its name.
         name: Option<String>,
     },
-    /// `sort <option> [<locus>]`.
+    /// `sort <option> [<locus>] [reverse]` and `sort tag <tag> [<locus>] [reverse]`.
     Sort {
-        /// IGV's sort option: `base`, `position`, `strand`, `quality`, `readGroup`, ….
+        /// IGV's sort option: `base`, `position`, `strand`, `quality`, `readGroup`, `tag`, ….
         option: String,
         /// The position the order is anchored at, as IGV writes a locus.
         locus: Option<String>,
-    },
-    /// `group <option> [<tag>]`.
-    Group {
-        /// IGV's group option: `none`, `strand`, `readGroup`, `supplementary`, ….
-        option: String,
-        /// The tag of `group tag <tag>`. Not supported yet: a statement with one fails.
+        /// The SAM tag of `sort tag <tag>`, for example `HP`.
+        #[serde(default)]
         tag: Option<String>,
+        /// True when the line ends in `reverse`: the order is turned round.
+        #[serde(default)]
+        reverse: bool,
+    },
+    /// `group <option> [<tag or locus>]`.
+    Group {
+        /// IGV's group option: `none`, `strand`, `readGroup`, `supplementary`, `tag`, ….
+        option: String,
+        /// The SAM tag of `group tag <tag>`; for `base_at_pos` and `insertion_at_pos`, the
+        /// position as IGV writes a locus.
+        tag: Option<String>,
+    },
+    /// `colorBy <option> [<tag>]`: how reads are coloured, on every alignment track.
+    ColorBy {
+        /// IGV's colour option: `READ_STRAND`, `INSERT_SIZE`, `SAMPLE`, `TAG`, `NONE`, ….
+        option: String,
+        /// The SAM tag of `colorBy TAG <tag>`.
+        tag: Option<String>,
+    },
+    /// `overlay <name> <track> <track>…`: draws signal tracks in one lane.
+    Overlay {
+        /// The name IGV gives the merged track; `separate <name>` undoes this overlay.
+        name: String,
+        /// The names of the signal tracks to draw together; at least two.
+        tracks: Vec<String>,
+    },
+    /// `separate [<name>]`: gives overlaid signal tracks their own lanes again.
+    Separate {
+        /// The overlay's name, or the name of one of its tracks; every overlay when absent.
+        track: Option<String>,
     },
     /// `viewaspairs [false]`.
     ViewAsPairs {
@@ -196,10 +225,7 @@ const UNSUPPORTED_COMMANDS: &[(&str, &str)] = &[
         "preference",
         "is not supported: IGV preferences have no RGV equivalent",
     ),
-    ("colorby", "is not supported yet"),
     ("setrowheight", "is not supported yet"),
-    ("overlay", "is not supported yet"),
-    ("separate", "is not supported yet"),
     ("showdatarange", "is not supported yet"),
     ("setsequencestrand", "is not supported yet"),
     ("setsequenceshowtranslation", "is not supported yet"),
@@ -364,12 +390,52 @@ pub fn parse_igv_line(text: &str, line: u32) -> Result<Vec<IgvStatement>, IgvBat
                 name: (!rest.is_empty()).then(|| rest.join(" ")),
             }
         }
-        "sort" => IgvStatement::Sort {
-            option: arguments
+        "sort" => {
+            let option = arguments
                 .first()
                 .cloned()
-                .unwrap_or_else(|| "base".to_owned()),
-            locus: arguments.get(1).cloned(),
+                .unwrap_or_else(|| "base".to_owned());
+            let mut rest = arguments.iter().skip(1).cloned().collect::<Vec<_>>();
+            let tag = if option.eq_ignore_ascii_case("tag") {
+                if rest.is_empty() {
+                    return Err(fail("by tag needs the tag, as in `sort tag HP`"));
+                }
+                Some(rest.remove(0))
+            } else {
+                None
+            };
+            // `reverse` is IGV's reserved word for turning the order round; the locus
+            // before it is optional.
+            let reverse = rest
+                .last()
+                .is_some_and(|last| last.eq_ignore_ascii_case("reverse"));
+            if reverse {
+                rest.pop();
+            }
+            IgvStatement::Sort {
+                option,
+                locus: rest.first().cloned(),
+                tag,
+                reverse,
+            }
+        }
+        "colorby" => IgvStatement::ColorBy {
+            option: first()?,
+            tag: arguments.get(1).cloned(),
+        },
+        "overlay" => {
+            if arguments.len() < 3 {
+                return Err(fail(
+                    "needs a name and at least two tracks: overlay <name> <track> <track>",
+                ));
+            }
+            IgvStatement::Overlay {
+                name: arguments[0].clone(),
+                tracks: arguments[1..].to_vec(),
+            }
+        }
+        "separate" => IgvStatement::Separate {
+            track: track_name(&arguments),
         },
         "group" => IgvStatement::Group {
             option: arguments
@@ -520,11 +586,18 @@ pub fn igv_batch_commands(text: &str) -> Result<crate::AutomationBatch, IgvBatch
                 timeout_millis: IGV_SNAPSHOT_SETTLE_TIMEOUT_MILLIS,
             });
         }
-        // An IGV session opens in the background; what follows it waits for it.
-        let opens_session = matches!(
-            &line.statement,
-            IgvStatement::Load { path, .. } if path.to_ascii_lowercase().ends_with(".xml")
-        );
+        // An IGV session, a genome and a file with a named index or format open in the
+        // background; what follows waits for them.
+        let opens_session = match &line.statement {
+            IgvStatement::Load {
+                path,
+                index,
+                format,
+                ..
+            } => path.to_ascii_lowercase().ends_with(".xml") || index.is_some() || format.is_some(),
+            IgvStatement::Genome { .. } => true,
+            _ => false,
+        };
         commands.push(crate::AutomationCommand::Igv {
             line: line.line,
             statement: line.statement,
@@ -612,7 +685,49 @@ mod tests {
             one("sort"),
             IgvStatement::Sort {
                 option: "base".to_owned(),
-                locus: None
+                locus: None,
+                tag: None,
+                reverse: false
+            }
+        );
+        assert_eq!(
+            one("sort tag HP chr1:500 reverse"),
+            IgvStatement::Sort {
+                option: "tag".to_owned(),
+                locus: Some("chr1:500".to_owned()),
+                tag: Some("HP".to_owned()),
+                reverse: true
+            }
+        );
+        assert_eq!(
+            one("sort position reverse"),
+            IgvStatement::Sort {
+                option: "position".to_owned(),
+                locus: None,
+                tag: None,
+                reverse: true
+            }
+        );
+        assert!(parse_igv_line("sort tag", 1).is_err());
+        assert_eq!(
+            one("colorBy TAG HP"),
+            IgvStatement::ColorBy {
+                option: "TAG".to_owned(),
+                tag: Some("HP".to_owned())
+            }
+        );
+        assert_eq!(
+            one("overlay Merged a.bedgraph b.bedgraph"),
+            IgvStatement::Overlay {
+                name: "Merged".to_owned(),
+                tracks: vec!["a.bedgraph".to_owned(), "b.bedgraph".to_owned()]
+            }
+        );
+        assert!(parse_igv_line("overlay Merged a.bedgraph", 1).is_err());
+        assert_eq!(
+            one("separate Merged"),
+            IgvStatement::Separate {
+                track: Some("Merged".to_owned())
             }
         );
         assert_eq!(
