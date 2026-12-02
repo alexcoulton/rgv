@@ -7,6 +7,7 @@ pub(crate) mod gene_transcripts;
 pub(crate) mod inspector_controller;
 pub(crate) mod model;
 pub(crate) mod navigation;
+pub(crate) mod presentation;
 pub(crate) mod read;
 pub(crate) mod read_hover_facts;
 pub(crate) mod rna;

@@ -808,7 +808,68 @@ pub(crate) fn supplementary_chain_inspector_document(
     document.actions.push(
         InspectorAction::new(InspectorActionId::ClearSelection, "Clear selection").low_emphasis(),
     );
+    present_split_read(&mut document, chain);
     document
+}
+
+/// Sets what is said first about a split read: how many pieces it is in and where, as its
+/// description and tiles.
+fn present_split_read(document: &mut InspectorDocument, chain: &SelectedSupplementaryChain) {
+    use crate::inspection::document::{InspectorStat, InspectorTone};
+    use crate::inspection::presentation::{counted, grouped, set_stats};
+    let chromosomes = chain
+        .segments
+        .iter()
+        .map(|segment| segment.reference_name.as_str())
+        .collect::<std::collections::BTreeSet<_>>()
+        .len() as u64;
+    let pieces = chain.segments.len() as u64;
+    document.header.kind = Some("Split read".to_owned());
+    document.header.badges.clear();
+    document.header.subtitle = Some(format!(
+        "{} on {}",
+        counted(pieces, "piece"),
+        counted(chromosomes, "chromosome")
+    ));
+    if chromosomes > 1 {
+        document.header.badges.push(InspectorBadge {
+            label: "Between chromosomes".to_owned(),
+            tone: InspectorTone::Warning,
+        });
+    }
+    if chain.segments.iter().any(|segment| segment.reverse)
+        && chain.segments.iter().any(|segment| !segment.reverse)
+    {
+        document.header.badges.push(InspectorBadge {
+            label: "Both strands".to_owned(),
+            tone: InspectorTone::Neutral,
+        });
+    }
+    set_stats(
+        document,
+        vec![
+            Some(InspectorStat::new("Pieces", grouped(pieces))),
+            chain
+                .segments
+                .iter()
+                .filter_map(|segment| segment.mapping_quality)
+                .min()
+                .map(|quality| InspectorStat::new("Lowest quality", quality.to_string())),
+            Some(InspectorStat::new(
+                "Differences",
+                grouped(
+                    chain
+                        .segments
+                        .iter()
+                        .map(|segment| u64::from(segment.edit_distance))
+                        .sum(),
+                ),
+            )),
+        ],
+    );
+    if let Some(overview) = document.sections.first_mut() {
+        "Along the read".clone_into(&mut overview.title);
+    }
 }
 
 pub(crate) fn segment_read_coordinates(

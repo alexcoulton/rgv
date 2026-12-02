@@ -5,6 +5,20 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **The Properties panel says the important things first.** For every kind of selection
+  (a read, a variant, a coverage position, a gene or feature, a splice junction, a
+  copy-number segment, a mutation, a GWAS association, a signal value, an interaction, a
+  base-modification site, a split read) the panel now opens with a header (what it is, where
+  it is from, its name, place and size, and a few words about it), up to three numbers as
+  tiles, and one picture: a read's alignment as a bar, a variant's genotypes across the
+  samples, the bases counted at a coverage position, a gene's exons, a copy-number value
+  on the loss-to-gain scale, a GWAS point against the significance line. Details are rows
+  with the value beside its label; rows that only said "unknown" or "none" are gone, and
+  what is seldom read (counting rules, provenance, raw columns) is in closed sections.
+  A few facts are new: how the other samples stand at a copy-number segment, how many
+  samples have a mutation in the same gene, whether a GWAS point is the lead among its
+  neighbours, and how many interactions share an end. Copying details and automation
+  return the same fields as before.
 - **A click on the ruler centres the view on that base, and a drag on it pans the view**,
   the genome moving with the pointer as it does when the tracks are dragged.
 - **Fixed: the position box kept the old range after a click moved the view.** A click on

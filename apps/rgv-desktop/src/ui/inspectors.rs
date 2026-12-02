@@ -331,13 +331,18 @@ fn inspector_tone_color(ui: &egui::Ui, tone: InspectorTone) -> egui::Color32 {
 
 fn show_inspector_badge(ui: &mut egui::Ui, badge: &InspectorBadge) {
     let color = inspector_tone_color(ui, badge.tone);
+    // A pill: tinted by its tone, or plain for a neutral remark.
+    let (fill, ink) = if badge.tone == InspectorTone::Neutral {
+        (ui.visuals().faint_bg_color, ui.visuals().text_color())
+    } else {
+        (color.gamma_multiply(0.14), color)
+    };
     egui::Frame::new()
-        .fill(color.gamma_multiply(0.10))
-        .stroke(egui::Stroke::new(1.0, color.gamma_multiply(0.55)))
-        .corner_radius(4.0)
-        .inner_margin(egui::Margin::symmetric(6, 2))
+        .fill(fill)
+        .corner_radius(10.0)
+        .inner_margin(egui::Margin::symmetric(8, 2))
         .show(ui, |ui| {
-            ui.label(egui::RichText::new(&badge.label).color(color).size(11.0));
+            ui.label(egui::RichText::new(&badge.label).color(ink).size(11.5));
         });
 }
 
@@ -347,15 +352,7 @@ fn show_inspector_field_label(ui: &mut egui::Ui, label: &str) -> egui::Response 
     } else {
         egui::Color32::from_rgb(58, 75, 98)
     };
-    ui.add(
-        egui::Label::new(
-            egui::RichText::new(label)
-                .strong()
-                .size(11.0)
-                .color(caption_color),
-        )
-        .wrap(),
-    )
+    ui.add(egui::Label::new(egui::RichText::new(label).size(12.5).color(caption_color)).wrap())
 }
 
 fn show_inspector_provenance(ui: &mut egui::Ui, provenance: &InspectorProvenance) {
@@ -523,7 +520,14 @@ fn show_inspector_value(
             | InspectorValue::Sequence { .. }
             | InspectorValue::RawKeyValue { .. }
     ) && ui
-        .small_button("Copy")
+        .add(
+            egui::Button::new(
+                egui::RichText::new("Copy")
+                    .size(11.5)
+                    .color(inspector_tone_color(ui, InspectorTone::Informative)),
+            )
+            .frame(false),
+        )
         .on_hover_text(format!("Copy complete {} value", field.label))
         .clicked()
     {
@@ -537,25 +541,363 @@ fn show_inspector_field(
     table_search: &mut Option<&mut String>,
     actions: &mut Vec<InspectorActionId>,
 ) {
-    let narrow = ui.available_width() < 360.0;
-    if narrow || matches!(field.value, InspectorValue::Table(_)) {
+    // A short value sits on its label's line, at the right; anything longer, or with a
+    // shape of its own (a table, a diagram, a sequence), goes under the label.
+    let one_line = inspector_value_fits_beside_label(ui, field);
+    if one_line {
+        ui.horizontal(|ui| {
+            show_inspector_field_label(ui, &field.label);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                show_inspector_value(ui, field, table_search, actions);
+            });
+        });
+    } else {
         show_inspector_field_label(ui, &field.label);
         show_inspector_value(ui, field, table_search, actions);
-    } else {
-        let label_width = (ui.available_width() * 0.34).clamp(96.0, 168.0);
-        ui.horizontal_top(|ui| {
-            ui.allocate_ui_with_layout(
-                egui::vec2(label_width, 0.0),
-                egui::Layout::top_down(egui::Align::Min),
-                |ui| {
-                    show_inspector_field_label(ui, &field.label);
-                },
-            );
-            ui.add_space(8.0);
-            ui.vertical(|ui| show_inspector_value(ui, field, table_search, actions));
-        });
     }
-    ui.add_space(3.0);
+    ui.add_space(4.0);
+}
+
+/// Whether a field's value is a few plain words that fit on the label's line.
+fn inspector_value_fits_beside_label(ui: &egui::Ui, field: &InspectorField) -> bool {
+    if !matches!(
+        field.value,
+        InspectorValue::Text(_)
+            | InspectorValue::Number { .. }
+            | InspectorValue::Measurement { .. }
+            | InspectorValue::Status { .. }
+            | InspectorValue::Missing { .. }
+    ) || !matches!(
+        field.provenance,
+        InspectorProvenance::Source | InspectorProvenance::Parsed
+    ) {
+        return false;
+    }
+    let text = field.value.display_text();
+    if text.contains('\n') {
+        return false;
+    }
+    let width = |text: &str, size: f32| {
+        ui.painter()
+            .layout_no_wrap(
+                text.to_owned(),
+                egui::FontId::proportional(size),
+                egui::Color32::WHITE,
+            )
+            .size()
+            .x
+    };
+    width(&field.label, 12.5) + width(&text, 13.0) + 20.0 <= ui.available_width()
+}
+
+/// A section's or a picture's name, in small capitals.
+fn inspector_caption(ui: &egui::Ui, text: &str) -> egui::RichText {
+    egui::RichText::new(text)
+        .font(crate::theme::medium_font(ui.ctx(), 10.5))
+        .color(ui.visuals().weak_text_color())
+}
+
+/// The card at the top of the panel: what kind of thing is selected and where it is from,
+/// its name, its place and size, and a few words about it.
+fn show_inspector_header(ui: &mut egui::Ui, document: &InspectorDocument) {
+    let header = &document.header;
+    egui::Frame::new()
+        .fill(ui.visuals().extreme_bg_color)
+        .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
+        .corner_radius(8.0)
+        .inner_margin(egui::Margin::symmetric(12, 10))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 5.0;
+            let kind = header
+                .kind
+                .as_deref()
+                .or_else(|| header.badges.first().map(|badge| badge.label.as_str()));
+            if kind.is_some() || header.source.is_some() {
+                ui.horizontal(|ui| {
+                    if let Some(kind) = kind {
+                        ui.label(
+                            egui::RichText::new(kind.to_uppercase())
+                                .font(crate::theme::medium_font(ui.ctx(), 10.5))
+                                .color(inspector_tone_color(ui, InspectorTone::Informative)),
+                        );
+                    }
+                    if let Some(source) = &header.source {
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(source)
+                                    .size(11.0)
+                                    .color(ui.visuals().weak_text_color()),
+                            )
+                            .truncate(),
+                        );
+                    }
+                });
+            }
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(&header.title)
+                        .font(crate::theme::medium_font(ui.ctx(), 19.0))
+                        .color(ui.visuals().strong_text_color()),
+                )
+                .wrap(),
+            );
+            if header.location.is_some() || header.size.is_some() {
+                ui.horizontal_wrapped(|ui| {
+                    if let Some(location) = &header.location {
+                        ui.label(egui::RichText::new(&location.display).size(13.0));
+                    }
+                    if let Some(size) = &header.size {
+                        ui.label(
+                            egui::RichText::new(size)
+                                .size(12.0)
+                                .color(ui.visuals().weak_text_color()),
+                        );
+                    }
+                });
+            }
+            // The kind is said above; the rest of the badges, and the subtitle, are the
+            // few words about this one.
+            let badges = header
+                .badges
+                .iter()
+                .skip(usize::from(header.kind.is_none()))
+                .collect::<Vec<_>>();
+            if header.subtitle.is_some() || !badges.is_empty() {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = 5.0;
+                    if let Some(subtitle) = &header.subtitle {
+                        show_inspector_badge(
+                            ui,
+                            &InspectorBadge {
+                                label: subtitle.clone(),
+                                tone: InspectorTone::Neutral,
+                            },
+                        );
+                    }
+                    for badge in badges {
+                        show_inspector_badge(ui, badge);
+                    }
+                });
+            }
+        });
+}
+
+/// The numbers looked for first, as tiles side by side.
+fn show_inspector_stats(ui: &mut egui::Ui, stats: &[crate::inspection::document::InspectorStat]) {
+    const GAP: f32 = 8.0;
+    let count = stats.len().clamp(1, 3);
+    // Each tile's edge is drawn outside its width: a point of room for each.
+    let width = (ui.available_width() - GAP * (count as f32 - 1.0)) / count as f32 - 2.0;
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = GAP;
+        for stat in stats.iter().take(3) {
+            egui::Frame::new()
+                .fill(ui.visuals().extreme_bg_color)
+                .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
+                .corner_radius(8.0)
+                .inner_margin(egui::Margin::symmetric(9, 8))
+                .show(ui, |ui| {
+                    // The tiles sit side by side; within one, the label is over the value.
+                    ui.vertical(|ui| {
+                        ui.set_width(width - 18.0);
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(&stat.label)
+                                    .size(10.5)
+                                    .color(ui.visuals().weak_text_color()),
+                            )
+                            .truncate(),
+                        );
+                        let mut value = egui::text::LayoutJob::default();
+                        value.append(
+                            &stat.value,
+                            0.0,
+                            egui::TextFormat::simple(
+                                crate::theme::medium_font(ui.ctx(), 18.0),
+                                ui.visuals().strong_text_color(),
+                            ),
+                        );
+                        if let Some(unit) = &stat.unit {
+                            value.append(
+                                &format!(" {unit}"),
+                                0.0,
+                                egui::TextFormat::simple(
+                                    egui::FontId::proportional(11.5),
+                                    ui.visuals().weak_text_color(),
+                                ),
+                            );
+                        }
+                        ui.add(egui::Label::new(value).truncate());
+                    });
+                });
+        }
+    });
+}
+
+fn inspector_part_color(color: [u8; 3]) -> egui::Color32 {
+    crate::theme::adapt(egui::Color32::from_rgb(color[0], color[1], color[2]))
+}
+
+/// The picture: a divided bar with its legend, or a marker on a scale.
+fn show_inspector_visual(ui: &mut egui::Ui, visual: &crate::inspection::document::InspectorVisual) {
+    use crate::inspection::document::InspectorVisualKind;
+    ui.horizontal(|ui| {
+        ui.label(inspector_caption(ui, &visual.title.to_uppercase()));
+        if let Some(note) = &visual.note {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(note)
+                            .size(11.5)
+                            .color(ui.visuals().weak_text_color()),
+                    )
+                    .truncate(),
+                );
+            });
+        }
+    });
+    ui.add_space(2.0);
+    let width = ui.available_width();
+    match &visual.kind {
+        InspectorVisualKind::Parts { parts, legend } => {
+            let (bar, _) = ui.allocate_exact_size(egui::vec2(width, 10.0), egui::Sense::hover());
+            let total = parts.iter().map(|part| part.weight.max(0.0)).sum::<f32>();
+            let painter = ui.painter().with_clip_rect(bar);
+            if total <= 0.0 {
+                painter.rect_filled(bar, 3.0, ui.visuals().faint_bg_color);
+            } else {
+                let mut left = bar.left();
+                for part in parts.iter().filter(|part| part.weight > 0.0) {
+                    let right = left + bar.width() * part.weight / total;
+                    painter.rect_filled(
+                        egui::Rect::from_min_max(
+                            egui::pos2(left, bar.top()),
+                            egui::pos2((right - 1.0).max(left + 1.0), bar.bottom()),
+                        ),
+                        2.0,
+                        inspector_part_color(part.color),
+                    );
+                    left = right;
+                }
+            }
+            if *legend {
+                ui.add_space(3.0);
+                for part in parts {
+                    ui.horizontal(|ui| {
+                        let (swatch, _) =
+                            ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
+                        ui.painter()
+                            .rect_filled(swatch, 2.0, inspector_part_color(part.color));
+                        ui.label(egui::RichText::new(&part.label).size(12.5));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.label(egui::RichText::new(&part.detail).size(12.5));
+                        });
+                    });
+                }
+            }
+        }
+        InspectorVisualKind::Scale {
+            fraction,
+            range,
+            threshold,
+            diverging,
+            labels,
+        } => {
+            let (area, _) = ui.allocate_exact_size(egui::vec2(width, 18.0), egui::Sense::hover());
+            let bar = egui::Rect::from_min_max(
+                egui::pos2(area.left(), area.top() + 4.0),
+                egui::pos2(area.right(), area.bottom() - 4.0),
+            );
+            let x = |fraction: f32| bar.left() + bar.width() * fraction.clamp(0.0, 1.0);
+            let painter = ui.painter();
+            let low = inspector_part_color([47, 95, 208]);
+            let high = inspector_part_color([217, 72, 59]);
+            if *diverging {
+                // Low to neutral to high, in steps the eye reads as a blend.
+                let neutral = ui.visuals().faint_bg_color;
+                const STEPS: usize = 24;
+                for step in 0..STEPS {
+                    let at = step as f32 / (STEPS - 1) as f32;
+                    let color = if at < 0.5 {
+                        low.lerp_to_gamma(neutral, at * 2.0)
+                    } else {
+                        neutral.lerp_to_gamma(high, (at - 0.5) * 2.0)
+                    };
+                    painter.rect_filled(
+                        egui::Rect::from_min_max(
+                            egui::pos2(x(step as f32 / STEPS as f32), bar.top()),
+                            egui::pos2(x((step + 1) as f32 / STEPS as f32) + 0.5, bar.bottom()),
+                        ),
+                        0.0,
+                        color,
+                    );
+                }
+            } else {
+                painter.rect_filled(bar, 3.0, ui.visuals().faint_bg_color);
+                match range {
+                    Some((from, to)) => {
+                        painter.rect_filled(
+                            egui::Rect::from_min_max(
+                                egui::pos2(x(*from), bar.top()),
+                                egui::pos2(x(*to).max(x(*from) + 2.0), bar.bottom()),
+                            ),
+                            3.0,
+                            low.gamma_multiply(0.45),
+                        );
+                    }
+                    None => {
+                        painter.rect_filled(
+                            egui::Rect::from_min_max(
+                                bar.left_top(),
+                                egui::pos2(x(*fraction), bar.bottom()),
+                            ),
+                            3.0,
+                            low,
+                        );
+                    }
+                }
+            }
+            if let Some(threshold) = threshold {
+                painter.line_segment(
+                    [
+                        egui::pos2(x(*threshold), area.top()),
+                        egui::pos2(x(*threshold), area.bottom()),
+                    ],
+                    egui::Stroke::new(1.5, ui.visuals().strong_text_color()),
+                );
+            }
+            if *diverging || range.is_some() {
+                let marker = egui::Rect::from_center_size(
+                    egui::pos2(x(*fraction), area.center().y),
+                    egui::vec2(3.0, area.height()),
+                );
+                painter.rect_filled(marker.expand(1.5), 2.0, ui.visuals().extreme_bg_color);
+                painter.rect_filled(marker, 1.5, ui.visuals().strong_text_color());
+            }
+            ui.horizontal(|ui| {
+                let weak = ui.visuals().weak_text_color();
+                ui.label(egui::RichText::new(&labels[0]).size(11.5).color(weak));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(egui::RichText::new(&labels[2]).size(11.5).color(weak));
+                    ui.centered_and_justified(|ui| {
+                        ui.label(egui::RichText::new(&labels[1]).size(11.5).color(weak));
+                    });
+                });
+            });
+        }
+    }
+    if let Some(caption) = &visual.caption {
+        ui.add(
+            egui::Label::new(
+                egui::RichText::new(caption)
+                    .size(12.0)
+                    .color(ui.visuals().weak_text_color()),
+            )
+            .wrap(),
+        );
+    }
 }
 
 #[allow(clippy::too_many_lines)]
@@ -566,28 +908,16 @@ fn show_inspector_document(
 ) -> InspectorDocumentResponse {
     let mut response = InspectorDocumentResponse::default();
     ui.push_id(&document.identity, |ui| {
-        ui.heading(&document.header.title);
-        if let Some(subtitle) = &document.header.subtitle {
-            ui.label(egui::RichText::new(subtitle).size(14.0));
+        show_inspector_header(ui, document);
+        ui.add_space(10.0);
+        if !document.stats.is_empty() {
+            show_inspector_stats(ui, &document.stats);
+            ui.add_space(12.0);
         }
-        if !document.header.badges.is_empty() {
-            ui.horizontal_wrapped(|ui| {
-                for badge in &document.header.badges {
-                    show_inspector_badge(ui, badge);
-                }
-            });
+        if let Some(visual) = &document.visual {
+            show_inspector_visual(ui, visual);
+            ui.add_space(12.0);
         }
-        if let Some(location) = &document.header.location {
-            ui.monospace(&location.display);
-        }
-        if let Some(source) = &document.header.source {
-            ui.label(
-                egui::RichText::new(format!("Source · {source}"))
-                    .small()
-                    .color(ui.visuals().weak_text_color()),
-            );
-        }
-        ui.add_space(8.0);
 
         for notice in &document.notices {
             ui.push_id(&notice.id, |ui| {
@@ -601,7 +931,15 @@ fn show_inspector_document(
             if section.fields.is_empty() {
                 continue;
             }
-            let header = egui::CollapsingHeader::new(&section.title)
+            // An open section is named in small capitals over its rows; one that starts
+            // closed is a plain line to open, with how much it holds.
+            let title = if section.initially_expanded {
+                inspector_caption(ui, &section.title.to_uppercase())
+            } else {
+                egui::RichText::new(format!("{} · {}", section.title, section.fields.len()))
+                    .size(13.0)
+            };
+            let header = egui::CollapsingHeader::new(title)
                 .id_salt(&section.id)
                 .default_open(section.initially_expanded);
             let collapsing = header.show(ui, |ui| {
@@ -612,25 +950,23 @@ fn show_inspector_document(
                 }
             });
             response.section_ids.push(collapsing.header_response.id);
-            ui.separator();
+            ui.add_space(6.0);
         }
 
         if !document.raw_fields.is_empty() {
-            egui::CollapsingHeader::new(format!("Raw attributes ({})", document.raw_fields.len()))
-                .id_salt("raw-attributes")
-                .default_open(false)
-                .show(ui, |ui| {
-                    for field in &document.raw_fields {
-                        ui.push_id(&field.id, |ui| {
-                            show_inspector_field(
-                                ui,
-                                field,
-                                &mut table_search,
-                                &mut response.actions,
-                            );
-                        });
-                    }
-                });
+            egui::CollapsingHeader::new(
+                egui::RichText::new(format!("All attributes · {}", document.raw_fields.len()))
+                    .size(13.0),
+            )
+            .id_salt("raw-attributes")
+            .default_open(false)
+            .show(ui, |ui| {
+                for field in &document.raw_fields {
+                    ui.push_id(&field.id, |ui| {
+                        show_inspector_field(ui, field, &mut table_search, &mut response.actions);
+                    });
+                }
+            });
             ui.separator();
         }
 

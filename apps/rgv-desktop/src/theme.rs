@@ -171,6 +171,17 @@ pub(crate) fn medium_family() -> egui::FontFamily {
     egui::FontFamily::Name("medium".into())
 }
 
+/// A font of the medium weight at `size`, or the regular face where the medium one is not
+/// loaded (a context that was not given the interface's fonts).
+pub(crate) fn medium_font(context: &egui::Context, size: f32) -> egui::FontId {
+    let family = medium_family();
+    if context.fonts(|fonts| fonts.definitions().families.contains_key(&family)) {
+        egui::FontId::new(size, family)
+    } else {
+        egui::FontId::proportional(size)
+    }
+}
+
 /// The sizes and spacing of the interface's text and controls.
 pub(crate) fn apply_metrics(style: &mut egui::Style) {
     use egui::{FontFamily, FontId, TextStyle};

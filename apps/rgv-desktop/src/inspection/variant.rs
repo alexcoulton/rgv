@@ -406,6 +406,7 @@ fn variant_inspector_document_with_metadata(
             format!("Open partner {}", index + 1),
         ));
     }
+    present_variant(&mut document, record);
     document.preserve_automation_fields(&legacy_fields);
     let copy_query = Arc::clone(&inspector.query);
     let copy_record_index = inspector.record_index;
@@ -422,6 +423,102 @@ fn variant_inspector_document_with_metadata(
         },
     );
     document
+}
+
+/// Sets what is said first about a variant: the change itself as its name, allele frequency,
+/// quality and sample count as tiles, and the genotypes across the samples as a bar.
+fn present_variant(document: &mut InspectorDocument, record: &rgv_hts::VariantRecord) {
+    use crate::inspection::document::{InspectorPart, InspectorStat};
+    use crate::inspection::presentation::{
+        BLUE, GREY, ORANGE, PALE, RED, drop_fields, grouped, parts_visual, set_stats, span_label,
+    };
+    use rgv_layout::VariantGenotypeCategory as Category;
+    document.header.kind = Some("Variant".to_owned());
+    // A short change is its own best name; the ID, when there is one, is one of the words
+    // about it.
+    let short = |allele: &[u8]| allele.len() <= 12;
+    if short(&record.reference)
+        && !record.alternates.is_empty()
+        && record.alternates.iter().all(|allele| short(allele))
+    {
+        let previous = std::mem::take(&mut document.header.title);
+        document.header.title = format!(
+            "{} › {}",
+            String::from_utf8_lossy(&record.reference),
+            record
+                .alternates
+                .iter()
+                .map(|allele| String::from_utf8_lossy(allele).into_owned())
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        if record.id.is_some() {
+            document.header.badges.push(InspectorBadge {
+                label: previous,
+                tone: InspectorTone::Neutral,
+            });
+        }
+    }
+    document.header.size = Some(span_label(record.end.saturating_sub(record.start).max(1)));
+    let mut counts = [0_u64; 5];
+    let (mut alternate_alleles, mut called_alleles) = (0_u64, 0_u64);
+    for genotype in &record.genotypes {
+        counts[match rgv_layout::variant_genotype_category(genotype) {
+            Category::HomRef => 0,
+            Category::Het => 1,
+            Category::HomAlt => 2,
+            Category::Partial => 3,
+            Category::NoCall => 4,
+        }] += 1;
+        for allele in genotype.alleles.iter().filter_map(|allele| allele.index) {
+            called_alleles += 1;
+            alternate_alleles += u64::from(allele > 0);
+        }
+    }
+    let samples = record.genotypes.len() as u64;
+    set_stats(
+        document,
+        vec![
+            (called_alleles > 0).then(|| {
+                InspectorStat::new(
+                    "Allele frequency",
+                    format!("{:.2}", alternate_alleles as f64 / called_alleles as f64),
+                )
+            }),
+            record
+                .quality
+                .map(|quality| InspectorStat::new("Quality", format!("{quality:.0}"))),
+            (samples > 0).then(|| InspectorStat::new("Samples", grouped(samples))),
+        ],
+    );
+    if samples > 0 {
+        document.visual = Some(parts_visual(
+            "Genotypes",
+            Some(format!(
+                "{} loaded",
+                crate::inspection::presentation::counted(samples, "sample")
+            )),
+            [
+                ("Reference", counts[0], PALE),
+                ("Het", counts[1], BLUE),
+                ("Hom alt", counts[2], RED),
+                ("Partly called", counts[3], ORANGE),
+                ("No call", counts[4], GREY),
+            ]
+            .into_iter()
+            .filter(|(_, count, _)| *count > 0)
+            .map(|(label, count, color)| {
+                InspectorPart::new(label, grouped(count), count as f32, color)
+            })
+            .collect(),
+            true,
+            None,
+        ));
+    }
+    drop_fields(document, &["Track", "Locus", "Type", "QUAL", "FILTER"]);
+    if let Some(summary) = document.sections.first_mut() {
+        "Details".clone_into(&mut summary.title);
+    }
 }
 
 /// Adds runtime alignment context and navigation availability to the

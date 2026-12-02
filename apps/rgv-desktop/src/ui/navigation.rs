@@ -856,7 +856,7 @@ pub fn paint_named_genome_context(
             if !label.is_empty() {
                 let galley = painter.layout_no_wrap(
                     label,
-                    FontId::new(10.5, crate::theme::medium_family()),
+                    crate::theme::medium_font(ui.ctx(), 10.5),
                     Color32::WHITE,
                 );
                 let size = galley.size() + vec2(10.0, 4.0);

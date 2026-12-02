@@ -686,6 +686,7 @@ pub(crate) fn feature_inspector_document(
             ),
         );
     }
+    present_feature(&mut document, record);
     document.preserve_automation_fields(&legacy_fields);
     if record.blocks.len() > MAX_FEATURE_INSPECTOR_BLOCKS
         || record.attributes.len() > MAX_FEATURE_INSPECTOR_ATTRIBUTES
@@ -955,6 +956,7 @@ pub(crate) fn interaction_inspector_document(
         ),
     ]);
     add_standard_document_actions(&mut document);
+    present_interaction(&mut document, inspector);
     document.preserve_automation_fields(&legacy_fields);
     document
 }
@@ -1180,6 +1182,7 @@ pub(crate) fn quantitative_inspector_document(
         });
     }
     add_standard_document_actions(&mut document);
+    present_signal(&mut document, inspector);
     document.preserve_automation_fields(&legacy_fields);
     document
 }
@@ -1410,6 +1413,7 @@ pub(crate) fn gwas_inspector_document(inspector: &GwasInspectorSnapshot) -> Insp
         });
     }
     add_standard_document_actions(&mut document);
+    present_association(&mut document, inspector);
     document.preserve_automation_fields(&legacy_fields);
     document
 }
@@ -1550,6 +1554,7 @@ pub(crate) fn copy_number_inspector_document(
         });
     }
     add_standard_document_actions(&mut document);
+    present_copy_number(&mut document, inspector);
     document.preserve_automation_fields(&legacy_fields);
     document
 }
@@ -1773,6 +1778,7 @@ pub(crate) fn mutation_inspector_document(
         });
     }
     add_standard_document_actions(&mut document);
+    present_mutation(&mut document, inspector);
     document.preserve_automation_fields(&legacy_fields);
     document
 }
@@ -1859,4 +1865,637 @@ fn mutation_inspector_legacy_fields(
         ),
     ));
     fields
+}
+
+/// Sets what is said first about a GWAS association: its p-value and strength as tiles, its
+/// strength against the significance line as a scale, and how it stands among its
+/// neighbours.
+fn present_association(document: &mut InspectorDocument, inspector: &GwasInspectorSnapshot) {
+    use crate::inspection::document::{InspectorStat, InspectorVisual, InspectorVisualKind};
+    use crate::inspection::presentation::{counted, drop_fields, set_stats};
+    /// −log10 of 5 × 10⁻⁸, the conventional genome-wide line.
+    const SIGNIFICANCE: f32 = 7.301;
+    const NEIGHBOURHOOD: u64 = 500_000;
+    let record = &inspector.query.records[inspector.record_index];
+    document.header.kind = Some("Association".to_owned());
+    document.header.subtitle = None;
+    document.header.size = None;
+    if record.minus_log10_p >= SIGNIFICANCE {
+        document.header.badges.push(InspectorBadge {
+            label: "Genome-wide significant".to_owned(),
+            tone: InspectorTone::Positive,
+        });
+    } else if record.minus_log10_p >= 5.0 {
+        document.header.badges.push(InspectorBadge {
+            label: "Suggestive".to_owned(),
+            tone: InspectorTone::Neutral,
+        });
+    }
+    let column = |names: &[&str]| {
+        record.fields.iter().find_map(|(key, value)| {
+            names
+                .iter()
+                .any(|name| key.eq_ignore_ascii_case(name))
+                .then(|| value.clone())
+                .filter(|value| !value.trim().is_empty())
+        })
+    };
+    set_stats(
+        document,
+        vec![
+            Some(InspectorStat::new(
+                "P value",
+                format!("{:.1e}", record.p_value),
+            )),
+            Some(InspectorStat::new(
+                "−log10 p",
+                format!("{:.1}", record.minus_log10_p),
+            )),
+            column(&["beta", "effect", "b"])
+                .map(|effect| InspectorStat::new("Effect", effect))
+                .or_else(|| {
+                    column(&["or", "odds_ratio", "oddsratio"])
+                        .map(|ratio| InspectorStat::new("Odds ratio", ratio))
+                }),
+        ],
+    );
+    let top = if inspector.settings.maximum_score > 0.0 {
+        inspector.settings.maximum_score
+    } else {
+        15.0
+    }
+    .max(record.minus_log10_p)
+    .max(SIGNIFICANCE + 1.0);
+    document.visual = Some(InspectorVisual {
+        title: "Strength".to_owned(),
+        note: Some(format!("−log10 p = {:.1}", record.minus_log10_p)),
+        kind: InspectorVisualKind::Scale {
+            fraction: record.minus_log10_p / top,
+            range: None,
+            threshold: Some(SIGNIFICANCE / top),
+            diverging: false,
+            labels: [
+                "0".to_owned(),
+                "significance line, 7.3".to_owned(),
+                format!("{top:.0}"),
+            ],
+        },
+        caption: None,
+    });
+    // Among what is loaded: whether anything nearby is stronger, and how many nearby pass
+    // the line.
+    let nearby = inspector
+        .query
+        .records
+        .iter()
+        .enumerate()
+        .filter(|(index, other)| {
+            *index != inspector.record_index
+                && other.contig == record.contig
+                && other.position.abs_diff(record.position) <= NEIGHBOURHOOD
+        })
+        .map(|(_, other)| other.minus_log10_p)
+        .collect::<Vec<_>>();
+    let stronger = nearby
+        .iter()
+        .filter(|score| **score > record.minus_log10_p)
+        .count() as u64;
+    let significant = nearby
+        .iter()
+        .filter(|score| **score >= SIGNIFICANCE)
+        .count() as u64;
+    document.sections.insert(
+        1.min(document.sections.len()),
+        InspectorSection::new("gwas-nearby", "Nearby, among what is loaded", 10).with_fields(vec![
+            InspectorField::new(
+                "stronger",
+                "Stronger within 500 kb",
+                InspectorValue::Text(if stronger == 0 {
+                    "None: this is the lead".to_owned()
+                } else {
+                    counted(stronger, "association")
+                }),
+            )
+            .with_provenance(InspectorProvenance::Aggregated(
+                "counted over the associations loaded for this view".to_owned(),
+            )),
+            InspectorField::new(
+                "significant",
+                "Significant within 500 kb",
+                InspectorValue::Text(if significant == 0 {
+                    "None".to_owned()
+                } else {
+                    counted(significant, "other")
+                }),
+            ),
+        ]),
+    );
+    drop_fields(document, &["Track", "Location"]);
+    if let Some(summary) = document.sections.first_mut() {
+        "Details".clone_into(&mut summary.title);
+    }
+}
+
+/// Sets what is said first about a copy-number segment: its value, the copies that means
+/// and its markers as tiles, its place between loss and gain as a scale, and how the other
+/// samples stand at the same place.
+fn present_copy_number(document: &mut InspectorDocument, inspector: &CopyNumberInspectorSnapshot) {
+    use crate::inspection::document::{InspectorStat, InspectorVisual, InspectorVisualKind};
+    use crate::inspection::presentation::{drop_fields, grouped, set_stats, span_label};
+    let segment = &inspector.query.segments[inspector.segment_index];
+    let settings = &inspector.settings;
+    document.header.kind = Some("Copy number".to_owned());
+    document.header.badges.clear();
+    document.header.size = Some(span_label(segment.end.saturating_sub(segment.start)));
+    let state = |value: f32| {
+        if value <= settings.deletion_threshold {
+            -1
+        } else if value >= settings.amplification_threshold {
+            1
+        } else {
+            0
+        }
+    };
+    document.header.badges.push(match state(segment.value) {
+        -1 => InspectorBadge {
+            label: "Loss".to_owned(),
+            tone: InspectorTone::Informative,
+        },
+        1 => InspectorBadge {
+            label: "Gain".to_owned(),
+            tone: InspectorTone::Warning,
+        },
+        _ => InspectorBadge {
+            label: "Neutral".to_owned(),
+            tone: InspectorTone::Neutral,
+        },
+    });
+    // A log ratio is about zero; an absolute copy number about two.
+    let log_ratio = match settings.value_mode {
+        CopyNumberValueMode::LogRatio => true,
+        CopyNumberValueMode::Absolute => false,
+        CopyNumberValueMode::Automatic => settings.deletion_threshold < 0.0 || segment.value < 0.0,
+    };
+    set_stats(
+        document,
+        vec![
+            Some(InspectorStat::new(
+                if log_ratio { "Log2 ratio" } else { "Copies" },
+                format!("{:.2}", segment.value).replace('-', "−"),
+            )),
+            log_ratio.then(|| {
+                InspectorStat::new(
+                    "Copies, about",
+                    format!("{:.1}", 2.0 * 2.0_f32.powf(segment.value)),
+                )
+            }),
+            segment
+                .marker_count
+                .map(|markers| InspectorStat::new("Markers", grouped(markers))),
+        ],
+    );
+    let (low, high) = if log_ratio { (-2.0, 2.0) } else { (0.0, 4.0) };
+    document.visual = Some(InspectorVisual {
+        title: "On the scale".to_owned(),
+        note: Some("loss · neutral · gain".to_owned()),
+        kind: InspectorVisualKind::Scale {
+            fraction: ((segment.value - low) / (high - low)).clamp(0.0, 1.0),
+            range: None,
+            threshold: None,
+            diverging: true,
+            labels: if log_ratio {
+                ["−2".to_owned(), "0".to_owned(), "+2".to_owned()]
+            } else {
+                ["0".to_owned(), "2".to_owned(), "4".to_owned()]
+            },
+        },
+        caption: None,
+    });
+    // The other samples at the middle of this segment, among what is loaded.
+    let middle = segment.start + (segment.end - segment.start) / 2;
+    let mut states = vec![None; inspector.query.samples.len()];
+    for other in &inspector.query.segments {
+        if other.start <= middle
+            && middle < other.end
+            && let Some(slot) = states.get_mut(other.sample_index)
+        {
+            *slot = Some(state(other.value));
+        }
+    }
+    let with = |wanted: i32| {
+        states
+            .iter()
+            .filter(|state| **state == Some(wanted))
+            .count()
+    };
+    let samples = states.iter().flatten().count();
+    if samples > 1 {
+        document.sections.insert(
+            1.min(document.sections.len()),
+            InspectorSection::new("copy-number-cohort", "Across the samples here", 10).with_fields(
+                vec![
+                    InspectorField::new(
+                        "losses",
+                        "With a loss",
+                        InspectorValue::Text(format!("{} of {samples}", with(-1))),
+                    ),
+                    InspectorField::new(
+                        "gains",
+                        "With a gain",
+                        InspectorValue::Text(format!("{} of {samples}", with(1))),
+                    ),
+                    InspectorField::new(
+                        "neutral",
+                        "Neutral",
+                        InspectorValue::Text(format!("{} of {samples}", with(0))),
+                    ),
+                ],
+            ),
+        );
+    }
+    drop_fields(document, &["Track", "Sample", "Value", "Markers"]);
+    if let Some(summary) = document.sections.first_mut() {
+        "Details".clone_into(&mut summary.title);
+    }
+}
+
+/// Sets what is said first about a mutation: the gene and protein change as its name, its
+/// read support as tiles and a bar, and how often the gene is hit across the samples.
+fn present_mutation(document: &mut InspectorDocument, inspector: &MutationInspectorSnapshot) {
+    use crate::inspection::document::{InspectorPart, InspectorStat};
+    use crate::inspection::presentation::{
+        GREEN, MATCH_COLOR, drop_fields, grouped, parts_visual, percent, set_stats,
+    };
+    let record = &inspector.query.records[inspector.record_index];
+    let annotation = |names: &[&str]| {
+        record.annotations.iter().find_map(|annotation| {
+            let header = inspector
+                .query
+                .headers
+                .get(usize::from(annotation.column_index))?;
+            (names.iter().any(|name| header.eq_ignore_ascii_case(name))
+                && !annotation.value.trim().is_empty()
+                && annotation.value != ".")
+                .then(|| annotation.value.clone())
+        })
+    };
+    document.header.kind = Some("Mutation".to_owned());
+    document.header.subtitle = None;
+    if let Some(change) = annotation(&["HGVSp_Short", "Protein_Change", "HGVSp"]) {
+        document.header.title = if record.gene.is_empty() {
+            change
+        } else {
+            format!("{} {change}", record.gene)
+        };
+    }
+    for label in [&record.classification, &record.variant_type] {
+        if !label.is_empty() {
+            document.header.badges.push(InspectorBadge {
+                label: label.replace('_', " "),
+                tone: InspectorTone::Neutral,
+            });
+        }
+    }
+    if let Some(sample) = inspector.query.samples.get(record.sample_index) {
+        document.header.badges.push(InspectorBadge {
+            label: sample.clone(),
+            tone: InspectorTone::Neutral,
+        });
+    }
+    let count = |names: &[&str]| annotation(names).and_then(|value| value.parse::<u64>().ok());
+    let alternate = count(&["t_alt_count"]);
+    let reference = count(&["t_ref_count"]);
+    let depth = count(&["t_depth"]).or_else(|| Some(alternate? + reference?));
+    set_stats(
+        document,
+        vec![
+            alternate
+                .zip(depth)
+                .filter(|(_, depth)| *depth > 0)
+                .map(|(alternate, depth)| {
+                    InspectorStat::new(
+                        "Allele fraction",
+                        percent(alternate as f64, depth as f64).trim_end_matches('%'),
+                    )
+                    .with_unit("%")
+                }),
+            alternate.map(|reads| InspectorStat::new("Variant reads", grouped(reads))),
+            depth.map(|depth| InspectorStat::new("Depth", grouped(depth))),
+        ],
+    );
+    if let Some((alternate, depth)) = alternate.zip(depth).filter(|(_, depth)| *depth > 0) {
+        let reference = reference.unwrap_or_else(|| depth.saturating_sub(alternate));
+        document.visual = Some(parts_visual(
+            "Tumour reads",
+            None,
+            vec![
+                InspectorPart::new(
+                    "Reference",
+                    grouped(reference),
+                    reference as f32,
+                    MATCH_COLOR,
+                ),
+                InspectorPart::new("Variant", grouped(alternate), alternate as f32, GREEN),
+            ],
+            true,
+            None,
+        ));
+    }
+    // The same gene across the samples, among the mutations loaded for this view.
+    if !record.gene.is_empty() && inspector.query.samples.len() > 1 {
+        let hit = inspector
+            .query
+            .records
+            .iter()
+            .filter(|other| other.gene == record.gene)
+            .map(|other| other.sample_index)
+            .collect::<std::collections::BTreeSet<_>>()
+            .len();
+        document.sections.insert(
+            1.min(document.sections.len()),
+            InspectorSection::new("mutation-cohort", "In what is loaded", 10).with_fields(vec![
+                InspectorField::new(
+                    "gene-hit",
+                    format!("Samples with a {} mutation here", record.gene),
+                    InspectorValue::Text(format!("{hit} of {}", inspector.query.samples.len())),
+                ),
+            ]),
+        );
+    }
+    drop_fields(
+        document,
+        &["Track", "Sample", "Classification", "Variant type"],
+    );
+    if let Some(summary) = document.sections.first_mut() {
+        "Details".clone_into(&mut summary.title);
+    }
+}
+
+/// Sets what is said first about a feature: its kind, its size beside its place, its exons
+/// and lengths as tiles, and its exons and introns as a bar.
+fn present_feature(document: &mut InspectorDocument, record: &rgv_hts::FeatureRecord) {
+    use crate::inspection::document::{InspectorPart, InspectorStat};
+    use crate::inspection::presentation::{
+        DEEP_BLUE, MATCH_COLOR, SPLICE_COLOR, counted, drop_fields, grouped, parts_visual,
+        set_stats, span_label,
+    };
+    let kind = record.feature_type.as_deref().unwrap_or("Feature");
+    document.header.kind = Some(match kind.to_ascii_lowercase().as_str() {
+        "mrna" | "transcript" | "primary_transcript" => "Transcript".to_owned(),
+        "cds" => "Coding sequence".to_owned(),
+        other => other.replace('_', " "),
+    });
+    let length = record.end.saturating_sub(record.start);
+    document.header.size = Some(span_label(length));
+    if let Some(location) = &mut document.header.location {
+        // The strand and the length are said beside it, not in it.
+        if let Some((place, _)) = location.display.split_once(" · ") {
+            location.display = place.to_owned();
+        }
+    }
+    match record.strand {
+        rgv_hts::Strand::Forward => document.header.badges.push(InspectorBadge {
+            label: "Forward strand".to_owned(),
+            tone: InspectorTone::Neutral,
+        }),
+        rgv_hts::Strand::Reverse => document.header.badges.push(InspectorBadge {
+            label: "Reverse strand".to_owned(),
+            tone: InspectorTone::Neutral,
+        }),
+        rgv_hts::Strand::Unstranded => {}
+    }
+    let mut blocks = record.blocks.clone();
+    blocks.sort_unstable();
+    let exonic = blocks
+        .iter()
+        .map(|(start, end)| end.saturating_sub(*start))
+        .sum::<u64>();
+    let coding = record.coding_interval.map(|(coding_start, coding_end)| {
+        blocks
+            .iter()
+            .map(|(start, end)| {
+                (*end)
+                    .min(coding_end)
+                    .saturating_sub((*start).max(coding_start))
+            })
+            .sum::<u64>()
+    });
+    let tile = |label: &str, bases: u64| {
+        let text = span_label(bases);
+        let (value, unit) = text.split_once(' ').unwrap_or((text.as_str(), ""));
+        InspectorStat::new(label, value).with_unit(unit)
+    };
+    if blocks.len() > 1 {
+        set_stats(
+            document,
+            vec![
+                Some(InspectorStat::new("Exons", grouped(blocks.len() as u64))),
+                Some(tile("Transcript", exonic)),
+                coding
+                    .filter(|bases| *bases > 0)
+                    .map(|bases| InspectorStat::new("Protein", grouped(bases / 3)).with_unit("aa")),
+            ],
+        );
+        // Exons at their own lengths; introns drawn short, so the exons can be seen.
+        let introns = blocks.len() - 1;
+        let intron_weight = (exonic as f32 / introns as f32).max(1.0);
+        let mut parts = Vec::with_capacity(blocks.len() * 2);
+        for (index, (start, end)) in blocks.iter().enumerate() {
+            if index > 0 {
+                let gap = start.saturating_sub(blocks[index - 1].1);
+                parts.push(InspectorPart::new(
+                    "Intron",
+                    String::new(),
+                    (gap as f32).min(intron_weight),
+                    SPLICE_COLOR,
+                ));
+            }
+            let is_coding = record
+                .coding_interval
+                .is_some_and(|(coding_start, coding_end)| {
+                    *end > coding_start && *start < coding_end
+                });
+            parts.push(InspectorPart::new(
+                "Exon",
+                String::new(),
+                end.saturating_sub(*start) as f32,
+                if is_coding { DEEP_BLUE } else { MATCH_COLOR },
+            ));
+        }
+        document.visual = Some(parts_visual(
+            "Structure",
+            Some(counted(blocks.len() as u64, "exon")),
+            parts,
+            false,
+            Some(
+                if coding.is_some_and(|bases| bases > 0) {
+                    "Coding exons in blue; introns drawn short."
+                } else {
+                    "Introns drawn short."
+                }
+                .to_owned(),
+            ),
+        ));
+    } else {
+        set_stats(
+            document,
+            vec![
+                Some(tile("Length", length)),
+                record
+                    .score
+                    .map(|score| InspectorStat::new("Score", format!("{score}"))),
+            ],
+        );
+    }
+    drop_fields(document, &["Track", "Location", "Strand", "Type"]);
+}
+
+/// Sets what is said first about an interaction: its score and the distance it spans as
+/// tiles, and how many other interactions share one of its ends.
+fn present_interaction(document: &mut InspectorDocument, inspector: &InteractionInspectorSnapshot) {
+    use crate::inspection::document::InspectorStat;
+    use crate::inspection::presentation::{counted, drop_fields, set_stats, span_label};
+    let record = &inspector.query.records[inspector.record_index];
+    document.header.kind = Some("Interaction".to_owned());
+    document.header.badges.clear();
+    document.header.subtitle = Some(
+        if record.directional {
+            "Directed"
+        } else {
+            "Undirected"
+        }
+        .to_owned(),
+    );
+    let same_contig = record.source.contig == record.target.contig;
+    document.header.badges.push(InspectorBadge {
+        label: if same_contig {
+            "Same chromosome"
+        } else {
+            "Between chromosomes"
+        }
+        .to_owned(),
+        tone: if same_contig {
+            InspectorTone::Neutral
+        } else {
+            InspectorTone::Warning
+        },
+    });
+    let middle = |end: &rgv_hts::InteractionEndpoint| end.start + (end.end - end.start) / 2;
+    let distance = same_contig.then(|| middle(&record.source).abs_diff(middle(&record.target)));
+    document.header.size = distance.map(span_label);
+    set_stats(
+        document,
+        vec![
+            record
+                .score
+                .map(|score| InspectorStat::new("Score", format!("{score}"))),
+            distance.map(|bases| {
+                let text = span_label(bases);
+                let (value, unit) = text.split_once(' ').unwrap_or((text.as_str(), ""));
+                InspectorStat::new("Distance", value).with_unit(unit)
+            }),
+            record
+                .value
+                .map(|value| InspectorStat::new("Value", format!("{value:.3}"))),
+        ],
+    );
+    // Other interactions, among those loaded, with an end on one of this one's ends.
+    let overlaps = |a: &rgv_hts::InteractionEndpoint, b: &rgv_hts::InteractionEndpoint| {
+        a.contig == b.contig && a.start < b.end && b.start < a.end
+    };
+    let sharing = inspector
+        .query
+        .records
+        .iter()
+        .enumerate()
+        .filter(|(index, other)| {
+            *index != inspector.record_index
+                && [&other.source, &other.target]
+                    .into_iter()
+                    .any(|end| overlaps(end, &record.source) || overlaps(end, &record.target))
+        })
+        .count() as u64;
+    if let Some(summary) = document.sections.first_mut() {
+        "Details".clone_into(&mut summary.title);
+        summary.fields.push(
+            InspectorField::new(
+                "shared-ends",
+                "Sharing an end with it",
+                InspectorValue::Text(if sharing == 0 {
+                    "None among those loaded".to_owned()
+                } else {
+                    counted(sharing, "other interaction")
+                }),
+            )
+            .with_provenance(InspectorProvenance::Aggregated(
+                "counted over the interactions loaded for this view".to_owned(),
+            )),
+        );
+    }
+    if let Some(ends) = document
+        .sections
+        .iter_mut()
+        .find(|section| section.id == "interaction-endpoints")
+    {
+        "The two ends".clone_into(&mut ends.title);
+    }
+    drop_fields(document, &["Track", "Directionality"]);
+}
+
+/// Sets what is said first about a signal value: the value as its name, where it stands
+/// among the values in view as tiles and a scale.
+fn present_signal(document: &mut InspectorDocument, inspector: &QuantitativeInspectorSnapshot) {
+    use crate::inspection::document::{InspectorStat, InspectorVisual, InspectorVisualKind};
+    use crate::inspection::presentation::{drop_fields, set_stats, span_label};
+    let record = &inspector.query.records[inspector.record_index];
+    let number = |value: f32| {
+        let text = if value.abs() >= 100.0 {
+            format!("{value:.0}")
+        } else {
+            format!("{value:.2}")
+        };
+        text.replace('-', "−")
+    };
+    document.header.kind = Some("Signal".to_owned());
+    document.header.title = number(record.value);
+    document.header.subtitle = None;
+    document.header.size = Some(span_label(record.end.saturating_sub(record.start)));
+    let finite = inspector
+        .query
+        .records
+        .iter()
+        .map(|record| record.value)
+        .filter(|value| value.is_finite());
+    let (lowest, highest) = finite
+        .fold((f32::INFINITY, f32::NEG_INFINITY), |(low, high), value| {
+            (low.min(value), high.max(value))
+        });
+    if lowest.is_finite() && highest > lowest {
+        set_stats(
+            document,
+            vec![
+                Some(InspectorStat::new("Value", number(record.value))),
+                Some(InspectorStat::new("Lowest in view", number(lowest))),
+                Some(InspectorStat::new("Highest in view", number(highest))),
+            ],
+        );
+        document.visual = Some(InspectorVisual {
+            title: "Against the view".to_owned(),
+            note: None,
+            kind: InspectorVisualKind::Scale {
+                fraction: (record.value - lowest) / (highest - lowest),
+                range: None,
+                threshold: None,
+                diverging: false,
+                labels: [number(lowest), String::new(), number(highest)],
+            },
+            caption: None,
+        });
+    } else {
+        set_stats(
+            document,
+            vec![Some(InspectorStat::new("Value", number(record.value)))],
+        );
+    }
+    drop_fields(document, &["Track"]);
 }

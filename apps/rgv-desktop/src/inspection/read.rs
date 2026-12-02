@@ -767,7 +767,144 @@ pub(crate) fn alignment_inspector_document(
     document.actions.push(
         InspectorAction::new(InspectorActionId::ClearSelection, "Clear selection").low_emphasis(),
     );
+    present_read(&mut document, inspector);
     document
+}
+
+/// Sets what is said first about a read: its length beside its place, mapping quality and
+/// length as tiles, and its alignment as a bar.
+fn present_read(document: &mut InspectorDocument, inspector: &InspectorSnapshot) {
+    use crate::inspection::document::InspectorStat;
+    use crate::inspection::presentation::{
+        CigarSummary, counted, drop_empty_answers, drop_fields, field_text, grouped, parts_visual,
+        set_stats, span_label, tuck_away,
+    };
+    document.header.kind = Some(
+        if inspector.event_sequence.is_some() {
+            "Read event"
+        } else {
+            "Read"
+        }
+        .to_owned(),
+    );
+    document.header.badges.clear();
+    // "Primary alignment segment" is said as the first of the few words about it.
+    document.header.subtitle = inspector_field_value(inspector, "Alignment segment").map(|role| {
+        let mut role = role.to_owned();
+        if let Some(first) = role.get_mut(0..1) {
+            first.make_ascii_uppercase();
+        }
+        role
+    });
+    let neutral = |label: String| InspectorBadge {
+        label,
+        tone: InspectorTone::Neutral,
+    };
+    if let Some(flags) = inspector_field_value(inspector, "Flags")
+        .and_then(|flags| u16::from_str_radix(flags.trim_start_matches("0x"), 16).ok())
+    {
+        document.header.badges.push(neutral(
+            if flags & 0x10 == 0 {
+                "Forward strand"
+            } else {
+                "Reverse strand"
+            }
+            .to_owned(),
+        ));
+        if flags & 0x400 != 0 {
+            document.header.badges.push(InspectorBadge {
+                label: "Duplicate".to_owned(),
+                tone: InspectorTone::Warning,
+            });
+        }
+        if flags & 0x200 != 0 {
+            document.header.badges.push(InspectorBadge {
+                label: "Failed quality checks".to_owned(),
+                tone: InspectorTone::Warning,
+            });
+        }
+    }
+    if let Some(pair) = inspector_field_value(inspector, "Pair state") {
+        document
+            .header
+            .badges
+            .push(neutral(pair.trim_end_matches(" read").to_owned()));
+    }
+    let cigar = inspector
+        .cigar
+        .as_deref()
+        .or_else(|| inspector_field_value(inspector, "CIGAR"))
+        .and_then(CigarSummary::parse);
+    document.header.size = cigar.map(|cigar| span_label(cigar.read_length()));
+    let edit_distance = inspector
+        .auxiliary
+        .iter()
+        .find(|(key, _)| key == "NM" || key.starts_with("NM:"))
+        .and_then(|(_, value)| value.rsplit(':').next()?.trim().parse::<u64>().ok());
+    set_stats(
+        document,
+        vec![
+            inspector_field_value(inspector, "MAPQ")
+                .filter(|value| *value != "missing")
+                .map(|value| InspectorStat::new("Mapping quality", value)),
+            cigar.map(|cigar| {
+                InspectorStat::new("Read length", grouped(cigar.read_length())).with_unit("bp")
+            }),
+            edit_distance
+                .map(|distance| InspectorStat::new("Edit distance", grouped(distance)))
+                .or_else(|| {
+                    cigar.map(|cigar| {
+                        InspectorStat::new("Aligned", grouped(cigar.matched)).with_unit("bp")
+                    })
+                }),
+        ],
+    );
+    if let Some(cigar) = cigar {
+        let parts = cigar.parts();
+        let plain = parts.len() == 1;
+        document.visual = Some(parts_visual(
+            "Alignment",
+            edit_distance.map(|distance| {
+                if distance == 0 {
+                    "matches the reference".to_owned()
+                } else {
+                    counted(distance, "difference")
+                }
+            }),
+            parts,
+            !plain,
+            Some(cigar.remark()),
+        ));
+    }
+    let said = field_text(document, "Pair state").is_some();
+    drop_fields(
+        document,
+        &[
+            "MAPQ",
+            "Pair state",
+            "Insertions",
+            "Deletions",
+            "Soft clips",
+            "Hard clips",
+        ],
+    );
+    let _ = said;
+    drop_empty_answers(document);
+    tuck_away(
+        document,
+        "technical",
+        "Technical",
+        &[
+            "Template identity",
+            "Sequence copy orientation",
+            "Template length",
+            "Expected insert size",
+            "Mate visibility",
+        ],
+    );
+    if let Some(summary) = document.sections.first_mut() {
+        summary.title = "Details".to_owned();
+    }
 }
 
 pub(crate) fn pileup_inspector_document(
@@ -807,7 +944,112 @@ pub(crate) fn pileup_inspector_document(
     document.actions.push(
         InspectorAction::new(InspectorActionId::ClearSelection, "Clear selection").low_emphasis(),
     );
+    present_coverage(&mut document, inspector);
     document
+}
+
+/// Sets what is said first about a coverage position: depth and the share that differs from
+/// the reference as tiles, and the bases counted there as a bar.
+fn present_coverage(document: &mut InspectorDocument, inspector: &InspectorSnapshot) {
+    use crate::inspection::document::{InspectorPart, InspectorStat};
+    use crate::inspection::presentation::{
+        base_color, drop_fields, grouped, named_counts, parts_visual, percent, set_stats,
+        tuck_all_but,
+    };
+    document.header.kind = Some("Coverage".to_owned());
+    document.header.badges.clear();
+    // The place is what a position is called.
+    if let Some(locus) = inspector_field_value(inspector, "Locus") {
+        document.header.title = locus.to_owned();
+        document.header.location = None;
+    }
+    let reference = inspector_field_value(inspector, "Reference")
+        .filter(|base| base.len() == 1)
+        .map(str::to_ascii_uppercase);
+    if let Some(reference) = &reference {
+        document.header.badges.push(InspectorBadge {
+            label: format!("Reference {reference}"),
+            tone: InspectorTone::Neutral,
+        });
+    }
+    let alleles = inspector_field_value(inspector, "Alleles")
+        .map(named_counts)
+        .unwrap_or_default();
+    let counted = alleles.iter().map(|(_, count)| *count).sum::<u64>();
+    let other = alleles
+        .iter()
+        .filter(|(base, _)| Some(base) != reference.as_ref())
+        .map(|(_, count)| *count)
+        .sum::<u64>();
+    if reference.is_some() && counted > 0 && other * 20 >= counted {
+        document.header.badges.push(InspectorBadge {
+            label: "Differs from reference".to_owned(),
+            tone: InspectorTone::Warning,
+        });
+    }
+    set_stats(
+        document,
+        vec![
+            inspector_field_value(inspector, "Depth")
+                .map(|depth| InspectorStat::new("Depth", depth.trim_end_matches('×'))),
+            (reference.is_some() && counted > 0).then(|| {
+                InspectorStat::new(
+                    "Non-reference",
+                    percent(other as f64, counted as f64).trim_end_matches('%'),
+                )
+                .with_unit("%")
+            }),
+            (!alleles.is_empty()).then(|| InspectorStat::new("Bases counted", grouped(counted))),
+        ],
+    );
+    let parts = alleles
+        .iter()
+        .filter(|(_, count)| *count > 0)
+        .map(|(base, count)| {
+            InspectorPart::new(
+                if Some(base) == reference.as_ref() {
+                    format!("{base}  reference")
+                } else {
+                    base.clone()
+                },
+                format!(
+                    "{} · {}",
+                    grouped(*count),
+                    percent(*count as f64, counted as f64)
+                ),
+                *count as f32,
+                base_color(base),
+            )
+        })
+        .collect::<Vec<_>>();
+    if !parts.is_empty() {
+        document.visual = Some(parts_visual("Bases", None, parts, true, None));
+    }
+    drop_fields(
+        document,
+        &[
+            "Track",
+            "Locus",
+            "Reference",
+            "Depth",
+            "Alleles",
+            "Alternate fraction",
+        ],
+    );
+    tuck_all_but(
+        document,
+        "counting",
+        "How this was counted",
+        &[
+            "Strand depth",
+            "Forward alleles",
+            "Reverse alleles",
+            "Indel support",
+        ],
+    );
+    if let Some(summary) = document.sections.first_mut() {
+        summary.title = "By strand".to_owned();
+    }
 }
 
 pub(crate) fn modification_inspector_document(inspector: &InspectorSnapshot) -> InspectorDocument {
@@ -821,6 +1063,7 @@ pub(crate) fn modification_inspector_document(inspector: &InspectorSnapshot) -> 
         InspectorAction::new(InspectorActionId::CopyDetails, "Copy details").primary(),
         InspectorAction::new(InspectorActionId::ClearSelection, "Clear selection").low_emphasis(),
     ]);
+    present_modification(&mut document, inspector);
     document
 }
 
@@ -838,6 +1081,7 @@ pub(crate) fn junction_inspector_document(inspector: &InspectorSnapshot) -> Insp
         InspectorAction::new(InspectorActionId::ExportSashimiSvg, "Export Sashimi SVG…"),
         InspectorAction::new(InspectorActionId::ClearSelection, "Clear selection").low_emphasis(),
     ]);
+    present_junction(&mut document, inspector);
     document
 }
 
@@ -846,6 +1090,209 @@ pub(crate) const MAX_FEATURE_INSPECTOR_ATTRIBUTES: usize = 256;
 pub(crate) const MAX_FEATURE_INSPECTOR_VALUE_BYTES: usize = 4_096;
 
 #[allow(clippy::too_many_lines)]
+/// Sets what is said first about a modification site: the share modified and the calls
+/// behind it as tiles, and modified against unmodified as a bar.
+fn present_modification(document: &mut InspectorDocument, inspector: &InspectorSnapshot) {
+    use crate::inspection::document::{InspectorPart, InspectorStat};
+    use crate::inspection::presentation::{
+        BLUE, RED, drop_fields, grouped, parts_visual, percent, set_stats, tuck_all_but,
+    };
+    document.header.kind = Some("Base modification".to_owned());
+    document.header.badges.clear();
+    if let Some(locus) = inspector_field_value(inspector, "Locus") {
+        document.header.title = locus.to_owned();
+        document.header.location = None;
+    }
+    // Each kind of modification at the site says "N modified / M canonical · …".
+    let series = inspector
+        .fields
+        .iter()
+        .filter_map(|(label, value)| {
+            let (modified, rest) = value.split_once(" modified / ")?;
+            let canonical = rest.split_once(" canonical")?.0;
+            Some((
+                label.clone(),
+                modified.trim().parse::<u64>().ok()?,
+                canonical.trim().parse::<u64>().ok()?,
+            ))
+        })
+        .collect::<Vec<_>>();
+    let modified = series.iter().map(|(_, modified, _)| *modified).sum::<u64>();
+    let canonical = series
+        .iter()
+        .map(|(_, _, canonical)| *canonical)
+        .sum::<u64>();
+    let reads_with_tags = inspector_field_value(inspector, "Evidence")
+        .and_then(|evidence| evidence.split_once(" tagged")?.0.trim().parse::<u64>().ok());
+    let calls = modified + canonical;
+    if calls > 0 {
+        let share = modified as f64 / calls as f64;
+        document.header.badges.push(InspectorBadge {
+            label: if share >= 0.6 {
+                "Mostly modified"
+            } else if share <= 0.4 {
+                "Mostly unmodified"
+            } else {
+                "Mixed"
+            }
+            .to_owned(),
+            tone: InspectorTone::Neutral,
+        });
+        set_stats(
+            document,
+            vec![
+                Some(
+                    InspectorStat::new(
+                        "Modified",
+                        percent(modified as f64, calls as f64).trim_end_matches('%'),
+                    )
+                    .with_unit("%"),
+                ),
+                Some(InspectorStat::new("Calls", grouped(calls))),
+                reads_with_tags.map(|reads| InspectorStat::new("Reads with tags", grouped(reads))),
+            ],
+        );
+        document.visual = Some(parts_visual(
+            "Calls",
+            None,
+            vec![
+                InspectorPart::new("Modified", grouped(modified), modified as f32, RED),
+                InspectorPart::new("Unmodified", grouped(canonical), canonical as f32, BLUE),
+            ],
+            true,
+            None,
+        ));
+    }
+    drop_fields(document, &["Track", "Locus"]);
+    let kinds = series
+        .iter()
+        .map(|(label, _, _)| label.as_str())
+        .chain(["Methylation"])
+        .collect::<Vec<_>>();
+    tuck_all_but(document, "counting", "How calls were counted", &kinds);
+    if let Some(summary) = document.sections.first_mut() {
+        summary.title = "By modification and strand".to_owned();
+    }
+}
+
+/// Sets what is said first about a splice junction: its reads and its intron as tiles, and
+/// the strands its reads say they are from as a bar.
+fn present_junction(document: &mut InspectorDocument, inspector: &InspectorSnapshot) {
+    use crate::inspection::document::{InspectorPart, InspectorStat};
+    use crate::inspection::presentation::{
+        BLUE, GREY, RED, drop_fields, grouped, parts_visual, set_stats, span_label, tuck_all_but,
+    };
+    document.header.kind = Some("Splice junction".to_owned());
+    document.header.badges.clear();
+    if let Some(interval) = inspector_field_value(inspector, "Skipped interval") {
+        document.header.title = interval.to_owned();
+        document.header.location = None;
+    }
+    let intron = inspector_field_value(inspector, "Intron length").and_then(|length| {
+        length
+            .trim_end_matches(" bp")
+            .replace(',', "")
+            .parse::<u64>()
+            .ok()
+    });
+    document.header.size = intron.map(|bases| format!("{} intron", span_label(bases)));
+    match inspector_field_value(inspector, "Annotation status") {
+        Some(status) if status.starts_with("annotated") => {
+            document.header.badges.push(InspectorBadge {
+                label: "In the annotation".to_owned(),
+                tone: InspectorTone::Positive,
+            });
+        }
+        Some(status) if status.starts_with("novel") => {
+            document.header.badges.push(InspectorBadge {
+                label: "Not in the annotation".to_owned(),
+                tone: InspectorTone::Warning,
+            });
+        }
+        _ => {}
+    }
+    // "tagged + 3 · − 181 · untagged 0 (…)".
+    let strands = inspector_field_value(inspector, "Strand support").map(|support| {
+        let number_after = |marker: &str| {
+            support
+                .split_once(marker)
+                .and_then(|(_, rest)| {
+                    rest.trim_start()
+                        .split(|character: char| !character.is_ascii_digit())
+                        .next()?
+                        .parse::<u64>()
+                        .ok()
+                })
+                .unwrap_or(0)
+        };
+        (
+            number_after("tagged +"),
+            number_after("−"),
+            number_after("untagged"),
+        )
+    });
+    set_stats(
+        document,
+        vec![
+            inspector_field_value(inspector, "Depth")
+                .map(|depth| InspectorStat::new("Reads", depth)),
+            intron.map(|bases| {
+                let label = span_label(bases);
+                let (value, unit) = label.split_once(' ').unwrap_or((label.as_str(), ""));
+                InspectorStat::new("Intron", value).with_unit(unit)
+            }),
+            strands
+                .filter(|(plus, minus, _)| plus + minus > 0)
+                .map(|(plus, minus, _)| {
+                    if plus >= minus {
+                        InspectorStat::new("Forward strand", grouped(plus))
+                    } else {
+                        InspectorStat::new("Reverse strand", grouped(minus))
+                    }
+                }),
+        ],
+    );
+    if let Some((plus, minus, untagged)) = strands.filter(|(a, b, c)| a + b + c > 0) {
+        document.visual = Some(parts_visual(
+            "Reads by strand",
+            None,
+            [
+                ("Forward", plus, BLUE),
+                ("Reverse", minus, RED),
+                ("No strand given", untagged, GREY),
+            ]
+            .into_iter()
+            .filter(|(_, count, _)| *count > 0)
+            .map(|(label, count, color)| {
+                InspectorPart::new(label, grouped(count), count as f32, color)
+            })
+            .collect(),
+            true,
+            None,
+        ));
+    }
+    drop_fields(
+        document,
+        &[
+            "Track",
+            "Skipped interval",
+            "Intron length",
+            "Depth",
+            "Annotation status",
+            "Strand support",
+        ],
+    );
+    tuck_all_but(
+        document,
+        "counting",
+        "How reads were counted",
+        &["Sashimi count", "Aligned flanks"],
+    );
+    if let Some(summary) = document.sections.first_mut() {
+        summary.title = "Details".to_owned();
+    }
+}
+
 pub(crate) fn auxiliary_tags_text(tags: &[(String, String)]) -> String {
     let mut text = String::new();
     let mut omitted = 0;

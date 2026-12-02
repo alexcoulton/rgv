@@ -18,6 +18,10 @@ pub(crate) struct InspectorDocument {
     pub(crate) actions: Vec<InspectorAction>,
     pub(crate) raw_fields: Vec<InspectorField>,
     pub(crate) notices: Vec<InspectorNotice>,
+    /// The few numbers looked for first, shown as tiles under the header; at most three.
+    pub(crate) stats: Vec<InspectorStat>,
+    /// The one picture that shows the main fact at a glance.
+    pub(crate) visual: Option<InspectorVisual>,
     /// Transitional schema-v4 projection. Semantic adapters populate this
     /// from their former flat output so UI restructuring cannot reorder or
     /// rename automation evidence accidentally.
@@ -189,11 +193,97 @@ impl InspectorCopyDetails {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct InspectorHeader {
+    /// What kind of thing this is, as a short label above the title: `Read`, `Variant`.
+    pub(crate) kind: Option<String>,
+    /// How large it is, beside its location: `100 bp`, `1.25 Mb`.
+    pub(crate) size: Option<String>,
     pub(crate) title: String,
     pub(crate) subtitle: Option<String>,
     pub(crate) badges: Vec<InspectorBadge>,
     pub(crate) location: Option<InspectorLocation>,
     pub(crate) source: Option<String>,
+}
+
+/// One of the numbers shown as a tile under the header.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct InspectorStat {
+    pub(crate) label: String,
+    pub(crate) value: String,
+    /// Set smaller after the value: `bp`, `%`.
+    pub(crate) unit: Option<String>,
+}
+
+impl InspectorStat {
+    pub(crate) fn new(label: impl Into<String>, value: impl Into<String>) -> Self {
+        Self {
+            label: label.into(),
+            value: value.into(),
+            unit: None,
+        }
+    }
+
+    pub(crate) fn with_unit(mut self, unit: impl Into<String>) -> Self {
+        self.unit = Some(unit.into());
+        self
+    }
+}
+
+/// The picture under the tiles.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct InspectorVisual {
+    /// What the picture is of: `Alignment`, `Genotypes`.
+    pub(crate) title: String,
+    /// A short remark beside the title: `8 samples`, `matches the reference`.
+    pub(crate) note: Option<String>,
+    pub(crate) kind: InspectorVisualKind,
+    /// A line under the picture.
+    pub(crate) caption: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum InspectorVisualKind {
+    /// A bar divided in proportion to its parts, each named under it when `legend` is set.
+    Parts {
+        parts: Vec<InspectorPart>,
+        legend: bool,
+    },
+    /// A place on a scale: a marker at `fraction` of the way along, optionally with the
+    /// range around it and a threshold line.
+    Scale {
+        fraction: f32,
+        range: Option<(f32, f32)>,
+        threshold: Option<f32>,
+        /// Whether the scale runs from a low colour through neutral to a high one (a
+        /// log ratio) or fills from its start (a strength).
+        diverging: bool,
+        labels: [String; 3],
+    },
+}
+
+/// One part of a divided bar.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct InspectorPart {
+    pub(crate) label: String,
+    /// What is said of it at the right of its legend row: `29 · 69%`.
+    pub(crate) detail: String,
+    pub(crate) weight: f32,
+    pub(crate) color: [u8; 3],
+}
+
+impl InspectorPart {
+    pub(crate) fn new(
+        label: impl Into<String>,
+        detail: impl Into<String>,
+        weight: f32,
+        color: [u8; 3],
+    ) -> Self {
+        Self {
+            label: label.into(),
+            detail: detail.into(),
+            weight,
+            color,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
