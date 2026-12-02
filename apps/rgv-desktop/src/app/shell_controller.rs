@@ -34,6 +34,9 @@ impl Viewer {
 
     /// Handles a pressed Escape key. Returns whether anything changed. Never exits.
     pub(crate) fn escape_pressed(&mut self, repeat: bool, egui_consumed: bool) -> bool {
+        if !repeat && self.cancel_region_draw() {
+            return true;
+        }
         let action = escape_action(EscapeContext {
             repeat,
             egui_consumed,

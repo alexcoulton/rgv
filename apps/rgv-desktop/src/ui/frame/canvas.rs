@@ -222,6 +222,7 @@ impl Viewer {
             self.paint_variant_hover(ui, geometry.genomic);
             self.paint_annotation_hover(ui, geometry.genomic);
             self.paint_cursor_guide(ui, geometry.genomic);
+            self.paint_region_draw(ui, geometry.genomic);
             self.paint_modification_legends(ui, geometry.genomic);
             self.paint_read_notice_banners(ui, st, geometry.genomic);
             // Labels of lanes drawn by the experimental tile pipeline; none under `Legacy`.

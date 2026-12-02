@@ -72,6 +72,7 @@ impl Viewer {
             region_to_delete: st.lists.region_to_delete,
             review_to_delete: st.lists.review_to_delete,
             region_to_relocate: st.lists.region_to_relocate,
+            region_command: st.lists.region_command,
             review_to_relocate: st.lists.review_to_relocate,
             sample_metadata: st.lists.sample_metadata.take(),
             metadata_filter_column: st.lists.metadata_filter_column,
@@ -123,6 +124,7 @@ impl Viewer {
         st.lists.region_to_delete = workspace_dialogs.region_to_delete;
         st.lists.review_to_delete = workspace_dialogs.review_to_delete;
         st.lists.region_to_relocate = workspace_dialogs.region_to_relocate;
+        st.lists.region_command = workspace_dialogs.region_command;
         st.lists.review_to_relocate = workspace_dialogs.review_to_relocate;
         st.lists.sample_metadata = workspace_dialogs.sample_metadata;
         st.lists.metadata_filter_column = workspace_dialogs.metadata_filter_column;

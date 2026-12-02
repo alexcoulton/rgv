@@ -28,6 +28,7 @@ pub(crate) struct WorkspaceDialogDraft {
     pub(crate) region_to_delete: Option<u64>,
     pub(crate) review_to_delete: Option<u64>,
     pub(crate) region_to_relocate: Option<u64>,
+    pub(crate) region_command: Option<(u64, crate::workspace::region_tools::RegionCommand)>,
     pub(crate) review_to_relocate: Option<u64>,
     pub(crate) sample_metadata: Option<SampleMetadataTable>,
     pub(crate) metadata_filter_column: usize,
@@ -413,6 +414,7 @@ pub(crate) fn show_workspace_dialogs(ui: &mut egui::Ui, draft: &mut WorkspaceDia
                 let mut managed_locus_requested = None;
                 let mut region_to_relocate = None;
                 let mut region_to_delete = None;
+                let mut region_command = None;
                 let regions = &mut draft.regions;
                 egui::ScrollArea::vertical()
                     .id_salt("regions-of-interest-list")
@@ -452,6 +454,41 @@ pub(crate) fn show_workspace_dialogs(ui: &mut egui::Ui, draft: &mut WorkspaceDia
                                     if ui.button("Use current view").clicked() {
                                         region_to_relocate = Some(region.id);
                                     }
+                                    ui.menu_button("More", |ui| {
+                                        use crate::workspace::region_tools::RegionCommand;
+                                        use rgv_core::CopyNumberSortMode;
+                                        if ui
+                                            .button("Copy sequence")
+                                            .on_hover_text(
+                                                "The forward-strand reference bases of the \
+                                                 region. Goes to the region first if its \
+                                                 bases are not loaded.",
+                                            )
+                                            .clicked()
+                                        {
+                                            region_command =
+                                                Some((region.id, RegionCommand::CopySequence));
+                                            ui.close();
+                                        }
+                                        ui.separator();
+                                        ui.label("Sort copy-number samples by this region");
+                                        for (label, mode) in [
+                                            (
+                                                "Most amplified first",
+                                                CopyNumberSortMode::Amplification,
+                                            ),
+                                            ("Most deleted first", CopyNumberSortMode::Deletion),
+                                            ("Back to file order", CopyNumberSortMode::FileOrder),
+                                        ] {
+                                            if ui.button(label).clicked() {
+                                                region_command = Some((
+                                                    region.id,
+                                                    RegionCommand::SortSamples(mode),
+                                                ));
+                                                ui.close();
+                                            }
+                                        }
+                                    });
                                     if ui.button("Delete").clicked() {
                                         region_to_delete = Some(region.id);
                                     }
@@ -470,6 +507,9 @@ pub(crate) fn show_workspace_dialogs(ui: &mut egui::Ui, draft: &mut WorkspaceDia
                 }
                 if region_to_relocate.is_some() {
                     draft.region_to_relocate = region_to_relocate;
+                }
+                if region_command.is_some() {
+                    draft.region_command = region_command;
                 }
                 if region_to_delete.is_some() {
                     draft.region_to_delete = region_to_delete;

@@ -5,6 +5,16 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Regions can be drawn on the tracks, copied as sequence, and used to sort samples.**
+  **Regions > Draw a region** makes the next drag across the tracks mark a region, showing
+  its extent as it grows; Esc cancels, and outside that mode a drag pans as it always has.
+  `Ctrl-R` adds the current view as a region and `Ctrl-Shift-R` the base at its centre, as in
+  IGV. In the regions window each region has a **More** menu: **Copy sequence** copies its
+  forward-strand reference bases (going to the region first when they are not loaded; up to
+  1 Mb), and **Sort copy-number samples by this region** orders the samples of every
+  copy-number track by amplification or deletion over it, or puts them back in file order,
+  as one edit that Undo reverses. Automation: `add_region`, `draw_region`,
+  `copy_region_sequence`, `sort_samples_by_region`.
 - **The locus box finds mutations named against a gene, and opens several names at once.**
   `BRAF:V600E`, `BRAF:p.Val600Glu`, `BRAF:c.1799T>A`, `BRAF:1799T>A`, intron positions such as
   `BRAF:c.1799+5` and `chr7:g.140753336` go to that codon or base with 20 bases either side.

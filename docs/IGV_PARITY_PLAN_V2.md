@@ -575,9 +575,16 @@ both. See §11.
   positions); choosing among transcripts by which one reads the typed residue (the longest
   coding sequence is taken and a mismatch is reported instead).
 
-### [ ] E4 — Regions of interest (**M**)
-- Draw a region on the canvas, `Ctrl-R` / `Ctrl-Shift-R`, copy region sequence, sort samples by
-  a region, add regions from automation, import regions from IGV sessions.
+### [x] E4 — Regions of interest (**M**)
+- Already there: add the view as a region, the regions window (rename, colour, go, delete,
+  BED import and export), regions drawn across the tracks, import from IGV sessions.
+- Done: **Regions > Draw a region** (a one-shot mode: the next drag across the tracks marks the
+  region, Esc cancels; outside the mode a drag pans as always), `Ctrl-R` adds the view and
+  `Ctrl-Shift-R` its centre base, **More > Copy sequence** on a region (goes to it first when
+  its bases are not loaded; up to 1 Mb), **More > Sort copy-number samples by this region**
+  (amplification, deletion, file order; every copy-number track, one undoable edit), and
+  automation (`add_region`, `draw_region`, `copy_region_sequence`, `sort_samples_by_region`).
+- Not built: sorting the sample rows of mutation and variant tracks by a region.
 
 ### [ ] E5 — Gene lists (**M**) *(was T5.3)*
 - `.gmt`, `.grp` and BED import, a persistent user store, and "open as panels" with paging when

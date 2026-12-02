@@ -1241,6 +1241,8 @@ impl Viewer {
         let region_to_delete = None;
         let review_to_delete = None;
         let region_to_relocate = None;
+        let region_command = None;
+        let draw_region_requested = false;
         let review_to_relocate = None;
         // Read by the metadata window and by the sample pickers in track settings.
         let sample_metadata =
@@ -1309,6 +1311,8 @@ impl Viewer {
             region_to_delete,
             review_to_delete,
             region_to_relocate,
+            region_command,
+            draw_region_requested,
             review_to_relocate,
             sample_metadata,
             metadata_filter_column,

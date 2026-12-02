@@ -13,6 +13,7 @@ pub(super) mod navigation_transaction;
 pub(super) mod panels;
 mod presentation_host;
 pub(super) mod queries;
+pub(super) mod region_tools;
 pub(super) mod session_controller;
 pub(super) mod track_tiles;
 pub(super) mod tracks;

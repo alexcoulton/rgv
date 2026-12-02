@@ -317,8 +317,15 @@ pub enum AutomationCommand {
         /// name, a mutation such as `BRAF:V600E` or `BRAF:c.1799T>A`, or several of these to
         /// open as panels), `search_flank_bases` (bases shown either side of a searched
         /// feature),
+        /// `add_region` (a locus with a range, or `{"locus", "name"}`: adds a region of
+        /// interest), `draw_region` (`{"from_x", "to_x", "y"}` in window points: draws a
+        /// region as a drag across the tracks does; `"hold": true` leaves the drag in
+        /// progress), `copy_region_sequence` (a region's name), `sort_samples_by_region`
+        /// (`{"region": name, "by": "amplification" | "deletion" | "file_order"}`: sorts
+        /// the samples of every copy-number track),
         /// `cursor_guide` (whether the guide line at the pointer is shown), `press_key`
-        /// (`"Delete"`: removes the tracks selected on their headers, as the key does),
+        /// (`"Delete"`: removes the tracks selected on their headers, as the key does;
+        /// `"Escape"`),
         /// `sample_metadata` (the sample table as tab-separated text, first column the sample
         /// name; null removes it),
         /// `copy_feature_sequence` (`genomic`, `spliced`, `coding`, `part` for the selected

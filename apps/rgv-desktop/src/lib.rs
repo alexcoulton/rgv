@@ -1576,6 +1576,12 @@ struct Viewer {
     pending_annotation_navigation: Option<String>,
     /// Why the last name submitted from the locus box went nowhere, shown beside the box.
     locus_search_note: Option<workspace::navigation_controller::LocusSearchNote>,
+    /// The region-drawing mode, when it is on.
+    region_draw: Option<workspace::region_tools::RegionDraw>,
+    /// Regions to add to the workspace's list at the next frame's commit.
+    regions_to_add: Vec<workspace::region_tools::RegionToAdd>,
+    /// A region whose sequence is copied once the panel that went to it holds its bases.
+    pending_region_copy: Option<rgv_core::RegionOfInterest>,
     /// A locus box entry whose names are being resolved through the annotation.
     pending_locus_names: Option<workspace::locus_names::PendingLocusNames>,
     /// A mutation that was navigated to, waiting for its reference to load.

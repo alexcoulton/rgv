@@ -574,6 +574,8 @@ impl Viewer {
                     });
                 }
                 (true, "l") => self.pending_command = Some(UiCommand::FocusLocus),
+                // IGV's region keys: the view as a region; with Shift, its centre base.
+                (true, "r") => self.add_view_region(self.modifiers.shift_key()),
                 (true, "z") => {
                     self.pending_command = Some(undo_shortcut_command(self.modifiers.shift_key()));
                 }

@@ -37,6 +37,7 @@ mod menus;
 mod prepare;
 mod read_hover_overlay;
 mod read_notices;
+mod region_draw_overlay;
 pub(crate) mod reorder_feedback;
 mod sashimi_overlays;
 mod shell_dialogs;

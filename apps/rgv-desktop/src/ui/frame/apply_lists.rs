@@ -23,8 +23,36 @@ pub(crate) fn workspace_list_edit_requested(requests: &[bool]) -> bool {
 impl Viewer {
     #[allow(clippy::too_many_lines)]
     pub(super) fn apply_region_and_review_changes(&mut self, st: &mut ShellFrame) {
+        self.check_pending_region_copy();
+        if std::mem::take(&mut st.lists.draw_region_requested) {
+            self.begin_region_draw();
+        }
+        // A row's own commands act on the region as it is; they do not edit the list.
+        if let Some((id, command)) = st.lists.region_command.take() {
+            let region = if st.lists.lists_loaded {
+                st.lists.regions.iter().find(|region| region.id == id)
+            } else {
+                self.session
+                    .regions_of_interest
+                    .iter()
+                    .find(|region| region.id == id)
+            }
+            .cloned();
+            if let Some(region) = region {
+                match command {
+                    crate::workspace::region_tools::RegionCommand::CopySequence => {
+                        self.copy_region_sequence(&region);
+                    }
+                    crate::workspace::region_tools::RegionCommand::SortSamples(mode) => {
+                        self.sort_samples_by_region(&region, mode);
+                    }
+                }
+            }
+        }
+        let regions_to_add = std::mem::take(&mut self.regions_to_add);
         if !st.lists.lists_loaded {
             let requested = workspace_list_edit_requested(&[
+                !regions_to_add.is_empty(),
                 st.lists.add_current_region,
                 st.lists.add_current_review,
                 st.lists.add_selected_feature_to_review,
@@ -46,6 +74,26 @@ impl Viewer {
                 .clone_from(&self.session.regions_of_interest);
             st.lists.review_items.clone_from(&self.session.review_items);
             st.lists.lists_loaded = true;
+        }
+        // Regions drawn on the tracks, added with a key or by automation.
+        for request in regions_to_add {
+            if st.lists.regions.len() >= MAXIMUM_REGIONS_OF_INTEREST {
+                self.report_error(format!(
+                    "Cannot add another region: the {MAXIMUM_REGIONS_OF_INTEREST}-region workspace cap was reached"
+                ));
+                break;
+            }
+            let Some(id) = next_available_item_id(st.lists.regions.iter().map(|region| region.id))
+            else {
+                self.report_error("Cannot add another region: no stable identifier is available");
+                break;
+            };
+            st.lists.regions.push(RegionOfInterest {
+                id,
+                name: request.name.unwrap_or_else(|| format!("Region {id}")),
+                locus: request.locus,
+                color: crate::workspace::region_tools::NEW_REGION_COLOR,
+            });
         }
         if st.lists.add_current_region {
             if st.lists.regions.len() >= MAXIMUM_REGIONS_OF_INTEREST {

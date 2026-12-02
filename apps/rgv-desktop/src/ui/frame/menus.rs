@@ -435,8 +435,22 @@ impl Viewer {
     }
 
     pub(super) fn regions_menu_ui(ui: &mut egui::Ui, st: &mut ShellFrame) {
-        if ui.button("Add current view as region").clicked() {
+        if ui
+            .button(format!(
+                "Add current view as region  {}+R",
+                st.commands.command_key
+            ))
+            .clicked()
+        {
             st.lists.add_current_region = true;
+            ui.close();
+        }
+        if ui
+            .button("Draw a region…")
+            .on_hover_text("The next drag across the tracks marks a region. Esc cancels.")
+            .clicked()
+        {
+            st.lists.draw_region_requested = true;
             ui.close();
         }
         if ui.button("Add current view to review list").clicked() {

@@ -295,6 +295,11 @@ impl ApplicationHandler for Application {
                         viewer.pane_divider_rect,
                     )
                 {
+                    // Drawing a region: the press anchors it and is not a pan.
+                    if viewer.region_draw_press() {
+                        viewer.finish_native_input_observation(recording_observation.take());
+                        return;
+                    }
                     if let Some(panel_id) = viewer.panel_at_cursor() {
                         viewer.activate_view_panel(panel_id);
                     }
@@ -303,6 +308,10 @@ impl ApplicationHandler for Application {
                         Some(viewer.session.panels.active().viewport.interval());
                     viewer.press_cursor = Some(viewer.cursor);
                 } else if state == ElementState::Released {
+                    if viewer.region_draw_release() {
+                        viewer.finish_native_input_observation(recording_observation.take());
+                        return;
+                    }
                     viewer.finish_overview_capture();
                     viewer.finish_vertical_scrollbar_drag();
                     let clicked = viewer.press_cursor.is_some_and(|pressed| {

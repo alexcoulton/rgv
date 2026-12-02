@@ -718,12 +718,108 @@ impl Viewer {
                 self.apply_action(crate::action::Action::SetPreferences(preferences))?;
                 return Ok(());
             }
+            // A region of interest: a locus, optionally named.
+            AutomationOptionScope::Workspace if key == "add_region" => {
+                let locus = value
+                    .get("locus")
+                    .or(Some(value))
+                    .and_then(serde_json::Value::as_str)
+                    .ok_or_else(|| {
+                        anyhow::anyhow!("{key} is a locus or {{\"locus\", \"name\"}}")
+                    })?;
+                let parsed = rgv_core::Locus::parse(locus)
+                    .map_err(|error| anyhow::anyhow!("{key}: {error}"))?;
+                let rgv_core::LocusRange::Interval { start, end } = parsed.range else {
+                    anyhow::bail!("{key} needs a range, such as chr1:100-200");
+                };
+                let name = value
+                    .get("name")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned);
+                self.queue_region(
+                    rgv_core::SessionLocus {
+                        contig: parsed.contig.clone(),
+                        start,
+                        end,
+                    },
+                    name,
+                );
+                return Ok(());
+            }
+            // Draws a region as a drag across the tracks does: from one x to another at y,
+            // in window points.
+            AutomationOptionScope::Workspace if key == "draw_region" => {
+                let coordinate = |name: &str| {
+                    value
+                        .get(name)
+                        .and_then(serde_json::Value::as_f64)
+                        .filter(|coordinate| coordinate.is_finite() && *coordinate >= 0.0)
+                        .ok_or_else(|| {
+                            anyhow::anyhow!(
+                                "{key} is {{\"from_x\", \"to_x\", \"y\"}} in window points"
+                            )
+                        })
+                };
+                let (from_x, to_x, y) =
+                    (coordinate("from_x")?, coordinate("to_x")?, coordinate("y")?);
+                let scale = self.window.scale_factor();
+                self.begin_region_draw();
+                self.cursor = winit::dpi::PhysicalPosition::new(from_x * scale, y * scale);
+                anyhow::ensure!(
+                    self.region_draw_press(),
+                    "{key}: from_x, y is not over the tracks"
+                );
+                self.cursor = winit::dpi::PhysicalPosition::new(to_x * scale, y * scale);
+                // `"hold": true` leaves the drag in progress, so its preview can be seen.
+                if !value
+                    .get("hold")
+                    .and_then(serde_json::Value::as_bool)
+                    .unwrap_or(false)
+                {
+                    self.region_draw_release();
+                }
+                return Ok(());
+            }
+            // A command of the regions window on the region with this name.
+            AutomationOptionScope::Workspace
+                if key == "copy_region_sequence" || key == "sort_samples_by_region" =>
+            {
+                let name = value
+                    .get("region")
+                    .or(Some(value))
+                    .and_then(serde_json::Value::as_str)
+                    .ok_or_else(|| anyhow::anyhow!("{key} names a region"))?;
+                let region = self
+                    .session
+                    .regions_of_interest
+                    .iter()
+                    .find(|region| region.name == name)
+                    .cloned()
+                    .ok_or_else(|| anyhow::anyhow!("no region is named {name}"))?;
+                if key == "copy_region_sequence" {
+                    self.copy_region_sequence(&region);
+                } else {
+                    let mode = match value.get("by").and_then(serde_json::Value::as_str) {
+                        None | Some("amplification") => rgv_core::CopyNumberSortMode::Amplification,
+                        Some("deletion") => rgv_core::CopyNumberSortMode::Deletion,
+                        Some("file_order") => rgv_core::CopyNumberSortMode::FileOrder,
+                        Some(other) => anyhow::bail!(
+                            "{key}: by is amplification, deletion or file_order, not {other}"
+                        ),
+                    };
+                    self.sort_samples_by_region(&region, mode);
+                }
+                return Ok(());
+            }
             // A key, as pressed in the tracks.
             AutomationOptionScope::Workspace if key == "press_key" => {
                 match automation_name(value, key)?.as_str() {
                     "Delete" => self.keyboard_input(&winit::keyboard::Key::Named(
                         winit::keyboard::NamedKey::Delete,
                     )),
+                    "Escape" => {
+                        self.escape_pressed(false, false);
+                    }
                     other => anyhow::bail!("{key} does not know the key {other:?}"),
                 }
                 return Ok(());

@@ -399,6 +399,8 @@ pub(super) struct WorkspaceListsDraft {
     pub(super) region_to_delete: Option<u64>,
     pub(super) review_to_delete: Option<u64>,
     pub(super) region_to_relocate: Option<u64>,
+    pub(super) region_command: Option<(u64, crate::workspace::region_tools::RegionCommand)>,
+    pub(super) draw_region_requested: bool,
     pub(super) review_to_relocate: Option<u64>,
     pub(super) sample_metadata: Option<SampleMetadataTable>,
     pub(super) metadata_filter_column: usize,
