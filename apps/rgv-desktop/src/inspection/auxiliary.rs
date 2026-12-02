@@ -2142,6 +2142,7 @@ fn present_mutation(document: &mut InspectorDocument, inspector: &MutationInspec
     };
     document.header.kind = Some("Mutation".to_owned());
     document.header.subtitle = None;
+    document.header.badges.clear();
     if let Some(change) = annotation(&["HGVSp_Short", "Protein_Change", "HGVSp"]) {
         document.header.title = if record.gene.is_empty() {
             change
@@ -2223,9 +2224,24 @@ fn present_mutation(document: &mut InspectorDocument, inspector: &MutationInspec
             ]),
         );
     }
+    // The header gives its place, its sample and what kind of change it is; a file that
+    // leaves a column empty leaves no row for it.
     drop_fields(
         document,
-        &["Track", "Sample", "Classification", "Variant type"],
+        &[
+            "Track",
+            "Sample",
+            "Classification",
+            "Variant type",
+            "Mutation",
+        ],
+    );
+    crate::inspection::presentation::drop_empty_answers(document);
+    crate::inspection::presentation::tuck_away(
+        document,
+        "mutation-annotation-provenance",
+        "Annotation provenance",
+        &["Annotation provenance"],
     );
     if let Some(summary) = document.sections.first_mut() {
         "Details".clone_into(&mut summary.title);
@@ -2394,7 +2410,22 @@ fn present_interaction(document: &mut InspectorDocument, inspector: &Interaction
     });
     let middle = |end: &rgv_hts::InteractionEndpoint| end.start + (end.end - end.start) / 2;
     let distance = same_contig.then(|| middle(&record.source).abs_diff(middle(&record.target)));
-    document.header.size = distance.map(span_label);
+    // Its place is the whole of what it joins, when that is one stretch of one chromosome.
+    if same_contig {
+        let start = record.source.start.min(record.target.start);
+        let end = record.source.end.max(record.target.end);
+        document.header.location = Some(InspectorLocation {
+            contig: record.source.contig.clone(),
+            start,
+            end,
+            strand: None,
+            display: format!("{}:{}–{}", record.source.contig, start + 1, end),
+        });
+        document.header.size = Some(span_label(end - start));
+    } else {
+        document.header.location = None;
+        document.header.size = None;
+    }
     set_stats(
         document,
         vec![
@@ -2451,7 +2482,12 @@ fn present_interaction(document: &mut InspectorDocument, inspector: &Interaction
     {
         "The two ends".clone_into(&mut ends.title);
     }
-    drop_fields(document, &["Track", "Directionality"]);
+    drop_fields(document, &["Track", "Directionality", "Name"]);
+    if record.score.is_some() || record.value.is_some() {
+        // The tiles say them.
+        drop_fields(document, &["Score / value"]);
+    }
+    crate::inspection::presentation::drop_empty_answers(document);
 }
 
 /// Sets what is said first about a signal value: the value as its name, where it stands
@@ -2471,7 +2507,18 @@ fn present_signal(document: &mut InspectorDocument, inspector: &QuantitativeInsp
     document.header.kind = Some("Signal".to_owned());
     document.header.title = number(record.value);
     document.header.subtitle = None;
-    document.header.size = Some(span_label(record.end.saturating_sub(record.start)));
+    // Where the value is from: one base, or the stretch the source gave it for.
+    let bases = record.end.saturating_sub(record.start);
+    document.header.size = Some(if bases <= 1 {
+        format!("at position {}", record.start + 1)
+    } else {
+        format!(
+            "over {}–{} · {}",
+            record.start + 1,
+            record.end,
+            span_label(bases)
+        )
+    });
     let finite = inspector
         .query
         .records

@@ -1138,7 +1138,10 @@ fn present_modification(document: &mut InspectorDocument, inspector: &InspectorS
         .sum::<u64>();
     let reads_with_tags = inspector_field_value(inspector, "Evidence")
         .and_then(|evidence| evidence.split_once(" tagged")?.0.trim().parse::<u64>().ok());
-    let calls = modified + canonical;
+    // "Canonical" is every read showing the base that can be modified: the whole the
+    // modified calls are a part of, not the unmodified remainder.
+    let calls = canonical.max(modified);
+    let unmodified = calls - modified;
     if calls > 0 {
         let share = modified as f64 / calls as f64;
         document.header.badges.push(InspectorBadge {
@@ -1162,7 +1165,7 @@ fn present_modification(document: &mut InspectorDocument, inspector: &InspectorS
                     )
                     .with_unit("%"),
                 ),
-                Some(InspectorStat::new("Calls", grouped(calls))),
+                Some(InspectorStat::new("Reads with the base", grouped(calls))),
                 reads_with_tags.map(|reads| InspectorStat::new("Reads with tags", grouped(reads))),
             ],
         );
@@ -1171,7 +1174,7 @@ fn present_modification(document: &mut InspectorDocument, inspector: &InspectorS
             None,
             vec![
                 InspectorPart::new("Modified", grouped(modified), modified as f32, RED),
-                InspectorPart::new("Unmodified", grouped(canonical), canonical as f32, BLUE),
+                InspectorPart::new("Unmodified", grouped(unmodified), unmodified as f32, BLUE),
             ],
             true,
             None,

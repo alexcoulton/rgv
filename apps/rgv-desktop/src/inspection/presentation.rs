@@ -233,7 +233,8 @@ pub(crate) fn drop_empty_answers(document: &mut InspectorDocument) {
                     consequential: false,
                     ..
                 }
-            ) || text.eq_ignore_ascii_case("unknown")
+            ) || text.is_empty()
+                || text.eq_ignore_ascii_case("unknown")
                 || text.eq_ignore_ascii_case("none")
                 || text.eq_ignore_ascii_case("not supplied")
                 || text.starts_with("0 bases across 0 events")
