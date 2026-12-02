@@ -408,7 +408,7 @@ pub fn poll_alignment_events<H: PresentationHost>(host: &mut H) {
                                 } => format!(
                                     "{records} reads loaded · preparing rows {prepared_rows}/{total_rows}"
                                 ),
-                                AlignmentVerticalResidency::Complete { total_rows } => {
+                                AlignmentVerticalResidency::Complete { .. } => {
                                     format!("{records} reads loaded")
                                 }
                                 AlignmentVerticalResidency::BudgetLimited {
@@ -601,7 +601,7 @@ pub fn poll_alignment_events<H: PresentationHost>(host: &mut H) {
                                     } => format!(
                                         "{records} reads loaded · {prepared_rows} of {total_rows} rows ready; deeper rows load as you scroll"
                                     ),
-                                    AlignmentVerticalResidency::Complete { total_rows } => format!(
+                                    AlignmentVerticalResidency::Complete { .. } => format!(
                                         "{records} reads loaded"
                                     ),
                                     AlignmentVerticalResidency::ViewportBounded => format!(
