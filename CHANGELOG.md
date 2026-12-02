@@ -5,6 +5,11 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Regular-weight type and flat controls.** The interface is set in Ubuntu Regular (with
+  Medium for headings), shipped with the app, in place of the toolkit's light weight.
+  Buttons and selectors are flat rounded pills with a chevron, icon buttons are bare until
+  the pointer is on them, and the zoom slider is a slim rail that fills as it goes. The
+  fonts are under the Ubuntu Font Licence (`apps/rgv-desktop/assets/fonts/UFL.txt`).
 - **Feature names are set in the interface's typeface**, as the track names beside them
   are, on screen and in SVG exports. Base letters and values, which line up in columns,
   stay monospace.

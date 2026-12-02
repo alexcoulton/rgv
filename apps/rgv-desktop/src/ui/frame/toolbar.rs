@@ -105,6 +105,7 @@ impl Viewer {
                         ),
                     );
                     let assembly_response = egui::ComboBox::from_id_salt("assembly-selector")
+                        .icon(ui::icons::combo_chevron)
                         .selected_text(assembly_text)
                         .width(170.0)
                         .show_ui(ui, |ui| {
@@ -118,6 +119,7 @@ impl Viewer {
                         )
                     });
                     let contig_response = egui::ComboBox::from_id_salt("contig-selector")
+                        .icon(ui::icons::combo_chevron)
                         .selected_text(&st.snapshot.contig_name)
                         .width(90.0)
                         .show_ui(ui, |ui| {
@@ -250,6 +252,7 @@ impl Viewer {
     #[allow(clippy::too_many_lines)]
     pub(super) fn panel_selector_ui(ui: &mut egui::Ui, st: &mut ShellFrame) {
         let panel_response = egui::ComboBox::from_id_salt("view-panel-selector")
+            .icon(ui::icons::combo_chevron)
             .selected_text(match st.nav.panel_controls.len() {
                 1 => "1 panel".to_owned(),
                 count => format!("{count} panels"),
@@ -414,8 +417,15 @@ impl Viewer {
         let mut zoom_level = (contig_length as f64 / st.snapshot.interval.len() as f64)
             .log10()
             .min(maximum_zoom);
+        // A slim rail with a small handle: the control's height would give it a large one.
         let zoom_response = ui
-            .add(egui::Slider::new(&mut zoom_level, 0.0..=maximum_zoom).show_value(false))
+            .scope(|ui| {
+                ui.spacing_mut().interact_size.y = 16.0;
+                ui.spacing_mut().slider_rail_height = 4.0;
+                ui.spacing_mut().slider_width = 120.0;
+                ui.add(egui::Slider::new(&mut zoom_level, 0.0..=maximum_zoom).show_value(false))
+            })
+            .inner
             .on_hover_text("Genome zoom");
         zoom_response
             .widget_info(|| egui::WidgetInfo::slider(true, zoom_level, "Genome zoom level"));

@@ -130,8 +130,79 @@ fn mirror_lightness(rgb: [u8; 3]) -> [u8; 3] {
     [r, g, b].map(|channel| ((channel + offset).clamp(0.0, 1.0) * 255.0).round() as u8)
 }
 
+/// The interface's type: Ubuntu Regular for text and Ubuntu Medium (the [`medium_family`]) for
+/// what is set a weight heavier, both shipped with the app. The toolkit's own fonts stay
+/// behind them, for the glyphs they lack and for monospace.
+pub(crate) fn font_definitions() -> egui::FontDefinitions {
+    let mut fonts = egui::FontDefinitions::default();
+    for (name, bytes) in [
+        (
+            "ubuntu-regular",
+            &include_bytes!("../assets/fonts/Ubuntu-Regular.ttf")[..],
+        ),
+        (
+            "ubuntu-medium",
+            &include_bytes!("../assets/fonts/Ubuntu-Medium.ttf")[..],
+        ),
+    ] {
+        fonts.font_data.insert(
+            name.to_owned(),
+            std::sync::Arc::new(egui::FontData::from_static(bytes)),
+        );
+    }
+    let fallbacks = fonts
+        .families
+        .get(&egui::FontFamily::Proportional)
+        .cloned()
+        .unwrap_or_default();
+    fonts
+        .families
+        .entry(egui::FontFamily::Proportional)
+        .or_default()
+        .insert(0, "ubuntu-regular".to_owned());
+    let mut medium = vec!["ubuntu-medium".to_owned()];
+    medium.extend(fallbacks);
+    fonts.families.insert(medium_family(), medium);
+    fonts
+}
+
+/// The family of the interface's medium weight: headings and labels that stand out.
+pub(crate) fn medium_family() -> egui::FontFamily {
+    egui::FontFamily::Name("medium".into())
+}
+
+/// The sizes and spacing of the interface's text and controls.
+pub(crate) fn apply_metrics(style: &mut egui::Style) {
+    use egui::{FontFamily, FontId, TextStyle};
+    style.text_styles = [
+        (
+            TextStyle::Small,
+            FontId::new(11.0, FontFamily::Proportional),
+        ),
+        (TextStyle::Body, FontId::new(13.0, FontFamily::Proportional)),
+        (
+            TextStyle::Button,
+            FontId::new(13.0, FontFamily::Proportional),
+        ),
+        (
+            TextStyle::Monospace,
+            FontId::new(12.5, FontFamily::Monospace),
+        ),
+        (TextStyle::Heading, FontId::new(17.0, medium_family())),
+    ]
+    .into();
+    style.spacing.button_padding = egui::vec2(9.0, 4.0);
+    style.spacing.interact_size.y = 26.0;
+    style.spacing.item_spacing = egui::vec2(8.0, 5.0);
+    style.spacing.menu_margin = egui::Margin::same(6);
+    style.spacing.combo_width = 80.0;
+}
+
 /// Buttons, fields and menus with gently rounded corners, in every theme.
 fn soften_controls(visuals: &mut egui::Visuals) {
+    // A slider shows how far along it is, with a round handle.
+    visuals.slider_trailing_fill = true;
+    visuals.handle_shape = egui::style::HandleShape::Circle;
     let radius = egui::CornerRadius::same(5);
     for widget in [
         &mut visuals.widgets.noninteractive,
@@ -215,8 +286,28 @@ impl DesktopTheme {
             visuals.window_fill = Color32::from_rgb(250, 250, 251);
             visuals.faint_bg_color = Color32::from_rgb(236, 238, 241);
             visuals.widgets.noninteractive.bg_stroke.color = hairline;
-            visuals.widgets.inactive.bg_fill = Color32::from_rgb(233, 235, 239);
-            visuals.widgets.inactive.weak_bg_fill = Color32::from_rgb(233, 235, 239);
+            // Controls are flat pills a shade darker than the chrome, darker again under the
+            // pointer; none is boxed by an outline.
+            let ink = Color32::from_rgb(40, 45, 54);
+            visuals.widgets.noninteractive.fg_stroke.color = Color32::from_rgb(52, 58, 68);
+            visuals.widgets.inactive.bg_fill = Color32::from_rgb(230, 233, 237);
+            visuals.widgets.inactive.weak_bg_fill = Color32::from_rgb(230, 233, 237);
+            visuals.widgets.inactive.bg_stroke = egui::Stroke::NONE;
+            visuals.widgets.inactive.fg_stroke.color = ink;
+            visuals.widgets.hovered.bg_fill = Color32::from_rgb(218, 223, 230);
+            visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(218, 223, 230);
+            visuals.widgets.hovered.bg_stroke = egui::Stroke::NONE;
+            visuals.widgets.hovered.fg_stroke.color = Color32::from_rgb(20, 24, 31);
+            visuals.widgets.hovered.expansion = 0.0;
+            visuals.widgets.active.bg_fill = Color32::from_rgb(205, 212, 222);
+            visuals.widgets.active.weak_bg_fill = Color32::from_rgb(205, 212, 222);
+            visuals.widgets.active.bg_stroke = egui::Stroke::NONE;
+            visuals.widgets.active.expansion = 0.0;
+            visuals.widgets.open.bg_fill = Color32::from_rgb(218, 223, 230);
+            visuals.widgets.open.weak_bg_fill = Color32::from_rgb(218, 223, 230);
+            visuals.widgets.open.bg_stroke = egui::Stroke::NONE;
+            visuals.selection.bg_fill = Color32::from_rgb(140, 170, 235);
+            visuals.selection.stroke.color = Color32::from_rgb(20, 40, 90);
             visuals.window_stroke.color = Color32::from_rgb(208, 212, 218);
             soften_controls(&mut visuals);
             return visuals;

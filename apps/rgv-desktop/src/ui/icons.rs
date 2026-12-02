@@ -51,7 +51,11 @@ impl Widget for IconButton {
         } else {
             ui.spacing().interact_size.y
         };
-        let response = egui::Button::new("").min_size(Vec2::splat(side)).ui(ui);
+        // Bare at rest: the icon is the control, and its ground appears under the pointer.
+        let response = egui::Button::new("")
+            .min_size(Vec2::splat(side))
+            .frame_when_inactive(false)
+            .ui(ui);
         let visuals = ui.style().interact(&response);
         let icon_rect = response.rect.shrink(if self.compact { 3.0 } else { 4.0 });
         paint_icon(ui.painter(), icon_rect, self.icon, visuals.fg_stroke.color);
@@ -64,6 +68,33 @@ impl Widget for IconButton {
         });
         response
     }
+}
+
+/// A selector's mark that it opens: a small chevron, in place of the toolkit's filled
+/// triangle.
+pub(crate) fn combo_chevron(
+    ui: &Ui,
+    rect: Rect,
+    visuals: &egui::style::WidgetVisuals,
+    _is_open: bool,
+) {
+    let centre = rect.center();
+    let stroke = Stroke::new(1.4, visuals.fg_stroke.color.gamma_multiply(0.75));
+    let (half, rise) = (3.5, 2.0);
+    ui.painter().line_segment(
+        [
+            centre + Vec2::new(-half, -rise),
+            centre + Vec2::new(0.0, rise),
+        ],
+        stroke,
+    );
+    ui.painter().line_segment(
+        [
+            centre + Vec2::new(0.0, rise),
+            centre + Vec2::new(half, -rise),
+        ],
+        stroke,
+    );
 }
 
 pub(crate) fn paint_icon(painter: &Painter, target: Rect, icon: AppIcon, color: Color32) {

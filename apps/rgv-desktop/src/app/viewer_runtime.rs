@@ -407,6 +407,7 @@ impl Viewer {
                 initial_theme.palette(),
             );
         let egui_context = egui::Context::default();
+        egui_context.set_fonts(crate::theme::font_definitions());
         egui_context.set_visuals(initial_theme.visuals());
         let egui_state = egui_winit::State::new(
             egui_context.clone(),
@@ -1364,7 +1365,7 @@ impl Viewer {
         // The new egui renderer has none of the textures egui believes it already delivered.
         // Rebuilding the font atlas makes the next frame resend it in full.
         self.egui_context
-            .set_fonts(egui::FontDefinitions::default());
+            .set_fonts(crate::theme::font_definitions());
 
         // Drop the old surface (and its swapchain) before configuring the replacement: a window
         // can back only one live swapchain on some backends.
