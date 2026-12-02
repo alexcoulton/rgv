@@ -1767,14 +1767,25 @@ fn query_track_genome(
             &context.interaction_settings,
             &context.copy_number_settings,
         ) {
-            Ok(snapshot) => parts.push((contig, snapshot.data)),
+            Ok(snapshot) => {
+                // Thinned to its share at once, so a genome's records are never all held.
+                let share = (end - start) as f64 / context.interval.len().max(1) as f64;
+                parts.push((
+                    contig,
+                    crate::genome_query::thinned_part(snapshot.data, share),
+                ));
+            }
             Err((_, message)) => {
                 first_error.get_or_insert(message);
             }
         }
     }
     match (
-        crate::genome_query::genome_snapshot(parts, projection.total_length()),
+        crate::genome_query::genome_snapshot(
+            parts,
+            projection.total_length(),
+            context.interval.len(),
+        ),
         first_error,
     ) {
         (Some(data), _) => Ok(TrackSnapshot {

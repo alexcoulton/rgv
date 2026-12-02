@@ -78,6 +78,33 @@ impl Viewer {
     /// Queues a region for the workspace's list; it is added (as an undoable edit) when the
     /// frame commits.
     pub(crate) fn queue_region(&mut self, locus: SessionLocus, name: Option<String>) {
+        // A region made on the genome axis is kept as the chromosome coordinates it stands
+        // for; one that crosses a boundary is cut to the chromosome it begins on.
+        let locus = match self
+            .genome_projection()
+            .filter(|_| {
+                rgv_core::is_whole_genome_contig(&locus.contig)
+                    && self
+                        .session
+                        .assembly
+                        .dictionary
+                        .id_by_name(&locus.contig)
+                        .is_none()
+            })
+            .and_then(|projection| {
+                crate::ui::frame::annotation_hover::genome_axis_locus(
+                    &projection,
+                    locus.start,
+                    locus.end,
+                )
+            }) {
+            Some((contig, start, end)) => SessionLocus {
+                contig,
+                start,
+                end: end.max(start + 1),
+            },
+            None => locus,
+        };
         self.session.data_status = format!(
             "Added region {}:{}-{}",
             locus.contig,

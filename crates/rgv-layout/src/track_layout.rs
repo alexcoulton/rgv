@@ -22,7 +22,9 @@ pub const MAX_RENDERED_INTERACTIONS: usize = 2_048;
 pub const MAX_INTERACTION_LABELS: usize = 512;
 pub const MAX_FEATURE_LABELS: usize = 512;
 pub const MAX_FEATURE_DIRECTION_MARKERS: usize = 16_384;
-pub const MAX_RENDERED_COPY_NUMBER_SEGMENTS: usize = 32_768;
+/// As many as a GWAS lane draws points: a cohort over a whole genome is one cell to a
+/// sample and a few pixels.
+pub const MAX_RENDERED_COPY_NUMBER_SEGMENTS: usize = 262_144;
 pub const MAX_COPY_NUMBER_VALUE_LABELS: usize = 2_048;
 pub const COPY_NUMBER_HEADER_HEIGHT: f32 = 24.0;
 pub const MUTATION_HEADER_HEIGHT: f32 = 24.0;

@@ -930,6 +930,14 @@ impl Viewer {
                 self.apply_action(crate::action::Action::SetPreferences(preferences))?;
                 return Ok(());
             }
+            // Shows or hides the notifications list.
+            AutomationOptionScope::Workspace if key == "notifications_window" => {
+                self.shell.notifications_open = value
+                    .as_bool()
+                    .ok_or_else(|| anyhow::anyhow!("{key} must be true or false"))?;
+                self.window.request_redraw();
+                return Ok(());
+            }
             // Opens a window of the Help menu.
             AutomationOptionScope::Workspace if key == "help_window" => {
                 ui::help::open(

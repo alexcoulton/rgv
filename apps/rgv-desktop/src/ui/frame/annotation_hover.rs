@@ -1104,7 +1104,14 @@ impl Viewer {
         else {
             return;
         };
-        let lines = self.annotation_tooltip_lines(&target);
+        let mut lines = self.annotation_tooltip_lines(&target);
+        // On the genome axis a click selects nothing, so the tooltip does not offer one.
+        if self
+            .panel_genome_projection(self.session.panels.active().id)
+            .is_some()
+        {
+            lines.retain(|line| line.text != crate::ui::read_hover::CLICK_HINT);
+        }
         if let Some(card) = TooltipCard::new(&lines) {
             super::read_hover_overlay::paint_tooltip_card(ui.ctx(), pointer, &card, color);
         }

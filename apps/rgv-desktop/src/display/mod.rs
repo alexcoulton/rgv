@@ -1210,18 +1210,29 @@ impl Viewer {
             .panel(panel_id)
             .viewport
             .bases_per_pixel();
+        // On the genome axis a region stands where its chromosome does.
+        let genome = self.panel_genome_projection(panel_id);
         for (region, x, right) in self
             .session
             .regions_of_interest
             .iter()
             .filter_map(|region| {
-                region_overlay_horizontal_span(
-                    region,
-                    &self.session.panels.panel(panel_id).contig_name,
-                    viewport,
-                    bases_per_pixel,
-                    panel.left(),
-                )
+                match &genome {
+                    Some(projection) => crate::workspace::lists::interval_overlay_horizontal_span(
+                        projection.to_genome(&region.locus.contig, region.locus.start)?,
+                        projection.to_genome(&region.locus.contig, region.locus.end)?,
+                        viewport,
+                        bases_per_pixel,
+                        panel.left(),
+                    ),
+                    None => region_overlay_horizontal_span(
+                        region,
+                        &self.session.panels.panel(panel_id).contig_name,
+                        viewport,
+                        bases_per_pixel,
+                        panel.left(),
+                    ),
+                }
                 .map(|(x, right)| (region, x, right))
             })
             .take(MAX_RENDERED_REGIONS_OF_INTEREST)

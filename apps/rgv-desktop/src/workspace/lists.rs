@@ -280,16 +280,36 @@ pub(crate) fn region_overlay_horizontal_span(
     bases_per_pixel: f64,
     panel_left: f32,
 ) -> Option<(f32, f32)> {
-    if region.locus.contig != contig
-        || region.locus.start >= viewport.end()
-        || region.locus.end <= viewport.start()
+    if region.locus.contig != contig {
+        return None;
+    }
+    interval_overlay_horizontal_span(
+        region.locus.start,
+        region.locus.end,
+        viewport,
+        bases_per_pixel,
+        panel_left,
+    )
+}
+
+/// Where `start..end` of the viewed contig falls across a panel, cut to the view. `None`
+/// when it is out of view.
+pub(crate) fn interval_overlay_horizontal_span(
+    start: u64,
+    end: u64,
+    viewport: GenomicInterval,
+    bases_per_pixel: f64,
+    panel_left: f32,
+) -> Option<(f32, f32)> {
+    if start >= viewport.end()
+        || end <= viewport.start()
         || !bases_per_pixel.is_finite()
         || bases_per_pixel <= 0.0
     {
         return None;
     }
-    let start = region.locus.start.max(viewport.start());
-    let end = region.locus.end.min(viewport.end());
+    let start = start.max(viewport.start());
+    let end = end.min(viewport.end());
     let x = panel_left + (start - viewport.start()) as f32 / bases_per_pixel as f32;
     let right = panel_left + (end - viewport.start()) as f32 / bases_per_pixel as f32;
     Some((x, right))

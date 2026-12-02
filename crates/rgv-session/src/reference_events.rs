@@ -32,6 +32,22 @@ impl<P: Panel> Session<P> {
         dictionary: &ReferenceDictionary,
         requested: Option<&str>,
     ) -> Result<RequestedLocus> {
+        // A panel that was on the whole-genome axis goes back to it, at its true length.
+        if let Some(range) = requested.and_then(|requested| {
+            crate::navigation::whole_genome_request(requested, Some(dictionary))
+        }) {
+            return crate::navigation::resolve_whole_genome(
+                dictionary,
+                &self.assembly.chromosome_order,
+                range,
+            )
+            .map(|(interval, contig_name, contig_length)| RequestedLocus {
+                interval,
+                contig_name,
+                contig_length,
+                feature_search: None,
+            });
+        }
         resolve_requested_locus(
             dictionary,
             &self.contig_aliases,
