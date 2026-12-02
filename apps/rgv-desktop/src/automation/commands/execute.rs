@@ -980,6 +980,9 @@ impl Viewer {
                     Err(error) => automation_failure(AutomationErrorCode::Io, error),
                 }
             }
+            AutomationCommand::Igv { line, statement } => {
+                self.execute_igv_statement(command_index, line, statement, now)
+            }
             AutomationCommand::Exit => AutomationExecution::Complete {
                 message: "Exit requested after the automation report is durable".to_owned(),
                 data: serde_json::json!({"exit": true}),

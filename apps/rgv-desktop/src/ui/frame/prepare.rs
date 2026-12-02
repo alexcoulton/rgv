@@ -906,6 +906,7 @@ impl Viewer {
             default_track_height,
             recent_sessions,
             reload_tracks_requested: false,
+            igv_batch_requested: false,
             coverage_cache_enabled,
             track_pipeline,
             recent_loci,

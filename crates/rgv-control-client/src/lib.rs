@@ -213,6 +213,8 @@ const fn command_mutates_viewer(command: &AutomationCommand) -> bool {
         | AutomationCommand::GoToFoundRead { .. }
         | AutomationCommand::ViewChimericSplit { .. }
         | AutomationCommand::LeaveChimericSplit
+        // A line of an IGV script: nearly all of them load, navigate or change the display.
+        | AutomationCommand::Igv { .. }
         | AutomationCommand::NavigateReviewItem { .. }
         | AutomationCommand::NavigateHistory { .. }
         | AutomationCommand::GotoGene { .. }

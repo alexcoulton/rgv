@@ -19,6 +19,14 @@ impl Viewer {
         if let Some(how) = st.lists.metadata_arrange_requested.take() {
             self.arrange_tracks_by_attribute(st.lists.metadata_filter_column, how);
         }
+        if std::mem::take(&mut st.commands.igv_batch_requested)
+            && let Some(path) = rfd::FileDialog::new()
+                .add_filter("IGV batch scripts", &["txt", "bat", "batch", "igv"])
+                .add_filter("All files", &["*"])
+                .pick_file()
+        {
+            self.run_igv_batch_script(&path);
+        }
         if std::mem::take(&mut st.commands.reload_tracks_requested) {
             self.reload_tracks_from_disk();
         }

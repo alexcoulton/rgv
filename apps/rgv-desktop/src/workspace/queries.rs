@@ -1144,6 +1144,21 @@ impl Viewer {
                     self.annotation_search_results
                         .hits
                         .retain(|hit| !removed.contains(&hit.track_id));
+                    // A removal un-settles each panel: its track state is cleared and its
+                    // generation has moved on. Nothing that had already finished will finish
+                    // again, so the remaining tracks and the reference bases are asked for
+                    // afresh. Without this the workspace never reports itself settled after
+                    // a removal at a zoom that shows bases.
+                    let panel_ids = self
+                        .session
+                        .panels
+                        .iter()
+                        .map(|panel| panel.id)
+                        .collect::<Vec<_>>();
+                    for panel_id in panel_ids {
+                        self.request_reference_query(panel_id);
+                        self.request_track_query(panel_id);
+                    }
                     self.mark_display_dirty("explicit display invalidation");
                 }
                 TrackEngineEvent::TdfChannelsDiscovered {

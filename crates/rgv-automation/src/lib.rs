@@ -5,6 +5,7 @@
 //! They are built on the `rgv-core` domain types; `rgv-core` does not depend on this crate.
 
 mod automation;
+pub mod igv_batch;
 mod interaction_stress;
 
 pub use automation::{

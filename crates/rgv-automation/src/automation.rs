@@ -688,6 +688,16 @@ pub enum AutomationCommand {
         /// control root is rejected.
         path: String,
     },
+    /// Run one line of an IGV batch script. The statement is turned into the RGV command it
+    /// stands for when it runs, against the tracks open at that moment (IGV scripts address
+    /// tracks by name, or all of them). See `rgv_automation::igv_batch`.
+    Igv {
+        /// The one-based line of the script, for messages.
+        #[serde(default)]
+        line: u32,
+        /// The script line, as the statement it parses to.
+        statement: crate::igv_batch::IgvStatement,
+    },
     /// Quit the application once the batch report has been written.
     Exit,
 }
@@ -741,6 +751,7 @@ impl AutomationCommand {
             Self::Snapshot { .. } => "snapshot",
             Self::Export { .. } => "export",
             Self::Save { .. } => "save",
+            Self::Igv { .. } => "igv",
             Self::Exit => "exit",
         }
     }
@@ -764,6 +775,7 @@ impl AutomationCommand {
             | Self::GoToFoundRead { .. }
             | Self::ViewChimericSplit { .. }
             | Self::LeaveChimericSplit
+            | Self::Igv { .. }
             | Self::Exit => Ok(()),
             Self::FindReads {
                 names,

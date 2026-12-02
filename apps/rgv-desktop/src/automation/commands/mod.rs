@@ -3,6 +3,7 @@ mod evidence;
 mod execute;
 mod export_jobs;
 mod features;
+mod igv;
 mod lifecycle;
 mod mutations;
 mod navigation;

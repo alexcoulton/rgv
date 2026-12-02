@@ -153,7 +153,38 @@ impl Viewer {
         if self.session.reference_engine.is_some() && self.session.reference_dictionary.is_none() {
             reasons.push("reference_opening".to_owned());
         }
+        if self.genome_tasks.iter().any(|task| task.landmark.is_some()) {
+            reasons.push("builtin_genes_loading".to_owned());
+        }
+        for track in &self.session.alignment_tracks {
+            if matches!(track.lifecycle, AlignmentTrackLifecycle::Opening) {
+                reasons.push(format!("track{}_opening", track.config.id.get()));
+            }
+        }
         for panel in self.session.panels.iter() {
+            if self.session.track_engine.is_some()
+                && panel.track_settled_generation != Some(panel.generation_clock.current().get())
+            {
+                reasons.push(format!(
+                    "panel{}_tracks_generation settled={:?} current={}",
+                    panel.id.get(),
+                    panel.track_settled_generation,
+                    panel.generation_clock.current().get()
+                ));
+            }
+            if !reference_dependency_is_settled(
+                self.session.reference_engine.is_some()
+                    && panel.viewport.bases_per_pixel() <= MAXIMUM_BASE_MARK_BASES_PER_PIXEL,
+                panel.generation_clock.current().get(),
+                self.session.reference_revision,
+                panel.reference_slice_revision,
+                panel.reference_slice.as_ref().map(|slice| slice.interval),
+                panel.viewport.interval(),
+                panel.reference_settled_generation,
+                panel.reference_query_error_generation,
+            ) {
+                reasons.push(format!("panel{}_reference_dependency", panel.id.get()));
+            }
             if panel.navigation_presentation.is_unsettled() {
                 reasons.push(format!(
                     "panel{}_presentation={:?}",
@@ -513,7 +544,15 @@ impl Viewer {
         if let Some(runner) = self.automation.as_mut() {
             runner.begin_command(command_index, command.name(), now);
         }
-        let exit_command = matches!(command, AutomationCommand::Exit);
+        // An IGV script's `exit` line is the same request.
+        let exit_command = matches!(
+            command,
+            AutomationCommand::Exit
+                | AutomationCommand::Igv {
+                    statement: rgv_automation::igv_batch::IgvStatement::Exit,
+                    ..
+                }
+        );
         match self.execute_automation_command(command_index, command, now) {
             AutomationExecution::Complete { message, data } => {
                 if exit_command && let Some(runner) = self.automation.as_mut() {

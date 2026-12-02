@@ -1577,6 +1577,8 @@ struct Viewer {
     pending_annotation_navigation: Option<String>,
     /// Why the last name submitted from the locus box went nowhere, shown beside the box.
     locus_search_note: Option<workspace::navigation_controller::LocusSearchNote>,
+    /// Where an IGV script's `snapshot` lines write, once `snapshotDirectory` has said.
+    igv_snapshot_directory: Option<std::path::PathBuf>,
     /// The gene lists window: what is selected, the page last opened, the entry editor.
     gene_lists_ui: ui::gene_lists::GeneListsUi,
     /// Sample sorts asked for during a frame, applied once it has committed.

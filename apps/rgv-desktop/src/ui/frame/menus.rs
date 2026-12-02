@@ -71,6 +71,17 @@ impl Viewer {
             st.commands.command_palette_open = true;
             ui.close();
         }
+        if ui
+            .button("Run IGV batch script…")
+            .on_hover_text(
+                "Runs an IGV batch script (load, goto, snapshot, …) in this window. A line \
+                 RGV cannot run stops the script before anything runs.",
+            )
+            .clicked()
+        {
+            st.commands.igv_batch_requested = true;
+            ui.close();
+        }
         if ui.button("Clear caches").clicked() {
             st.commands.clear_cache_requested = true;
             ui.close();

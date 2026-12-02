@@ -138,8 +138,13 @@ pub(super) struct LaunchOptions {
     /// Run a versioned deterministic automation batch.
     #[arg(long)]
     pub(super) batch: Option<PathBuf>,
+    /// Run an IGV batch script (one command to a line: `load`, `goto`, `snapshot`, …). Each
+    /// line runs as the RGV automation command it stands for; a line RGV cannot run stops the
+    /// script before anything runs, naming the command and its line.
+    #[arg(long, conflicts_with = "batch")]
+    pub(super) igv_batch: Option<PathBuf>,
     /// Write structured automation results here (defaults beside the batch).
-    #[arg(long, requires = "batch")]
+    #[arg(long)]
     pub(super) automation_report: Option<PathBuf>,
     /// Enable authenticated local control on 127.0.0.1 at this port. Port 0 selects a free port.
     #[arg(long, requires = "control_secret_file", conflicts_with = "batch")]
@@ -233,6 +238,16 @@ impl LaunchOptions {
             .map(AutomationBatch::read)
             .transpose()
             .context("failed to read automation batch")?;
+        if let Some(path) = &self.igv_batch {
+            let text = std::fs::read_to_string(path)
+                .with_context(|| format!("failed to read IGV batch script {}", path.display()))?;
+            self.loaded_batch = Some(
+                rgv_automation::igv_batch::igv_batch_commands(&text)
+                    .with_context(|| format!("in {}", path.display()))?,
+            );
+            // The report is written beside the script, as it is beside a batch.
+            self.batch = Some(path.clone());
+        }
         self.load_control_configuration()?;
         // A missing file is a first run; an unreadable one is preserved
         // beside itself and reported once the window exists (APP-11).

@@ -5,6 +5,15 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **IGV batch scripts run.** `--igv-batch <file>` and **Tools > Run IGV batch script** run an
+  IGV batch script: `new`, `genome`, `load`, `goto` (a locus or a gene), `snapshotDirectory`,
+  `snapshot`, `region`, `sort`, `group`, `viewaspairs`, `zoomin`, `zoomout`, `remove`,
+  `saveSession`, `echo` and `exit`. Each line runs as the RGV automation command it stands
+  for, so a script and a batch share one engine, and a snapshot waits for the view to finish
+  loading. A script containing a command RGV cannot run does not start: the message names
+  the command and its line. Results are written beside the script as `<script>.report.json`.
+- Fixed: after a track was removed at a zoom that shows bases, the workspace never reported
+  itself settled, so an automation `wait_until_settled` (and a snapshot after it) timed out.
 - **Reload tracks from disk, and a default height for new tracks.** **Tracks > Reload tracks
   from disk** reads every annotation track's file again as it now is, keeping each track's
   settings, place and height. **Settings** has the height a newly added annotation track

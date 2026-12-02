@@ -673,10 +673,26 @@ both. See §11.
 
 All of this is translation into RGV's typed automation model. There is one execution engine.
 
-### [ ] F1 — IGV batch scripts (**M**) *(was T5.6)*
-- A translator from IGV's line-oriented commands to `AutomationBatch`, reachable as
-  `--igv-batch <file>`, from a menu item, from `rgv-snapshot`, and from MCP. Unsupported commands
-  fail with a clear message naming the command and line.
+### [~] F1 — IGV batch scripts (**M**) *(was T5.6)*
+- Done: `rgv_automation::igv_batch` reads a script into statements; a whole script becomes an
+  automation batch of `igv` commands (a wait for the view to settle goes before each
+  `snapshot` and `saveSession`). Each statement is turned into the RGV command it stands for
+  when it runs, against the tracks then open, by the one executor. Reachable as
+  `--igv-batch <file>` (report beside the script), **Tools > Run IGV batch script**, and as
+  `igv` commands in any batch a control client or MCP sends.
+- Runs: `new`, `genome` (a file or URL), `load` (one or several files, `name=`), `goto` (loci,
+  or one gene name), `snapshotDirectory`, `snapshot` (PNG or SVG; named for the locus when
+  unnamed), `region`, `sort` (base, position, strand, firstOfPairStrand, quality, readName,
+  readGroup, haplotype, alignedReadLength, insertSize, pairOrientation), `group` (none,
+  strand, readGroup, haplotype, chimeric, supplementary, pairOrientation, mateChr),
+  `viewaspairs`, `zoomin`, `zoomout`, `remove`, `saveSession`, `echo`, `exit`; IGV-only
+  tuning commands (`setSleepInterval`, `maxPanelHeight`, …) are accepted and do nothing.
+- A command RGV cannot run stops the script before anything runs, naming the command and its
+  line; a failure while running names the line.
+- Not yet (F2): `collapse`/`expand`/`squish`, `colorBy`, `setColor`, `setDataRange`,
+  `setTrackHeight`, `overlay`, `sortByAttribute`, `preference` and the rest listed as
+  unsupported; `load` with `index=` or `format=`; `genome` by hosted id; IGV session files
+  from a script. `rgv-snapshot` does not run scripts.
 
 ### [ ] F2 — Fill the automation gaps (**M**)
 - Typed commands for what IGV scripts use and RGV lacks: add region, track colour and alt colour,
