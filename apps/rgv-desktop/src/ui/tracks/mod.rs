@@ -9,6 +9,7 @@ mod tests;
 
 pub use chrome::paint_track_viewport_chrome_with_sections;
 pub use geometry::{frame_content_y_at_screen_y, genomic_text_color, paint_genomic_text};
+pub(crate) use gutter::{ANNOTATION_PANE_GUTTER_COLOR, READ_PANE_GUTTER_COLOR};
 pub use gutter::{TrackGroupChrome, TrackGutterResult, TrackSectionChrome, TrackUiAction};
 pub use model::{
     AlignmentSubtrack, PaneItemLayout, PaneLayoutSnapshot, TRACK_HEADER_HEIGHT,

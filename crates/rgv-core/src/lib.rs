@@ -11,6 +11,7 @@ mod lod;
 mod navigation;
 mod panel;
 mod presets;
+mod sample_attributes;
 mod sample_metadata;
 mod served;
 mod session;
@@ -62,6 +63,7 @@ pub use presets::{
     delete_alignment_preset, resolve_alignment_preset, save_alignment_preset,
     suggested_alignment_preset,
 };
+pub use sample_attributes::{MAXIMUM_SAMPLE_ATTRIBUTE_RULES, SampleAttributeColor};
 pub use sample_metadata::{
     MAXIMUM_SAMPLE_KEY_BYTES, MAXIMUM_SAMPLE_METADATA_BYTES, MAXIMUM_SAMPLE_METADATA_CELLS,
     MAXIMUM_SAMPLE_METADATA_COLUMNS, MAXIMUM_SAMPLE_METADATA_FIELD_BYTES,

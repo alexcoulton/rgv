@@ -200,9 +200,9 @@ pub(super) const GUTTER_TEXT_GAP: f32 = 6.0;
 
 pub(super) const MAX_GUTTER_LABEL_FRACTION: f32 = 0.55;
 
-pub(super) const ANNOTATION_PANE_GUTTER_COLOR: Color32 = Color32::from_rgb(234, 241, 248);
+pub(crate) const ANNOTATION_PANE_GUTTER_COLOR: Color32 = Color32::from_rgb(234, 241, 248);
 
-pub(super) const READ_PANE_GUTTER_COLOR: Color32 = Color32::from_gray(249);
+pub(crate) const READ_PANE_GUTTER_COLOR: Color32 = Color32::from_gray(249);
 
 pub(super) fn gutter_row_widths(
     label_width: f32,

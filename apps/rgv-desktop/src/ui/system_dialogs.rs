@@ -42,6 +42,7 @@ pub(crate) struct SystemDialogDraft {
     pub(crate) reduced_motion: bool,
     pub(crate) cursor_guide: bool,
     pub(crate) search_flank_bases: u32,
+    pub(crate) sample_strip: bool,
     pub(crate) coverage_cache_enabled: bool,
     pub(crate) track_pipeline: rgv_core::TrackPipeline,
     pub(crate) clear_recent_requested: bool,
@@ -288,6 +289,10 @@ pub(crate) fn show_system_dialogs(
                         ui.checkbox(
                             &mut draft.cursor_guide,
                             "Show a guide line at the pointer",
+                        );
+                        ui.checkbox(
+                            &mut draft.sample_strip,
+                            "Show sample attributes as a strip beside the track names",
                         );
                         ui.horizontal(|ui| {
                             ui.label("Bases shown either side of a searched gene or feature");

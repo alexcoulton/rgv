@@ -27,6 +27,33 @@ pub(crate) struct RegionToAdd {
     pub(crate) name: Option<String>,
 }
 
+/// A change to how a lane's samples are ordered, asked for while a frame was being shown. It
+/// is applied after the frame has committed its own track settings, which would otherwise
+/// write the settings it began with over the change.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum DeferredSampleSort {
+    /// One lane's samples by a sample-table column.
+    Attribute(rgv_core::TrackId, String),
+    /// Every copy-number track's samples by their value over a region.
+    Region(RegionOfInterest, CopyNumberSortMode),
+}
+
+impl Viewer {
+    /// Applies the sample sorts asked for during the frame just committed.
+    pub(crate) fn apply_deferred_sample_sorts(&mut self) {
+        for sort in std::mem::take(&mut self.deferred_sample_sorts) {
+            match sort {
+                DeferredSampleSort::Attribute(track_id, column) => {
+                    self.sort_lane_samples_by_attribute(track_id, &column);
+                }
+                DeferredSampleSort::Region(region, mode) => {
+                    self.sort_samples_by_region(&region, mode);
+                }
+            }
+        }
+    }
+}
+
 /// What a row of the regions window asks to be done with its region.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RegionCommand {

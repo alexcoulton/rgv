@@ -30,6 +30,7 @@ pub struct Preferences {
     pub reduced_motion: bool,
     pub cursor_guide: bool,
     pub search_flank_bases: u32,
+    pub sample_strip: bool,
     pub coverage_cache_enabled: bool,
     pub track_pipeline: TrackPipeline,
 }
@@ -53,6 +54,7 @@ impl Preferences {
             reduced_motion: settings.reduced_motion,
             cursor_guide: settings.cursor_guide,
             search_flank_bases: settings.search_flank_bases,
+            sample_strip: settings.sample_strip,
             coverage_cache_enabled: settings.coverage_cache_enabled,
             track_pipeline: settings.track_pipeline,
         }
@@ -71,6 +73,7 @@ impl Preferences {
         settings.theme = self.theme;
         settings.reduced_motion = self.reduced_motion;
         settings.cursor_guide = self.cursor_guide;
+        settings.sample_strip = self.sample_strip;
         settings.search_flank_bases = if self.search_flank_bases > MAXIMUM_SEARCH_FLANK_BASES {
             MAXIMUM_SEARCH_FLANK_BASES
         } else {

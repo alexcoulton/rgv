@@ -44,7 +44,11 @@ impl Viewer {
                         self.copy_region_sequence(&region);
                     }
                     crate::workspace::region_tools::RegionCommand::SortSamples(mode) => {
-                        self.sort_samples_by_region(&region, mode);
+                        self.deferred_sample_sorts.push(
+                            crate::workspace::region_tools::DeferredSampleSort::Region(
+                                region, mode,
+                            ),
+                        );
                     }
                 }
             }
@@ -322,7 +326,8 @@ impl Viewer {
     pub(super) fn apply_workspace_list_transfers(&mut self, st: &mut ShellFrame) {
         if st.lists.metadata_import_requested
             && let Some(path) = rfd::FileDialog::new()
-                .add_filter("Sample attributes", &["tsv", "txt"])
+                .add_filter("Sample attributes", &["tsv", "txt", "trio"])
+                .add_filter("All files", &["*"])
                 .pick_file()
         {
             self.start_workspace_list_import(path, WorkspaceListKind::SampleMetadata);

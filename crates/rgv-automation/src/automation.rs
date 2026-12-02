@@ -332,7 +332,12 @@ pub enum AutomationCommand {
         /// (`"Delete"`: removes the tracks selected on their headers, as the key does;
         /// `"Escape"`),
         /// `sample_metadata` (the sample table as tab-separated text, first column the sample
-        /// name; null removes it),
+        /// name, optionally with IGV's `#sampleTable`, `#sampleMapping` and `#colors`
+        /// sections, or `{"file_name", "text"}` to read it as a file of that name such as a
+        /// `.trio` file; null removes it), `sample_strip` (whether sample attributes are
+        /// drawn as a strip beside the track names), `sort_tracks_by_attribute` and
+        /// `group_tracks_by_attribute` (a column of the sample table: orders the tracks that
+        /// have a sample by it, and for the second gathers equal values into groups),
         /// `copy_feature_sequence` (`genomic`, `spliced`, `coding`, `part` for the selected
         /// part, or `exon:N`: copies that strand-aware sequence of the selected feature),
         /// `marked_reads` (read names as a list or a comma-separated string; null clears),

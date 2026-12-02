@@ -11,6 +11,14 @@ const MAXIMUM_GENE_LIST_FILE_BYTES: u64 = 32 * 1024 * 1024;
 
 impl Viewer {
     pub(super) fn apply_gene_list_requests(&mut self, st: &mut ShellFrame) {
+        if let Some((track_id, column)) = st.sample_strip_sort.take() {
+            self.deferred_sample_sorts.push(
+                crate::workspace::region_tools::DeferredSampleSort::Attribute(track_id, column),
+            );
+        }
+        if let Some(how) = st.lists.metadata_arrange_requested.take() {
+            self.arrange_tracks_by_attribute(st.lists.metadata_filter_column, how);
+        }
         let mut state = std::mem::take(&mut st.gene_lists);
         if state.import_requested
             && let Some(path) = rfd::FileDialog::new()

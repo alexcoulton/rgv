@@ -873,6 +873,36 @@ impl Viewer {
                 }
                 return Ok(());
             }
+            // Sorts or groups the tracks by a column of the sample table.
+            AutomationOptionScope::Workspace
+                if key == "sort_tracks_by_attribute" || key == "group_tracks_by_attribute" =>
+            {
+                let name = automation_name(value, key)?;
+                let column = self
+                    .session
+                    .sample_metadata
+                    .as_ref()
+                    .and_then(|table| table.column_index(&name))
+                    .ok_or_else(|| anyhow::anyhow!("the sample table has no column {name}"))?;
+                self.arrange_tracks_by_attribute(
+                    column,
+                    if key == "sort_tracks_by_attribute" {
+                        ui::frame::sample_strip::TrackArrangement::Sort
+                    } else {
+                        ui::frame::sample_strip::TrackArrangement::Group
+                    },
+                );
+                return Ok(());
+            }
+            AutomationOptionScope::Workspace if key == "sample_strip" => {
+                let mut preferences = crate::action::Preferences::of(&self.session.settings);
+                preferences.sample_strip = value
+                    .as_bool()
+                    .ok_or_else(|| anyhow::anyhow!("{key} must be true or false"))?;
+                self.apply_action(crate::action::Action::SetPreferences(preferences))?;
+                self.mark_display_dirty("sample strip toggled");
+                return Ok(());
+            }
             // A key, as pressed in the tracks.
             AutomationOptionScope::Workspace if key == "press_key" => {
                 match automation_name(value, key)?.as_str() {
@@ -892,9 +922,17 @@ impl Viewer {
                     None
                 } else {
                     Some(
-                        rgv_core::SampleMetadataTable::from_tsv(value.as_str().ok_or_else(
-                            || anyhow::anyhow!("{key} must be tab-separated text or null"),
-                        )?)
+                        // Text is a table, sectioned or plain; `{"file_name", "text"}` reads it
+                        // as a file of that name (a `.trio` file, say).
+                        rgv_core::SampleMetadataTable::from_file_text(
+                            value
+                                .get("file_name")
+                                .and_then(serde_json::Value::as_str)
+                                .unwrap_or(""),
+                            value.get("text").unwrap_or(value).as_str().ok_or_else(|| {
+                                anyhow::anyhow!("{key} must be tab-separated text or null")
+                            })?,
+                        )
                         .map_err(|error| anyhow::anyhow!("{key}: {error}"))?,
                     )
                 };

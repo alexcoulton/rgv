@@ -110,6 +110,9 @@ pub struct DesktopSettings {
     /// Bases shown either side of a gene or feature that a name search goes to. Absent in
     /// older files, which load as 0: the feature fills the view, as before.
     pub search_flank_bases: u32,
+    /// Whether sample attributes are drawn as a strip beside the track names. Absent in older
+    /// files, which load with it on.
+    pub sample_strip: bool,
     /// The user's gene lists (**Regions > Gene lists**). Absent in older files.
     pub gene_lists: Vec<crate::GeneList>,
     /// Absent in files written before themes existed, which therefore load as Light.
@@ -153,6 +156,7 @@ impl Default for DesktopSettings {
             reduced_motion: false,
             cursor_guide: false,
             search_flank_bases: 0,
+            sample_strip: true,
             gene_lists: Vec::new(),
             theme: InterfaceTheme::default(),
             coverage_cache_enabled: true,

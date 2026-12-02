@@ -40,6 +40,7 @@ mod read_hover_overlay;
 mod read_notices;
 mod region_draw_overlay;
 pub(crate) mod reorder_feedback;
+pub(crate) mod sample_strip;
 mod sashimi_overlays;
 mod shell_dialogs;
 mod show;
@@ -370,6 +371,7 @@ impl Viewer {
             sashimi_clear_filters: None,
             read_notice_retry: None,
             gene_lists: self.gene_lists_ui.clone(),
+            sample_strip_sort: None,
         };
         self.diagnostics.frame_phase(
             ManualDiagnosticFramePhase::ShellPreparation,

@@ -305,6 +305,7 @@ pub(super) struct CommandDraft {
     pub(super) reduced_motion: bool,
     pub(super) cursor_guide: bool,
     pub(super) search_flank_bases: u32,
+    pub(super) sample_strip: bool,
     pub(super) coverage_cache_enabled: bool,
     pub(super) track_pipeline: rgv_core::TrackPipeline,
     pub(super) recent_loci: Vec<String>,
@@ -415,6 +416,7 @@ pub(super) struct WorkspaceListsDraft {
     pub(super) metadata_bulk_collapsed: Option<bool>,
     pub(super) metadata_bulk_height_requested: bool,
     pub(super) metadata_bulk_rename_requested: bool,
+    pub(super) metadata_arrange_requested: Option<super::sample_strip::TrackArrangement>,
     pub(super) metadata_bulk_alignment_settings_requested: bool,
     pub(super) metadata_bulk_auxiliary_appearance_requested: bool,
     pub(super) metadata_bulk_quantitative_autoscale_requested: bool,
@@ -437,6 +439,8 @@ pub(super) struct ShellFrame {
     pub(super) layout: LayoutFrame,
     pub(super) nav: NavigationDraft,
     pub(super) lists: WorkspaceListsDraft,
+    /// A cell of the sample attribute strip was clicked: sort that lane's samples by it.
+    pub(super) sample_strip_sort: Option<(TrackId, String)>,
     /// The gene lists window, as shown and edited this frame.
     pub(super) gene_lists: crate::ui::gene_lists::GeneListsUi,
     pub(super) panel_contexts: Vec<PanelContext>,

@@ -1,5 +1,6 @@
 //! Central workspace canvas: genome context, track chrome, genomic text and scrollbars.
 
+use super::sample_strip;
 use crate::ui::frame::{ShellFrame, read_panel_scrollbar_rect, remap_genomic_texts_for_layout};
 use crate::{Viewer, ui};
 
@@ -167,9 +168,16 @@ impl Viewer {
                 }
             }
             st.layout.new_workspace_layout = workspace_layout.clone();
+            // The sample attribute strip takes a band at the right of the track names; the
+            // names and their controls are laid out in what is left.
+            let (strip_rows, strip_columns) = self.sample_strip_rows(st);
+            let strip_width =
+                sample_strip::strip_width(strip_columns).min(geometry.gutter.width() * 0.4);
+            let mut names_geometry = geometry;
+            names_geometry.gutter.max.x -= strip_width;
             let gutter = ui::paint_track_viewport_chrome_with_sections(
                 ui,
-                geometry,
+                names_geometry,
                 &st.layout.track_frames,
                 self.session.panels.annotation_scroll_points,
                 0.0,
@@ -202,6 +210,19 @@ impl Viewer {
                 &st.layout.pane_layout,
                 gutter.reorder_drag.as_ref(),
             );
+            if strip_width > 0.0 {
+                let band = egui::Rect::from_min_max(
+                    egui::pos2(names_geometry.gutter.right(), geometry.gutter.top()),
+                    geometry.gutter.right_bottom(),
+                );
+                st.sample_strip_sort = self.paint_sample_strip(
+                    ui,
+                    band,
+                    &strip_rows,
+                    strip_columns,
+                    st.layout.pane_annotation_bottom,
+                );
+            }
             st.layout.pane_divider_rect = gutter.pane_divider_rect;
             st.tracks.track_ui_actions.extend(gutter.actions);
             let frame_genomic_texts = remap_genomic_texts_for_layout(

@@ -1578,6 +1578,8 @@ struct Viewer {
     locus_search_note: Option<workspace::navigation_controller::LocusSearchNote>,
     /// The gene lists window: what is selected, the page last opened, the entry editor.
     gene_lists_ui: ui::gene_lists::GeneListsUi,
+    /// Sample sorts asked for during a frame, applied once it has committed.
+    deferred_sample_sorts: Vec<workspace::region_tools::DeferredSampleSort>,
     /// The region-drawing mode, when it is on.
     region_draw: Option<workspace::region_tools::RegionDraw>,
     /// Regions to add to the workspace's list at the next frame's commit.

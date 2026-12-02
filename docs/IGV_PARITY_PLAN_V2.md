@@ -596,11 +596,24 @@ both. See §11.
   `open_gene_list`, `remove_gene_list`, `gene_lists_window`.
 - Not built: IGV's bundled lists; gzip-compressed list files; export of a list.
 
-### [ ] E6 — Sample attribute strip (**M**) *(was T5.2)*
-- Colour-coded attribute columns beside tracks and sample rows, with click to sort or group.
-  Sort, group and filter *tracks* by attribute. Sample-info files with `#sampleTable`,
-  `#sampleMapping` and `#colors` sections, and from a URL. `.trio` pedigree files map onto the
-  existing father/mother columns.
+### [x] E6 — Sample attribute strip (**M**) *(was T5.2)*
+- Done: a strip of coloured cells at the right of the track names, one column to an attribute
+  (the table's first six), beside each sample row of copy-number, mutation and variant lanes
+  and beside each track that has a sample (its sample key, the table's track mapping, or its
+  name). It is there only while a sample table is loaded and something on screen has a
+  sample; **View > Sample attribute strip** turns it off. Pointing at a cell names the
+  attribute and value; clicking a cell of a sample row sorts that lane's samples by the
+  attribute, and again reverses it.
+- Done: **Sort tracks by** and **Group tracks by** an attribute in the sample metadata window
+  (filtering tracks by attribute was already there as select, then show or hide).
+- Done: sample-information files with `#sampleTable`, `#sampleMapping` and `#colors` sections
+  (value colours, `*`, numeric ranges and two-colour scales), and `.trio` files, which become
+  Family, Father, Mother and Relation columns that pedigree ordering reads.
+- Automation: `sample_metadata` (now also sectioned text or `{"file_name", "text"}`),
+  `sample_strip`, `sort_tracks_by_attribute`, `group_tracks_by_attribute`.
+- Not built: a sample table from a URL (there is no shared remote text reader yet; it belongs
+  with B6); choosing which columns the strip shows; sorting a variant lane's samples from the
+  strip (it has its own sample-order settings); naming groups after their value.
 
 ### [ ] E7 — Panels and gutter (**S/M**)
 - Adjustable name-panel width, show/hide name panel, user-defined track panels with drag between

@@ -5,6 +5,19 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Sample attributes are drawn as a strip beside the track names.** With a sample table
+  loaded, each sample row of a copy-number, mutation or variant lane, and each track that
+  belongs to a sample, has a row of small coloured cells at the right of its name, one to an
+  attribute (the table's first six). Point at a cell to read the attribute and value; click a
+  cell of a sample row to sort that lane's samples by the attribute, and again to reverse the
+  order. The strip appears only when something on screen has a sample, and **View > Sample
+  attribute strip** turns it off. The sample metadata window can now **Sort tracks by** and
+  **Group tracks by** an attribute.
+- **IGV sample-information and trio files.** The sample table can be imported from a file with
+  `#sampleTable`, `#sampleMapping` (which track shows which sample) and `#colors` sections,
+  whose colours the strip uses, and from a `.trio` file (child, father, mother to a line).
+- Fixed: sorting copy-number samples by a region from the regions window's **More** menu did
+  nothing, because the window's own copy of the track settings was written back over it.
 - **Gene lists.** **Regions > Gene lists** keeps named lists of gene names and loci: import a
   `.gmt` file (one list to a line), a `.grp` file, a BED file of loci or any text of names,
   or type a list in. Lists are kept in your settings, so they are there in every session and

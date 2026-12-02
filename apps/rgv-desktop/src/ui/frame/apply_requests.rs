@@ -288,6 +288,7 @@ impl Viewer {
             reduced_motion: st.commands.reduced_motion,
             cursor_guide: st.commands.cursor_guide,
             search_flank_bases: st.commands.search_flank_bases,
+            sample_strip: st.commands.sample_strip,
             coverage_cache_enabled: st.commands.coverage_cache_enabled,
             track_pipeline: st.commands.track_pipeline,
         };

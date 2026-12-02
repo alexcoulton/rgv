@@ -21,6 +21,12 @@ pub struct SampleMetadataTable {
     pub key_column: String,
     pub columns: Vec<String>,
     pub rows: Vec<SampleMetadataRow>,
+    /// Colours a sample-information file gives attribute values. Absent in older sessions.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub colors: Vec<crate::SampleAttributeColor>,
+    /// Track name and the sample it shows, from a file's mapping section.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub track_samples: Vec<(String, String)>,
 }
 
 impl SampleMetadataTable {
@@ -94,6 +100,8 @@ impl SampleMetadataTable {
             key_column,
             columns,
             rows,
+            colors: Vec::new(),
+            track_samples: Vec::new(),
         };
         table.validate()?;
         Ok(table)

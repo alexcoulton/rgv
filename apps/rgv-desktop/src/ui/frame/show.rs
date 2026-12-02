@@ -92,6 +92,7 @@ impl Viewer {
             metadata_bulk_collapsed: st.lists.metadata_bulk_collapsed,
             metadata_bulk_height_requested: st.lists.metadata_bulk_height_requested,
             metadata_bulk_rename_requested: st.lists.metadata_bulk_rename_requested,
+            metadata_arrange_requested: st.lists.metadata_arrange_requested,
             metadata_bulk_alignment_settings_requested: st
                 .lists
                 .metadata_bulk_alignment_settings_requested,
@@ -144,6 +145,7 @@ impl Viewer {
         st.lists.metadata_bulk_collapsed = workspace_dialogs.metadata_bulk_collapsed;
         st.lists.metadata_bulk_height_requested = workspace_dialogs.metadata_bulk_height_requested;
         st.lists.metadata_bulk_rename_requested = workspace_dialogs.metadata_bulk_rename_requested;
+        st.lists.metadata_arrange_requested = workspace_dialogs.metadata_arrange_requested;
         st.lists.metadata_bulk_alignment_settings_requested =
             workspace_dialogs.metadata_bulk_alignment_settings_requested;
         st.lists.metadata_bulk_auxiliary_appearance_requested =
@@ -240,6 +242,7 @@ impl Viewer {
             reduced_motion: st.commands.reduced_motion,
             cursor_guide: st.commands.cursor_guide,
             search_flank_bases: st.commands.search_flank_bases,
+            sample_strip: st.commands.sample_strip,
             coverage_cache_enabled: st.commands.coverage_cache_enabled,
             track_pipeline: st.commands.track_pipeline,
             clear_recent_requested: st.commands.clear_recent_requested,
@@ -277,6 +280,7 @@ impl Viewer {
         st.commands.reduced_motion = system_dialogs.reduced_motion;
         st.commands.cursor_guide = system_dialogs.cursor_guide;
         st.commands.search_flank_bases = system_dialogs.search_flank_bases;
+        st.commands.sample_strip = system_dialogs.sample_strip;
         st.commands.coverage_cache_enabled = system_dialogs.coverage_cache_enabled;
         st.commands.track_pipeline = system_dialogs.track_pipeline;
         st.commands.clear_recent_requested = system_dialogs.clear_recent_requested;

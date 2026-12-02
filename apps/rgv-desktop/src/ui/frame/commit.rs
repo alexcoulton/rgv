@@ -118,6 +118,7 @@ impl Viewer {
         self.commit_editors_and_selection(st);
         self.apply_reference_presentation(st);
         self.apply_auxiliary_track_settings(st);
+        self.apply_deferred_sample_sorts();
         self.commit_alignment_settings(st);
         self.apply_modification_legend_request();
         self.apply_bulk_and_deferred_track_actions(

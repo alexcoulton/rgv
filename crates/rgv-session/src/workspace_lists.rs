@@ -32,9 +32,14 @@ pub fn import_workspace_list(
     match kind {
         WorkspaceListKind::Regions => parse_region_bed(&text).map(WorkspaceListImport::Regions),
         WorkspaceListKind::Review => parse_review_tsv(&text).map(WorkspaceListImport::Review),
-        WorkspaceListKind::SampleMetadata => SampleMetadataTable::from_tsv(&text)
-            .map(WorkspaceListImport::SampleMetadata)
-            .map_err(|error| error.to_string()),
+        WorkspaceListKind::SampleMetadata => SampleMetadataTable::from_file_text(
+            &path
+                .file_name()
+                .map_or_else(String::new, |name| name.to_string_lossy().into_owned()),
+            &text,
+        )
+        .map(WorkspaceListImport::SampleMetadata)
+        .map_err(|error| error.to_string()),
     }
 }
 

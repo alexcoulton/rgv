@@ -43,6 +43,8 @@ pub(crate) struct WorkspaceDialogDraft {
     pub(crate) metadata_bulk_collapsed: Option<bool>,
     pub(crate) metadata_bulk_height_requested: bool,
     pub(crate) metadata_bulk_rename_requested: bool,
+    /// Sort or group every track by the column the window has chosen.
+    pub(crate) metadata_arrange_requested: Option<crate::ui::frame::sample_strip::TrackArrangement>,
     pub(crate) metadata_bulk_alignment_settings_requested: bool,
     pub(crate) metadata_bulk_auxiliary_appearance_requested: bool,
     pub(crate) metadata_bulk_quantitative_autoscale_requested: bool,
@@ -61,7 +63,15 @@ pub(crate) fn show_workspace_dialogs(ui: &mut egui::Ui, draft: &mut WorkspaceDia
                     .resizable(true)
                     .show(ui.ctx(), |ui| {
                         ui.horizontal(|ui| {
-                            if ui.button("Import attributes TSV…").clicked() {
+                            if ui
+                                .button("Import attributes…")
+                                .on_hover_text(
+                                    "A tab-separated table whose first column is the sample, \
+                                     an IGV sample-information file (#sampleTable, \
+                                     #sampleMapping and #colors sections), or a .trio file.",
+                                )
+                                .clicked()
+                            {
                                 draft.metadata_import_requested = true;
                             }
                             if ui
@@ -105,6 +115,30 @@ pub(crate) fn show_workspace_dialogs(ui: &mut egui::Ui, draft: &mut WorkspaceDia
                             {
                                 draft.metadata_filter_value = values.first().map(|value| (*value).to_owned());
                             }
+                            ui.horizontal(|ui| {
+                                use crate::ui::frame::sample_strip::TrackArrangement;
+                                let column = &table.columns[draft.metadata_filter_column];
+                                if ui
+                                    .button(format!("Sort tracks by {column}"))
+                                    .on_hover_text(
+                                        "Puts the tracks that have a sample in this \
+                                         attribute's order. Tracks without one stay put.",
+                                    )
+                                    .clicked()
+                                {
+                                    draft.metadata_arrange_requested = Some(TrackArrangement::Sort);
+                                }
+                                if ui
+                                    .button(format!("Group tracks by {column}"))
+                                    .on_hover_text(
+                                        "Sorts the tracks, then gathers those that share a \
+                                         value into a group each.",
+                                    )
+                                    .clicked()
+                                {
+                                    draft.metadata_arrange_requested = Some(TrackArrangement::Group);
+                                }
+                            });
                             ui.horizontal(|ui| {
                                 ui.label("Select tracks where");
                                 let column = egui::ComboBox::from_id_salt("metadata-filter-column")

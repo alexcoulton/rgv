@@ -809,6 +809,7 @@ impl Viewer {
         let reduced_motion = self.session.settings.reduced_motion;
         let cursor_guide = self.session.settings.cursor_guide;
         let search_flank_bases = self.session.settings.search_flank_bases;
+        let sample_strip = self.session.settings.sample_strip;
         let coverage_cache_enabled = self.session.settings.coverage_cache_enabled;
         let track_pipeline = self.session.settings.track_pipeline;
         let recent_loci = self.session.settings.recent_loci.clone();
@@ -891,6 +892,7 @@ impl Viewer {
             reduced_motion,
             cursor_guide,
             search_flank_bases,
+            sample_strip,
             coverage_cache_enabled,
             track_pipeline,
             recent_loci,
@@ -1263,6 +1265,7 @@ impl Viewer {
         let metadata_bulk_collapsed = None;
         let metadata_bulk_height_requested = false;
         let metadata_bulk_rename_requested = false;
+        let metadata_arrange_requested = None;
         let metadata_bulk_alignment_settings_requested = false;
         let metadata_bulk_auxiliary_appearance_requested = false;
         let metadata_bulk_quantitative_autoscale_requested = false;
@@ -1327,6 +1330,7 @@ impl Viewer {
             metadata_bulk_collapsed,
             metadata_bulk_height_requested,
             metadata_bulk_rename_requested,
+            metadata_arrange_requested,
             metadata_bulk_alignment_settings_requested,
             metadata_bulk_auxiliary_appearance_requested,
             metadata_bulk_quantitative_autoscale_requested,
