@@ -325,7 +325,8 @@ pub enum AutomationCommand {
         /// `add_region` (a locus with a range, or `{"locus", "name"}`: adds a region of
         /// interest), `open_dialog` (`"settings"`, `"command_palette"`, `"regions"`,
         /// `"review"`, `"sample_metadata"`, `"open_url"`, or `{"dialog": "track_settings",
-        /// "track_id" | "alignment_track_id": N}`: opens that dialog), `click_region_bar` (`{"x", "y"}` in window points: selects the region
+        /// "track_id" | "alignment_track_id": N}`: opens that dialog), `click_tracks` (`{"x", "y"}` in window points:
+        /// selects what is drawn there, as a click does), `click_region_bar` (`{"x", "y"}` in window points: selects the region
         /// whose bar is there, as a click does), `draw_region` (`{"from_x", "to_x", "y"}` in window points: draws a
         /// region as a drag across the tracks does; `"hold": true` leaves the drag in
         /// progress), `copy_region_sequence` (a region's name), `sort_samples_by_region`

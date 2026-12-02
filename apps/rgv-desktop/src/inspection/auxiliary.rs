@@ -1990,7 +1990,8 @@ fn present_association(document: &mut InspectorDocument, inspector: &GwasInspect
             ),
         ]),
     );
-    drop_fields(document, &["Track", "Location"]);
+    // The header names it and the tiles give its strength.
+    drop_fields(document, &["Track", "Location", "Association", "-log10(p)"]);
     if let Some(summary) = document.sections.first_mut() {
         "Details".clone_into(&mut summary.title);
     }
@@ -2247,6 +2248,13 @@ fn present_feature(document: &mut InspectorDocument, record: &rgv_hts::FeatureRe
     });
     let length = record.end.saturating_sub(record.start);
     document.header.size = Some(span_label(length));
+    // The kind is said once, above the name.
+    let said =
+        |label: &str| label.eq_ignore_ascii_case(kind) || label.eq_ignore_ascii_case("feature");
+    document.header.badges.retain(|badge| !said(&badge.label));
+    if document.header.subtitle.as_deref().is_some_and(said) {
+        document.header.subtitle = None;
+    }
     if let Some(location) = &mut document.header.location {
         // The strand and the length are said beside it, not in it.
         if let Some((place, _)) = location.display.split_once(" · ") {
@@ -2348,6 +2356,10 @@ fn present_feature(document: &mut InspectorDocument, record: &rgv_hts::FeatureRe
         );
     }
     drop_fields(document, &["Track", "Location", "Strand", "Type"]);
+    if blocks.len() <= 1 && record.score.is_some() {
+        // The tile says it.
+        drop_fields(document, &["Score"]);
+    }
 }
 
 /// Sets what is said first about an interaction: its score and the distance it spans as

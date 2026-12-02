@@ -999,7 +999,7 @@ fn present_coverage(document: &mut InspectorDocument, inspector: &InspectorSnaps
                 )
                 .with_unit("%")
             }),
-            (!alleles.is_empty()).then(|| InspectorStat::new("Bases counted", grouped(counted))),
+            (counted > 0).then(|| InspectorStat::new("Bases counted", grouped(counted))),
         ],
     );
     let parts = alleles
@@ -1036,6 +1036,20 @@ fn present_coverage(document: &mut InspectorDocument, inspector: &InspectorSnaps
             "Alternate fraction",
         ],
     );
+    if counted == 0 {
+        // Zoomed out, the lane counts depth alone: rows of zeros say nothing.
+        drop_fields(
+            document,
+            &["Forward alleles", "Reverse alleles", "Indel support"],
+        );
+        document
+            .notices
+            .push(crate::inspection::document::InspectorNotice {
+                id: "coverage-depth-only".to_owned(),
+                tone: InspectorTone::Neutral,
+                message: "Zoom in to see which bases were counted here.".to_owned(),
+            });
+    }
     tuck_all_but(
         document,
         "counting",

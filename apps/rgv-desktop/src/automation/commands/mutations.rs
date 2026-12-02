@@ -934,6 +934,25 @@ impl Viewer {
                 }
                 return Ok(());
             }
+            // A click on the tracks at a point of the window: selects what is drawn there, as
+            // the mouse does.
+            AutomationOptionScope::Workspace if key == "click_tracks" => {
+                let coordinate = |name: &str| {
+                    value
+                        .get(name)
+                        .and_then(serde_json::Value::as_f64)
+                        .filter(|coordinate| coordinate.is_finite() && *coordinate >= 0.0)
+                        .ok_or_else(|| {
+                            anyhow::anyhow!("{key} is {{\"x\", \"y\"}} in window points")
+                        })
+                };
+                let (x, y) = (coordinate("x")?, coordinate("y")?);
+                let scale = self.window.scale_factor();
+                self.cursor = winit::dpi::PhysicalPosition::new(x * scale, y * scale);
+                self.select_at_cursor();
+                self.window.request_redraw();
+                return Ok(());
+            }
             // A press at a point of the window, as a click on a region's bar makes it.
             AutomationOptionScope::Workspace if key == "click_region_bar" => {
                 let coordinate = |name: &str| {

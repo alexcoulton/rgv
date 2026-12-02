@@ -458,6 +458,20 @@ fn present_variant(document: &mut InspectorDocument, record: &rgv_hts::VariantRe
                 tone: InspectorTone::Neutral,
             });
         }
+        // The name and the words under it say these.
+        drop_fields(document, &["ID", "REF", "ALT"]);
+    }
+    // A file that writes PASS in the filter column has passed, as one that leaves it empty.
+    for badge in &mut document.header.badges {
+        if badge.label.eq_ignore_ascii_case("PASS") {
+            badge.tone = InspectorTone::Positive;
+        }
+    }
+    // One base is a position, not a range.
+    if record.end.saturating_sub(record.start) <= 1
+        && let Some(location) = &mut document.header.location
+    {
+        location.display = format!("{}:{}", record.contig, record.start + 1);
     }
     document.header.size = Some(span_label(record.end.saturating_sub(record.start).max(1)));
     let mut counts = [0_u64; 5];
