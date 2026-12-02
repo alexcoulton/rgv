@@ -22,6 +22,7 @@ mod automation;
 mod control_service;
 mod diagnostics;
 mod display;
+mod igv_port;
 mod inspection;
 mod launch;
 mod runtime;
@@ -1613,6 +1614,8 @@ struct Viewer {
     recovery_open: bool,
     automation: Option<AutomationRunner>,
     control_service: Option<ControlService>,
+    /// IGV's port protocol, when `--igv-port` asked for it.
+    igv_port: Option<igv_port::IgvPortService>,
     /// Present while local control is enabled.
     control_source_policy: Option<app::tasks::ControlSourcePolicy>,
     automation_exit_requested: bool,

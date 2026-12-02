@@ -597,10 +597,16 @@ impl Viewer {
         {
             return;
         }
+        // The authenticated control service first, then IGV's port protocol.
         let request = self
             .control_service
             .as_ref()
-            .and_then(ControlService::try_request);
+            .and_then(ControlService::try_request)
+            .or_else(|| {
+                self.igv_port
+                    .as_ref()
+                    .and_then(crate::igv_port::IgvPortService::try_request)
+            });
         let Some(request) = request else {
             return;
         };

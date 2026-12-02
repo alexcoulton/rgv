@@ -166,6 +166,16 @@ pub(super) struct LaunchOptions {
     /// Write structured automation results here (defaults beside the batch).
     #[arg(long)]
     pub(super) automation_report: Option<PathBuf>,
+    /// Answer IGV's port protocol on 127.0.0.1 at this port (IGV's own is 60151): batch
+    /// commands over a socket, and the `/load`, `/goto` and `/execute` links web pages use.
+    /// Off unless given. The protocol has no authentication: it is loopback only, and web
+    /// pages are refused unless allowed with `--igv-port-origin`.
+    #[arg(short = 'p', long, conflicts_with_all = ["batch", "igv_batch"])]
+    pub(super) igv_port: Option<u16>,
+    /// A web origin (for example `https://example.org`) whose pages may use the IGV port's
+    /// links. May be repeated.
+    #[arg(long, requires = "igv_port", value_name = "ORIGIN")]
+    pub(super) igv_port_origin: Vec<String>,
     /// Enable authenticated local control on 127.0.0.1 at this port. Port 0 selects a free port.
     #[arg(long, requires = "control_secret_file", conflicts_with = "batch")]
     pub(super) control_port: Option<u16>,

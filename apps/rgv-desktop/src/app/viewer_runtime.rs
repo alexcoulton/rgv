@@ -855,6 +855,19 @@ impl Viewer {
         } else {
             None
         };
+        let igv_port = match options.igv_port {
+            Some(port) => {
+                let service =
+                    crate::igv_port::IgvPortService::start(port, options.igv_port_origin.clone())
+                        .map_err(anyhow::Error::msg)?;
+                tracing::info!(
+                    address = %service.address(),
+                    "IGV port protocol enabled (loopback only, unauthenticated)"
+                );
+                Some(service)
+            }
+            None => None,
+        };
         let initial_alignment_scene_budget = AlignmentSceneBudgetSnapshot::from_progress(
             alignment_scene_ledger.progress().map_err(|error| {
                 anyhow::anyhow!("could not read initial alignment scene budget: {error}")
@@ -1137,6 +1150,7 @@ impl Viewer {
             recovery_open,
             automation,
             control_service,
+            igv_port,
             control_source_policy,
             automation_exit_requested: false,
             exit_confirmation_open: false,

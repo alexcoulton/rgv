@@ -119,7 +119,7 @@ Sizes: **S** up to a day, **M** two to four days, **L** one to two weeks.
 - [x] **Phase C** — Alignment tracks (`C1`–`C10`)
 - [x] **Phase D** — Annotation, quantitative, interaction and copy-number tracks (`D1`–`D8`)
 - [~] **Phase E** — Navigation, whole-genome view, regions and sample attributes (`E1`–`E8`): E2–E7 done, E1 and E8 partly
-- [ ] **Phase F** — IGV ecosystem compatibility (`F1`–`F6`)
+- [~] **Phase F** — IGV ecosystem compatibility (`F1`–`F6`): F3–F5 done, F1 and F2 in part, F6 awaiting a design
 - [ ] **Phase G** — Network, hubs and cloud (`G1`–`G6`)
 - [ ] **Phase H** — Specialist formats and views (`H1`–`H6`)
 
@@ -708,19 +708,22 @@ All of this is translation into RGV's typed automation model. There is one execu
   session `.xml` now opens it, and what follows waits for it); `collapse`/`squish`/`expand` for alignment tracks (RGV packs reads with the read
   pane's density, which has no three-way equivalent); `colorBy`; `sort` and `group` by tag.
 
-### [ ] F3 — IGV port protocol, opt-in (**M**) *(was T5.6)*
-- `--igv-port <port>` enables a loopback-only adapter for socket commands and the HTTP `/load`,
-  `/goto`, `/execute` endpoints, replying `OK` or `ERROR`. Also available as a persisted setting.
-- **Better than IGV.** Off by default, loopback only, with an origin allow-list for browser
-  links. IGV listens on 60151 by default with no authentication. RGV's authenticated control
-  service remains the recommended interface.
+### [x] F3 — IGV port protocol, opt-in (**M**) *(was T5.6)*
+- Done: `--igv-port <port>` (`-p`) answers IGV's batch commands over a socket (`OK`, `ERROR …`,
+  `echo`) and the HTTP links `/load` (`file`, `locus`, `name`, `genome`, `merge`), `/goto` and
+  `/execute`. Each command is a line of an IGV script, run by the one executor.
+- **Better than IGV.** Off unless asked for; loopback only; an HTTP request naming another
+  host is refused, and so is one from a web page unless its origin was allowed with
+  `--igv-port-origin`. RGV's authenticated control service remains the recommended interface.
+- Not built: turning it on from a persisted setting. Files a client names are opened as given
+  (the protocol has no notion of a permitted folder), which is why it is opt-in.
 
 ### [x] F4 — IGV command-line flags (**S**)
 - Done: `rgv file[,file…] [locus]`, with `-g` (genome), `-l` (locus), `-n` (names, in the
   order of the files), `-b` (an IGV batch script), `-i` (accepted; RGV finds a file's index
   beside it) and `--version`. The first alignment file opens as `--bam` does and the rest as
   if dropped on the window, each recognised by what it is.
-- `-p` waits for F3. URLs among the files are not opened this way yet (use `--bam` or
+- `-p` is the IGV port (F3). URLs among the files are not opened this way yet (use `--bam` or
   **File > Open URL**).
 
 ### [x] F5 — Export an IGV session (**M**)

@@ -505,7 +505,8 @@ impl ApplicationHandler for Application {
                     workspace_settled: engines_open
                         && !polled_work_in_flight
                         && viewer.automation_is_settled(),
-                    control_service_open: viewer.control_service.is_some(),
+                    control_service_open: viewer.control_service.is_some()
+                        || viewer.igv_port.is_some(),
                 },
             );
             event_loop

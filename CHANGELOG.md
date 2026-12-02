@@ -5,6 +5,12 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **IGV's port protocol, opt-in.** `--igv-port <port>` makes RGV answer what tools and web
+  links send to a running IGV: batch commands over a socket, and the `/load`, `/goto` and
+  `/execute` links. It is off unless asked for and listens on this machine only. Unlike IGV,
+  it refuses a request from a web page unless that page's origin was allowed with
+  `--igv-port-origin`, and refuses one that names another host. The protocol has no
+  authentication, so RGV's own control service remains the interface to prefer.
 - **Export an IGV session.** **File > Export IGV session** writes the workspace as an IGV
   JSON session for someone who uses IGV: the reference, every panel's locus, the regions of
   interest and each track with its file, name, height, colours and scale. What IGV has no
