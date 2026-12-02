@@ -69,11 +69,19 @@ impl Viewer {
             egui::Stroke::new(1.0, color),
         );
         // The position, at the top of the line, kept inside the panel's column.
+        // On the genome axis the place is read as the chromosome position it stands for.
+        let (contig_name, position) = self
+            .panel_genome_projection(panel.id)
+            .and_then(|projection| {
+                projection
+                    .locate(guide.position.saturating_sub(1))
+                    .map(|(contig, within)| (contig.name.clone(), within.saturating_add(1)))
+            })
+            .unwrap_or_else(|| (panel.contig_name.clone(), guide.position));
         let text = format!(
-            "{}:{}",
-            panel.contig_name,
+            "{contig_name}:{}",
             crate::workspace::alignment_management::sashimi_presentation::grouped_position(
-                guide.position
+                position
             )
         );
         let galley = painter.layout_no_wrap(

@@ -118,7 +118,7 @@ Sizes: **S** up to a day, **M** two to four days, **L** one to two weeks.
   directives (`useScore`, `yLineMark`, `gffTags`, `featureVisibilityWindow`).
 - [x] **Phase C** — Alignment tracks (`C1`–`C10`)
 - [x] **Phase D** — Annotation, quantitative, interaction and copy-number tracks (`D1`–`D8`)
-- [~] **Phase E** — Navigation, whole-genome view, regions and sample attributes (`E1`–`E8`): E2–E7 done, E8 partly, E1 awaiting a decision
+- [~] **Phase E** — Navigation, whole-genome view, regions and sample attributes (`E1`–`E8`): E2–E7 done, E1 and E8 partly
 - [ ] **Phase F** — IGV ecosystem compatibility (`F1`–`F6`)
 - [ ] **Phase G** — Network, hubs and cloud (`G1`–`G6`)
 - [ ] **Phase H** — Specialist formats and views (`H1`–`H6`)
@@ -543,13 +543,27 @@ both. See §11.
 
 ## 7. Phase E — Navigation, whole-genome view, regions and sample attributes
 
-### [ ] E1 — Whole-genome view (**L**) *(was T5.1)*
-- An `All` entry mapping the main chromosomes into one coordinate space, with click-to-zoom on a
-  chromosome. Home goes to it.
-- **Better than IGV.** Every track type draws from a summary it already has or can build within
-  budget: bigWig and TDF zoom levels, the alignment index overview and coverage pyramid, and
-  bounded genome-wide scans for SEG, GWAS and mutation files. Nothing loads a whole file into
-  memory.
+### [~] E1 — Whole-genome view (**L**) *(was T5.1)*
+- **How it is built.** The genome is a contig of its own, `All`, as long as the main
+  chromosomes end to end (`GenomeProjection`). A view of it is an ordinary viewport, so the
+  zoom box, panning, zooming, history and the locus box (`All`, `All:start-end`) work as they
+  do on a chromosome. Main chromosomes are the assembly's declared order, else the contigs
+  named like chromosomes (mitochondrial, alternate, unplaced and decoy contigs are left out),
+  else the largest contigs.
+- Done: an `All` entry at the top of the chromosome list; the ruler reads by chromosome, with
+  each chromosome's own coordinates when it has room, and a click on a name goes into that
+  chromosome; boundaries through the overview and the tracks. Each track is asked for every
+  chromosome in view as a view of that chromosome would ask, and the results are joined on
+  the axis within a budget (signal averaged into windows; the longest segments and features
+  and the strongest associations kept): copy-number cohorts, GWAS (the Manhattan plot),
+  quantitative tracks, mutations, features and variants. Tooltips and the guide line read
+  places as chromosome coordinates.
+- `Home` is unchanged (it does not go to `All`), as agreed.
+- Not yet: alignment coverage on the axis (from the index overview); a density view for
+  features and variants in place of thinned records; interactions; selecting and inspecting
+  on the axis (a click says to go into a chromosome); regions drawn on the axis; bigWig and
+  TDF checked on real files; IGV sessions whose locus is `All` opening on it; automation
+  and headless snapshots.
 
 ### [x] E2 — Cursor guide line and Delete (**S**)
 - **Reduced on purpose.** RGV moves with its own zoom boxes (drag the box on the overview strip

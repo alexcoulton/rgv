@@ -246,6 +246,8 @@ enum TrackEngineRequest {
         id: TrackId,
         query_contig_aliases: BTreeMap<String, String>,
     },
+    /// The genome axis a query for the whole-genome contig is answered on.
+    SetGenomeProjection(Option<Arc<rgv_core::GenomeProjection>>),
     Remove(Vec<TrackId>),
     ShareTileSources {
         ids: Vec<TrackId>,
@@ -539,6 +541,21 @@ impl TrackEngine {
             .map_err(map_send_error)
     }
 
+    /// Tells the engine where each chromosome lies on the whole-genome axis, so a query for
+    /// the whole-genome contig can be answered chromosome by chromosome. `None` when the
+    /// genome has no such axis.
+    pub fn try_set_genome_projection(
+        &self,
+        projection: Option<Arc<rgv_core::GenomeProjection>>,
+    ) -> Result<(), EngineQueueError> {
+        let Some(input) = &self.input else {
+            return Err(EngineQueueError::Disconnected);
+        };
+        input
+            .try_send(TrackEngineRequest::SetGenomeProjection(projection))
+            .map_err(map_send_error)
+    }
+
     pub fn try_set_query_contig_aliases(
         &self,
         id: TrackId,
@@ -698,6 +715,7 @@ fn worker_loop(
         diagnostics,
     };
     let mut query_contig_aliases = HashMap::new();
+    let mut genome_projection: Option<Arc<rgv_core::GenomeProjection>> = None;
     let mut failed = 0;
     for (specification, aliases) in specifications {
         if output.is_closed() {
@@ -757,6 +775,9 @@ fn worker_loop(
                     }
                 }
             }
+            TrackEngineRequest::SetGenomeProjection(projection) => {
+                genome_projection = projection;
+            }
             TrackEngineRequest::Remove(ids) => {
                 let removed = remove_tracks(
                     &mut tracks,
@@ -796,6 +817,9 @@ fn worker_loop(
                     diagnostics: Arc::clone(diagnostics),
                     clock,
                     request,
+                    genome: genome_projection
+                        .clone()
+                        .filter(|_| rgv_core::is_whole_genome_contig(&contig)),
                     contig,
                     interval,
                     variant_settings,
@@ -1121,6 +1145,8 @@ struct TrackQueryContext {
     clock: GenerationClock,
     request: PanelGeneration,
     contig: String,
+    /// The genome axis, when this query is for the whole-genome contig.
+    genome: Option<Arc<rgv_core::GenomeProjection>>,
     interval: GenomicInterval,
     variant_settings: Vec<(TrackId, VariantTrackSettings)>,
     interaction_settings: Vec<(TrackId, InteractionTrackSettings)>,
@@ -1277,15 +1303,18 @@ fn query_one(
         Some(context.remote_keep_going()),
         Some(REMOTE_TRACK_OPERATION_TRANSFER_BUDGET),
     );
-    let result = query_track(
-        track,
-        query_contig,
-        context.interval.start(),
-        context.interval.end(),
-        &context.variant_settings,
-        &context.interaction_settings,
-        &context.copy_number_settings,
-    );
+    let result = match &context.genome {
+        Some(projection) => query_track_genome(track, projection, context),
+        None => query_track(
+            track,
+            query_contig,
+            context.interval.start(),
+            context.interval.end(),
+            &context.variant_settings,
+            &context.interaction_settings,
+            &context.copy_number_settings,
+        ),
+    };
     // A search or feature step that follows must not be abandoned by this request's check.
     track
         .source
@@ -1297,7 +1326,8 @@ fn query_one(
     match result {
         Ok(mut snapshot) => {
             // `query_contig` is already the source's own spelling where it has one.
-            snapshot.contig_absent = contig_is_absent(track, query_contig);
+            snapshot.contig_absent =
+                context.genome.is_none() && contig_is_absent(track, query_contig);
             let id = snapshot.id;
             send_event(
                 &context.output,
@@ -1699,6 +1729,75 @@ fn query_track(
         .map_err(|message| (id, message))
 }
 
+/// One track's data across the whole-genome axis: each chromosome in view is queried as a
+/// view of that chromosome would query it, and the results are joined on the axis
+/// ([`crate::genome_query::genome_snapshot`]). A chromosome the source does not hold, or
+/// whose query fails (a region with more than a query may return, say), contributes nothing.
+fn query_track_genome(
+    track: &mut OpenTrack,
+    projection: &rgv_core::GenomeProjection,
+    context: &TrackQueryContext,
+) -> Result<TrackSnapshot, (TrackId, String)> {
+    let id = track.id;
+    let name = track.name.clone();
+    let mut parts = Vec::new();
+    let mut first_error = None;
+    let pieces = projection
+        .overlapping(context.interval.start(), context.interval.end())
+        .map(|(contig, start, end)| (contig.clone(), start, end))
+        .collect::<Vec<_>>();
+    for (contig, start, end) in pieces {
+        if !context.is_current() {
+            break;
+        }
+        // The source's own spelling of the chromosome, where it says which contigs it has.
+        let spelling = rgv_core::contig_spellings(&contig.name)
+            .into_iter()
+            .find(|spelling| track.source.has_contig(spelling) == Some(true))
+            .unwrap_or_else(|| contig.name.clone());
+        if track.source.has_contig(&spelling) == Some(false) {
+            continue;
+        }
+        match query_track(
+            track,
+            &spelling,
+            start,
+            end,
+            &context.variant_settings,
+            &context.interaction_settings,
+            &context.copy_number_settings,
+        ) {
+            Ok(snapshot) => parts.push((contig, snapshot.data)),
+            Err((_, message)) => {
+                first_error.get_or_insert(message);
+            }
+        }
+    }
+    match (
+        crate::genome_query::genome_snapshot(parts, projection.total_length()),
+        first_error,
+    ) {
+        (Some(data), _) => Ok(TrackSnapshot {
+            id,
+            name,
+            data,
+            contig_absent: false,
+        }),
+        (None, Some(message)) => Err((id, message)),
+        // No chromosome of the axis is in this file: an empty lane of the track's own kind
+        // is what a view of a chromosome it lacks gets.
+        (None, None) => query_track(
+            track,
+            &context.contig,
+            0,
+            1,
+            &context.variant_settings,
+            &context.interaction_settings,
+            &context.copy_number_settings,
+        ),
+    }
+}
+
 fn setting_for_track<T>(settings: &[(TrackId, T)], id: TrackId) -> Option<&T> {
     settings
         .iter()
@@ -1922,6 +2021,7 @@ mod tests {
             diagnostics: SharedTrackDiagnostics::default(),
             clock: clock.clone(),
             request,
+            genome: None,
             contig: "chr1".to_owned(),
             interval,
             variant_settings: Vec::new(),

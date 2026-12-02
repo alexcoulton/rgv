@@ -276,8 +276,47 @@ fn grouped(value: u64) -> String {
     grouped
 }
 
+thread_local! {
+    /// The genome axis of the panel whose tooltip is being written, when it is on one: places
+    /// on the axis are then written as the chromosome coordinates they stand for.
+    static GENOME_AXIS: std::cell::RefCell<Option<rgv_core::GenomeProjection>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Sets the genome axis that [`locus`] reads places against, for the tooltip being written.
+pub(crate) fn set_tooltip_genome_axis(projection: Option<rgv_core::GenomeProjection>) {
+    GENOME_AXIS.with(|axis| *axis.borrow_mut() = projection);
+}
+
+/// `start..end` of the genome axis as a chromosome and positions within it. A span across a
+/// boundary is cut to the chromosome it begins on.
+pub(crate) fn genome_axis_locus(
+    projection: &rgv_core::GenomeProjection,
+    start: u64,
+    end: u64,
+) -> Option<(String, u64, u64)> {
+    let (contig, within) = projection.locate(start)?;
+    let length = end.saturating_sub(start);
+    Some((
+        contig.name.clone(),
+        within,
+        within.saturating_add(length).min(contig.length).max(within),
+    ))
+}
+
 /// A zero-based half-open interval as a one-based locus.
 fn locus(contig: &str, start: u64, end: u64) -> String {
+    if let Some((contig, start, end)) = GENOME_AXIS.with(|axis| {
+        axis.borrow()
+            .as_ref()
+            .and_then(|projection| genome_axis_locus(projection, start, end))
+    }) {
+        return plain_locus(&contig, start, end);
+    }
+    plain_locus(contig, start, end)
+}
+
+fn plain_locus(contig: &str, start: u64, end: u64) -> String {
     if end <= start + 1 {
         format!("{contig}:{}", grouped(start + 1))
     } else {
@@ -970,6 +1009,7 @@ impl Viewer {
     /// Rings the annotation record under the pointer and, once the pointer has rested, shows
     /// its tooltip: the highlight, fades and delays of a hovered read, from the same animator.
     pub(super) fn paint_annotation_hover(&self, ui: &egui::Ui, genomic: egui::Rect) {
+        set_tooltip_genome_axis(self.panel_genome_projection(self.session.panels.active().id));
         let now = Instant::now();
         let reduced_motion = self.session.settings.reduced_motion;
         let hovered = self.hovered_annotation_target(ui, genomic);

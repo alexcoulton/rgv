@@ -5,6 +5,7 @@ mod alignment_scene_coordinator;
 mod alignment_scene_engine;
 mod cache;
 mod decode_allowance;
+mod genome_query;
 mod local_bam_source;
 mod mailbox;
 mod reference_engine;
@@ -42,6 +43,7 @@ pub use cache::SourceFingerprint;
 pub use decode_allowance::{
     AlignmentDecodeAllowanceSnapshot, alignment_decode_allowance, set_alignment_decode_concurrency,
 };
+pub use genome_query::{GENOME_QUANTITATIVE_WINDOWS, genome_snapshot};
 #[allow(deprecated)]
 pub use local_bam_source::LocalBamCanonicalBackend;
 pub use local_bam_source::{

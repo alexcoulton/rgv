@@ -5,6 +5,17 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **A whole-genome view.** The chromosome list has an **All** entry (and the locus box takes
+  `All`) that lays the main chromosomes end to end on one axis. The overview box, panning and
+  zooming work on it as they do on a chromosome, so you can sit on the whole genome or on a
+  stretch across several chromosomes. The ruler names each chromosome, shows its own
+  coordinates when there is room, and a click on a name goes into that chromosome. Copy-number
+  cohorts, GWAS tracks (a Manhattan plot, coloured by chromosome), quantitative tracks,
+  mutations, features and variants draw across the genome, each read chromosome by chromosome
+  within a budget so no file is loaded whole for it. Tooltips and the guide line give
+  chromosome positions. Reads, coverage and the reference sequence are not drawn on the axis,
+  and a click there selects nothing: go into a chromosome to inspect. Mitochondrial,
+  alternate, unplaced and decoy contigs are left off the axis.
 - **Recent sessions, a user guide and About, and tooltip preferences.** **File > Recent
   sessions** lists the sessions opened lately. **Help > User guide** shows the guide shipped
   with the build and **Help > About RGV** the version. **Settings** can turn the tooltips of

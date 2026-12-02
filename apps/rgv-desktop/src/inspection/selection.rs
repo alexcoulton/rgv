@@ -96,6 +96,17 @@ impl Viewer {
 
     #[allow(clippy::too_many_lines)]
     pub(crate) fn select_at_cursor(&mut self) {
+        // The genome axis draws each track's data moved onto it; a record's own coordinates
+        // are its chromosome's, which only a view of that chromosome inspects correctly.
+        if self
+            .panel_genome_projection(self.session.panels.active().id)
+            .is_some()
+        {
+            "Click a chromosome's name above the tracks to go into it and inspect what is there"
+                .clone_into(&mut self.session.data_status);
+            self.window.request_redraw();
+            return;
+        }
         // Clicking an arc's end (or the coverage at a splice site) filters the Sashimi lane to
         // the junctions using that site; clicking the arc's body still selects the junction.
         if self.filter_sashimi_at_cursor() {

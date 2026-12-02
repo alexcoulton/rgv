@@ -497,10 +497,14 @@ fn dispatch_queued_alignment_query<H: PresentationHost>(host: &mut H, panel_id: 
                         .map(|entry| (contig, entry.length()))
                 })
         else {
-            let message = format!(
-                "{} is not available in this alignment",
-                session.panels.panel(panel_id).state().contig_name
-            );
+            let panel_contig = &session.panels.panel(panel_id).state().contig_name;
+            let message = if rgv_core::is_whole_genome_contig(panel_contig) {
+                "Reads are not drawn on the whole-genome axis. Click a chromosome's name \
+                 above the tracks to go into it."
+                    .to_owned()
+            } else {
+                format!("{panel_contig} is not available in this alignment")
+            };
             session.alignment_tracks[track_index].mark_unavailable(panel_id, message);
             continue;
         };

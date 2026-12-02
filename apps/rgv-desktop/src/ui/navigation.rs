@@ -663,13 +663,67 @@ pub fn paint_named_genome_context(
             else {
                 continue;
             };
+            // A chromosome with room for it also carries its own coordinates; its name then
+            // stands at its left, clear of them.
+            let roomy = right - left >= 320.0;
+            let label_y = baseline_y - RULER_LABEL_BASELINE_GAP - galley.size().y * 0.5;
             let label_rect = Rect::from_center_size(
                 pos2(
-                    (left + right) * 0.5,
-                    baseline_y - RULER_LABEL_BASELINE_GAP - galley.size().y * 0.5,
+                    if roomy {
+                        left + 6.0 + galley.size().x * 0.5
+                    } else {
+                        (left + right) * 0.5
+                    },
+                    label_y,
                 ),
                 galley.size(),
             );
+            if roomy
+                && let Some(contig) = projection.contigs().get(mark.index)
+                && let Ok(within) = rgv_core::GenomicInterval::new(
+                    rgv_core::ContigId::new(0),
+                    ruler_viewport
+                        .interval()
+                        .start()
+                        .saturating_sub(contig.offset),
+                    ruler_viewport.interval().end().min(contig.end()) - contig.offset,
+                )
+                && let Ok(chromosome_view) = Viewport::new(within, f64::from(right - left))
+            {
+                let ticks = layout_coordinate_ruler(
+                    chromosome_view,
+                    CoordinateRulerOptions {
+                        minimum_major_spacing: f64::from((tick_label_width + 12.0).max(64.0)),
+                        ..CoordinateRulerOptions::default()
+                    },
+                )
+                .ticks;
+                let mut previous_right = label_rect.right() + 8.0;
+                for tick in ticks {
+                    let x = left + tick.x;
+                    let height = if tick.major { 8.0 } else { 4.0 };
+                    painter.line_segment(
+                        [pos2(x, baseline_y), pos2(x, baseline_y - height)],
+                        Stroke::new(1.0, crate::theme::adapt(Color32::from_gray(100))),
+                    );
+                    if let Some(text) = tick.label {
+                        let tick_galley = painter.layout_no_wrap(
+                            text,
+                            ruler_font.clone(),
+                            crate::theme::adapt(Color32::from_gray(55)),
+                        );
+                        let tick_rect = ruler_tick_label_rect(rows.ruler, x, tick_galley.size());
+                        if tick_rect.left() >= previous_right && tick_rect.right() <= right - 4.0 {
+                            painter.galley(
+                                tick_rect.min,
+                                tick_galley,
+                                crate::theme::adapt(Color32::from_gray(55)),
+                            );
+                            previous_right = tick_rect.right() + 6.0;
+                        }
+                    }
+                }
+            }
             let response = ui
                 .interact(
                     label_rect.expand2(vec2(3.0, 2.0)),

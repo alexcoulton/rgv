@@ -568,6 +568,11 @@ impl Viewer {
         if !self.session.panels.panel(panel_id).pending_queries.tracks {
             return;
         }
+        // A panel on the whole-genome axis is answered chromosome by chromosome; the engine
+        // is told where each lies before it is asked.
+        let genome = self
+            .panel_genome_projection(panel_id)
+            .map(std::sync::Arc::new);
         let Some(engine) = &self.session.track_engine else {
             self.session
                 .panels
@@ -576,6 +581,11 @@ impl Viewer {
                 .tracks = false;
             return;
         };
+        if genome.is_some()
+            && let Err(error) = engine.try_set_genome_projection(genome)
+        {
+            tracing::warn!("the whole-genome axis could not be sent to the track engine: {error}");
+        }
         let interval = buffered_context_interval(
             self.session.panels.panel(panel_id).viewport,
             self.session.panels.panel(panel_id).contig_length,
