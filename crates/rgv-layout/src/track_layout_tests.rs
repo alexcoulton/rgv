@@ -2240,28 +2240,26 @@ fn a_feature_link_is_its_own_url_or_the_track_template() {
 }
 
 #[test]
-fn fitted_feature_rows_share_the_lane_and_none_is_left_out() {
-    // Thirty features over one another need thirty rows.
+fn fitted_feature_rows_fill_the_lane_and_none_is_left_out() {
     let stack = |count: usize| {
         (0..count)
             .map(|index| stranded_feature(&format!("f{index}"), 120, 180, Strand::Forward))
             .collect::<Vec<_>>()
     };
+    // A lane of 126 points has 120 for its rows above the bottom padding.
     let options = TrackLayoutOptions {
         top: 0.0,
-        height: 120.0,
+        height: 120.0 + FITTED_LANE_BOTTOM_PADDING,
         fit_rows: true,
         ..TrackLayoutOptions::default()
     };
+    // Thirty features over one another: thirty rows of four points, every one drawn.
     let features = stack(30);
     let (display, stats) = layout_features(&features, viewport(), options);
     assert_eq!(stats.feature_rows, 30);
     assert_eq!(stats.rendered_records, 30);
     assert_eq!(stats.hidden_records, 0);
-    // Thirty rows of four points fill the lane exactly, top to bottom, and nothing is marked
-    // as left out.
     let tops = feature_tops(&display, options, features.len());
-    assert!(tops.iter().all(|top| top.is_finite()));
     assert!((tops[0] - 0.0).abs() < 0.01);
     assert!((tops[29] - 116.0).abs() < 0.01);
     assert!(
@@ -2270,30 +2268,35 @@ fn fitted_feature_rows_share_the_lane_and_none_is_left_out() {
             .iter()
             .all(|rectangle| rectangle.object_id != crate::NO_OBJECT_ID)
     );
+    // Nothing reaches into the padding at the bottom of the lane.
     assert!(
         display
             .rectangles
             .iter()
-            .all(|rectangle| { rectangle.y >= -0.01 && rectangle.y + rectangle.height <= 120.01 })
+            .all(|rectangle| rectangle.y >= -0.01 && rectangle.y + rectangle.height <= 120.01)
     );
 
-    // Two rows in the same lane are as tall as a row may be, not sixty points each: the lane
-    // is taller than its content needs and the rest of it is left clear.
+    // Two rows fill the same lane: sixty points each, with no space left under them.
     let two = stack(2);
     let (display, stats) = layout_features(&two, viewport(), options);
     assert_eq!(stats.feature_rows, 2);
     let tops = feature_tops(&display, options, two.len());
-    assert!((tops[1] - tops[0] - LARGEST_FITTED_ROW_HEIGHT).abs() < 0.01);
-    assert!(display.rectangles.iter().all(|rectangle| {
-        rectangle.y + rectangle.height <= 2.0 * LARGEST_FITTED_ROW_HEIGHT + 0.01
-    }));
-    // In a lane too short for two full rows they shrink to share it.
-    let short = TrackLayoutOptions {
-        height: 20.0,
-        ..options
-    };
-    let tops = feature_tops(&layout_features(&two, viewport(), short).0, short, 2);
-    assert!((tops[1] - tops[0] - 10.0).abs() < 0.01);
+    assert!((tops[1] - tops[0] - 60.0).abs() < 0.01);
+    let lowest = display
+        .rectangles
+        .iter()
+        .map(|rectangle| rectangle.y + rectangle.height)
+        .fold(0.0_f32, f32::max);
+    assert!(lowest > 110.0 && lowest <= 120.01, "{lowest}");
+    // Squished, the same rows carry no names.
+    assert_eq!(display.texts.len(), 2);
+    let squished = options.with_display_mode(FeatureDisplayMode::Squished);
+    assert!(
+        layout_features(&two, viewport(), squished)
+            .0
+            .texts
+            .is_empty()
+    );
 
     // More rows than points: every feature is still drawn, the rows run together.
     let many = stack(400);
@@ -2302,7 +2305,7 @@ fn fitted_feature_rows_share_the_lane_and_none_is_left_out() {
     assert_eq!(stats.hidden_records, 0);
     assert!(display.rectangles.iter().all(|rectangle| {
         // The thinnest marks keep a height of two points, so the last row's may reach
-        // that far past the lane, where the lane's own clip cuts them.
+        // that far past its row, where the lane's own clip cuts them.
         rectangle.height > 0.0 && rectangle.y + rectangle.height <= 122.5
     }));
 
@@ -2323,35 +2326,43 @@ fn fitted_feature_rows_share_the_lane_and_none_is_left_out() {
 }
 
 #[test]
-fn fitted_cohort_rows_share_the_lane_under_their_largest_height() {
-    assert!((fitted_row_height(96.0, 8, 14.0) - 12.0).abs() < 0.01);
-    assert!((fitted_row_height(96.0, 3, 14.0) - 14.0).abs() < 0.01);
-    assert!((fitted_row_height(96.0, 960, 14.0) - 0.1).abs() < 0.001);
+fn fitted_cohort_rows_fill_the_lane_above_its_bottom_padding() {
+    assert!((fitted_row_height(96.0, 8) - 12.0).abs() < 0.01);
+    assert!((fitted_row_height(96.0, 3) - 32.0).abs() < 0.01);
+    assert!((fitted_row_height(96.0, 960) - 0.1).abs() < 0.001);
     assert!((cohort_row_height(false, 120.0, 24.0, 8, 14.0) - 14.0).abs() < 0.01);
-    assert!((cohort_row_height(true, 120.0, 24.0, 8, 14.0) - 12.0).abs() < 0.01);
+    // 120 less the 24 of the header and the bottom padding, among eight samples.
+    assert!(
+        (cohort_row_height(true, 120.0, 24.0, 8, 14.0) - (96.0 - FITTED_LANE_BOTTOM_PADDING) / 8.0)
+            .abs()
+            < 0.01
+    );
 
-    // Four samples in a lane with room for two full rows: all four are drawn, at half size.
+    // Four samples in a lane with 40 points for them: all four are drawn, ten points each,
+    // and the last ends where the padding begins.
     let query = cohort_copy_number();
     let settings = CopyNumberTrackSettings {
         row_height: 20.0,
         show_values: false,
         ..CopyNumberTrackSettings::default()
     };
+    let rows_bottom = COPY_NUMBER_HEADER_HEIGHT + 40.0;
     let options = TrackLayoutOptions {
         top: 0.0,
-        height: COPY_NUMBER_HEADER_HEIGHT + 40.0,
+        height: rows_bottom + FITTED_LANE_BOTTOM_PADDING,
         fit_rows: true,
         ..TrackLayoutOptions::default()
+    };
+    let quiet = QuantitativeTrackSettings {
+        show_range_labels: false,
+        ..QuantitativeTrackSettings::default()
     };
     let layout = layout_copy_number(
         &query,
         viewport(),
         options,
         &settings,
-        &QuantitativeTrackSettings {
-            show_range_labels: false,
-            ..QuantitativeTrackSettings::default()
-        },
+        &quiet,
         None,
         0.0,
         1_000.0,
@@ -2363,7 +2374,22 @@ fn fitted_cohort_rows_share_the_lane_under_their_largest_height() {
             .iter()
             .all(|row| (row.bottom - row.top - 10.0).abs() < 0.01)
     );
-    assert!((layout.visible_rows[3].bottom - (COPY_NUMBER_HEADER_HEIGHT + 40.0)).abs() < 0.01);
+    assert!((layout.visible_rows[3].bottom - rows_bottom).abs() < 0.01);
+    // A taller lane makes the rows taller than the track's row height setting: they fill it.
+    let tall = layout_copy_number(
+        &query,
+        viewport(),
+        TrackLayoutOptions {
+            height: COPY_NUMBER_HEADER_HEIGHT + 200.0 + FITTED_LANE_BOTTOM_PADDING,
+            ..options
+        },
+        &settings,
+        &quiet,
+        None,
+        0.0,
+        1_000.0,
+    );
+    assert!((tall.visible_rows[0].bottom - tall.visible_rows[0].top - 50.0).abs() < 0.01);
     // Unfitted, rows keep their set height and run past the lane.
     let unfitted = layout_copy_number(
         &query,
@@ -2373,7 +2399,7 @@ fn fitted_cohort_rows_share_the_lane_under_their_largest_height() {
             ..options
         },
         &settings,
-        &QuantitativeTrackSettings::default(),
+        &quiet,
         None,
         0.0,
         1_000.0,

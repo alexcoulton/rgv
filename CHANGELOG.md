@@ -5,21 +5,21 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
-- **A lane's contents scale to fit it; nothing is cut off.** A lane's height is whatever you
-  set, and what it holds shares that height.
-  - *Feature and gene lanes*: the rows the features stack into share the lane, each up to 24
-    points tall (12 squished). Two rows of features get full-size rows with names; forty get
-    thin ones; none is left out of view. Before, a lane always had twelve rows: a deep stack
-    lost everything past the twelfth, and a shallow one left most of the lane empty at every
-    size.
-  - *Copy-number and mutation lanes*: every sample shares the lane, each row up to the
-    track's row height, which is now the *largest* row height. Before, rows kept a fixed
+- **A lane's contents fill it; nothing is cut off and nothing is left empty.** A lane's height
+  is whatever you set, and what it holds shares that height exactly.
+  - *Feature and gene lanes*: the rows the features stack into share the lane. Two rows of
+    features are two tall rows; forty are forty thin ones. Before, a lane always had twelve
+    rows: a deep stack lost everything past the twelfth, and a shallow one left most of the
+    lane empty at every size. Squished draws the same rows without names.
+  - *Copy-number and mutation lanes*: every sample shares the lane. Before, rows kept a fixed
     height and samples that did not fit were silently missing; any SEG file with seven or
-    more samples opened that way.
+    more samples opened that way. The sample row height setting is gone from these tracks'
+    settings, since the lane's height now decides it.
   - As rows thin, names and value labels drop out first, then rows lose the gaps between
     them, and beyond one point they run together. A cohort lane too thin to name its samples
     says how many it holds.
-  - A lane taller than its contents need at their largest size leaves the rest clear.
+  - A little clear space is kept under the last row, so a lane's contents do not run into
+    the lane below.
   - Clicks and hover follow the rows as drawn. Row size changes when the lane is resized or
     its contents change, not while panning within what is loaded.
 - **Fixed: resizing a lane stopped at the reads panel.** Dragging a lane's bottom edge down

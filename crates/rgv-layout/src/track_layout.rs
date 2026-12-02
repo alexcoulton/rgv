@@ -62,24 +62,25 @@ pub struct TrackLayoutOptions {
     /// Draw amino acids in coding exons when the layout is given the reference bases and the
     /// view is at base resolution.
     pub show_amino_acids: bool,
-    /// Scale the lane's rows to fit its height: the rows its content needs share the height,
-    /// each no taller than a largest size, and none is left out of view. For feature lanes
+    /// Scale the lane's rows to fit its height: the rows its content needs share the height
+    /// exactly, and none is left out of view. For feature lanes
     /// the rows are those the features pack into; for cohort lanes, the samples. Without
     /// it a lane keeps a fixed number of rows (features) or a fixed row height (cohorts) and
     /// what does not fit is not drawn.
     pub fit_rows: bool,
 }
 
-/// The tallest a fitted feature row is drawn.
-pub const LARGEST_FITTED_ROW_HEIGHT: f32 = 24.0;
+/// Clear space kept between a fitted lane's last row and its bottom edge, so the contents do
+/// not run into the lane below.
+pub const FITTED_LANE_BOTTOM_PADDING: f32 = 6.0;
 /// Rows thinner than this are drawn edge to edge, without the gaps that set fuller rows apart.
 const GAPLESS_ROW_HEIGHT: f32 = 8.0;
 
-/// The height of each of `rows` rows sharing `available` points, none taller than `largest`.
-/// However many rows there are, all of them fit: rows thinner than a pixel run together.
+/// The height of each of `rows` rows sharing `available` points equally: the rows fill the
+/// space exactly, whether that makes them tall or thinner than a pixel.
 #[must_use]
-pub fn fitted_row_height(available: f32, rows: usize, largest: f32) -> f32 {
-    (available.max(0.0) / rows.max(1) as f32).min(largest)
+pub fn fitted_row_height(available: f32, rows: usize) -> f32 {
+    available.max(0.0) / rows.max(1) as f32
 }
 
 impl TrackLayoutOptions {
@@ -91,18 +92,6 @@ impl TrackLayoutOptions {
             FeatureDisplayMode::Collapsed => 1,
             FeatureDisplayMode::Squished => self.maximum_rows.saturating_mul(2).max(1),
             FeatureDisplayMode::Expanded => self.maximum_rows.max(1),
-        }
-    }
-
-    /// The tallest a feature row is drawn when rows are fitted to the lane: room for a name
-    /// above the feature when expanded, half that squished.
-    #[must_use]
-    pub const fn largest_fitted_feature_row(&self) -> f32 {
-        match self.feature_display_mode {
-            FeatureDisplayMode::Collapsed | FeatureDisplayMode::Expanded => {
-                LARGEST_FITTED_ROW_HEIGHT
-            }
-            FeatureDisplayMode::Squished => LARGEST_FITTED_ROW_HEIGHT * 0.5,
         }
     }
 
@@ -366,11 +355,7 @@ pub fn layout_presented_features_with_coding(
     let (row_count, row_height) = if options.fit_rows {
         (
             feature_rows.max(1),
-            fitted_row_height(
-                options.height,
-                feature_rows,
-                options.largest_fitted_feature_row(),
-            ),
+            fitted_row_height(options.height - FITTED_LANE_BOTTOM_PADDING, feature_rows),
         )
     } else {
         let row_count = options.feature_rows_shown();
@@ -421,7 +406,12 @@ pub fn layout_presented_features_with_coding(
                 .iter()
                 .any(|candidate| feature_type.eq_ignore_ascii_case(candidate))
         });
+        // Squished, fitted rows carry no names: the same rows, more compactly.
+        let squished = options.fit_rows
+            && options.feature_display_mode == FeatureDisplayMode::Squished
+            && !selected;
         if !labelable
+            || squished
             || names_give_way
             || ((row_height < minimum_labelled_row || options.hide_feature_names) && !selected)
         {
@@ -2077,20 +2067,20 @@ pub fn layout_mutations(
 }
 
 /// The height of each sample row of a cohort lane `lane_height` tall whose rows start
-/// `rows_offset` below its top: fitted, the samples share the room there is, none taller than
-/// `largest` (the track's row height setting); otherwise every row is `largest`.
+/// `rows_offset` below its top: fitted, the samples share the room there is down to the
+/// lane's bottom padding; otherwise every row is `fixed` (the track's row height setting).
 #[must_use]
 pub fn cohort_row_height(
     fit: bool,
     lane_height: f32,
     rows_offset: f32,
     rows: usize,
-    largest: f32,
+    fixed: f32,
 ) -> f32 {
     if fit {
-        fitted_row_height(lane_height - rows_offset, rows, largest)
+        fitted_row_height(lane_height - rows_offset - FITTED_LANE_BOTTOM_PADDING, rows)
     } else {
-        largest
+        fixed
     }
 }
 
