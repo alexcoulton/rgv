@@ -811,6 +811,44 @@ impl Viewer {
                 return Ok(());
             }
             // Shows or hides the gene lists window, with a list of that name selected.
+            // Opens one of the dialogs the menus and shortcuts open, so its contents can be
+            // seen and captured.
+            AutomationOptionScope::Workspace if key == "open_dialog" => {
+                use crate::ui::TrackFrameKey;
+                let track = |name: &str| {
+                    value
+                        .get(name)
+                        .and_then(serde_json::Value::as_u64)
+                        .map(rgv_core::TrackId::new)
+                };
+                let name = value
+                    .as_str()
+                    .or_else(|| value.get("dialog").and_then(serde_json::Value::as_str))
+                    .ok_or_else(|| anyhow::anyhow!("{key} names a dialog"))?;
+                self.open_panel = Some(match name {
+                    "settings" => crate::UiPanel::Settings,
+                    "command_palette" => crate::UiPanel::CommandPalette,
+                    "regions" => crate::UiPanel::Regions,
+                    "review" => crate::UiPanel::Review,
+                    "sample_metadata" => crate::UiPanel::Metadata,
+                    "open_url" => crate::UiPanel::RemoteSource,
+                    "track_settings" => crate::UiPanel::TrackSettings(
+                        match (track("alignment_track_id"), track("track_id")) {
+                            (Some(id), _) => TrackFrameKey::Alignment(id),
+                            (None, Some(id)) => TrackFrameKey::Auxiliary(id),
+                            (None, None) => anyhow::bail!(
+                                "{key}: track_settings needs track_id or alignment_track_id"
+                            ),
+                        },
+                    ),
+                    other => anyhow::bail!(
+                        "{key} is settings, command_palette, regions, review, \
+                         sample_metadata, open_url or track_settings, not {other}"
+                    ),
+                });
+                self.window.request_redraw();
+                return Ok(());
+            }
             AutomationOptionScope::Workspace if key == "gene_lists_window" => {
                 self.gene_lists_ui.open =
                     !value.is_null() && value != &serde_json::Value::Bool(false);

@@ -196,6 +196,7 @@ pub(crate) fn apply_metrics(style: &mut egui::Style) {
     style.spacing.item_spacing = egui::vec2(8.0, 5.0);
     style.spacing.menu_margin = egui::Margin::same(6);
     style.spacing.combo_width = 80.0;
+    style.spacing.slider_rail_height = 4.0;
 }
 
 /// Buttons, fields and menus with gently rounded corners, in every theme.
@@ -287,12 +288,15 @@ impl DesktopTheme {
             visuals.faint_bg_color = Color32::from_rgb(236, 238, 241);
             visuals.widgets.noninteractive.bg_stroke.color = hairline;
             // Controls are flat pills a shade darker than the chrome, darker again under the
-            // pointer; none is boxed by an outline.
+            // pointer.
             let ink = Color32::from_rgb(40, 45, 54);
             visuals.widgets.noninteractive.fg_stroke.color = Color32::from_rgb(52, 58, 68);
             visuals.widgets.inactive.bg_fill = Color32::from_rgb(230, 233, 237);
             visuals.widgets.inactive.weak_bg_fill = Color32::from_rgb(230, 233, 237);
-            visuals.widgets.inactive.bg_stroke = egui::Stroke::NONE;
+            // A faint edge, so an empty checkbox and a text field can be told from the ground
+            // they sit on.
+            visuals.widgets.inactive.bg_stroke =
+                egui::Stroke::new(1.0, Color32::from_rgb(203, 209, 217));
             visuals.widgets.inactive.fg_stroke.color = ink;
             visuals.widgets.hovered.bg_fill = Color32::from_rgb(218, 223, 230);
             visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(218, 223, 230);
