@@ -3139,11 +3139,17 @@ fn quantitative_windows(
         if start >= end {
             continue;
         }
-        let first =
-            ((u128::from(start - interval.start()) * bin_count as u128) / span_128) as usize;
-        let last =
-            ((u128::from(end - 1 - interval.start()) * bin_count as u128) / span_128) as usize;
-        let last = last.min(bin_count - 1);
+        // The window holding a base is the one whose bounds, as computed below, enclose it.
+        // Window `i` starts at `span * i / bins` rounded down, so the window of base `b` is
+        // the last `i` with `span * i / bins <= b`: `ceil((b + 1) * bins / span) - 1`. (The
+        // simpler `b * bins / span` rounds differently from the bounds and puts a base in a
+        // window that does not cover it wherever a window is not a whole number of bases.)
+        let window_of = |base: u64| {
+            let scaled = (u128::from(base) + 1) * bin_count as u128;
+            (scaled.div_ceil(span_128) as usize).saturating_sub(1)
+        };
+        let first = window_of(start - interval.start()).min(bin_count - 1);
+        let last = window_of(end - 1 - interval.start()).min(bin_count - 1);
         for (index, accumulator) in accumulators
             .iter_mut()
             .enumerate()
@@ -3255,6 +3261,22 @@ fn weighted_percentile(samples: &[(u32, f32, u64)], percent: u8) -> Option<f32> 
         }
     }
     samples.last().map(|sample| sample.1)
+}
+
+/// The window a quantitative lane plots over `position`: its extent and the value drawn there,
+/// under `function`. `None` where nothing is plotted.
+#[must_use]
+pub fn quantitative_window_at(
+    records: &[QuantitativeRecord],
+    viewport: Viewport,
+    function: QuantitativeWindowFunction,
+    position: u64,
+) -> Option<(u64, u64, f32)> {
+    quantitative_windows(records, viewport, function)
+        .0
+        .into_iter()
+        .find(|window| window.start <= position && position < window.end)
+        .and_then(|window| Some((window.start, window.end, window.value?)))
 }
 
 fn range_for_windows(windows: &[QuantitativeWindow], baseline: f32) -> Option<QuantitativeRange> {

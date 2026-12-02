@@ -3246,3 +3246,63 @@ fn a_gwas_scale_follows_the_data_points_grow_with_significance_and_the_axis_can_
     assert!(display.texts.is_empty());
     assert_eq!(display.rectangles.len(), 3);
 }
+
+#[test]
+fn every_value_reaches_a_window_when_windows_are_not_whole_bases() {
+    // One value per base, with a spike every 97 bases.
+    let records = (900_u64..2300)
+        .map(|base| QuantitativeRecord {
+            start: base,
+            end: base + 1,
+            value: 10.0 + if base % 97 == 0 { 25.0 } else { 0.0 },
+        })
+        .collect::<Vec<_>>();
+    // 842 bases over 750, 600 and 421 pixels: windows of 1.12, 1.4 and exactly 2 bases.
+    for width in [750.0, 600.0, 421.0, 842.0] {
+        let viewport = Viewport::new(
+            GenomicInterval::new(ContigId::new(0), 983, 1825).unwrap(),
+            width,
+        )
+        .unwrap();
+        for function in [
+            QuantitativeWindowFunction::Mean,
+            QuantitativeWindowFunction::Maximum,
+            QuantitativeWindowFunction::Count,
+        ] {
+            let (windows, _) = quantitative_windows(&records, viewport, function);
+            // Every window lies over data, so every window has a value.
+            assert!(
+                windows.iter().all(|window| window.value.is_some()),
+                "{width} {function:?}"
+            );
+        }
+        // The maximum finds every spike in view; the count adds up to the bases in view.
+        let (windows, _) =
+            quantitative_windows(&records, viewport, QuantitativeWindowFunction::Maximum);
+        let spikes = windows
+            .iter()
+            .filter(|window| window.value == Some(35.0))
+            .count();
+        assert_eq!(
+            spikes,
+            (983_u64..1825).filter(|base| base % 97 == 0).count()
+        );
+        let (windows, _) =
+            quantitative_windows(&records, viewport, QuantitativeWindowFunction::Count);
+        let counted = windows
+            .iter()
+            .filter_map(|window| window.value)
+            .sum::<f32>();
+        assert!((counted - 842.0).abs() < 0.5, "{width} {counted}");
+        // The window over a base is the one plotted there.
+        let (start, end, value) = quantitative_window_at(
+            &records,
+            viewport,
+            QuantitativeWindowFunction::Maximum,
+            1067,
+        )
+        .unwrap();
+        assert!(start <= 1067 && 1067 < end);
+        assert_eq!(value, 35.0);
+    }
+}

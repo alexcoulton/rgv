@@ -5,6 +5,16 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Fixed: quantitative tracks lost most of their values at some zoom levels.** Between about
+  one and two bases per pixel (and wherever a screen window was not a whole number of bases),
+  values were assigned to a window by one rounding and tested against its bounds by another;
+  where the two disagreed the value was dropped. A bedGraph with a value per base could draw
+  one bar in eight and lose its peaks. Every value now reaches the window that covers it.
+- **Fixed: hover on a quantitative track ringed the wrong place.** The hover laid the track
+  out again over the view alone, which scaled it differently from the lane as drawn. It now
+  uses the lane's own layout, so the ring sits on the bar under the pointer. The tooltip gives
+  the value the bar plots (with the window function and its span when the bar covers several
+  bases) rather than the value of one record beneath it.
 - **A lane's contents fill it; nothing is cut off and nothing is left empty.** A lane's height
   is whatever you set, and what it holds shares that height exactly.
   - *Feature and gene lanes*: the rows the features stack into share the lane. Two rows of

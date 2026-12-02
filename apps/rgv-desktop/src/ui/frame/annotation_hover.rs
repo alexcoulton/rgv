@@ -233,7 +233,8 @@ impl Viewer {
     /// or panned out of its lane.
     fn annotation_target_outline(&self, target: &AnnotationHoverTarget) -> Option<HoverOutline> {
         let panel = self.session.panels.active();
-        let (display, base, frame_key) = match target {
+        // The layout the lane was drawn from, and the viewport it was laid out over.
+        let (display, base, frame_key, laid_out) = match target {
             AnnotationHoverTarget::Feature(selection) => {
                 let frame = panel
                     .pane_layout
@@ -244,7 +245,7 @@ impl Viewer {
                     .find(|frame| frame.key == TrackFrameKey::Auxiliary(selection.track_id))?;
                 let (display, object_ids) =
                     self.feature_lane_display(selection.track_id, frame.top, frame.bottom)?;
-                (display, object_ids.base(), frame.key)
+                (display, object_ids.base(), frame.key, panel.viewport)
             }
             _ => self.auxiliary_lane_hover_display(target.track_id())?,
         };
@@ -258,7 +259,7 @@ impl Viewer {
             // A quantitative lane names its windows, not its records: the window drawn over
             // the hovered base is the target.
             AnnotationHoverTarget::Quantitative(selection) => {
-                let x = panel.viewport.pixel_at_genomic(selection.position) as f32;
+                let x = laid_out.pixel_at_genomic(selection.position) as f32;
                 display
                     .rectangles
                     .iter()
@@ -283,8 +284,10 @@ impl Viewer {
         let (rect, arc) = outline_of(&primitives)?;
         // Lane coordinates are the panel's content: to the screen by the panel's left edge
         // and the annotation scroll.
+        // (and, across, from the laid-out viewport to the view on screen).
+        let view_start = laid_out.pixel_at_genomic(panel.viewport.interval().start()) as f32;
         let rect = rect.translate(egui::vec2(
-            self.active_panel_rect().left(),
+            self.active_panel_rect().left() - view_start,
             -self.session.panels.annotation_scroll_points,
         ));
         // A point or a one-pixel bar still gets a ring that can be seen.
@@ -370,11 +373,30 @@ impl Viewer {
                 AnnotationHoverTarget::Quantitative(selection),
                 TrackSnapshotData::Quantitative(query),
             ) => {
-                let Some(record) = query.records.get(selection.record_index) else {
+                // What the bar shows: the value plotted over the hovered base, which with a
+                // window function is not any one record's.
+                let Some((start, end, value)) =
+                    self.quantitative_hover_window(selection.track_id, selection.position)
+                else {
                     return lines;
                 };
-                lines.push(line(format!("{track_name} · {}", record.value)));
-                lines.push(line(locus(contig, record.start, record.end)));
+                let _ = query;
+                lines.push(line(format!("{track_name} · {value}")));
+                lines.push(line(locus(contig, start, end)));
+                if end > start + 1 {
+                    let function = self
+                        .session
+                        .tracks
+                        .tracks()
+                        .iter()
+                        .find(|track| track.id == selection.track_id)
+                        .map_or("value", |track| track.quantitative.window_function.label());
+                    lines.push(line(format!(
+                        "{} over {} bp",
+                        function.to_lowercase(),
+                        grouped(end - start)
+                    )));
+                }
             }
             (
                 AnnotationHoverTarget::CopyNumber(selection),

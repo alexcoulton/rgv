@@ -439,14 +439,51 @@ impl Viewer {
             })
     }
 
-    /// What the lane of track `track_id` draws in the active panel, in panel content
-    /// coordinates, with the object identity of its first record and the key of the frame it
-    /// is drawn in: the layout the lane was drawn with, over the view on screen. A hovered
-    /// record is ringed from it.
+    /// The viewport a lane of the active panel is laid out over: the interval its data was
+    /// loaded for, at the scale on screen. The lane is drawn from this layout, moved sideways
+    /// to the view; a second layout over the view alone would bin a quantitative lane into
+    /// different windows and scale it to a different range.
+    fn auxiliary_lane_source_viewport(&self, track_id: TrackId) -> Viewport {
+        let panel = self.session.panels.active();
+        panel
+            .track_snapshot_intervals
+            .get(&track_id)
+            .copied()
+            .filter(|loaded| retained_data_overlaps(*loaded, panel.viewport.interval()))
+            .map_or(panel.viewport, |loaded| {
+                prepared_context_viewport(loaded, panel.viewport)
+            })
+    }
+
+    /// The window a quantitative lane plots over `position` in the active panel: its extent
+    /// and the value drawn, as the lane's own layout computes it.
+    pub(crate) fn quantitative_hover_window(
+        &self,
+        track_id: TrackId,
+        position: u64,
+    ) -> Option<(u64, u64, f32)> {
+        let panel = self.session.panels.active();
+        let tracks = self.effective_auxiliary_presentation_configs();
+        let track = tracks.iter().find(|track| track.id == track_id)?;
+        let viewport = self.auxiliary_lane_source_viewport(track_id);
+        let records = quantitative_display_records(track, &panel.track_snapshots, viewport)?;
+        rgv_layout::quantitative_window_at(
+            &records,
+            viewport,
+            track.quantitative.window_function,
+            position,
+        )
+    }
+
+    /// What the lane of track `track_id` draws in the active panel, with the object identity
+    /// of its first record, the key of the frame it is drawn in, and the viewport it is laid
+    /// out over: the very layout the lane was drawn with. Heights are panel content
+    /// coordinates; positions across are pixels of the returned viewport. A hovered record
+    /// is ringed from it.
     pub(crate) fn auxiliary_lane_hover_display(
         &self,
         track_id: TrackId,
-    ) -> Option<(DisplayList, u32, TrackFrameKey)> {
+    ) -> Option<(DisplayList, u32, TrackFrameKey, Viewport)> {
         let panel = self.session.panels.active();
         let panel_id = panel.id;
         let effective_auxiliary_configs = self.effective_auxiliary_presentation_configs();
@@ -483,8 +520,8 @@ impl Viewer {
             .iter()
             .find(|snapshot| snapshot.id == track_id)
             .map(|snapshot| &snapshot.data)?;
-        let viewport = panel.viewport;
-        let interval = viewport.interval();
+        let viewport = self.auxiliary_lane_source_viewport(track_id);
+        let interval = panel.viewport.interval();
         let annotation_clip_bottom = panel
             .scroll_display_cache
             .as_ref()
@@ -520,7 +557,7 @@ impl Viewer {
             &mut subtracks,
             &mut object_ids,
         );
-        Some((display, base, frame.key))
+        Some((display, base, frame.key, viewport))
     }
 
     /// Lays out one visible member of an auxiliary lane from its snapshot
