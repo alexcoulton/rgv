@@ -5,6 +5,12 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Dragging a lane to reorder it now shows what is happening.** Holding a lane by its label
+  and moving it dims the lane where it lies, as if lifted out; a chip with its name follows
+  the pointer; and a line marks the boundary it will land on, gliding from one boundary to the
+  next as the pointer crosses lanes. Where letting go would leave the order unchanged, no line
+  is shown. Before, nothing changed on screen until the button was released. The pointer shows
+  a grabbing hand throughout, and with reduced motion the feedback appears without fading.
 - **Fixed: lane text written over the lane below.** A lane's shapes were cut off at its bottom
   edge but its text was not, so in a short copy-number lane the value labels of the sample
   rows that did not fit were drawn across the next lane. Text that does not fit wholly inside

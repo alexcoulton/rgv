@@ -1448,6 +1448,10 @@ struct Viewer {
     /// A pointer position set through automation, in window points: every frame is drawn as
     /// if the pointer rested there, so hover can be exercised and captured without the mouse.
     automation_pointer: Option<egui::Pos2>,
+    /// Whether automation holds the primary button down at that position, and whether the
+    /// press has been given to the interface yet.
+    automation_pointer_down: bool,
+    automation_pointer_pressed: bool,
     /// Where each highlighted variant target was last drawn, so one fading out keeps its place.
     variant_hover_rects:
         std::cell::RefCell<Vec<(rgv_session::selection::VariantSelection, egui::Rect)>>,

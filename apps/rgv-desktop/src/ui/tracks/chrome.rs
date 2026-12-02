@@ -743,6 +743,20 @@ impl GutterChromePass<'_> {
                 }
             }
         }
+        // Held and moved: the lane is being carried to another place. The canvas draws what
+        // letting go would do (`reorder_feedback`).
+        if !renaming_this_header
+            && response.dragged()
+            && ui.input(|input| input.pointer.is_decidedly_dragging())
+            && let Some(target) = presentation_node_for_frame(frame)
+            && let Some(pointer) = response.interact_pointer_pos()
+        {
+            result.reorder_drag = Some(crate::ui::frame::reorder_feedback::TrackReorderDrag {
+                target,
+                name: display_name.clone(),
+                pointer,
+            });
+        }
         if !renaming_this_header
             && response.drag_stopped()
             && let Some(target) = presentation_node_for_frame(frame)

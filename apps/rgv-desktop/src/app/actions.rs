@@ -87,7 +87,9 @@ fn intent_channel(intent: &TrackIntent) -> ui::TrackPane {
     }
 }
 
-fn presentation_drop_target(
+/// The lane `moving` would be put before when dropped with the pointer at `pointer_y`; `None`
+/// puts it at the end of its pane.
+pub(crate) fn presentation_drop_target(
     presentation: &WorkspacePresentation,
     layout: &ui::PaneLayoutSnapshot,
     moving: PresentationNodeId,

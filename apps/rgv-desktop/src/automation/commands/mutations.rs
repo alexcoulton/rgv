@@ -650,6 +650,11 @@ impl Viewer {
             }
             // Holds the pointer at a place in the window, so hover can be seen and captured.
             AutomationOptionScope::Workspace if key == "pointer" => {
+                // Released before the pointer is let go, so a drag ends where it was held.
+                self.automation_pointer_down = value
+                    .get("down")
+                    .and_then(serde_json::Value::as_bool)
+                    .unwrap_or(false);
                 self.automation_pointer = if value.is_null() {
                     None
                 } else {

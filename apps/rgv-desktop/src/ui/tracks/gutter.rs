@@ -166,6 +166,8 @@ pub struct TrackGutterResult {
     /// Native canvas gestures consume this rectangle to avoid starting a
     /// genomic pan underneath the egui resize interaction.
     pub pane_divider_rect: Option<Rect>,
+    /// The lane being dragged by its label to another place, while the pointer is down.
+    pub reorder_drag: Option<crate::ui::frame::reorder_feedback::TrackReorderDrag>,
 }
 
 /// Fixed workspace section chrome. Content bounds are supplied by the display

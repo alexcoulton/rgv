@@ -1010,6 +1010,8 @@ impl Viewer {
             variant_hover_rects: std::cell::RefCell::default(),
             annotation_hover: std::cell::RefCell::default(),
             automation_pointer: None,
+            automation_pointer_down: false,
+            automation_pointer_pressed: false,
             annotation_hover_outlines: std::cell::RefCell::default(),
             read_hover_tooltip: std::cell::RefCell::default(),
             read_hover_held: false,

@@ -59,6 +59,16 @@ impl Viewer {
         if let Some(pointer) = self.automation_pointer {
             // A pointer held in place by automation: the frame sees it there.
             raw_input.events.push(egui::Event::PointerMoved(pointer));
+            // A held button is pressed once, where the pointer then was, and released once.
+            if self.automation_pointer_down != self.automation_pointer_pressed {
+                self.automation_pointer_pressed = self.automation_pointer_down;
+                raw_input.events.push(egui::Event::PointerButton {
+                    pos: pointer,
+                    button: egui::PointerButton::Primary,
+                    pressed: self.automation_pointer_down,
+                    modifiers: egui::Modifiers::default(),
+                });
+            }
             let scale = self.window.scale_factor();
             self.cursor = winit::dpi::PhysicalPosition::new(
                 f64::from(pointer.x) * scale,

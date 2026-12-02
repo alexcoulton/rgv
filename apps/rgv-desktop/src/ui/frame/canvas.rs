@@ -196,6 +196,12 @@ impl Viewer {
                     read_content_top: st.layout.pane_layout.reads.pane_rect.top(),
                 },
             );
+            self.paint_reorder_feedback(
+                ui,
+                geometry,
+                &st.layout.pane_layout,
+                gutter.reorder_drag.as_ref(),
+            );
             st.layout.pane_divider_rect = gutter.pane_divider_rect;
             st.tracks.track_ui_actions.extend(gutter.actions);
             let frame_genomic_texts = remap_genomic_texts_for_layout(
