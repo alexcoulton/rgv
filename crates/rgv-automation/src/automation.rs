@@ -317,6 +317,11 @@ pub enum AutomationCommand {
         /// name, a mutation such as `BRAF:V600E` or `BRAF:c.1799T>A`, or several of these to
         /// open as panels), `search_flank_bases` (bases shown either side of a searched
         /// feature),
+        /// `import_gene_list` (`{"file_name", "text"}`: reads gene lists as a `.gmt`, `.grp`,
+        /// BED or text file of that name holds them), `open_gene_list` (`{"name", "page",
+        /// "page_size"}`: opens a page of a list as panels, pages from 0), `remove_gene_list`
+        /// (a list's name), `gene_lists_window` (true, false, or a list's name to show the
+        /// window with that list selected),
         /// `add_region` (a locus with a range, or `{"locus", "name"}`: adds a region of
         /// interest), `draw_region` (`{"from_x", "to_x", "y"}` in window points: draws a
         /// region as a drag across the tracks does; `"hold": true` leaves the drag in

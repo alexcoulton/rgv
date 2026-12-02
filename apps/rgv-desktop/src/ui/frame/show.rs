@@ -24,6 +24,11 @@ impl Viewer {
         self.show_workspace_canvas(ui, st, properties_rect, displayed_properties_expanded);
         self.show_track_settings_window(ui, st);
         Self::show_workspace_dialogs(ui, st);
+        ui::gene_lists::show_gene_lists(
+            ui.ctx(),
+            &mut st.gene_lists,
+            &self.session.settings.gene_lists,
+        );
         st.commands.manual_trace_action = ui::show_diagnostics(
             ui.ctx(),
             &mut st.commands.diagnostics_open,

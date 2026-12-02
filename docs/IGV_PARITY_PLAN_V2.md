@@ -586,9 +586,15 @@ both. See §11.
   automation (`add_region`, `draw_region`, `copy_region_sequence`, `sort_samples_by_region`).
 - Not built: sorting the sample rows of mutation and variant tracks by a region.
 
-### [ ] E5 — Gene lists (**M**) *(was T5.3)*
-- `.gmt`, `.grp` and BED import, a persistent user store, and "open as panels" with paging when
-  a list exceeds the panel limit.
+### [x] E5 — Gene lists (**M**) *(was T5.3)*
+- Done: **Regions > Gene lists**: import `.gmt` (one list to a line, with `#group=`), `.grp`,
+  BED (as loci) and plain text; make, edit and delete lists; lists are kept in the user's
+  settings, not in a session. **Open as panels** opens a page of the list (1 to 16 panels to a
+  page, 4 by default) and the arrows open the previous and next page. Names resolve through
+  the loaded annotation as the locus box does; a name that is not found is left out and
+  named, so one unknown gene does not hide the rest. Automation: `import_gene_list`,
+  `open_gene_list`, `remove_gene_list`, `gene_lists_window`.
+- Not built: IGV's bundled lists; gzip-compressed list files; export of a list.
 
 ### [ ] E6 — Sample attribute strip (**M**) *(was T5.2)*
 - Colour-coded attribute columns beside tracks and sample rows, with click to sort or group.

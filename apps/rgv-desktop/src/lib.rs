@@ -1576,6 +1576,8 @@ struct Viewer {
     pending_annotation_navigation: Option<String>,
     /// Why the last name submitted from the locus box went nowhere, shown beside the box.
     locus_search_note: Option<workspace::navigation_controller::LocusSearchNote>,
+    /// The gene lists window: what is selected, the page last opened, the entry editor.
+    gene_lists_ui: ui::gene_lists::GeneListsUi,
     /// The region-drawing mode, when it is on.
     region_draw: Option<workspace::region_tools::RegionDraw>,
     /// Regions to add to the workspace's list at the next frame's commit.

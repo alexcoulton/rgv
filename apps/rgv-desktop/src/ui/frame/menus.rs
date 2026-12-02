@@ -457,6 +457,10 @@ impl Viewer {
             st.lists.add_current_review = true;
             ui.close();
         }
+        if ui.button("Gene lists…").clicked() {
+            st.gene_lists.open = true;
+            ui.close();
+        }
         if ui.button("Manage regions…").clicked() {
             st.lists.regions_open = true;
             ui.close();

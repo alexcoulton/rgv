@@ -718,6 +718,68 @@ impl Viewer {
                 self.apply_action(crate::action::Action::SetPreferences(preferences))?;
                 return Ok(());
             }
+            // A gene list file's contents, read as a file of that name is.
+            AutomationOptionScope::Workspace if key == "import_gene_list" => {
+                let field = |name: &str| {
+                    value
+                        .get(name)
+                        .and_then(serde_json::Value::as_str)
+                        .ok_or_else(|| anyhow::anyhow!("{key} is {{\"file_name\", \"text\"}}"))
+                };
+                let (file_name, text) = (field("file_name")?.to_owned(), field("text")?.to_owned());
+                self.import_gene_list_text(&file_name, &text);
+                return Ok(());
+            }
+            // Opens a page of one of the user's gene lists as panels.
+            AutomationOptionScope::Workspace if key == "open_gene_list" => {
+                let name = value
+                    .get("name")
+                    .or(Some(value))
+                    .and_then(serde_json::Value::as_str)
+                    .ok_or_else(|| anyhow::anyhow!("{key} names a gene list"))?;
+                let index = self
+                    .session
+                    .settings
+                    .gene_lists
+                    .iter()
+                    .position(|list| list.name == name)
+                    .ok_or_else(|| anyhow::anyhow!("no gene list is named {name}"))?;
+                let number = |field: &str, default: usize| {
+                    value
+                        .get(field)
+                        .and_then(serde_json::Value::as_u64)
+                        .and_then(|number| usize::try_from(number).ok())
+                        .unwrap_or(default)
+                };
+                let page_size = number("page_size", ui::gene_lists::DEFAULT_GENE_LIST_PAGE_SIZE)
+                    .clamp(1, rgv_core::MAXIMUM_VIEW_PANELS);
+                self.open_gene_list_page(index, number("page", 0), page_size);
+                return Ok(());
+            }
+            // Shows or hides the gene lists window, with a list of that name selected.
+            AutomationOptionScope::Workspace if key == "gene_lists_window" => {
+                self.gene_lists_ui.open =
+                    !value.is_null() && value != &serde_json::Value::Bool(false);
+                if let Some(name) = value.as_str() {
+                    self.gene_lists_ui.selected = self
+                        .session
+                        .settings
+                        .gene_lists
+                        .iter()
+                        .position(|list| list.name == name);
+                }
+                self.window.request_redraw();
+                return Ok(());
+            }
+            AutomationOptionScope::Workspace if key == "remove_gene_list" => {
+                let name = automation_name(value, key)?;
+                self.session
+                    .settings
+                    .gene_lists
+                    .retain(|list| list.name != name);
+                self.persist_settings();
+                return Ok(());
+            }
             // A region of interest: a locus, optionally named.
             AutomationOptionScope::Workspace if key == "add_region" => {
                 let locus = value

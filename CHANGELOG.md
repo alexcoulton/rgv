@@ -5,6 +5,14 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Gene lists.** **Regions > Gene lists** keeps named lists of gene names and loci: import a
+  `.gmt` file (one list to a line), a `.grp` file, a BED file of loci or any text of names,
+  or type a list in. Lists are kept in your settings, so they are there in every session and
+  for any genome. **Open as panels** opens a page of the list, one panel to an entry (4 to a
+  page by default, up to 16), and the arrows beside it open the previous and next page.
+  Names are found in the loaded annotation; one that is not found is left out and named in
+  the status line and notifications, and the rest still open. Automation: `import_gene_list`,
+  `open_gene_list`, `remove_gene_list`.
 - **Regions can be drawn on the tracks, copied as sequence, and used to sort samples.**
   **Regions > Draw a region** makes the next drag across the tracks mark a region, showing
   its extent as it grows; Esc cancels, and outside that mode a drag pans as it always has.

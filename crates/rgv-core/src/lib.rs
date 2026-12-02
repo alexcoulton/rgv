@@ -1,6 +1,7 @@
 //! Domain types shared by the RGV application, data engine, and renderer.
 
 mod coordinates;
+mod gene_lists;
 mod generation;
 mod genome;
 mod igv_genome;
@@ -21,6 +22,10 @@ mod viewport;
 pub use coordinates::{
     Contig, ContigAliasError, ContigAliases, ContigId, DuplicateContigError, GenomicInterval,
     IntervalError, ReferenceDictionary, resolve_contig_alias,
+};
+pub use gene_lists::{
+    GeneList, MAXIMUM_GENE_LIST_ENTRIES, MAXIMUM_GENE_LISTS, gene_list_page, gene_list_page_count,
+    merge_gene_lists, parse_gene_lists,
 };
 pub use generation::{GenerationClock, ViewportGeneration};
 pub use genome::{

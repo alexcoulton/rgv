@@ -110,6 +110,7 @@ impl Viewer {
         self.apply_region_and_review_changes(st);
         let metadata_selection_changed = self.apply_metadata_selection(st);
         self.apply_workspace_list_transfers(st);
+        self.apply_gene_list_requests(st);
         self.commit_open_panel(st);
         self.apply_settings_changes(st);
         self.apply_file_requests(st);

@@ -1124,6 +1124,7 @@ impl Viewer {
             pending_annotation_navigation: None,
             locus_search_note: None,
             pending_locus_names: None,
+            gene_lists_ui: ui::gene_lists::GeneListsUi::default(),
             region_draw: None,
             regions_to_add: Vec::new(),
             pending_region_copy: None,

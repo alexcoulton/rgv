@@ -110,6 +110,8 @@ pub struct DesktopSettings {
     /// Bases shown either side of a gene or feature that a name search goes to. Absent in
     /// older files, which load as 0: the feature fills the view, as before.
     pub search_flank_bases: u32,
+    /// The user's gene lists (**Regions > Gene lists**). Absent in older files.
+    pub gene_lists: Vec<crate::GeneList>,
     /// Absent in files written before themes existed, which therefore load as Light.
     pub theme: InterfaceTheme,
     /// Whether alignment coverage tiles are persisted in the per-user coverage cache directory.
@@ -151,6 +153,7 @@ impl Default for DesktopSettings {
             reduced_motion: false,
             cursor_guide: false,
             search_flank_bases: 0,
+            gene_lists: Vec::new(),
             theme: InterfaceTheme::default(),
             coverage_cache_enabled: true,
             track_pipeline: TrackPipeline::Legacy,

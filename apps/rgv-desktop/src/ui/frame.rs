@@ -32,6 +32,7 @@ mod commit;
 pub(crate) use commit::remote_source_loads;
 pub(crate) mod annotation_hover;
 pub(crate) mod annotation_parts;
+mod apply_gene_lists;
 mod cursor_guide;
 mod menus;
 mod prepare;
@@ -368,6 +369,7 @@ impl Viewer {
             variant_context_action: None,
             sashimi_clear_filters: None,
             read_notice_retry: None,
+            gene_lists: self.gene_lists_ui.clone(),
         };
         self.diagnostics.frame_phase(
             ManualDiagnosticFramePhase::ShellPreparation,

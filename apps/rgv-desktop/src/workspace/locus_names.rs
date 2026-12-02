@@ -31,6 +31,10 @@ pub(crate) struct PendingLocusNames {
     resolved: Vec<String>,
     /// What the items resolved from, for the status line.
     described: Vec<String>,
+    /// Items that did not resolve are left out and named, not a reason to open nothing: how a
+    /// gene list opens, where one unknown name should not hide the rest.
+    skip_unresolved: bool,
+    skipped: Vec<String>,
     /// The mutation of a single-item entry, to compare with the reference once it loads.
     mutation: Option<(rgv_model::FeatureRecord, MutationPlace, String)>,
 }
@@ -102,6 +106,16 @@ impl Viewer {
 
     /// Starts resolving a locus box entry that [`Self::locus_entry_needs_names`].
     pub(crate) fn submit_locus_names(&mut self, typed: &str) {
+        self.submit_locus_names_with(typed, false);
+    }
+
+    /// Opens the names and loci of `typed` as panels, leaving out any that do not resolve.
+    pub(crate) fn open_names_as_panels(&mut self, typed: &str) {
+        self.pending_locus_names = None;
+        self.submit_locus_names_with(typed, true);
+    }
+
+    fn submit_locus_names_with(&mut self, typed: &str, skip_unresolved: bool) {
         let typed = typed.trim();
         self.pending_mutation_check = None;
         let items = rgv_core::split_loci(typed)
@@ -120,6 +134,8 @@ impl Viewer {
             items,
             resolved: Vec::new(),
             described: Vec::new(),
+            skip_unresolved,
+            skipped: Vec::new(),
             mutation: None,
         });
     }
@@ -200,8 +216,12 @@ impl Viewer {
                     pending.mutation = Some((hit.record, mutation.place, label));
                 }
                 Err(reason) => {
-                    self.fail_locus_names(&pending.typed, reason);
-                    return true;
+                    if !pending.skip_unresolved {
+                        self.fail_locus_names(&pending.typed, reason);
+                        return true;
+                    }
+                    pending.skipped.push(item.clone());
+                    pending.items.remove(pending.resolved.len());
                 }
             },
             None => {
@@ -215,7 +235,13 @@ impl Viewer {
                             results.hits.len()
                         )
                     };
-                    self.fail_locus_names(&pending.typed, reason);
+                    if !pending.skip_unresolved {
+                        self.fail_locus_names(&pending.typed, reason);
+                        return true;
+                    }
+                    pending.skipped.push(item.clone());
+                    pending.items.remove(pending.resolved.len());
+                    self.advance_locus_names(pending);
                     return true;
                 };
                 pending.resolved.push(flanked_locus(
@@ -291,6 +317,11 @@ impl Viewer {
 
     /// Every item resolved: navigate, one panel to an item.
     fn finish_locus_names(&mut self, pending: PendingLocusNames) {
+        if pending.resolved.is_empty() {
+            let reason = format!("Not found: {}", pending.skipped.join(", "));
+            self.fail_locus_names(&pending.typed, reason);
+            return;
+        }
         let expression = pending.resolved.join(" ");
         if let Err(error) = self.navigate_to_loci(&expression) {
             self.fail_locus_names(&pending.typed, error.to_string());
@@ -301,6 +332,15 @@ impl Viewer {
             [only] => format!("{only} · {expression}"),
             several => format!("Opened {}", several.join(", ")),
         };
+        if !pending.skipped.is_empty() {
+            let skipped = format!("Not found: {}", pending.skipped.join(", "));
+            self.session.data_status = format!("{} · {skipped}", self.session.data_status);
+            self.session.notifications.push_reported(
+                rgv_session::notifications::NotificationSeverity::Warning,
+                None,
+                &skipped,
+            );
+        }
         if pending.items.len() == 1
             && let Some((feature, place, label)) = pending.mutation
         {

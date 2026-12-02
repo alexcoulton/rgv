@@ -2,6 +2,7 @@ pub(crate) mod alignment_settings;
 mod diagnostics;
 pub(crate) mod find_read;
 pub(crate) mod frame;
+pub(crate) mod gene_lists;
 #[cfg(test)]
 pub(crate) use frame::remote_source_loads;
 pub(crate) mod gestures;

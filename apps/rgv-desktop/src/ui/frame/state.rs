@@ -437,6 +437,8 @@ pub(super) struct ShellFrame {
     pub(super) layout: LayoutFrame,
     pub(super) nav: NavigationDraft,
     pub(super) lists: WorkspaceListsDraft,
+    /// The gene lists window, as shown and edited this frame.
+    pub(super) gene_lists: crate::ui::gene_lists::GeneListsUi,
     pub(super) panel_contexts: Vec<PanelContext>,
     pub(super) properties_expanded_id: egui::Id,
     pub(super) properties_expanded: bool,
