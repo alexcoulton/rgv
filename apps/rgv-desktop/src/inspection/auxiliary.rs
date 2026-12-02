@@ -250,6 +250,35 @@ pub(crate) fn feature_inspector_document(
         tone: InspectorTone::Informative,
     });
 
+    if let Some(part) = inspector.part {
+        // What is selected within the feature, above everything about the feature itself.
+        let segments = part.segments(record);
+        let mut selected = InspectorSection::new("selected-part", "Selected part", -10);
+        selected.fields.push(InspectorField::new(
+            "part",
+            "Part",
+            InspectorValue::Text(part.describe(record)),
+        ));
+        selected.fields.push(InspectorField::new(
+            "part-location",
+            "Location",
+            InspectorValue::Text(
+                segments
+                    .iter()
+                    .map(|(start, end)| {
+                        format!("{}:{}-{}", record.contig, start.saturating_add(1), end)
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            ),
+        ));
+        selected.fields.push(InspectorField::new(
+            "part-length",
+            "Length",
+            InspectorValue::Text(format!("{} bp", part.length(record))),
+        ));
+        document.sections.push(selected);
+    }
     let mut overview = InspectorSection::new("overview", "Overview", 0);
     overview.fields.push(InspectorField::new(
         "track",
@@ -626,14 +655,15 @@ pub(crate) fn feature_inspector_document(
             "Copy coding sequence",
         ));
     }
-    if let Some(exon) = inspector.exon {
-        sequence_actions.push(InspectorAction::new(
-            InspectorActionId::CopyFeatureSequence(rgv_layout::FeatureSequencePart::Exon(exon)),
-            format!(
-                "Copy exon {} sequence",
-                rgv_layout::exon_number(record, exon)
+    if let Some(part) = inspector.part {
+        // The selected part first: it is what the user is looking at.
+        sequence_actions.insert(
+            0,
+            InspectorAction::new(
+                InspectorActionId::CopyFeatureSequence(rgv_layout::FeatureSequencePart::Part(part)),
+                format!("Copy {} sequence", part.short_name(record)),
             ),
-        ));
+        );
     }
     document.actions.splice(1..1, sequence_actions);
     if let Some(target) = &inspector.gene_transcripts.toggle {
@@ -711,6 +741,29 @@ fn feature_inspector_legacy_fields(inspector: &FeatureInspectorSnapshot) -> Vec<
                 .map_or_else(|| "not supplied".to_owned(), |score| score.to_string()),
         ),
     ];
+    if let Some(part) = inspector.part {
+        // What is selected within the feature, ahead of the feature's own facts.
+        fields.splice(
+            0..0,
+            [
+                ("Selected part".to_owned(), part.describe(record)),
+                (
+                    "Part location".to_owned(),
+                    part.segments(record)
+                        .iter()
+                        .map(|(start, end)| {
+                            format!("{}:{}-{}", record.contig, start.saturating_add(1), end)
+                        })
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                ),
+                (
+                    "Part length".to_owned(),
+                    format!("{} bp", part.length(record)),
+                ),
+            ],
+        );
+    }
     if let Some(url) = &inspector.url {
         fields.push(("Link".to_owned(), url.clone()));
     }

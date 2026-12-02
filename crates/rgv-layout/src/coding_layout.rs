@@ -147,6 +147,8 @@ pub enum FeatureSequencePart {
     Coding,
     /// One exon block, by its index in genomic order.
     Exon(usize),
+    /// One part of the feature: an exon, a region of one, an intron or a codon.
+    Part(crate::FeaturePart),
 }
 
 /// The genomic pieces `part` of `feature` is made of, in genomic order. Empty when the feature
@@ -167,6 +169,7 @@ pub fn feature_part_segments(
         FeatureSequencePart::Spliced => blocks,
         FeatureSequencePart::Coding => coding_segments(feature),
         FeatureSequencePart::Exon(index) => blocks.get(index).copied().into_iter().collect(),
+        FeatureSequencePart::Part(part) => part.segments(feature),
     }
 }
 

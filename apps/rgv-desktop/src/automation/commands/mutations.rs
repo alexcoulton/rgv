@@ -655,6 +655,10 @@ impl Viewer {
                     .get("down")
                     .and_then(serde_json::Value::as_bool)
                     .unwrap_or(false);
+                let click = value
+                    .get("click")
+                    .and_then(serde_json::Value::as_bool)
+                    .unwrap_or(false);
                 self.automation_pointer = if value.is_null() {
                     None
                 } else {
@@ -671,6 +675,16 @@ impl Viewer {
                     };
                     Some(egui::pos2(coordinate("x")? as f32, coordinate("y")? as f32))
                 };
+                if click && let Some(pointer) = self.automation_pointer {
+                    // A click on the canvas, as the mouse makes one: select what is there.
+                    let scale = self.window.scale_factor();
+                    self.cursor = winit::dpi::PhysicalPosition::new(
+                        f64::from(pointer.x) * scale,
+                        f64::from(pointer.y) * scale,
+                    );
+                    self.select_at_cursor();
+                    self.mark_display_dirty("automation click");
+                }
                 self.window.request_redraw();
                 return Ok(());
             }
@@ -700,9 +714,9 @@ impl Viewer {
                     "genomic" => rgv_layout::FeatureSequencePart::Span,
                     "spliced" => rgv_layout::FeatureSequencePart::Spliced,
                     "coding" => rgv_layout::FeatureSequencePart::Coding,
-                    "exon" => rgv_layout::FeatureSequencePart::Exon(
-                        self.selected_feature_exon()
-                            .ok_or_else(|| anyhow::anyhow!("no exon of the feature was clicked"))?,
+                    "part" => rgv_layout::FeatureSequencePart::Part(
+                        self.selected_feature_part()
+                            .ok_or_else(|| anyhow::anyhow!("no part of the feature is selected"))?,
                     ),
                     other => {
                         let number = other
@@ -710,7 +724,7 @@ impl Viewer {
                             .and_then(|number| number.parse::<usize>().ok())
                             .filter(|number| *number > 0)
                             .ok_or_else(|| {
-                                anyhow::anyhow!("{key} is genomic, spliced, coding, exon or exon:N")
+                                anyhow::anyhow!("{key} is genomic, spliced, coding, part or exon:N")
                             })?;
                         // `exon:N` counts along the transcript, as the panel labels exons.
                         let (_, record) = self

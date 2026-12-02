@@ -157,8 +157,8 @@ pub(crate) struct FeatureInspectorSnapshot {
     pub(crate) record: rgv_hts::FeatureRecord,
     /// The other transcripts of the record's gene, for a transcript of a multi-transcript gene.
     pub(crate) gene_transcripts: GeneTranscriptsSummary,
-    /// The exon that was clicked, by its index in genomic order, for a feature of several.
-    pub(crate) exon: Option<usize>,
+    /// The part of the feature that is selected, when one is: the feature is its parent.
+    pub(crate) part: Option<rgv_layout::FeaturePart>,
     /// The feature's web address: its own, or the track's link template filled in.
     pub(crate) url: Option<String>,
 }

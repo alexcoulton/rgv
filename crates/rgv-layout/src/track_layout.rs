@@ -284,6 +284,7 @@ struct PlacedFeature {
 
 #[derive(Clone, Debug)]
 struct FeatureLabelCandidate {
+    record_index: usize,
     row: usize,
     text: String,
     text_width: f32,
@@ -329,7 +330,6 @@ const MINIMUM_AMINO_ACID_LETTER_HEIGHT: f32 = 9.0;
 /// of features with a coding interval are divided into codons, each lettered with its residue
 /// when the feature body is tall enough. A lane whose rows cannot hold both a name and a
 /// lettered body then leaves the names out.
-#[allow(clippy::too_many_lines)]
 pub fn layout_presented_features_with_coding(
     features: &[FeatureRecord],
     viewport: Viewport,
@@ -338,8 +338,48 @@ pub fn layout_presented_features_with_coding(
     presentation: Option<&FeaturePresentation>,
     coding: Option<CodingSequenceContext<'_>>,
 ) -> (DisplayList, TrackLayoutStats) {
+    let (display, stats, _) = layout_feature_lane(
+        features,
+        viewport,
+        options,
+        measured_label_widths,
+        presentation,
+        coding,
+    );
+    (display, stats)
+}
+
+/// Where a feature's name is drawn: the record it names and the box of its text, in the
+/// layout's coordinates. Pointing at a name is pointing at the whole feature.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FeatureLabelBox {
+    pub record_index: usize,
+    pub left: f32,
+    pub top: f32,
+    pub right: f32,
+    pub bottom: f32,
+}
+
+impl FeatureLabelBox {
+    #[must_use]
+    pub fn contains(&self, x: f32, y: f32) -> bool {
+        x >= self.left && x < self.right && y >= self.top && y < self.bottom
+    }
+}
+
+/// [`layout_presented_features_with_coding`], and the box of each name it draws.
+#[allow(clippy::too_many_lines)]
+pub fn layout_feature_lane(
+    features: &[FeatureRecord],
+    viewport: Viewport,
+    options: TrackLayoutOptions,
+    measured_label_widths: Option<&[f32]>,
+    presentation: Option<&FeaturePresentation>,
+    coding: Option<CodingSequenceContext<'_>>,
+) -> (DisplayList, TrackLayoutStats, Vec<FeatureLabelBox>) {
     if options.feature_density_view {
-        return layout_feature_density(features, viewport, options, presentation);
+        let (display, stats) = layout_feature_density(features, viewport, options, presentation);
+        return (display, stats, Vec::new());
     }
     let mut display = DisplayList::default();
     let (packed, overflow, feature_rows) = pack_feature_rows(
@@ -439,6 +479,7 @@ pub fn layout_presented_features_with_coding(
             (viewport_width - half_width - 2.0).max(half_width + 2.0),
         );
         candidates.push(FeatureLabelCandidate {
+            record_index: placement.record_index,
             row: placement.row,
             text,
             text_width,
@@ -506,7 +547,16 @@ pub fn layout_presented_features_with_coding(
             coding,
         );
     }
+    let mut label_boxes = Vec::with_capacity(accepted.len());
     for label in accepted {
+        let row_top = options.top + label.row as f32 * row_height;
+        label_boxes.push(FeatureLabelBox {
+            record_index: label.record_index,
+            left: label.center - label.text_width * 0.5,
+            top: row_top,
+            right: label.center + label.text_width * 0.5,
+            bottom: row_top + label_band + 1.0,
+        });
         display.texts.push(TextPrimitive {
             x: label.center,
             y: options.top + label.row as f32 * row_height + label_band * 0.5 + 0.5,
@@ -533,6 +583,7 @@ pub fn layout_presented_features_with_coding(
             feature_rows,
             ..TrackLayoutStats::default()
         },
+        label_boxes,
     )
 }
 

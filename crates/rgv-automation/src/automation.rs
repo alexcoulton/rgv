@@ -311,12 +311,12 @@ pub enum AutomationCommand {
         /// `mark_reads_with_base_here`, `hide_read_group`, `only_read_group`, `clear_filters`,
         /// `copy_consensus`, `apply_preset`, `save_preset`, `set_default_preset`),
         /// `pointer` (`{"x", "y"}` in window points, with `"down": true` to hold the primary
-        /// button: holds the pointer there so hover and drag feedback can be captured; null
-        /// releases it),
+        /// button or `"click": true` to click the canvas there: holds the pointer there so
+        /// hover, drag feedback and selection can be exercised; null releases it),
         /// `sample_metadata` (the sample table as tab-separated text, first column the sample
         /// name; null removes it),
-        /// `copy_feature_sequence` (`genomic`, `spliced`, `coding`, `exon` for the clicked
-        /// exon, or `exon:N`: copies that strand-aware sequence of the selected feature),
+        /// `copy_feature_sequence` (`genomic`, `spliced`, `coding`, `part` for the selected
+        /// part, or `exon:N`: copies that strand-aware sequence of the selected feature),
         /// `marked_reads` (read names as a list or a comma-separated string; null clears),
         /// `mark_reads_with_base` (`{"position": 1-based, "base": "A"}`),
         /// `alignment_preset` (a preset name, applied to the track), `save_alignment_preset`

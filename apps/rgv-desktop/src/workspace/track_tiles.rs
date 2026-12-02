@@ -1411,7 +1411,7 @@ impl Viewer {
             .find(|track| track.id == selection.track_id)?;
         let track_name = track.name.clone();
         Some(FeatureInspectorSnapshot {
-            exon: None,
+            part: None,
             url: rgv_layout::feature_url(&selection.record, &track.feature),
             track_name,
             record: selection.record.clone(),

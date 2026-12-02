@@ -29,6 +29,8 @@ use crate::ui::read_hover::{TooltipCard, TooltipLine};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum AnnotationHoverTarget {
     Feature(FeatureSelection),
+    /// One part of a feature: an exon, a region of one, an intron or a codon.
+    FeaturePart(FeatureSelection, rgv_layout::FeaturePart),
     Gwas(GwasSelection),
     Quantitative(QuantitativeSelection),
     CopyNumber(CopyNumberSelection),
@@ -39,7 +41,7 @@ pub(crate) enum AnnotationHoverTarget {
 impl AnnotationHoverTarget {
     const fn track_id(self) -> rgv_core::TrackId {
         match self {
-            Self::Feature(selection) => selection.track_id,
+            Self::Feature(selection) | Self::FeaturePart(selection, _) => selection.track_id,
             Self::Gwas(selection) => selection.track_id,
             Self::Quantitative(selection) => selection.track_id,
             Self::CopyNumber(selection) => selection.track_id,
@@ -51,7 +53,7 @@ impl AnnotationHoverTarget {
     /// The index of the record within its lane's snapshot.
     const fn record_index(self) -> usize {
         match self {
-            Self::Feature(selection) => selection.record_index,
+            Self::Feature(selection) | Self::FeaturePart(selection, _) => selection.record_index,
             Self::Gwas(selection) => selection.record_index,
             Self::Quantitative(selection) => selection.record_index,
             Self::CopyNumber(selection) => selection.segment_index,
@@ -71,6 +73,15 @@ pub(crate) enum HoverOutline {
         rect: egui::Rect,
         down: bool,
     },
+}
+
+/// Where a target is ringed: one outline, or one for each piece of a part that an intron
+/// divides, and the feature a part belongs to.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct TargetOutlines {
+    pub(crate) rings: Vec<HoverOutline>,
+    /// The whole feature, drawn faintly behind the ring of one of its parts.
+    pub(crate) parent: Option<HoverOutline>,
 }
 
 /// Points along each side of an arc's outline.
@@ -215,7 +226,11 @@ impl Viewer {
         })?;
         let target = match frame.kind {
             Kind::Feature | Kind::GeneModel => {
-                AnnotationHoverTarget::Feature(self.feature_at_cursor()?)
+                let hit = self.feature_hit_at_cursor()?;
+                match hit.part {
+                    Some(part) => AnnotationHoverTarget::FeaturePart(hit.selection, part),
+                    None => AnnotationHoverTarget::Feature(hit.selection),
+                }
             }
             Kind::Gwas => AnnotationHoverTarget::Gwas(self.gwas_at_cursor()?),
             Kind::Quantitative => {
@@ -231,11 +246,12 @@ impl Viewer {
 
     /// Where the lane draws `target`, on screen. `None` when it is not presented, or scrolled
     /// or panned out of its lane.
-    fn annotation_target_outline(&self, target: &AnnotationHoverTarget) -> Option<HoverOutline> {
+    fn annotation_target_outline(&self, target: &AnnotationHoverTarget) -> Option<TargetOutlines> {
         let panel = self.session.panels.active();
         // The layout the lane was drawn from, and the viewport it was laid out over.
         let (display, base, frame_key, laid_out) = match target {
-            AnnotationHoverTarget::Feature(selection) => {
+            AnnotationHoverTarget::Feature(selection)
+            | AnnotationHoverTarget::FeaturePart(selection, _) => {
                 let frame = panel
                     .pane_layout
                     .annotation
@@ -243,7 +259,7 @@ impl Viewer {
                     .iter()
                     .map(|item| &item.frame)
                     .find(|frame| frame.key == TrackFrameKey::Auxiliary(selection.track_id))?;
-                let (display, object_ids) =
+                let (display, object_ids, _) =
                     self.feature_lane_display(selection.track_id, frame.top, frame.bottom)?;
                 (display, object_ids.base(), frame.key, panel.viewport)
             }
@@ -291,20 +307,134 @@ impl Viewer {
             -self.session.panels.annotation_scroll_points,
         ));
         // A point or a one-pixel bar still gets a ring that can be seen.
-        let rect = if rect.width() < 3.0 {
-            egui::Rect::from_center_size(rect.center(), egui::vec2(3.0, rect.height()))
-        } else {
-            rect
+        let visible = |rect: egui::Rect| {
+            if rect.width() < 3.0 {
+                egui::Rect::from_center_size(rect.center(), egui::vec2(3.0, rect.height()))
+            } else {
+                rect
+            }
         };
-        rect.intersects(item.row_rect).then_some(match arc {
+        let rect = visible(rect);
+        if !rect.intersects(item.row_rect) {
+            return None;
+        }
+        let whole = match arc {
             Some(down) => HoverOutline::Arc { rect, down },
             None => HoverOutline::Rect(rect),
+        };
+        let AnnotationHoverTarget::FeaturePart(selection, part) = target else {
+            return Some(TargetOutlines {
+                rings: vec![whole],
+                parent: None,
+            });
+        };
+        // A part is ringed over its own bases, as tall as the feature is drawn; the feature
+        // it belongs to is outlined behind it.
+        let record = self
+            .feature_lane_records(selection.track_id)?
+            .get(selection.record_index)?;
+        let left = self.active_panel_rect().left();
+        let rings = part
+            .segments(record)
+            .into_iter()
+            .map(|(start, end)| {
+                visible(egui::Rect::from_min_max(
+                    egui::pos2(
+                        left + panel.viewport.pixel_at_genomic(start) as f32,
+                        rect.top(),
+                    ),
+                    egui::pos2(
+                        left + panel.viewport.pixel_at_genomic(end) as f32,
+                        rect.bottom(),
+                    ),
+                ))
+            })
+            .map(HoverOutline::Rect)
+            .collect::<Vec<_>>();
+        (!rings.is_empty()).then_some(TargetOutlines {
+            rings,
+            parent: Some(whole),
         })
+    }
+
+    /// The tooltip of a part of a feature: which part, of what, where, and how long; for a
+    /// codon, its residue and bases.
+    fn feature_part_tooltip_lines(
+        &self,
+        selection: &FeatureSelection,
+        part: rgv_layout::FeaturePart,
+    ) -> Vec<TooltipLine> {
+        let Some(record) = self
+            .feature_lane_records(selection.track_id)
+            .and_then(|records| records.get(selection.record_index))
+        else {
+            return Vec::new();
+        };
+        let name = record
+            .display_label()
+            .or(record.name.as_deref())
+            .unwrap_or("feature");
+        let segments = part.segments(record);
+        let mut lines = vec![line(format!("{} · {name}", part.describe(record)))];
+        lines.push(line(format!(
+            "{} ({} bp)",
+            segments
+                .iter()
+                .map(|(start, end)| locus(&record.contig, *start, *end))
+                .collect::<Vec<_>>()
+                .join(", "),
+            grouped(part.length(record))
+        )));
+        match part {
+            // An exon that is all of one kind says which.
+            rgv_layout::FeaturePart::Exon(exon) => {
+                if let [(region, _)] = rgv_layout::exon_regions(record, exon).as_slice() {
+                    lines.push(line(region.label().to_owned()));
+                }
+            }
+            rgv_layout::FeaturePart::Codon(_) => {
+                if let Some((reference, genetic_code)) =
+                    self.feature_coding_reference(self.session.panels.active().id)
+                    && let (Some(first), Some(last)) = (segments.first(), segments.last())
+                    && let Some(piece) = rgv_layout::feature_codon_pieces(
+                        record,
+                        rgv_layout::CodingSequenceContext {
+                            reference: &reference,
+                            genetic_code,
+                        },
+                        (first.0, last.1),
+                    )
+                    .into_iter()
+                    .find(|piece| piece.residue.is_some())
+                    && let Some(residue) = piece.residue
+                    && let Some(bases) = rgv_layout::feature_sequence(
+                        record,
+                        rgv_layout::FeatureSequencePart::Part(part),
+                        |position| reference.base_at(position),
+                    )
+                {
+                    lines.push(line(match residue {
+                        b'*' => "Stop".to_owned(),
+                        residue => format!("Residue {}", char::from(residue)),
+                    }));
+                    lines.push(TooltipLine {
+                        text: bases.to_ascii_uppercase(),
+                        monospace: true,
+                    });
+                }
+            }
+            rgv_layout::FeaturePart::ExonRegion { .. } | rgv_layout::FeaturePart::Intron(_) => {}
+        }
+        lines.push(line(crate::ui::read_hover::CLICK_HINT.to_owned()));
+        lines
     }
 
     /// The tooltip of `target`: what it is, where it lies, and its value.
     #[allow(clippy::too_many_lines)]
     fn annotation_tooltip_lines(&self, target: &AnnotationHoverTarget) -> Vec<TooltipLine> {
+        if let AnnotationHoverTarget::FeaturePart(selection, part) = target {
+            return self.feature_part_tooltip_lines(selection, *part);
+        }
         let panel = self.session.panels.active();
         let contig = panel.contig_name.as_str();
         let Some(data) = panel
@@ -508,20 +638,62 @@ impl Viewer {
                 .palette()
                 .color(rgv_render::palette::PaletteToken::INTERACTION_HOVERED),
         );
+        // The selected part of a feature keeps a ring of its own, in the selection colour.
+        if let Some(selection) = self.session.panels.active().selected_feature
+            && let Some(part) = self.selected_feature_part()
+            && let Some(selected) =
+                self.annotation_target_outline(&AnnotationHoverTarget::FeaturePart(selection, part))
+        {
+            let selected_color = crate::ui::read_hover::palette_color32(
+                crate::theme::active()
+                    .palette()
+                    .color(rgv_render::palette::PaletteToken::INTERACTION_SELECTED),
+            );
+            for outline in &selected.rings {
+                let clip = genomic.intersect(outline.bounds().expand(12.0));
+                for shape in crate::ui::read_hover::highlight_shapes(
+                    |gap| outline.outline_at(gap),
+                    1.0,
+                    clip,
+                    selected_color,
+                ) {
+                    ui.painter()
+                        .with_clip_rect(shape.clip_rect)
+                        .add(shape.shape);
+                }
+            }
+        }
         for (target, alpha) in &highlights {
-            let Some((_, outline)) = outlines.iter().find(|(known, _)| known == target) else {
+            let Some((_, target_outlines)) = outlines.iter().find(|(known, _)| known == target)
+            else {
                 continue;
             };
-            let clip = genomic.intersect(outline.bounds().expand(12.0));
-            for shape in crate::ui::read_hover::highlight_shapes(
-                |gap| outline.outline_at(gap),
-                *alpha,
-                clip,
-                color,
-            ) {
+            // The feature a hovered part belongs to, faintly, so the part is seen in place.
+            if let Some(parent) = &target_outlines.parent {
+                let points = parent
+                    .outline_at(crate::ui::read_hover::HIGHLIGHT_RING_GAP + 2.0)
+                    .into_iter()
+                    .map(|[x, y]| egui::pos2(x as f32, y as f32))
+                    .collect::<Vec<_>>();
                 ui.painter()
-                    .with_clip_rect(shape.clip_rect)
-                    .add(shape.shape);
+                    .with_clip_rect(genomic)
+                    .add(egui::Shape::closed_line(
+                        points,
+                        egui::Stroke::new(1.0, color.gamma_multiply(0.35 * alpha)),
+                    ));
+            }
+            for outline in &target_outlines.rings {
+                let clip = genomic.intersect(outline.bounds().expand(12.0));
+                for shape in crate::ui::read_hover::highlight_shapes(
+                    |gap| outline.outline_at(gap),
+                    *alpha,
+                    clip,
+                    color,
+                ) {
+                    ui.painter()
+                        .with_clip_rect(shape.clip_rect)
+                        .add(shape.shape);
+                }
             }
         }
         let Some((target, pointer)) = animator

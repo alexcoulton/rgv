@@ -4,6 +4,7 @@ mod alignment_style;
 mod coding_layout;
 mod cohort;
 mod display;
+mod feature_parts;
 mod feature_presentation;
 mod genome_context;
 mod object_id;
@@ -25,6 +26,10 @@ pub use display::{
     Direction, DisplayList, JunctionArcGeometrySample, RectPrimitive, RectShape, Rgba,
     TextPrimitive, breakend_bracket_dimensions, junction_arc_distance_to_point,
     junction_arc_geometry_at_point, junction_arc_stroke_width, read_arrow_head_width,
+};
+pub use feature_parts::{
+    ExonRegion, FeaturePart, MINIMUM_FEATURE_PART_PIXELS, codon_at, codon_segments, exon_regions,
+    feature_blocks, feature_part_at,
 };
 pub use feature_presentation::{
     FeaturePresentation, MAX_FEATURE_LABEL_CHARACTERS, feature_url, label_field_value,
@@ -53,7 +58,7 @@ pub use sashimi_layout::{
 };
 pub use track_layout::{
     COPY_NUMBER_FREQUENCY_BAND_HEIGHT, COPY_NUMBER_HEADER_HEIGHT, CopyNumberLayout,
-    CopyNumberLayoutContext, CopyNumberVisibleRow, MAX_COPY_NUMBER_VALUE_LABELS,
+    CopyNumberLayoutContext, CopyNumberVisibleRow, FeatureLabelBox, MAX_COPY_NUMBER_VALUE_LABELS,
     MAX_FEATURE_LABELS, MAX_INTERACTION_LABELS, MAX_MUTATION_LABELS, MAX_QUANTITATIVE_WINDOWS,
     MAX_RAW_QUANTITATIVE_RECORDS, MAX_RENDERED_COPY_NUMBER_SEGMENTS, MAX_RENDERED_GWAS_POINTS,
     MAX_RENDERED_INTERACTIONS, MAX_RENDERED_MUTATIONS, MINIMUM_AMINO_ACID_PIXELS_PER_BASE,
@@ -62,11 +67,11 @@ pub use track_layout::{
     TrackLayoutOptions, TrackLayoutStats, compose_quantitative_records, copy_number_rows,
     copy_number_rows_offset, copy_number_sample_order, copy_number_track_height,
     gwas_display_maximum, gwas_point_color, gwas_point_size, gwas_point_y, layout_copy_number,
-    layout_copy_number_with_context, layout_features, layout_features_with_label_widths,
-    layout_gwas, layout_interactions, layout_mutations, layout_mutations_with_samples,
-    layout_presented_features, layout_presented_features_with_coding, layout_quantitative,
-    layout_quantitative_with_context, layout_variants, mutation_color, mutation_rows,
-    mutation_track_height, quantitative_data_range,
+    layout_copy_number_with_context, layout_feature_lane, layout_features,
+    layout_features_with_label_widths, layout_gwas, layout_interactions, layout_mutations,
+    layout_mutations_with_samples, layout_presented_features,
+    layout_presented_features_with_coding, layout_quantitative, layout_quantitative_with_context,
+    layout_variants, mutation_color, mutation_rows, mutation_track_height, quantitative_data_range,
 };
 pub use track_layout::{
     FITTED_LANE_BOTTOM_PADDING, cohort_row_height, fitted_row_height, quantitative_window_at,

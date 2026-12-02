@@ -43,6 +43,13 @@ use rgv_layout::{
 };
 use std::sync::Arc;
 
+/// What the pointer is on in a feature lane: a feature and, where it is on one, a part of it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct FeatureHit {
+    pub(crate) selection: FeatureSelection,
+    pub(crate) part: Option<rgv_layout::FeaturePart>,
+}
+
 impl Viewer {
     pub(crate) fn visible_track_frame_at_screen_y(
         &self,
@@ -143,21 +150,17 @@ impl Viewer {
                 .selected_modification_position = None;
             self.session.panels.active_mut().selected_junction = None;
             self.session.panels.active_mut().selected_chain = None;
-        } else if let Some(selection) = self.feature_at_cursor() {
+        } else if let Some(hit) = self.feature_hit_at_cursor() {
+            let selection = hit.selection;
             self.session.panels.active_mut().selected_feature = Some(selection);
-            let panel_x = self.cursor.x / self.window.scale_factor()
-                - f64::from(self.active_panel_rect().left());
-            self.feature_click = Some(crate::app::feature_export::FeatureClick {
-                track_id: selection.track_id,
-                record_index: selection.record_index,
-                position: self
-                    .session
-                    .panels
-                    .active()
-                    .viewport
-                    .genomic_at_pixel(panel_x)
-                    .max(0.0) as u64,
-            });
+            // The part that was clicked is what is selected; the feature is its parent.
+            self.feature_part =
+                hit.part
+                    .map(|part| crate::app::feature_export::SelectedFeaturePart {
+                        track_id: selection.track_id,
+                        record_index: selection.record_index,
+                        part,
+                    });
             self.toggle_gene_transcripts_on_click(selection);
             self.session.panels.active_mut().selected_alignment_track = None;
             self.session.panels.active_mut().selected_pileup_position = None;
@@ -319,7 +322,10 @@ impl Viewer {
     }
 
     /// The features of track `track_id` in the active panel.
-    fn feature_lane_records(&self, track_id: TrackId) -> Option<&[rgv_hts::FeatureRecord]> {
+    pub(crate) fn feature_lane_records(
+        &self,
+        track_id: TrackId,
+    ) -> Option<&[rgv_hts::FeatureRecord]> {
         self.session
             .panels
             .active()
@@ -340,7 +346,11 @@ impl Viewer {
         track_id: TrackId,
         top: f32,
         bottom: f32,
-    ) -> Option<(rgv_layout::DisplayList, rgv_layout::ObjectIdRange)> {
+    ) -> Option<(
+        rgv_layout::DisplayList,
+        rgv_layout::ObjectIdRange,
+        Vec<rgv_layout::FeatureLabelBox>,
+    )> {
         let track = self
             .session
             .tracks
@@ -385,7 +395,7 @@ impl Viewer {
             track.feature.effective_font_size(),
         );
         let coding = self.feature_coding_reference(self.session.panels.active().id);
-        let display = rgv_layout::layout_presented_features_with_coding(
+        let (display, _, labels) = rgv_layout::layout_feature_lane(
             records,
             self.session.panels.active().viewport,
             TrackLayoutOptions {
@@ -409,12 +419,18 @@ impl Viewer {
                     genetic_code: *genetic_code,
                 },
             ),
-        )
-        .0;
-        Some((display, object_ids))
+        );
+        Some((display, object_ids, labels))
     }
 
     pub(crate) fn feature_at_cursor(&self) -> Option<FeatureSelection> {
+        self.feature_hit_at_cursor().map(|hit| hit.selection)
+    }
+
+    /// The feature under the pointer and, when the pointer is on one, the part of it: an exon,
+    /// a region of one, an intron or a codon. The pointer on a feature's name, or on a part
+    /// too narrow to aim at, is on the whole feature.
+    pub(crate) fn feature_hit_at_cursor(&self) -> Option<FeatureHit> {
         let scale = self.window.scale_factor();
         let x = (self.cursor.x / scale) as f32;
         let y = (self.cursor.y / scale) as f32;
@@ -428,18 +444,51 @@ impl Viewer {
         let TrackFrameKey::Auxiliary(track_id) = frame.key else {
             return None;
         };
-        let (display, object_ids) = self.feature_lane_display(track_id, frame.top, frame.bottom)?;
+        let (display, object_ids, labels) =
+            self.feature_lane_display(track_id, frame.top, frame.bottom)?;
         let records = self.feature_lane_records(track_id)?;
-        feature_record_index_at_display_point(
-            &display,
-            records,
-            x - panel_rect.left(),
-            content_y,
-            object_ids,
-        )
-        .map(|record_index| FeatureSelection {
-            track_id,
-            record_index,
+        let local_x = x - panel_rect.left();
+        // A name is the handle for its whole feature.
+        if let Some(label) = labels
+            .iter()
+            .find(|label| label.contains(local_x, content_y))
+        {
+            return Some(FeatureHit {
+                selection: FeatureSelection {
+                    track_id,
+                    record_index: label.record_index,
+                },
+                part: None,
+            });
+        }
+        let record_index = feature_record_index_at_display_point(
+            &display, records, local_x, content_y, object_ids,
+        )?;
+        let panel = self.session.panels.active();
+        let viewport = panel.viewport;
+        let position = viewport.genomic_at_pixel(f64::from(local_x)).max(0.0) as u64;
+        // Codons are parts only where they are drawn.
+        let codons = viewport.bases_per_pixel() * rgv_layout::MINIMUM_AMINO_ACID_PIXELS_PER_BASE
+            <= 1.0
+            && self.feature_coding_reference(panel.id).is_some()
+            && self
+                .session
+                .tracks
+                .tracks()
+                .iter()
+                .find(|track| track.id == track_id)
+                .is_some_and(|track| !track.feature.hide_amino_acids);
+        Some(FeatureHit {
+            selection: FeatureSelection {
+                track_id,
+                record_index,
+            },
+            part: rgv_layout::feature_part_at(
+                records.get(record_index)?,
+                position,
+                viewport.bases_per_pixel(),
+                codons,
+            ),
         })
     }
 
@@ -976,7 +1025,7 @@ impl Viewer {
                     let mut record = records[selection.record_index].clone();
                     self.enrich_builtin_feature_record(selection.track_id, &mut record);
                     Some(FeatureInspectorSnapshot {
-                        exon: self.selected_feature_exon(),
+                        part: self.selected_feature_part(),
                         url: self
                             .session
                             .tracks

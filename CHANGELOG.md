@@ -5,6 +5,21 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **The parts of a feature can be pointed at and selected, as the events on a read can.** On
+  gene and feature lanes the pointer takes the most specific part under it: an exon, an
+  intron, the untranslated or coding region of an exon that has both, and at base resolution
+  a single codon. The part is ringed, with the feature it belongs to outlined faintly behind
+  it, and its tooltip says which part it is (`Exon 3 of 11`, `Intron 2 of 10`, `Codon 27`),
+  where it lies and how long it is; a codon's gives its residue and bases. Exons and introns
+  are numbered along the transcript, so from the right on the reverse strand.
+  - Clicking a part selects it. The inspector shows a *Selected part* section above the
+    feature's own details, the part keeps a ring in the selection colour, and *Copy ...
+    sequence* copies that part as the feature's strand reads it.
+  - A feature's name is the handle for the whole feature: pointing at or clicking the name
+    takes the feature, as does a part too narrow to aim at (under four pixels).
+  - This replaces the *Copy exon N sequence* action, which depended on remembering where the
+    feature had been clicked.
+- Automation: the `pointer` key takes `"click": true` to click the canvas at a position.
 - **Fixed: quantitative tracks lost most of their values at some zoom levels.** Between about
   one and two bases per pixel (and wherever a screen window was not a whole number of bases),
   values were assigned to a window by one rounding and tested against its bounds by another;

@@ -16,12 +16,13 @@ pub(crate) const MAX_FEATURE_SEQUENCE_BASES: u64 = 20_000_000;
 /// Bases per FASTA line.
 const FASTA_LINE_BASES: usize = 60;
 
-/// Where the selected feature was clicked: the record and the genomic position.
+/// The part of the selected feature that is selected: an exon, a region of one, an intron or
+/// a codon. It belongs to one record of one track, and lapses when the selection moves on.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct FeatureClick {
+pub(crate) struct SelectedFeaturePart {
     pub(crate) track_id: TrackId,
     pub(crate) record_index: usize,
-    pub(crate) position: u64,
+    pub(crate) part: rgv_layout::FeaturePart,
 }
 
 fn push_fasta_record(fasta: &mut String, header: &str, sequence: &str) {
@@ -48,17 +49,15 @@ impl Viewer {
             .map(|record| (selection.track_id, record.clone()))
     }
 
-    /// The exon of the selected feature that was clicked, by its index in genomic order.
-    pub(crate) fn selected_feature_exon(&self) -> Option<usize> {
+    /// The selected part of the selected feature, when a part of it is selected.
+    pub(crate) fn selected_feature_part(&self) -> Option<rgv_layout::FeaturePart> {
         let selection = self.session.panels.active().selected_feature?;
-        let click = self.feature_click.filter(|click| {
-            click.track_id == selection.track_id && click.record_index == selection.record_index
-        })?;
-        let (_, record) = self.selected_feature_record()?;
-        // A feature without blocks is one exon; that is its whole extent, not a part of it.
-        (record.blocks.len() > 1)
-            .then(|| rgv_layout::exon_at(&record, click.position))
-            .flatten()
+        self.feature_part
+            .filter(|selected| {
+                selected.track_id == selection.track_id
+                    && selected.record_index == selection.record_index
+            })
+            .map(|selected| selected.part)
     }
 
     /// The reference bases of `[start, end)` on the active panel's contig: the panel's loaded

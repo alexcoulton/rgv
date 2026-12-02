@@ -1442,7 +1442,7 @@ struct Viewer {
     annotation_hover_outlines: std::cell::RefCell<
         Vec<(
             ui::frame::annotation_hover::AnnotationHoverTarget,
-            ui::frame::annotation_hover::HoverOutline,
+            ui::frame::annotation_hover::TargetOutlines,
         )>,
     >,
     /// A pointer position set through automation, in window points: every frame is drawn as
@@ -1605,8 +1605,8 @@ struct Viewer {
     /// The experimental track tile pipeline: its engine, renderer and per-lane state. Empty
     /// and untouched while `settings.track_pipeline` is `Legacy`.
     track_tiles: workspace::track_tiles::TrackTilePipelineState,
-    /// Where the selected feature was clicked, for the actions that act on one exon.
-    feature_click: Option<app::feature_export::FeatureClick>,
+    /// The part of the selected feature that is selected, when one is.
+    feature_part: Option<app::feature_export::SelectedFeaturePart>,
     locus_editor: String,
     resizing_annotation_track: Option<(TrackFrameKey, f32)>,
     resizing_read_track: Option<(TrackId, f32)>,
