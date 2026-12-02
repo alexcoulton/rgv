@@ -913,6 +913,36 @@ impl Viewer {
                 self.window.request_redraw();
                 return Ok(());
             }
+            AutomationOptionScope::Workspace
+                if key == "hover_tooltips" || key == "tooltip_delay_ms" =>
+            {
+                let mut preferences = crate::action::Preferences::of(&self.session.settings);
+                if key == "hover_tooltips" {
+                    preferences.hover_tooltips = value
+                        .as_bool()
+                        .ok_or_else(|| anyhow::anyhow!("{key} must be true or false"))?;
+                } else {
+                    preferences.tooltip_delay_ms = value
+                        .as_u64()
+                        .and_then(|delay| u16::try_from(delay).ok())
+                        .ok_or_else(|| anyhow::anyhow!("{key} must be milliseconds"))?;
+                }
+                self.apply_action(crate::action::Action::SetPreferences(preferences))?;
+                return Ok(());
+            }
+            // Opens a window of the Help menu.
+            AutomationOptionScope::Workspace if key == "help_window" => {
+                ui::help::open(
+                    &self.egui_context,
+                    match automation_name(value, key)?.as_str() {
+                        "user_guide" => ui::help::HelpWindow::UserGuide,
+                        "about" => ui::help::HelpWindow::About,
+                        other => anyhow::bail!("{key} is user_guide or about, not {other}"),
+                    },
+                );
+                self.window.request_redraw();
+                return Ok(());
+            }
             AutomationOptionScope::Workspace if key == "sample_strip" => {
                 let mut preferences = crate::action::Preferences::of(&self.session.settings);
                 preferences.sample_strip = value

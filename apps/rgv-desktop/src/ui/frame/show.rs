@@ -24,6 +24,7 @@ impl Viewer {
         self.show_workspace_canvas(ui, st, properties_rect, displayed_properties_expanded);
         self.show_track_settings_window(ui, st);
         Self::show_workspace_dialogs(ui, st);
+        ui::help::show(ui.ctx());
         ui::gene_lists::show_gene_lists(
             ui.ctx(),
             &mut st.gene_lists,
@@ -245,6 +246,8 @@ impl Viewer {
             sample_strip: st.commands.sample_strip,
             track_names_width: st.commands.track_names_width,
             hide_track_names: st.commands.hide_track_names,
+            hover_tooltips: st.commands.hover_tooltips,
+            tooltip_delay_ms: st.commands.tooltip_delay_ms,
             coverage_cache_enabled: st.commands.coverage_cache_enabled,
             track_pipeline: st.commands.track_pipeline,
             clear_recent_requested: st.commands.clear_recent_requested,
@@ -285,6 +288,8 @@ impl Viewer {
         st.commands.sample_strip = system_dialogs.sample_strip;
         st.commands.track_names_width = system_dialogs.track_names_width;
         st.commands.hide_track_names = system_dialogs.hide_track_names;
+        st.commands.hover_tooltips = system_dialogs.hover_tooltips;
+        st.commands.tooltip_delay_ms = system_dialogs.tooltip_delay_ms;
         st.commands.coverage_cache_enabled = system_dialogs.coverage_cache_enabled;
         st.commands.track_pipeline = system_dialogs.track_pipeline;
         st.commands.clear_recent_requested = system_dialogs.clear_recent_requested;

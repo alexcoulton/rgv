@@ -31,6 +31,30 @@ use rgv_hts::{
 
 /// Delay before a tooltip appears over a newly hovered target.
 pub(crate) const TOOLTIP_DELAY: Duration = Duration::from_millis(250);
+
+/// The user's tooltip delay in milliseconds; `u32::MAX` while tooltips are turned off.
+static TOOLTIP_DELAY_MS: std::sync::atomic::AtomicU32 =
+    std::sync::atomic::AtomicU32::new(TOOLTIP_DELAY.as_millis() as u32);
+
+/// Takes the tooltip preferences: whether tracks show tooltips at all, and after how long.
+pub(crate) fn set_tooltip_preferences(enabled: bool, delay_ms: u16) {
+    TOOLTIP_DELAY_MS.store(
+        if enabled {
+            u32::from(delay_ms)
+        } else {
+            u32::MAX
+        },
+        std::sync::atomic::Ordering::Relaxed,
+    );
+}
+
+/// How long the pointer rests before a tooltip appears; `None` when tooltips are off.
+pub(crate) fn tooltip_delay() -> Option<Duration> {
+    match TOOLTIP_DELAY_MS.load(std::sync::atomic::Ordering::Relaxed) {
+        u32::MAX => None,
+        milliseconds => Some(Duration::from_millis(u64::from(milliseconds))),
+    }
+}
 /// After a shown tooltip is left, the next one appears at once within this long.
 pub(crate) const TOOLTIP_WARM: Duration = Duration::from_millis(500);
 /// Highlight fade-in (ease-out) and fade-out times.
@@ -131,7 +155,11 @@ impl<T: Copy + PartialEq> HoverAnimator<T> {
         self.current = next.map(|hover| Entered {
             hover,
             since: now,
-            tooltip_from: if warm { now } else { now + TOOLTIP_DELAY },
+            tooltip_from: if warm {
+                now
+            } else {
+                now + tooltip_delay().unwrap_or(TOOLTIP_DELAY)
+            },
             position,
         });
         true
@@ -200,6 +228,8 @@ impl<T: Copy + PartialEq> HoverAnimator<T> {
 
     /// The target whose tooltip shows at `now`.
     pub(crate) fn tooltip(&self, now: Instant) -> Option<T> {
+        // With tooltips turned off the ring still shows what the pointer is on.
+        tooltip_delay()?;
         self.current
             .filter(|entered| entered.tooltip_from <= now)
             .map(|entered| entered.hover)

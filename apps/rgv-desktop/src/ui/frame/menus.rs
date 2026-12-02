@@ -78,6 +78,15 @@ impl Viewer {
     }
 
     pub(super) fn help_menu_ui(ui: &mut egui::Ui) {
+        if ui.button("User guide…").clicked() {
+            crate::ui::help::open(ui.ctx(), crate::ui::help::HelpWindow::UserGuide);
+            ui.close();
+        }
+        if ui.button("About RGV…").clicked() {
+            crate::ui::help::open(ui.ctx(), crate::ui::help::HelpWindow::About);
+            ui.close();
+        }
+        ui.separator();
         ui.label("Drag to pan; wheel/trackpad to zoom");
         ui.label("Shift+wheel or Page Up/Down scrolls tracks");
         ui.label("Chromosome overview: drag horizontally to pan and vertically to zoom");
@@ -87,6 +96,9 @@ impl Viewer {
         ui.label("Enter opens settings for the selected track");
         ui.label("V/C toggles a focused track's visibility/collapse");
         ui.label("Alt+Up/Down reorders a focused track; Shift+Delete removes it");
+        ui.label("Delete removes the tracks selected on their names; Undo brings them back");
+        ui.label("Ctrl+R adds the view as a region; Ctrl+Shift+R its centre base");
+        ui.label("Locus box: coordinates, a gene, GENE:V600E, or several to open as panels");
     }
 
     /// Undo and redo of edits made through the action path (panels and tracks). Navigation is
@@ -158,6 +170,20 @@ impl Viewer {
             st.commands.open_session_requested = true;
             ui.close();
         }
+        ui.menu_button("Recent sessions", |ui| {
+            if st.commands.recent_sessions.is_empty() {
+                ui.weak("No recent sessions");
+            }
+            for path in &st.commands.recent_sessions {
+                let name = std::path::Path::new(path)
+                    .file_name()
+                    .map_or_else(|| path.clone(), |name| name.to_string_lossy().into_owned());
+                if ui.button(name).on_hover_text(path).clicked() {
+                    st.commands.recent_session_requested = Some(path.clone());
+                    ui.close();
+                }
+            }
+        });
         if ui.button("Open session from URL…").clicked() {
             st.commands.open_session_url_requested = true;
             ui.close();

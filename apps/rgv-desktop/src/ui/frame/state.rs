@@ -308,6 +308,10 @@ pub(super) struct CommandDraft {
     pub(super) sample_strip: bool,
     pub(super) track_names_width: u16,
     pub(super) hide_track_names: bool,
+    pub(super) hover_tooltips: bool,
+    pub(super) tooltip_delay_ms: u16,
+    /// Sessions opened lately, newest first, for the File menu.
+    pub(super) recent_sessions: Vec<String>,
     pub(super) coverage_cache_enabled: bool,
     pub(super) track_pipeline: rgv_core::TrackPipeline,
     pub(super) recent_loci: Vec<String>,

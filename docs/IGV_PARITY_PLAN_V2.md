@@ -118,7 +118,7 @@ Sizes: **S** up to a day, **M** two to four days, **L** one to two weeks.
   directives (`useScore`, `yLineMark`, `gffTags`, `featureVisibilityWindow`).
 - [x] **Phase C** — Alignment tracks (`C1`–`C10`)
 - [x] **Phase D** — Annotation, quantitative, interaction and copy-number tracks (`D1`–`D8`)
-- [ ] **Phase E** — Navigation, whole-genome view, regions and sample attributes (`E1`–`E8`)
+- [~] **Phase E** — Navigation, whole-genome view, regions and sample attributes (`E1`–`E8`): E2–E7 done, E8 partly, E1 awaiting a decision
 - [ ] **Phase F** — IGV ecosystem compatibility (`F1`–`F6`)
 - [ ] **Phase G** — Network, hubs and cloud (`G1`–`G6`)
 - [ ] **Phase H** — Specialist formats and views (`H1`–`H6`)
@@ -627,13 +627,17 @@ both. See §11.
   and dragged, and since E6 made from a sample attribute). More scrolling panes would be a
   second layout model beside that one; groups are RGV's answer to the same need.
 
-### [ ] E8 — Shell conveniences (**S**)
-- Recent sessions in the File menu, a reload-tracks command, Help → User Guide and About with
-  version, genome selection from the toolbar, load genome from URL in the UI, remove cached
-  genomes, choose default annotations, autosave on exit as an option.
-- A small preferences set that users actually ask for: font size, tooltip delay and popup
-  behaviour (hover, click, never), default track heights, nucleotide colours. Not IGV's full
-  preference list.
+### [~] E8 — Shell conveniences (**S**)
+- Already there: reload session, genome selection from the toolbar, open a genome
+  configuration, hosted genomes, restore default genes, autosave on an interval, interface
+  scale, recent sessions (in Settings).
+- Done: **File > Recent sessions**; **Help > User guide** (the guide shipped with the build,
+  shown in a window) and **Help > About RGV** with the version; tooltip preferences (on or
+  off, and the delay; with tooltips off the ring still shows what the pointer is on).
+  Automation: `hover_tooltips`, `tooltip_delay_ms`, `help_window`.
+- Not built: a reload-tracks command (re-reading files from disk), removing cached genomes
+  from the interface, loading a genome from a URL in the Genomes menu, tooltips on click,
+  default track heights, nucleotide colours, autosave on exit as its own option.
 
 ---
 

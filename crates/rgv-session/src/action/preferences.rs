@@ -33,6 +33,8 @@ pub struct Preferences {
     pub sample_strip: bool,
     pub track_names_width: u16,
     pub hide_track_names: bool,
+    pub hover_tooltips: bool,
+    pub tooltip_delay_ms: u16,
     pub coverage_cache_enabled: bool,
     pub track_pipeline: TrackPipeline,
 }
@@ -59,6 +61,8 @@ impl Preferences {
             sample_strip: settings.sample_strip,
             track_names_width: settings.track_names_width,
             hide_track_names: settings.hide_track_names,
+            hover_tooltips: settings.hover_tooltips,
+            tooltip_delay_ms: settings.tooltip_delay_ms,
             coverage_cache_enabled: settings.coverage_cache_enabled,
             track_pipeline: settings.track_pipeline,
         }
@@ -87,6 +91,12 @@ impl Preferences {
             self.track_names_width
         };
         settings.hide_track_names = self.hide_track_names;
+        settings.hover_tooltips = self.hover_tooltips;
+        settings.tooltip_delay_ms = if self.tooltip_delay_ms > rgv_core::MAXIMUM_TOOLTIP_DELAY_MS {
+            rgv_core::MAXIMUM_TOOLTIP_DELAY_MS
+        } else {
+            self.tooltip_delay_ms
+        };
         settings.search_flank_bases = if self.search_flank_bases > MAXIMUM_SEARCH_FLANK_BASES {
             MAXIMUM_SEARCH_FLANK_BASES
         } else {
@@ -108,5 +118,7 @@ impl Preferences {
             || self.high_contrast != other.high_contrast
             || self.theme != other.theme
             || self.reduced_motion != other.reduced_motion
+            || self.hover_tooltips != other.hover_tooltips
+            || self.tooltip_delay_ms != other.tooltip_delay_ms
     }
 }

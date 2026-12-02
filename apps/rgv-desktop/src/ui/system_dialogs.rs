@@ -45,6 +45,8 @@ pub(crate) struct SystemDialogDraft {
     pub(crate) sample_strip: bool,
     pub(crate) track_names_width: u16,
     pub(crate) hide_track_names: bool,
+    pub(crate) hover_tooltips: bool,
+    pub(crate) tooltip_delay_ms: u16,
     pub(crate) coverage_cache_enabled: bool,
     pub(crate) track_pipeline: rgv_core::TrackPipeline,
     pub(crate) clear_recent_requested: bool,
@@ -296,6 +298,20 @@ pub(crate) fn show_system_dialogs(
                             &mut draft.sample_strip,
                             "Show sample attributes as a strip beside the track names",
                         );
+                        ui.checkbox(
+                            &mut draft.hover_tooltips,
+                            "Show a tooltip for what the pointer rests on in the tracks",
+                        );
+                        ui.horizontal(|ui| {
+                            ui.label("Tooltip delay");
+                            ui.add_enabled(
+                                draft.hover_tooltips,
+                                egui::DragValue::new(&mut draft.tooltip_delay_ms)
+                                    .range(0..=rgv_core::MAXIMUM_TOOLTIP_DELAY_MS)
+                                    .speed(10.0)
+                                    .suffix(" ms"),
+                            );
+                        });
                         ui.checkbox(&mut draft.hide_track_names, "Hide the track names column");
                         ui.horizontal(|ui| {
                             ui.label("Width of the track names column");

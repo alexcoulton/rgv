@@ -76,6 +76,11 @@ pub struct RecentServer {
     pub server_command: String,
 }
 
+/// How long the pointer rests before a tooltip appears until the user changes it, and the
+/// longest it can be made, in milliseconds.
+pub const DEFAULT_TOOLTIP_DELAY_MS: u16 = 250;
+pub const MAXIMUM_TOOLTIP_DELAY_MS: u16 = 3_000;
+
 /// The width of the track names column until the user changes it, and its limits, in points.
 pub const DEFAULT_TRACK_NAMES_WIDTH: u16 = 168;
 pub const MINIMUM_TRACK_NAMES_WIDTH: u16 = 72;
@@ -123,6 +128,11 @@ pub struct DesktopSettings {
     pub track_names_width: u16,
     /// Whether the track names column is hidden, giving its width to the tracks.
     pub hide_track_names: bool,
+    /// Whether pointing at something in the tracks shows a tooltip about it. Absent in older
+    /// files, which load with tooltips on.
+    pub hover_tooltips: bool,
+    /// How long the pointer rests before a tooltip appears, in milliseconds.
+    pub tooltip_delay_ms: u16,
     /// The user's gene lists (**Regions > Gene lists**). Absent in older files.
     pub gene_lists: Vec<crate::GeneList>,
     /// Absent in files written before themes existed, which therefore load as Light.
@@ -169,6 +179,8 @@ impl Default for DesktopSettings {
             sample_strip: true,
             track_names_width: DEFAULT_TRACK_NAMES_WIDTH,
             hide_track_names: false,
+            hover_tooltips: true,
+            tooltip_delay_ms: DEFAULT_TOOLTIP_DELAY_MS,
             gene_lists: Vec::new(),
             theme: InterfaceTheme::default(),
             coverage_cache_enabled: true,

@@ -6,6 +6,7 @@ pub(crate) mod gene_lists;
 #[cfg(test)]
 pub(crate) use frame::remote_source_loads;
 pub(crate) mod gestures;
+pub(crate) mod help;
 pub(crate) mod icons;
 pub(crate) mod inspectors;
 pub(crate) mod interaction;

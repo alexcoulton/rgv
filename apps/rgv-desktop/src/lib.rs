@@ -115,6 +115,7 @@ fn apply_accessibility_preferences(context: &egui::Context, settings: &DesktopSe
     context.style_mut_of(active.egui_theme(), |style| {
         style.animation_time = if settings.reduced_motion { 0.0 } else { 0.2 };
     });
+    ui::read_hover::set_tooltip_preferences(settings.hover_tooltips, settings.tooltip_delay_ms);
     if settings.reduced_motion {
         context.clear_animations();
     }

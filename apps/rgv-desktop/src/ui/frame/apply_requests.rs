@@ -299,6 +299,8 @@ impl Viewer {
             sample_strip: st.commands.sample_strip,
             track_names_width: st.commands.track_names_width,
             hide_track_names: st.commands.hide_track_names,
+            hover_tooltips: st.commands.hover_tooltips,
+            tooltip_delay_ms: st.commands.tooltip_delay_ms,
             coverage_cache_enabled: st.commands.coverage_cache_enabled,
             track_pipeline: st.commands.track_pipeline,
         };

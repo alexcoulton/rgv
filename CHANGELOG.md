@@ -5,6 +5,12 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Recent sessions, a user guide and About, and tooltip preferences.** **File > Recent
+  sessions** lists the sessions opened lately. **Help > User guide** shows the guide shipped
+  with the build and **Help > About RGV** the version. **Settings** can turn the tooltips of
+  the tracks off (the ring still shows what the pointer is on) or change how long the
+  pointer rests before one appears. Automation: `hover_tooltips`, `tooltip_delay_ms`,
+  `help_window`.
 - **The track names column can be resized and hidden, and panels can be named.** Drag the
   right edge of the track names to make the column wider or narrower (72 to 480 points); the
   width is remembered. **View > Track names** hides the column and gives its width to the

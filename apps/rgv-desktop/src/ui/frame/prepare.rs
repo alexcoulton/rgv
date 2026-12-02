@@ -812,6 +812,9 @@ impl Viewer {
         let sample_strip = self.session.settings.sample_strip;
         let track_names_width = self.session.settings.track_names_width;
         let hide_track_names = self.session.settings.hide_track_names;
+        let hover_tooltips = self.session.settings.hover_tooltips;
+        let tooltip_delay_ms = self.session.settings.tooltip_delay_ms;
+        let recent_sessions = self.session.settings.recent_sessions.clone();
         let coverage_cache_enabled = self.session.settings.coverage_cache_enabled;
         let track_pipeline = self.session.settings.track_pipeline;
         let recent_loci = self.session.settings.recent_loci.clone();
@@ -897,6 +900,9 @@ impl Viewer {
             sample_strip,
             track_names_width,
             hide_track_names,
+            hover_tooltips,
+            tooltip_delay_ms,
+            recent_sessions,
             coverage_cache_enabled,
             track_pipeline,
             recent_loci,
