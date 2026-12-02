@@ -5,6 +5,10 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **The user guide window reads as a document.** It showed the guide's Markdown source
+  as written: marks and all, broken at the source's line length, with no margins. It is now
+  set as text: paragraphs flow to a readable column, headings, lists, code and tables are
+  drawn as such, and a contents list down the side jumps to each section.
 - **The sample attribute strip rings the cell under the pointer**, with the same highlight
   and fade as a hovered read or variant (and no fade under reduced motion).
 - **Regions can be selected and deleted on the tracks.** Each region has a small bar along
