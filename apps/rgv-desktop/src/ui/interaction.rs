@@ -734,6 +734,24 @@ impl Viewer {
             }
             return;
         }
+        // The ruler is being dragged: the view pans with the pointer, as a drag on the
+        // tracks pans it.
+        if let Some(points) = interaction.ruler_pan_points {
+            if let Ok(viewport) = self
+                .session
+                .panels
+                .active()
+                .viewport
+                .pan_pixels(points, self.session.panels.active().contig_length)
+            {
+                self.set_panel_viewport(
+                    self.session.panels.active().id,
+                    viewport,
+                    crate::action::ViewportCommit::Gesture,
+                );
+            }
+            return;
+        }
         if interaction.pointer_down && self.overview_capture.is_none() {
             self.suppress_horizontal_overview_click = false;
         }

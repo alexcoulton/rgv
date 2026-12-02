@@ -146,6 +146,9 @@ pub struct OverviewInteraction {
     pub keyboard_zoom_factor: Option<f64>,
     /// A chromosome's name on the whole-genome axis was clicked: its place in the projection.
     pub chromosome_requested: Option<usize>,
+    /// The ruler was dragged this frame: how far to pan, in points (positive moves the view
+    /// right along the genome).
+    pub ruler_pan_points: Option<f64>,
 }
 
 fn elided_text(painter: &egui::Painter, value: &str, font: &FontId, maximum_width: f32) -> String {
@@ -782,6 +785,7 @@ pub fn paint_named_genome_context(
     // The base under the pointer: a line on the ruler and the position beside it, which
     // come and go with the pointer.
     let mut ruler_clicked_position = None;
+    let mut ruler_pan_points = None;
     {
         let zone = Rect::from_min_max(
             pos2(ruler_left, rows.ruler.top()),
@@ -792,16 +796,24 @@ pub fn paint_named_genome_context(
             .input(|input| input.pointer.hover_pos())
             .filter(|pointer| zone.contains(*pointer))
             .map(|pointer| pointer.x);
-        // A click on the ruler centres the view on that base. On the genome axis the ruler's
-        // names are what is clicked, to go into a chromosome.
+        // A click on the ruler centres the view on that base, and a drag pans it: the ruler
+        // is taken hold of and the genome moves with the pointer. On the genome axis the
+        // ruler's names are what is clicked, to go into a chromosome.
         if genome.is_none() {
             let response = ui
                 .interact(
                     zone,
                     egui::Id::new(("ruler-centre", id_salt)),
-                    egui::Sense::click(),
+                    egui::Sense::click_and_drag(),
                 )
-                .on_hover_cursor(egui::CursorIcon::PointingHand);
+                .on_hover_cursor(egui::CursorIcon::Grab);
+            if response.dragged() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                let delta = f64::from(response.drag_delta().x);
+                if delta != 0.0 {
+                    ruler_pan_points = Some(-delta);
+                }
+            }
             if response.clicked()
                 && let Some(pointer) = response.interact_pointer_pos()
             {
@@ -908,6 +920,7 @@ pub fn paint_named_genome_context(
         keyboard_pan_fraction,
         keyboard_zoom_factor,
         chromosome_requested,
+        ruler_pan_points,
     }
 }
 
