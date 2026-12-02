@@ -68,6 +68,7 @@ pub use track_layout::{
     layout_quantitative_with_context, layout_variants, mutation_color, mutation_rows,
     mutation_track_height, quantitative_data_range,
 };
+pub use track_layout::{LARGEST_FITTED_ROW_HEIGHT, cohort_row_height, fitted_row_height};
 pub use track_world_layout::{
     MAXIMUM_WORLD_LABEL_CHARACTERS, PlacedTrackLabel, TrackLabelView, TrackSceneHit,
     TrackScenePoint, TrackSceneProbe, TrackSceneRowPosition, WORLD_FEATURE_ROW_PADDING_POINTS,

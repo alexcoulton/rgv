@@ -338,8 +338,7 @@ pub enum AutomationCommand {
         /// `feature_font_size` (6 to 18; null for the standard size),
         /// `feature_visibility_window` (bases; null draws features at every zoom) and
         /// `feature_url_template` (an http or https address with `$$` for the feature's
-        /// name; null for none), and `feature_first_row` (the zero-based packed row at the top
-        /// of the lane in the active panel); on a quantitative track
+        /// name; null for none); on a quantitative track
         /// `quantitative_window_function` (`raw`, `mean`, `median`, `minimum`, `maximum`,
         /// `absolute_maximum`, `percentile_2`, `percentile_10`, `percentile_90`,
         /// `percentile_98`, `count`), `quantitative_display_mode` (`bar`, `line`, `point`,

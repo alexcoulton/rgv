@@ -1,8 +1,8 @@
 use crate::display::auxiliary::{
-    feature_presentation, feature_rows_note, measured_feature_label_widths,
-    quantitative_display_records, quantitative_object_id_span, quantitative_overlay_members,
-    quantitative_overlay_subtracks, shared_copy_number_range, shared_quantitative_range,
-    snapshot_data_record_count, strip_object_ids, track_options_with_object_ids,
+    feature_presentation, measured_feature_label_widths, quantitative_display_records,
+    quantitative_object_id_span, quantitative_overlay_members, quantitative_overlay_subtracks,
+    shared_copy_number_range, shared_quantitative_range, snapshot_data_record_count,
+    strip_object_ids, track_options_with_object_ids,
 };
 use crate::display::{GenomicDisplayPass, primary_pinned_gene_id};
 use crate::ui::gestures::retained_data_overlaps;
@@ -39,6 +39,24 @@ struct AuxiliaryMemberLane<'a> {
     effective_mutation_settings: &'a MutationTrackSettings,
     /// The on-screen genomic range; `source_viewport` spans the whole loaded interval.
     visible_interval: (u64, u64),
+}
+
+/// Shortest sample row, in points, that carries its sample's name in the label column.
+const MINIMUM_NAMED_ROW_HEIGHT: f32 = 9.0;
+
+/// What the label column says for a cohort lane whose rows are too thin to name one by one:
+/// how many samples it holds, all of them drawn.
+fn sample_count_note(samples: usize, top: f32, bottom: f32) -> TrackSubtrack {
+    TrackSubtrack {
+        alignment_subtrack: None,
+        label: format!("{samples} samples"),
+        detail: Some("make the track taller for names".to_owned()),
+        // Under the track's own name.
+        top: (top + 22.0).min(bottom),
+        bottom,
+        collapsed: false,
+        composite_member: None,
+    }
 }
 
 /// Drops the text of `display` that does not lie wholly within its lane, from `top` to
@@ -259,10 +277,6 @@ impl Viewer {
                         ..TrackLayoutOptions::default()
                     }
                     .with_feature_settings(&member.feature, viewport_interval.len());
-                    let options = TrackLayoutOptions {
-                        first_feature_row: self.feature_first_row(panel_id, member.id),
-                        ..options
-                    };
                     if options.feature_density_view
                         && matches!(snapshot.data, TrackSnapshotData::Features(_))
                         && let Some(window) = member.feature.visibility_window
@@ -561,7 +575,7 @@ impl Viewer {
                     options.feature_font_size,
                 );
                 let coding = self.feature_coding_reference(panel_id);
-                let (display, stats) = rgv_layout::layout_presented_features_with_coding(
+                rgv_layout::layout_presented_features_with_coding(
                     records,
                     source_viewport,
                     options,
@@ -573,28 +587,8 @@ impl Viewer {
                             genetic_code: *genetic_code,
                         }
                     }),
-                );
-                let rows = self.note_feature_rows(
-                    panel_id,
-                    member.id,
-                    &stats,
-                    options.feature_rows_shown(),
-                );
-                if !options.feature_density_view
-                    && let Some((label, detail)) = feature_rows_note(rows)
-                {
-                    subtracks.push(TrackSubtrack {
-                        alignment_subtrack: None,
-                        label,
-                        detail: Some(detail),
-                        // Under the track's own name.
-                        top: (top + 22.0).min(bottom),
-                        bottom,
-                        collapsed: false,
-                        composite_member: None,
-                    });
-                }
-                display
+                )
+                .0
             }
             TrackSnapshotData::Variants(query) => {
                 let selected_sample = self
@@ -791,7 +785,14 @@ impl Viewer {
                         composite_member: None,
                     });
                 }
-                if effective_copy_number_settings.show_sample_names {
+                let rows_named = layout
+                    .visible_rows
+                    .first()
+                    .is_some_and(|row| row.bottom - row.top >= MINIMUM_NAMED_ROW_HEIGHT);
+                if effective_copy_number_settings.show_sample_names && !rows_named {
+                    subtracks.push(sample_count_note(layout.sample_order.len(), top, bottom));
+                }
+                if effective_copy_number_settings.show_sample_names && rows_named {
                     let groups = rgv_layout::copy_number_rows(
                         query,
                         effective_copy_number_settings,
@@ -839,7 +840,21 @@ impl Viewer {
                     self.session.panels.annotation_scroll_points + annotation_clip_bottom,
                     self.session.sample_metadata.as_ref(),
                 );
-                if effective_mutation_settings.show_sample_names {
+                let rows_named = layout
+                    .visible_rows
+                    .first()
+                    .is_some_and(|row| row.bottom - row.top >= MINIMUM_NAMED_ROW_HEIGHT);
+                if effective_mutation_settings.show_sample_names && !rows_named {
+                    let samples = rgv_layout::mutation_rows(
+                        query,
+                        effective_mutation_settings,
+                        self.session.sample_metadata.as_ref(),
+                    )
+                    .order
+                    .len();
+                    subtracks.push(sample_count_note(samples, top, bottom));
+                }
+                if effective_mutation_settings.show_sample_names && rows_named {
                     subtracks.extend(layout.visible_rows.iter().filter_map(|row| {
                         query
                             .samples

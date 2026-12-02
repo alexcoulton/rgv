@@ -361,13 +361,6 @@ impl Viewer {
                 cache.annotation_clip_bottom
             });
         if cursor_y < annotation_clip_bottom {
-            // A feature lane with more rows than it shows takes the wheel first; at its first
-            // or last row the travel goes on to the pane.
-            if let Some(track_id) = self.feature_lane_at_screen_y(cursor_y)
-                && self.scroll_feature_lane_rows(self.session.panels.active().id, track_id, -points)
-            {
-                return;
-            }
             self.scroll_annotations_by(-points);
         } else if let Some(track_id) =
             self.read_panel_at_screen_y(self.session.panels.active().id, cursor_y)

@@ -5,6 +5,23 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **A lane's contents scale to fit it; nothing is cut off.** A lane's height is whatever you
+  set, and what it holds shares that height.
+  - *Feature and gene lanes*: the rows the features stack into share the lane, each up to 24
+    points tall (12 squished). Two rows of features get full-size rows with names; forty get
+    thin ones; none is left out of view. Before, a lane always had twelve rows: a deep stack
+    lost everything past the twelfth, and a shallow one left most of the lane empty at every
+    size.
+  - *Copy-number and mutation lanes*: every sample shares the lane, each row up to the
+    track's row height, which is now the *largest* row height. Before, rows kept a fixed
+    height and samples that did not fit were silently missing; any SEG file with seven or
+    more samples opened that way.
+  - As rows thin, names and value labels drop out first, then rows lose the gaps between
+    them, and beyond one point they run together. A cohort lane too thin to name its samples
+    says how many it holds.
+  - A lane taller than its contents need at their largest size leaves the rest clear.
+  - Clicks and hover follow the rows as drawn. Row size changes when the lane is resized or
+    its contents change, not while panning within what is loaded.
 - **Fixed: resizing a lane stopped at the reads panel.** Dragging a lane's bottom edge down
   past the bottom of the annotation pane ended the resize, because the edge's handle only
   existed while the edge was in view. A resize in progress now keeps its handle, so the lane
@@ -102,13 +119,6 @@ versions follow Semantic Versioning.
   (it had two), used by the translation frames and by amino acids in exons. With the standard
   code, mitochondrial contigs (`chrM`, `MT`) are read with the vertebrate mitochondrial code;
   any other choice applies to every contig.
-- **Feature tracks show every row.** Features are no longer cut off at 12 rows (24 squished)
-  with the rest reduced to a strip. A lane still shows 12 or 24 rows at once, at the same row
-  height as before, and the mouse wheel over the lane moves through the rest a row at a time;
-  at the first or last row the wheel scrolls the annotation pane as usual. The label column
-  says which rows are showing (`Rows 13-24 of 57`), and strips along the lane's top and bottom
-  edges mark where features lie on rows above and below. Clicks land on the rows as scrolled.
-  Up to 4,096 rows are packed. Automation: track key `feature_first_row`.
 - **Feature track controls.** A feature or gene-model track's settings now offer: hide feature
   names (a selected feature is still named); label features with the record's name or any
   attribute (`gene_id`, `transcript_id`, `ID`, a bigBed extra field), falling back to the usual

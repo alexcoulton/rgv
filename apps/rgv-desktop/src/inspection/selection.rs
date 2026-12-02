@@ -393,8 +393,6 @@ impl Viewer {
                 height: bottom - top,
                 maximum_rows: layout_maximum_rows,
                 object_id_base: object_ids.base(),
-                first_feature_row: self
-                    .feature_first_row(self.session.panels.active().id, track_id),
                 ..TrackLayoutOptions::default()
             }
             // The lane's own settings, so a click lands on what is drawn.
@@ -794,12 +792,19 @@ impl Viewer {
         if local_row < 0.0 {
             return None;
         }
-        let row_height = settings.row_height.clamp(8.0, 40.0);
-        // The rows as drawn: filtered, sorted and grouped by the track's cohort settings.
-        let sample_index =
-            *rgv_layout::mutation_rows(query, settings, self.session.sample_metadata.as_ref())
-                .order
-                .get((local_row / row_height).floor() as usize)?;
+        // The rows as drawn: filtered, sorted and grouped by the track's cohort settings, and
+        // fitted to the lane's height.
+        let rows =
+            rgv_layout::mutation_rows(query, settings, self.session.sample_metadata.as_ref());
+        let row_height = rgv_layout::cohort_row_height(
+            true,
+            frame.bottom - frame.top,
+            MUTATION_HEADER_HEIGHT,
+            rows.order.len(),
+            settings.row_height.clamp(8.0, 40.0),
+        )
+        .max(f32::MIN_POSITIVE);
+        let sample_index = *rows.order.get((local_row / row_height).floor() as usize)?;
         let position = self
             .session
             .panels
@@ -856,12 +861,19 @@ impl Viewer {
         if local_row < 0.0 {
             return None;
         }
-        let row_height = settings.row_height.clamp(6.0, 40.0);
-        let row_index = (local_row / row_height).floor() as usize;
-        // The rows as drawn: the track's order, then its cohort settings.
+        // The rows as drawn: the track's order, then its cohort settings, fitted to the lane.
         let order =
             rgv_layout::copy_number_rows(query, settings, self.session.sample_metadata.as_ref())
                 .order;
+        let row_height = rgv_layout::cohort_row_height(
+            true,
+            frame.bottom - frame.top,
+            rgv_layout::copy_number_rows_offset(settings),
+            order.len(),
+            settings.row_height.clamp(6.0, 40.0),
+        )
+        .max(f32::MIN_POSITIVE);
+        let row_index = (local_row / row_height).floor() as usize;
         let sample_index = *order.get(row_index)?;
         let position = self
             .session

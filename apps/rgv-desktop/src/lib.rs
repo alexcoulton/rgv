@@ -1605,10 +1605,6 @@ struct Viewer {
     /// The experimental track tile pipeline: its engine, renderer and per-lane state. Empty
     /// and untouched while `settings.track_pipeline` is `Legacy`.
     track_tiles: workspace::track_tiles::TrackTilePipelineState,
-    /// Where each feature lane is scrolled to, in rows, and how many rows it last packed.
-    feature_row_scroll: std::cell::RefCell<
-        std::collections::HashMap<(PanelId, TrackId), display::auxiliary::FeatureRowScroll>,
-    >,
     /// Where the selected feature was clicked, for the actions that act on one exon.
     feature_click: Option<app::feature_export::FeatureClick>,
     locus_editor: String,

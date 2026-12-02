@@ -2240,63 +2240,145 @@ fn a_feature_link_is_its_own_url_or_the_track_template() {
 }
 
 #[test]
-fn features_pack_into_as_many_rows_as_they_need_and_the_lane_scrolls_by_row() {
-    // Thirty features over one another: thirty rows, of which the lane shows twelve.
-    let features = (0..30)
-        .map(|index| stranded_feature(&format!("f{index}"), 120, 180, Strand::Forward))
-        .collect::<Vec<_>>();
+fn fitted_feature_rows_share_the_lane_and_none_is_left_out() {
+    // Thirty features over one another need thirty rows.
+    let stack = |count: usize| {
+        (0..count)
+            .map(|index| stranded_feature(&format!("f{index}"), 120, 180, Strand::Forward))
+            .collect::<Vec<_>>()
+    };
     let options = TrackLayoutOptions {
         top: 0.0,
         height: 120.0,
+        fit_rows: true,
         ..TrackLayoutOptions::default()
     };
-    let drawn = |options: TrackLayoutOptions| {
-        let (display, stats) = layout_features(&features, viewport(), options);
-        let tops = feature_tops(&display, options, features.len());
-        let shown = (0..features.len())
-            .filter(|index| tops[*index].is_finite())
-            .collect::<Vec<_>>();
-        (shown, stats, display)
-    };
-    let (shown, stats, display) = drawn(options);
+    let features = stack(30);
+    let (display, stats) = layout_features(&features, viewport(), options);
     assert_eq!(stats.feature_rows, 30);
-    assert_eq!(stats.first_feature_row, 0);
-    assert_eq!(shown, (0..12).collect::<Vec<_>>());
-    assert_eq!(stats.hidden_records, 18);
-    // Rows below are marked along the bottom edge only.
-    let strips = display
-        .rectangles
-        .iter()
-        .filter(|rectangle| rectangle.object_id == crate::NO_OBJECT_ID)
-        .map(|rectangle| rectangle.y)
-        .collect::<Vec<_>>();
-    assert_eq!(strips, [118.0]);
-
-    let (shown, stats, display) = drawn(TrackLayoutOptions {
-        first_feature_row: 10,
-        ..options
-    });
-    assert_eq!(stats.first_feature_row, 10);
-    assert_eq!(shown, (10..22).collect::<Vec<_>>());
-    // Row 10 is drawn where row 0 was, and both edges are marked.
+    assert_eq!(stats.rendered_records, 30);
+    assert_eq!(stats.hidden_records, 0);
+    // Thirty rows of four points fill the lane exactly, top to bottom, and nothing is marked
+    // as left out.
     let tops = feature_tops(&display, options, features.len());
-    assert!(tops[10] < 10.0, "{tops:?}");
-    let mut strips = display
-        .rectangles
-        .iter()
-        .filter(|rectangle| rectangle.object_id == crate::NO_OBJECT_ID)
-        .map(|rectangle| rectangle.y)
-        .collect::<Vec<_>>();
-    strips.sort_by(f32::total_cmp);
-    assert_eq!(strips, [0.0, 118.0]);
+    assert!(tops.iter().all(|top| top.is_finite()));
+    assert!((tops[0] - 0.0).abs() < 0.01);
+    assert!((tops[29] - 116.0).abs() < 0.01);
+    assert!(
+        display
+            .rectangles
+            .iter()
+            .all(|rectangle| rectangle.object_id != crate::NO_OBJECT_ID)
+    );
+    assert!(
+        display
+            .rectangles
+            .iter()
+            .all(|rectangle| { rectangle.y >= -0.01 && rectangle.y + rectangle.height <= 120.01 })
+    );
 
-    // A row past the end is brought back to the last full lane of rows.
-    let (shown, stats, _) = drawn(TrackLayoutOptions {
-        first_feature_row: 500,
+    // Two rows in the same lane are as tall as a row may be, not sixty points each: the lane
+    // is taller than its content needs and the rest of it is left clear.
+    let two = stack(2);
+    let (display, stats) = layout_features(&two, viewport(), options);
+    assert_eq!(stats.feature_rows, 2);
+    let tops = feature_tops(&display, options, two.len());
+    assert!((tops[1] - tops[0] - LARGEST_FITTED_ROW_HEIGHT).abs() < 0.01);
+    assert!(display.rectangles.iter().all(|rectangle| {
+        rectangle.y + rectangle.height <= 2.0 * LARGEST_FITTED_ROW_HEIGHT + 0.01
+    }));
+    // In a lane too short for two full rows they shrink to share it.
+    let short = TrackLayoutOptions {
+        height: 20.0,
         ..options
-    });
-    assert_eq!(stats.first_feature_row, 18);
-    assert_eq!(shown, (18..30).collect::<Vec<_>>());
+    };
+    let tops = feature_tops(&layout_features(&two, viewport(), short).0, short, 2);
+    assert!((tops[1] - tops[0] - 10.0).abs() < 0.01);
+
+    // More rows than points: every feature is still drawn, the rows run together.
+    let many = stack(400);
+    let (display, stats) = layout_features(&many, viewport(), options);
+    assert_eq!(stats.rendered_records, 400);
+    assert_eq!(stats.hidden_records, 0);
+    assert!(display.rectangles.iter().all(|rectangle| {
+        // The thinnest marks keep a height of two points, so the last row's may reach
+        // that far past the lane, where the lane's own clip cuts them.
+        rectangle.height > 0.0 && rectangle.y + rectangle.height <= 122.5
+    }));
+
+    // Without fitting, a lane keeps its twelve rows and marks what lies beyond them.
+    let fixed = TrackLayoutOptions {
+        fit_rows: false,
+        ..options
+    };
+    let (display, stats) = layout_features(&features, viewport(), fixed);
+    assert_eq!(stats.rendered_records, 12);
+    assert_eq!(stats.hidden_records, 18);
+    assert!(
+        display
+            .rectangles
+            .iter()
+            .any(|rectangle| rectangle.object_id == crate::NO_OBJECT_ID)
+    );
+}
+
+#[test]
+fn fitted_cohort_rows_share_the_lane_under_their_largest_height() {
+    assert!((fitted_row_height(96.0, 8, 14.0) - 12.0).abs() < 0.01);
+    assert!((fitted_row_height(96.0, 3, 14.0) - 14.0).abs() < 0.01);
+    assert!((fitted_row_height(96.0, 960, 14.0) - 0.1).abs() < 0.001);
+    assert!((cohort_row_height(false, 120.0, 24.0, 8, 14.0) - 14.0).abs() < 0.01);
+    assert!((cohort_row_height(true, 120.0, 24.0, 8, 14.0) - 12.0).abs() < 0.01);
+
+    // Four samples in a lane with room for two full rows: all four are drawn, at half size.
+    let query = cohort_copy_number();
+    let settings = CopyNumberTrackSettings {
+        row_height: 20.0,
+        show_values: false,
+        ..CopyNumberTrackSettings::default()
+    };
+    let options = TrackLayoutOptions {
+        top: 0.0,
+        height: COPY_NUMBER_HEADER_HEIGHT + 40.0,
+        fit_rows: true,
+        ..TrackLayoutOptions::default()
+    };
+    let layout = layout_copy_number(
+        &query,
+        viewport(),
+        options,
+        &settings,
+        &QuantitativeTrackSettings {
+            show_range_labels: false,
+            ..QuantitativeTrackSettings::default()
+        },
+        None,
+        0.0,
+        1_000.0,
+    );
+    assert_eq!(layout.visible_rows.len(), 4);
+    assert!(
+        layout
+            .visible_rows
+            .iter()
+            .all(|row| (row.bottom - row.top - 10.0).abs() < 0.01)
+    );
+    assert!((layout.visible_rows[3].bottom - (COPY_NUMBER_HEADER_HEIGHT + 40.0)).abs() < 0.01);
+    // Unfitted, rows keep their set height and run past the lane.
+    let unfitted = layout_copy_number(
+        &query,
+        viewport(),
+        TrackLayoutOptions {
+            fit_rows: false,
+            ..options
+        },
+        &settings,
+        &QuantitativeTrackSettings::default(),
+        None,
+        0.0,
+        1_000.0,
+    );
+    assert!((unfitted.visible_rows[3].bottom - (COPY_NUMBER_HEADER_HEIGHT + 80.0)).abs() < 0.01);
 }
 
 /// A view of ten bases, one pixel wide in all: every record falls under the one window.

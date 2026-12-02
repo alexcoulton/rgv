@@ -354,10 +354,6 @@ impl Viewer {
                     ..TrackLayoutOptions::default()
                 }
                 .with_feature_settings(&config.feature, target_viewport.interval().len());
-                let options = TrackLayoutOptions {
-                    first_feature_row: self.feature_first_row(panel_id, config.id),
-                    ..options
-                };
                 let (options, object_id_range) =
                     track_options_with_object_ids(object_ids, records.len(), options);
                 let presentation = feature_presentation(&config, records);
@@ -368,25 +364,18 @@ impl Viewer {
                     options.feature_font_size,
                 );
                 let coding = self.feature_coding_reference(panel_id);
-                let (mut gene_display, gene_stats) =
-                    rgv_layout::layout_presented_features_with_coding(
-                        records,
-                        source_viewport,
-                        options,
-                        Some(&label_widths),
-                        presentation.as_ref(),
-                        coding.as_ref().map(|(reference, genetic_code)| {
-                            rgv_layout::CodingSequenceContext {
-                                reference,
-                                genetic_code: *genetic_code,
-                            }
-                        }),
-                    );
-                self.note_feature_rows(
-                    panel_id,
-                    config.id,
-                    &gene_stats,
-                    options.feature_rows_shown(),
+                let (mut gene_display, _) = rgv_layout::layout_presented_features_with_coding(
+                    records,
+                    source_viewport,
+                    options,
+                    Some(&label_widths),
+                    presentation.as_ref(),
+                    coding.as_ref().map(|(reference, genetic_code)| {
+                        rgv_layout::CodingSequenceContext {
+                            reference,
+                            genetic_code: *genetic_code,
+                        }
+                    }),
                 );
                 if object_id_range.is_none() {
                     strip_object_ids(&mut gene_display);

@@ -62,10 +62,24 @@ pub struct TrackLayoutOptions {
     /// Draw amino acids in coding exons when the layout is given the reference bases and the
     /// view is at base resolution.
     pub show_amino_acids: bool,
-    /// The packed feature row drawn at the top of the lane. The lane shows `maximum_rows` rows
-    /// (twice that squished) of however many the features need; a value past the last full
-    /// lane of rows is brought back to it.
-    pub first_feature_row: usize,
+    /// Scale the lane's rows to fit its height: the rows its content needs share the height,
+    /// each no taller than a largest size, and none is left out of view. For feature lanes
+    /// the rows are those the features pack into; for cohort lanes, the samples. Without
+    /// it a lane keeps a fixed number of rows (features) or a fixed row height (cohorts) and
+    /// what does not fit is not drawn.
+    pub fit_rows: bool,
+}
+
+/// The tallest a fitted feature row is drawn.
+pub const LARGEST_FITTED_ROW_HEIGHT: f32 = 24.0;
+/// Rows thinner than this are drawn edge to edge, without the gaps that set fuller rows apart.
+const GAPLESS_ROW_HEIGHT: f32 = 8.0;
+
+/// The height of each of `rows` rows sharing `available` points, none taller than `largest`.
+/// However many rows there are, all of them fit: rows thinner than a pixel run together.
+#[must_use]
+pub fn fitted_row_height(available: f32, rows: usize, largest: f32) -> f32 {
+    (available.max(0.0) / rows.max(1) as f32).min(largest)
 }
 
 impl TrackLayoutOptions {
@@ -77,6 +91,18 @@ impl TrackLayoutOptions {
             FeatureDisplayMode::Collapsed => 1,
             FeatureDisplayMode::Squished => self.maximum_rows.saturating_mul(2).max(1),
             FeatureDisplayMode::Expanded => self.maximum_rows.max(1),
+        }
+    }
+
+    /// The tallest a feature row is drawn when rows are fitted to the lane: room for a name
+    /// above the feature when expanded, half that squished.
+    #[must_use]
+    pub const fn largest_fitted_feature_row(&self) -> f32 {
+        match self.feature_display_mode {
+            FeatureDisplayMode::Collapsed | FeatureDisplayMode::Expanded => {
+                LARGEST_FITTED_ROW_HEIGHT
+            }
+            FeatureDisplayMode::Squished => LARGEST_FITTED_ROW_HEIGHT * 0.5,
         }
     }
 
@@ -109,6 +135,8 @@ impl TrackLayoutOptions {
             shade_features_by_score: settings.shade_by_score,
             feature_density_view: settings.draws_density(visible_bases),
             show_amino_acids: !settings.hide_amino_acids,
+            // A lane drawn for a track fits its rows to its height.
+            fit_rows: true,
             ..self
         }
     }
@@ -132,7 +160,7 @@ impl Default for TrackLayoutOptions {
             shade_features_by_score: false,
             feature_density_view: false,
             show_amino_acids: true,
-            first_feature_row: 0,
+            fit_rows: false,
         }
     }
 }
@@ -151,7 +179,6 @@ pub struct TrackLayoutStats {
     /// Feature lanes: how many rows the features were packed into, and the row drawn at the
     /// top of the lane.
     pub feature_rows: usize,
-    pub first_feature_row: usize,
     /// Quantitative lanes: the window function needs the source's own values and was given
     /// precomputed summaries, so what is plotted is an approximation.
     pub approximate: bool,
@@ -326,8 +353,6 @@ pub fn layout_presented_features_with_coding(
         return layout_feature_density(features, viewport, options, presentation);
     }
     let mut display = DisplayList::default();
-    let row_count = options.feature_rows_shown();
-    let row_height = options.height / row_count as f32;
     let (packed, overflow, feature_rows) = pack_feature_rows(
         features,
         viewport,
@@ -335,31 +360,42 @@ pub fn layout_presented_features_with_coding(
         options.group_features_by_strand,
         |index| presentation.is_some_and(|presentation| presentation.is_hidden(index)),
     );
-    // The lane shows `row_count` of the packed rows, from `first_row`; the rest are reached by
-    // scrolling the lane and are marked along its top and bottom edges meanwhile.
-    let first_row = options
-        .first_feature_row
-        .min(feature_rows.saturating_sub(row_count));
-    let mut above = Vec::new();
+    // Fitted, the rows in use share the lane's height, so every one of them is drawn.
+    // Otherwise the lane has a fixed number of rows and those beyond it are marked along
+    // its bottom edge.
+    let (row_count, row_height) = if options.fit_rows {
+        (
+            feature_rows.max(1),
+            fitted_row_height(
+                options.height,
+                feature_rows,
+                options.largest_fitted_feature_row(),
+            ),
+        )
+    } else {
+        let row_count = options.feature_rows_shown();
+        (row_count, options.height / row_count as f32)
+    };
+    // Thin fitted rows touch: a gap between rows two points tall would leave nothing drawn.
+    let row_gap = if options.fit_rows && row_height < GAPLESS_ROW_HEIGHT {
+        0.0
+    } else {
+        2.0
+    };
     let mut below = overflow;
     let mut placed = Vec::with_capacity(packed.len());
     for placement in packed {
-        if placement.row < first_row {
-            above.push(placement.record_index);
-        } else if placement.row >= first_row + row_count {
+        if placement.row >= row_count {
             below.push(placement.record_index);
         } else {
-            placed.push(PlacedFeature {
-                record_index: placement.record_index,
-                row: placement.row - first_row,
-            });
+            placed.push(placement);
         }
     }
     // A name needs a band its own size above the feature, and a row tall enough to hold it.
     let font_size = options.feature_font_size.clamp(6.0, 18.0);
     let label_band = font_size + 1.0;
     let minimum_labelled_row = label_band + 6.0;
-    let hidden = above.len() + below.len();
+    let hidden = below.len();
     let coding = coding.filter(|_| {
         options.show_amino_acids
             && viewport.bases_per_pixel() * MINIMUM_AMINO_ACID_PIXELS_PER_BASE <= 1.0
@@ -460,14 +496,18 @@ pub fn layout_presented_features_with_coding(
         let row_top = options.top + row as f32 * row_height;
         let selected = options.selected_record == Some(index);
         let label_band = if row_has_label[row] { label_band } else { 0.0 };
-        let y = row_top + label_band + 2.0;
+        let y = row_top + label_band + row_gap;
         let object_id = crate::offset_object_id(options.object_id_base, index);
         add_feature(
             &mut display,
             feature,
             viewport,
             y,
-            (row_height - label_band - 4.0).max(2.0),
+            (row_height - label_band - 2.0 * row_gap).max(if row_gap > 0.0 {
+                2.0
+            } else {
+                row_height.min(2.0)
+            }),
             object_id,
             selected,
             &mut direction_marker_budget,
@@ -485,7 +525,6 @@ pub fn layout_presented_features_with_coding(
             color: Rgba::new(0.16, 0.18, 0.22, 0.96),
         });
     }
-    add_feature_overflow_indicator(&mut display, features, &above, viewport, options.top);
     add_feature_overflow_indicator(
         &mut display,
         features,
@@ -502,7 +541,6 @@ pub fn layout_presented_features_with_coding(
             hidden_records: hidden,
             primitive_count,
             feature_rows,
-            first_feature_row: first_row,
             ..TrackLayoutStats::default()
         },
     )
@@ -2038,6 +2076,24 @@ pub fn layout_mutations(
     )
 }
 
+/// The height of each sample row of a cohort lane `lane_height` tall whose rows start
+/// `rows_offset` below its top: fitted, the samples share the room there is, none taller than
+/// `largest` (the track's row height setting); otherwise every row is `largest`.
+#[must_use]
+pub fn cohort_row_height(
+    fit: bool,
+    lane_height: f32,
+    rows_offset: f32,
+    rows: usize,
+    largest: f32,
+) -> f32 {
+    if fit {
+        fitted_row_height(lane_height - rows_offset, rows, largest)
+    } else {
+        largest
+    }
+}
+
 /// The sample rows of a mutation track: file order, then the track's cohort settings.
 #[must_use]
 pub fn mutation_rows(
@@ -2067,7 +2123,20 @@ pub fn layout_mutations_with_samples(
 ) -> MutationLayout {
     let rows = mutation_rows(query, settings, sample_metadata);
     let row_of_sample = rows.rows_by_sample(query.samples.len());
-    let row_height = settings.row_height.clamp(8.0, 40.0);
+    let row_height = cohort_row_height(
+        options.fit_rows,
+        options.height,
+        MUTATION_HEADER_HEIGHT,
+        rows.order.len(),
+        settings.row_height.clamp(8.0, 40.0),
+    )
+    .max(f32::MIN_POSITIVE);
+    // Thin fitted rows touch, as feature rows do.
+    let row_gap = if options.fit_rows && row_height < GAPLESS_ROW_HEIGHT {
+        0.0
+    } else {
+        2.0
+    };
     let rows_top = options.top + MUTATION_HEADER_HEIGHT;
     let first_row =
         (((visible_top - rows_top) / row_height).floor().max(0.0) as usize).min(rows.order.len());
@@ -2112,8 +2181,12 @@ pub fn layout_mutations_with_samples(
         let x = viewport.pixel_at_genomic(start) as f32;
         let right = viewport.pixel_at_genomic(end) as f32;
         let width = (right - x).max(5.0);
-        let y = rows_top + row as f32 * row_height + 2.0;
-        let height = (row_height - 4.0).max(4.0);
+        let y = rows_top + row as f32 * row_height + row_gap;
+        let height = if row_gap > 0.0 {
+            (row_height - 4.0).max(4.0)
+        } else {
+            row_height.max(1.0)
+        };
         let color = mutation_color(record, settings);
         let object_id = crate::offset_object_id(options.object_id_base, record_index);
         if options.selected_record == Some(record_index) {
@@ -2535,7 +2608,20 @@ pub fn layout_copy_number_with_context(
     let rows = copy_number_rows(query, settings, context.sample_metadata);
     let all_rows_by_sample = rows.rows_by_sample(query.samples.len());
     let sample_order = rows.order.clone();
-    let row_height = settings.row_height.clamp(6.0, 40.0);
+    let row_height = cohort_row_height(
+        options.fit_rows,
+        options.height,
+        copy_number_rows_offset(settings),
+        sample_order.len(),
+        settings.row_height.clamp(6.0, 40.0),
+    )
+    .max(f32::MIN_POSITIVE);
+    // Thin fitted rows touch: the one-point gap either side would be most of the row.
+    let row_gap = if options.fit_rows && row_height < GAPLESS_ROW_HEIGHT {
+        0.0
+    } else {
+        1.0
+    };
     let rows_top = options.top + copy_number_rows_offset(settings);
     let first_row =
         (((visible_top - rows_top) / row_height).floor().max(0.0) as usize).min(sample_order.len());
@@ -2603,7 +2689,11 @@ pub fn layout_copy_number_with_context(
         first_row..last_row,
     );
     // Where a value lies within a sample's row, for the bar, points and line displays.
-    let cell_height = (row_height - 2.0).max(1.0);
+    let cell_height = if row_gap > 0.0 {
+        (row_height - 2.0).max(1.0)
+    } else {
+        row_height
+    };
     let value_y = |row_top: f32, value: f32| {
         let fraction = ((range.maximum - value.clamp(range.minimum, range.maximum))
             / (range.maximum - range.minimum).max(f32::EPSILON))
@@ -2632,7 +2722,7 @@ pub fn layout_copy_number_with_context(
         let x = viewport.pixel_at_genomic(start) as f32;
         let right = viewport.pixel_at_genomic(end) as f32;
         let width = (right - x).max(1.0);
-        let y = rows_top + row_index as f32 * row_height + 1.0;
+        let y = rows_top + row_index as f32 * row_height + row_gap;
         let color = if segment.value >= baseline {
             positive
         } else {
@@ -2717,7 +2807,7 @@ pub fn layout_copy_number_with_context(
                 x,
                 y,
                 width,
-                height: (row_height - 2.0).max(1.0),
+                height: cell_height,
                 color: Rgba::new(0.05, 0.12, 0.24, 0.22),
                 object_id: 0,
                 shape: Default::default(),
@@ -2730,7 +2820,7 @@ pub fn layout_copy_number_with_context(
         {
             display.texts.push(TextPrimitive {
                 x: x + width * 0.5,
-                y: y + (row_height - 2.0) * 0.5,
+                y: y + cell_height * 0.5,
                 text: format_quantitative_value(segment.value),
                 font_size: (row_height - 4.0).clamp(8.0, 12.0),
                 color: Rgba::new(0.08, 0.08, 0.08, 0.92),
@@ -2763,7 +2853,7 @@ pub fn layout_copy_number_with_context(
             }
             let x = viewport.pixel_at_genomic(start) as f32;
             let width = (viewport.pixel_at_genomic(end) as f32 - x).max(3.0);
-            let y = rows_top + row_index as f32 * row_height + 1.0;
+            let y = rows_top + row_index as f32 * row_height + row_gap;
             // A dark outline keeps the mark readable on any segment colour.
             display.rectangles.push(RectPrimitive {
                 x: x - 1.0,

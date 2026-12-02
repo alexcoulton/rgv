@@ -710,7 +710,13 @@ pub(crate) fn copy_number_track_settings_ui(
             }
         });
     }
-    ui.add(egui::Slider::new(&mut settings.row_height, 6.0..=40.0).text("Sample row height"));
+    ui.add(
+        egui::Slider::new(&mut settings.row_height, 6.0..=40.0).text("Largest sample row height"),
+    )
+    .on_hover_text(
+        "Sample rows share the track's height and are never cut off; this is the tallest a \
+         row is drawn when there is room to spare.",
+    );
     ui.checkbox(&mut settings.show_sample_names, "Show sample names");
     ui.checkbox(
         &mut settings.show_values,
@@ -783,7 +789,13 @@ pub(crate) fn mutation_track_settings_ui(ui: &mut egui::Ui, settings: &mut Mutat
                 );
             });
     });
-    ui.add(egui::Slider::new(&mut settings.row_height, 8.0..=40.0).text("Sample row height"));
+    ui.add(
+        egui::Slider::new(&mut settings.row_height, 8.0..=40.0).text("Largest sample row height"),
+    )
+    .on_hover_text(
+        "Sample rows share the track's height and are never cut off; this is the tallest a \
+         row is drawn when there is room to spare.",
+    );
     ui.checkbox(&mut settings.show_sample_names, "Show sample names");
     ui.checkbox(
         &mut settings.show_gene_labels,
