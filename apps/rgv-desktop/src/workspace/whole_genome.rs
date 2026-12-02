@@ -54,4 +54,116 @@ impl Viewer {
             }
         }
     }
+
+    /// Draws, in each alignment track's coverage lane of every panel on the genome axis, how
+    /// densely the file's index places alignments along each chromosome. It is an estimate
+    /// from the index (which says where data lies in the file, not how deep it is), read
+    /// when the file was opened: no alignment is decoded for it. A file without such an
+    /// index overview (CRAM, SAM) draws nothing.
+    pub(crate) fn paint_genome_alignment_density(&self, ui: &egui::Ui, genomic: egui::Rect) {
+        for (index, panel) in self.session.panels.iter().enumerate() {
+            let Some(projection) = self.panel_genome_projection(panel.id) else {
+                continue;
+            };
+            let column = self.panel_column_rect_at(index);
+            let clip = genomic.intersect(column);
+            for item in &panel.pane_layout.annotation.items {
+                let crate::ui::TrackFrameKey::Alignment(track_id) = item.frame.key else {
+                    continue;
+                };
+                let Some(lane) = item.frame.subtracks.iter().find(|subtrack| {
+                    subtrack.alignment_subtrack == Some(crate::ui::AlignmentSubtrack::Coverage)
+                        && !subtrack.collapsed
+                }) else {
+                    continue;
+                };
+                let Some(track) = self
+                    .session
+                    .alignment_tracks
+                    .iter()
+                    .find(|track| track.config.id == track_id)
+                else {
+                    continue;
+                };
+                let (Some(overview), Some(dictionary)) =
+                    (track.index_overview.as_ref(), track.dictionary.as_ref())
+                else {
+                    continue;
+                };
+                // The lane on screen: its place in the pane's content, moved by the scroll.
+                let offset = item.row_rect.top() - item.frame.top;
+                let lane_rect = egui::Rect::from_min_max(
+                    egui::pos2(column.left(), lane.top + offset + 14.0),
+                    egui::pos2(column.right(), lane.bottom + offset - 2.0),
+                )
+                .intersect(item.clip_rect);
+                if lane_rect.height() < 4.0 {
+                    continue;
+                }
+                let bins_of = |name: &str| {
+                    rgv_core::contig_spellings(name)
+                        .into_iter()
+                        .find_map(|spelling| dictionary.id_by_name(&spelling))
+                        .and_then(|id| overview.contig_bins(id))
+                        .filter(|bins| !bins.is_empty())
+                };
+                let maximum = projection
+                    .contigs()
+                    .iter()
+                    .filter_map(|contig| bins_of(&contig.name))
+                    .flat_map(|bins| bins.iter().copied())
+                    .max()
+                    .unwrap_or(0);
+                if maximum == 0 {
+                    continue;
+                }
+                let painter = ui.painter().with_clip_rect(clip.intersect(lane_rect));
+                let color = ui.visuals().text_color().gamma_multiply(0.5);
+                let view = panel.viewport.interval();
+                for contig in projection.contigs() {
+                    if contig.offset >= view.end() || contig.end() <= view.start() {
+                        continue;
+                    }
+                    let Some(bins) = bins_of(&contig.name) else {
+                        continue;
+                    };
+                    let width = contig.length as f64 / bins.len() as f64;
+                    for (bin, &density) in bins.iter().enumerate() {
+                        if density == 0 {
+                            continue;
+                        }
+                        let start = contig.offset as f64 + bin as f64 * width;
+                        let end = start + width;
+                        if end <= view.start() as f64 || start >= view.end() as f64 {
+                            continue;
+                        }
+                        let x_of = |position: f64| {
+                            column.left()
+                                + ((position - panel.viewport.interval().start() as f64)
+                                    / panel.viewport.bases_per_pixel())
+                                    as f32
+                        };
+                        // The square root keeps sparse chromosomes visible beside dense ones.
+                        let height = lane_rect.height()
+                            * ((density as f64 / maximum as f64).sqrt() as f32).max(0.04);
+                        painter.rect_filled(
+                            egui::Rect::from_min_max(
+                                egui::pos2(x_of(start), lane_rect.bottom() - height),
+                                egui::pos2(x_of(end).max(x_of(start) + 1.0), lane_rect.bottom()),
+                            ),
+                            0.0,
+                            color,
+                        );
+                    }
+                }
+                ui.painter().with_clip_rect(clip).text(
+                    egui::pos2(column.left() + 6.0, lane.top + offset + 2.0),
+                    egui::Align2::LEFT_TOP,
+                    "Where the index places alignments (an estimate, not depth)",
+                    egui::FontId::proportional(10.0),
+                    ui.visuals().weak_text_color(),
+                );
+            }
+        }
+    }
 }

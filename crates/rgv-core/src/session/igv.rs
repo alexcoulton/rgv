@@ -844,10 +844,18 @@ pub(super) fn import_igv_locus(
             )
         }
         LocusRange::WholeContig if locus.contig.eq_ignore_ascii_case("all") => {
-            report.approximated(
-                "Session.locus was IGV's whole-genome view; RGV opens its default locus",
-            );
-            unresolved(raw)
+            // RGV has a whole-genome view of its own: the session opens on it once the genome
+            // is known, or on the default locus for a genome with a single chromosome.
+            (
+                SessionLocus {
+                    contig: crate::WHOLE_GENOME_CONTIG.to_owned(),
+                    start: 0,
+                    end: 1,
+                },
+                IgvLocusResolution::Named {
+                    name: crate::WHOLE_GENOME_CONTIG.to_owned(),
+                },
+            )
         }
         LocusRange::WholeContig => {
             report.approximated(

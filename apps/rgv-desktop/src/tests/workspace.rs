@@ -3494,19 +3494,21 @@ fn imported_igv_sessions_open_for_whole_genome_gene_and_contig_loci() {
         ("chr17".to_owned(), 83_257_441),
     ]);
 
-    // CORE-1: `All` has no interval. The panel must not ask for the importer's
-    // placeholder; it opens the default locus.
+    // `All` is IGV's whole-genome view, which RGV has too: the panel asks for it by name
+    // (never for the importer's one-base placeholder) and it resolves to the genome axis,
+    // the main chromosomes end to end.
     let (panels, request) = imported_igv_panels("All");
-    assert_eq!(request, Some(ImportedLocusRequest::Default));
-    assert_eq!(panels.active().requested_locus, None);
-    assert_eq!(panels.active().contig_name, "chr1");
-    let opened = resolve_imported(&panels, request.as_ref(), &dictionary).unwrap();
-    assert_eq!(opened.contig_name, "chr1");
+    assert_eq!(request, Some(ImportedLocusRequest::Named("All".to_owned())));
+    assert_eq!(panels.active().requested_locus.as_deref(), Some("All"));
     assert_eq!(
-        (opened.interval.start(), opened.interval.end()),
-        (0, 100_000)
+        crate::workspace::navigation::whole_genome_request("All", Some(&dictionary)),
+        Some(None)
     );
-    assert_eq!(opened.feature_search, None);
+    let (interval, contig_name, contig_length) =
+        crate::workspace::navigation::resolve_whole_genome(&dictionary, &[], None).unwrap();
+    assert_eq!(contig_name, "All");
+    assert_eq!(contig_length, 248_956_422 + 83_257_441);
+    assert_eq!((interval.start(), interval.end()), (0, contig_length));
 
     // A gene symbol opens the default locus and is handed to feature search
     // instead of failing as an unknown contig.

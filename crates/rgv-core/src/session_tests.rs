@@ -2581,12 +2581,21 @@ fn igv_import_tolerates_loci_rgv_cannot_place() {
         (locus.contig.clone(), locus.start, locus.end)
     };
 
-    for (attribute, requested) in [
-        (r#"locus="All""#, "All"),
-        (r#"locus="all""#, "all"),
-        ("", ""),
-        (r#"locus="chr1:0-10""#, "chr1:0-10"),
-    ] {
+    // IGV's whole-genome view is a view RGV has: the session asks for it by name, to be
+    // opened once the genome is known.
+    for attribute in [r#"locus="All""#, r#"locus="all""#] {
+        let imported = import(attribute);
+        assert_eq!(
+            imported.locus_resolution,
+            IgvLocusResolution::Named {
+                name: "All".to_owned()
+            },
+            "{attribute}"
+        );
+        assert_eq!(imported.document.locus.contig, "All");
+    }
+
+    for (attribute, requested) in [("", ""), (r#"locus="chr1:0-10""#, "chr1:0-10")] {
         let imported = import(attribute);
         assert_eq!(
             imported.locus_resolution,

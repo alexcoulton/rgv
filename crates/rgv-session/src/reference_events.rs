@@ -36,17 +36,22 @@ impl<P: Panel> Session<P> {
         if let Some(range) = requested.and_then(|requested| {
             crate::navigation::whole_genome_request(requested, Some(dictionary))
         }) {
-            return crate::navigation::resolve_whole_genome(
-                dictionary,
-                &self.assembly.chromosome_order,
-                range,
-            )
-            .map(|(interval, contig_name, contig_length)| RequestedLocus {
-                interval,
-                contig_name,
-                contig_length,
-                feature_search: None,
-            });
+            // A genome with one chromosome has no such axis: it opens as any other request
+            // that names nothing on it does.
+            if let Ok((interval, contig_name, contig_length)) =
+                crate::navigation::resolve_whole_genome(
+                    dictionary,
+                    &self.assembly.chromosome_order,
+                    range,
+                )
+            {
+                return Ok(RequestedLocus {
+                    interval,
+                    contig_name,
+                    contig_length,
+                    feature_search: None,
+                });
+            }
         }
         resolve_requested_locus(
             dictionary,

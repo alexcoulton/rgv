@@ -14,7 +14,10 @@ versions follow Semantic Versioning.
   mutations, features and variants draw across the genome, each read chromosome by chromosome
   within a budget so no file is loaded whole for it. Tooltips and the guide line give
   chromosome positions. A region drawn on the axis is kept as chromosome coordinates, and a
-  session saved on the axis reopens there. Reads, coverage and the reference sequence are not drawn on the axis,
+  session saved on the axis reopens there, as does an IGV session whose locus is `All`. An
+  alignment track's coverage lane shows where its BAM index places alignments along each
+  chromosome (an estimate, labelled as one, read from the index without decoding reads).
+  Reads, exact coverage and the reference sequence are not drawn on the axis,
   and a click there selects nothing: go into a chromosome to inspect. Mitochondrial,
   alternate, unplaced and decoy contigs are left off the axis.
 - **Recent sessions, a user guide and About, and tooltip preferences.** **File > Recent

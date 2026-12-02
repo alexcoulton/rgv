@@ -559,11 +559,18 @@ both. See §11.
   quantitative tracks, mutations, features and variants. Tooltips and the guide line read
   places as chromosome coordinates.
 - `Home` is unchanged (it does not go to `All`), as agreed.
-- Not yet: alignment coverage on the axis (from the index overview); a density view for
-  features and variants in place of thinned records; interactions; selecting and inspecting
-  on the axis (a click says to go into a chromosome); regions drawn on the axis; bigWig and
-  TDF checked on real files; IGV sessions whose locus is `All` opening on it; automation
-  and headless snapshots.
+- Done since: checked at hg38 scale (a 200-sample cohort, a million-association GWAS,
+  genome-wide signal: about 3 s to fill); each sample's sub-window copy-number segments
+  merge so a large cohort fills the axis; each chromosome's result is thinned as it is read;
+  an alignment track's coverage lane shows where its index places alignments (an estimate
+  from the BAM index, labelled as one; nothing for CRAM or SAM); regions made on the axis are
+  kept as chromosome coordinates and drawn in place; a session saved on the axis, and an IGV
+  session whose locus is `All`, open on it.
+- Not yet: a density view for features and variants in place of thinned records;
+  interactions; selecting and inspecting on the axis (a click says to go into a chromosome);
+  bigWig and TDF checked on real files (they take the same path as text signal, which was
+  checked); headless snapshots; exact coverage on the axis (it would mean decoding every
+  read once).
 
 ### [x] E2 — Cursor guide line and Delete (**S**)
 - **Reduced on purpose.** RGV moves with its own zoom boxes (drag the box on the overview strip

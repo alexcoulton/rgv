@@ -279,6 +279,7 @@ impl Viewer {
             self.paint_read_hover_tooltip(ui, geometry.genomic);
             self.paint_variant_hover(ui, geometry.genomic);
             self.paint_annotation_hover(ui, geometry.genomic);
+            self.paint_genome_alignment_density(ui, geometry.genomic);
             self.paint_genome_boundaries(ui, geometry.genomic);
             self.paint_cursor_guide(ui, geometry.genomic);
             self.paint_region_draw(ui, geometry.genomic);

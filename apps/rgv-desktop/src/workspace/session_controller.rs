@@ -93,6 +93,16 @@ impl Viewer {
             return;
         }
         let Some(name) = feature_search else {
+            // The imported name was placed as it stands (a contig, or the whole genome):
+            // the locus box says where that is.
+            let panel = self.session.panels.active();
+            let interval = panel.viewport.interval();
+            self.locus_editor = format!(
+                "{}:{}-{}",
+                panel.contig_name,
+                interval.start().saturating_add(1),
+                interval.end()
+            );
             return;
         };
         for panel in self.session.panels.iter_mut() {
