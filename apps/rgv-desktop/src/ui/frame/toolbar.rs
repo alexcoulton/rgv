@@ -136,6 +136,8 @@ impl Viewer {
                             // The selector sits in the field, without a ground of its own.
                             ui.visuals_mut().widgets.inactive.weak_bg_fill =
                                 egui::Color32::TRANSPARENT;
+                            // Nor an edge of its own: the field's edge is the only one.
+                            ui.visuals_mut().widgets.inactive.bg_stroke = egui::Stroke::NONE;
                             let contig_response = egui::ComboBox::from_id_salt("contig-selector")
                                 .icon(ui::icons::combo_chevron)
                                 .selected_text(&st.snapshot.contig_name)
