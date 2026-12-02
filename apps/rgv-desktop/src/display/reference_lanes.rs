@@ -354,6 +354,13 @@ impl Viewer {
                     ..TrackLayoutOptions::default()
                 }
                 .with_feature_settings(&config.feature, target_viewport.interval().len());
+                // On the genome axis the lane holds a sample of each chromosome's genes: it
+                // is drawn as where they are dense.
+                let options = TrackLayoutOptions {
+                    feature_density_view: options.feature_density_view
+                        || self.panel_genome_projection(panel_id).is_some(),
+                    ..options
+                };
                 let (options, object_id_range) =
                     track_options_with_object_ids(object_ids, records.len(), options);
                 let presentation = feature_presentation(&config, records);

@@ -794,6 +794,17 @@ impl Viewer {
                 // The column under the pointer: as many bases as its few pixels cover.
                 let span = (panel.viewport.bases_per_pixel() * 4.0).ceil().max(1.0) as u64;
                 let (start, end) = (*position, position.saturating_add(span));
+                // The genome axis holds a sample of the features, so it has no count to give.
+                if self.panel_genome_projection(panel.id).is_some() {
+                    return Some(vec![
+                        line(format!("Feature density · {}", config.name)),
+                        line(locus(contig, start, end)),
+                        line(
+                            "Sampled across the genome: go into the chromosome for counts"
+                                .to_owned(),
+                        ),
+                    ]);
+                }
                 let presentation = crate::display::auxiliary::feature_presentation(config, records);
                 let count = records
                     .iter()

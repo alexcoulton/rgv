@@ -269,7 +269,9 @@ impl Viewer {
             .tracks()
             .iter()
             .find(|track| track.id == pointer.track_id)?;
-        if !track.feature.draws_density(panel.viewport.interval().len()) {
+        if !track.feature.draws_density(panel.viewport.interval().len())
+            && self.panel_genome_projection(panel.id).is_none()
+        {
             return None;
         }
         Some(AnnotationHoverTarget::FeatureDensity {

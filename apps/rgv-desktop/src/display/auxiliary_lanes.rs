@@ -277,15 +277,26 @@ impl Viewer {
                         ..TrackLayoutOptions::default()
                     }
                     .with_feature_settings(&member.feature, viewport_interval.len());
+                    // The genome axis holds a sample of each chromosome's features: enough
+                    // for where they are dense, not for the features themselves.
+                    let on_genome_axis = self.panel_genome_projection(panel_id).is_some();
+                    let options = TrackLayoutOptions {
+                        feature_density_view: options.feature_density_view || on_genome_axis,
+                        ..options
+                    };
                     if options.feature_density_view
                         && matches!(snapshot.data, TrackSnapshotData::Features(_))
-                        && let Some(window) = member.feature.visibility_window
+                        && (on_genome_axis || member.feature.visibility_window.is_some())
                     {
                         // Said on the track, so the columns are not mistaken for features.
                         subtracks.push(TrackSubtrack {
                             alignment_subtrack: None,
                             label: "Feature density".to_owned(),
-                            detail: Some(format!("zoom in to {window} bp to see features")),
+                            detail: Some(match member.feature.visibility_window {
+                                _ if on_genome_axis => "sampled across the genome".to_owned(),
+                                Some(window) => format!("zoom in to {window} bp to see features"),
+                                None => String::new(),
+                            }),
                             // Under the track's own name.
                             top: (top + 22.0).min(bottom),
                             bottom,
@@ -535,6 +546,11 @@ impl Viewer {
             ..TrackLayoutOptions::default()
         }
         .with_feature_settings(&member.feature, interval.len());
+        let options = TrackLayoutOptions {
+            feature_density_view: options.feature_density_view
+                || self.panel_genome_projection(panel_id).is_some(),
+            ..options
+        };
         // The lane takes its identities from a fresh allocator, so they start at its first.
         let base = ObjectIdAllocator::new().allocate(1)?.base();
         let mut object_ids = ObjectIdAllocator::new();

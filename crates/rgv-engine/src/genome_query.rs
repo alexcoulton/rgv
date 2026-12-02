@@ -27,6 +27,8 @@ pub const GENOME_COPY_NUMBER_SEGMENTS: usize = 250_000;
 pub const GENOME_GWAS_RECORDS: usize = 250_000;
 pub const GENOME_MUTATION_RECORDS: usize = 100_000;
 pub const GENOME_FEATURE_RECORDS: usize = 50_000;
+/// Most features of one chromosome held, slimmed, before the genome's are sampled together.
+pub const GENOME_FEATURE_PART_RECORDS: usize = 100_000;
 pub const GENOME_VARIANT_RECORDS: usize = 50_000;
 
 /// Moves one chromosome's result onto the genome axis: every coordinate gains the
@@ -117,11 +119,19 @@ pub fn thinned_part(data: TrackSnapshotData, share: f64) -> TrackSnapshotData {
             query.records.truncate(limit);
             TrackSnapshotData::Gwas(Arc::new(query))
         }
-        TrackSnapshotData::Features(mut records) => {
-            let limit = budget(GENOME_FEATURE_RECORDS);
-            if records.len() > limit {
-                records.sort_by_key(|record| std::cmp::Reverse(record.end - record.start));
-                records.truncate(limit);
+        TrackSnapshotData::Features(records) => {
+            // Features are drawn on the axis as where they are dense, which an even sample
+            // of the whole genome keeps and a sample to a share of each chromosome would
+            // flatten. So a chromosome's features are not cut to its share here: they are
+            // slimmed to their extent and strand, which is all a density needs, and the
+            // genome's are sampled together once they are joined.
+            let mut records = evenly_sampled(records, GENOME_FEATURE_PART_RECORDS);
+            for record in &mut records {
+                record.name = None;
+                record.blocks = Vec::new();
+                record.coding_interval = None;
+                record.peak = None;
+                record.attributes = Vec::new();
             }
             TrackSnapshotData::Features(records)
         }
@@ -150,6 +160,17 @@ pub fn thinned_part(data: TrackSnapshotData, share: f64) -> TrackSnapshotData {
         }
         other => other,
     }
+}
+
+/// Every n-th of `records`, in their order, so that no more than `limit` remain: an even
+/// sample keeps where records are dense and where they are sparse, which is what a genome's
+/// worth of features is drawn as.
+fn evenly_sampled<T>(records: Vec<T>, limit: usize) -> Vec<T> {
+    if records.len() <= limit.max(1) {
+        return records;
+    }
+    let step = records.len().div_ceil(limit.max(1));
+    records.into_iter().step_by(step).collect()
 }
 
 /// The sample of `samples` named `name`, added when it is not there yet.
@@ -352,13 +373,8 @@ pub fn genome_snapshot(
 fn bounded(data: TrackSnapshotData, total_length: u64, span: u64) -> TrackSnapshotData {
     match data {
         TrackSnapshotData::Features(mut records) => {
-            if records.len() > GENOME_FEATURE_RECORDS {
-                // The longest are what can be seen at this scale.
-                records.sort_by_key(|record| std::cmp::Reverse(record.end - record.start));
-                records.truncate(GENOME_FEATURE_RECORDS);
-            }
             records.sort_by_key(|record| (record.start, record.end));
-            TrackSnapshotData::Features(records)
+            TrackSnapshotData::Features(evenly_sampled(records, GENOME_FEATURE_RECORDS))
         }
         TrackSnapshotData::Variants(query) => {
             let mut query: VariantQuery = Arc::unwrap_or_clone(query);
@@ -628,6 +644,19 @@ mod tests {
             panic!("associations stay associations");
         };
         assert_eq!(kept.records.len(), 5_000);
+    }
+
+    #[test]
+    fn an_even_sample_keeps_the_shape_of_what_it_samples() {
+        // Dense in the first tenth, sparse after: 900 records then 100.
+        let records = (0..900_u64)
+            .chain((0..100).map(|index| 900 + index * 81))
+            .collect::<Vec<_>>();
+        let sampled = evenly_sampled(records, 100);
+        assert_eq!(sampled.len(), 100);
+        let dense = sampled.iter().filter(|position| **position < 900).count();
+        assert_eq!(dense, 90);
+        assert_eq!(evenly_sampled(vec![1, 2, 3], 10), [1, 2, 3]);
     }
 
     #[test]
