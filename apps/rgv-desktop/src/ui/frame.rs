@@ -370,6 +370,7 @@ impl Viewer {
             variant_context_action: None,
             sashimi_clear_filters: None,
             read_notice_retry: None,
+            genome_enter_chromosome: None,
             gene_lists: self.gene_lists_ui.clone(),
             sample_strip_sort: None,
         };

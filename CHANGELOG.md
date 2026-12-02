@@ -5,6 +5,10 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **A button from the whole-genome view into a chromosome.** Where reads would be, the
+  whole-genome view now offers **Go into chrN here**, which opens the chromosome at the
+  middle of the view at the place being looked at. Zooming never leaves the genome view by
+  itself.
 - **IGV's port protocol, opt-in.** `--igv-port <port>` makes RGV answer what tools and web
   links send to a running IGV: batch commands over a socket, and the `/load`, `/goto` and
   `/execute` links. It is off unless asked for and listens on this machine only. Unlike IGV,

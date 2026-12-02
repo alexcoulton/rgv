@@ -5,6 +5,19 @@ use rgv_core::{GenomeProjection, PanelId};
 
 use crate::Viewer;
 
+/// The chromosome view that shows what a view `start..end` of the genome axis is looking at:
+/// the chromosome at the middle of the view, and the part of the view that lies on it.
+pub(crate) fn chromosome_view_of(
+    projection: &GenomeProjection,
+    start: u64,
+    end: u64,
+) -> Option<(String, u64, u64)> {
+    let (contig, _) = projection.locate(start + end.saturating_sub(start) / 2)?;
+    let local_start = start.max(contig.offset) - contig.offset;
+    let local_end = end.min(contig.end()).saturating_sub(contig.offset);
+    (local_start < local_end).then(|| (contig.name.clone(), local_start, local_end))
+}
+
 impl Viewer {
     /// The main chromosomes of the open genome end to end; `None` when it has fewer than two.
     pub(crate) fn genome_projection(&self) -> Option<GenomeProjection> {
@@ -12,6 +25,23 @@ impl Viewer {
             &self.session.assembly.dictionary,
             &self.session.assembly.chromosome_order,
         )
+    }
+
+    /// Takes a panel on the genome axis into the chromosome at the middle of its view, at
+    /// the place it is looking at.
+    pub(crate) fn enter_chromosome_at_view(&mut self, panel_id: PanelId) {
+        let Some(projection) = self.panel_genome_projection(panel_id) else {
+            return;
+        };
+        let view = self.session.panels.panel(panel_id).viewport.interval();
+        let Some((contig, start, end)) = chromosome_view_of(&projection, view.start(), view.end())
+        else {
+            return;
+        };
+        let locus = format!("{contig}:{}-{end}", start + 1);
+        if let Err(error) = self.navigate_to_locus(panel_id, &locus) {
+            self.report_error(error.to_string());
+        }
     }
 
     /// The projection, when `panel_id` is on the genome axis.
@@ -165,5 +195,36 @@ impl Viewer {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rgv_core::ReferenceDictionary;
+
+    #[test]
+    fn a_view_of_the_axis_goes_into_the_chromosome_at_its_middle() {
+        let dictionary = ReferenceDictionary::from_contigs(
+            [("chr1", 300_u64), ("chr2", 200), ("chrX", 100)]
+                .map(|(name, length)| (name.to_owned(), length)),
+        );
+        let projection = GenomeProjection::of(&dictionary, &[]).unwrap();
+        // A view inside chr2 is the same place on chr2.
+        assert_eq!(
+            chromosome_view_of(&projection, 350, 400),
+            Some(("chr2".to_owned(), 50, 100))
+        );
+        // A view across the chr1/chr2 boundary with its middle on chr2 is cut to chr2.
+        assert_eq!(
+            chromosome_view_of(&projection, 280, 400),
+            Some(("chr2".to_owned(), 0, 100))
+        );
+        // The whole genome goes into the whole of the chromosome at its middle: base 300 is
+        // the first of chr2.
+        assert_eq!(
+            chromosome_view_of(&projection, 0, 600),
+            Some(("chr2".to_owned(), 0, 200))
+        );
     }
 }

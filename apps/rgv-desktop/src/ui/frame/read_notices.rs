@@ -125,7 +125,60 @@ impl Viewer {
                 continue;
             };
             let column = self.panel_rect(panel.id);
+            // On the whole-genome axis there are no reads to draw: in their place is a
+            // button into the chromosome at the middle of the view, at the same place.
+            let into_chromosome = self
+                .panel_genome_projection(panel.id)
+                .and_then(|projection| {
+                    let view = panel.viewport.interval();
+                    crate::workspace::whole_genome::chromosome_view_of(
+                        &projection,
+                        view.start(),
+                        view.end(),
+                    )
+                });
             for read_panel in &cache.read_panels {
+                if let Some((contig, start, end)) = &into_chromosome {
+                    let rows = egui::Rect::from_min_max(
+                        egui::pos2(
+                            column.left(),
+                            read_panel.content_top.max(read_panel.clip_top),
+                        ),
+                        egui::pos2(column.right(), read_panel.clip_bottom),
+                    )
+                    .intersect(genomic);
+                    let Some(banner) = read_notice_banner_rect(rows) else {
+                        continue;
+                    };
+                    let clicked = egui::Area::new(egui::Id::new((
+                        "genome-axis-into-chromosome",
+                        panel.id.get(),
+                        read_panel.track_id.get(),
+                    )))
+                    .order(egui::Order::Foreground)
+                    .fixed_pos(banner.min)
+                    .constrain(false)
+                    .show(ui.ctx(), |ui| {
+                        ui.set_max_width(banner.width());
+                        ui.horizontal(|ui| {
+                            ui.label("Reads are shown inside a chromosome.");
+                            ui.button(format!("Go into {contig} here"))
+                                .on_hover_text(format!(
+                                    "Opens {contig}:{}-{} with its reads and coverage. Choose \
+                                     All in the chromosome list to come back.",
+                                    start + 1,
+                                    end
+                                ))
+                                .clicked()
+                        })
+                        .inner
+                    })
+                    .inner;
+                    if clicked {
+                        st.genome_enter_chromosome = Some(panel.id);
+                    }
+                    continue;
+                }
                 let Some(notice) = read_panel
                     .notice
                     .as_ref()

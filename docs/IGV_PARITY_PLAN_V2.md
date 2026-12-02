@@ -559,6 +559,9 @@ both. See §11.
   quantitative tracks, mutations, features and variants. Tooltips and the guide line read
   places as chromosome coordinates.
 - `Home` is unchanged (it does not go to `All`), as agreed.
+- Decided: zooming stays on the genome axis; it never drops into a chromosome by itself. In
+  place of reads the view has a **Go into chrN here** button, which opens the chromosome at
+  the middle of the view at the same place (as does a click on its name on the ruler).
 - Done since: checked at hg38 scale (a 200-sample cohort, a million-association GWAS,
   genome-wide signal: about 3 s to fill); each sample's sub-window copy-number segments
   merge so a large cohort fills the axis; each chromosome's result is thinned as it is read;

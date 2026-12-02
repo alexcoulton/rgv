@@ -477,6 +477,8 @@ pub(super) struct ShellFrame {
         Option<crate::inspection::variant_context::VariantContextAction>,
     /// A Sashimi filter chip was clicked: clear that panel's junction filters.
     pub(super) sashimi_clear_filters: Option<PanelId>,
+    /// The button into a chromosome was clicked on a panel showing the whole genome.
+    pub(super) genome_enter_chromosome: Option<PanelId>,
     /// Retry was clicked on a read panel's failure banner: request that view again.
     pub(super) read_notice_retry: Option<(PanelId, TrackId)>,
 }
