@@ -403,6 +403,17 @@ impl Viewer {
             st.commands.add_track_requested = true;
             ui.close();
         }
+        if ui
+            .button("Reload tracks from disk")
+            .on_hover_text(
+                "Reads every annotation track's file again, as it now is. Settings, order \
+                 and heights are kept.",
+            )
+            .clicked()
+        {
+            st.commands.reload_tracks_requested = true;
+            ui.close();
+        }
         if ui.button("Import sample attributes…").clicked() {
             st.lists.metadata_import_requested = true;
             st.lists.metadata_open = true;

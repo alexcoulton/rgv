@@ -814,6 +814,7 @@ impl Viewer {
         let hide_track_names = self.session.settings.hide_track_names;
         let hover_tooltips = self.session.settings.hover_tooltips;
         let tooltip_delay_ms = self.session.settings.tooltip_delay_ms;
+        let default_track_height = self.session.settings.default_track_height;
         let recent_sessions = self.session.settings.recent_sessions.clone();
         let coverage_cache_enabled = self.session.settings.coverage_cache_enabled;
         let track_pipeline = self.session.settings.track_pipeline;
@@ -902,7 +903,9 @@ impl Viewer {
             hide_track_names,
             hover_tooltips,
             tooltip_delay_ms,
+            default_track_height,
             recent_sessions,
+            reload_tracks_requested: false,
             coverage_cache_enabled,
             track_pipeline,
             recent_loci,

@@ -35,6 +35,7 @@ pub struct Preferences {
     pub hide_track_names: bool,
     pub hover_tooltips: bool,
     pub tooltip_delay_ms: u16,
+    pub default_track_height: u16,
     pub coverage_cache_enabled: bool,
     pub track_pipeline: TrackPipeline,
 }
@@ -63,6 +64,7 @@ impl Preferences {
             hide_track_names: settings.hide_track_names,
             hover_tooltips: settings.hover_tooltips,
             tooltip_delay_ms: settings.tooltip_delay_ms,
+            default_track_height: settings.default_track_height,
             coverage_cache_enabled: settings.coverage_cache_enabled,
             track_pipeline: settings.track_pipeline,
         }
@@ -92,6 +94,14 @@ impl Preferences {
         };
         settings.hide_track_names = self.hide_track_names;
         settings.hover_tooltips = self.hover_tooltips;
+        settings.default_track_height =
+            if self.default_track_height < rgv_core::MINIMUM_NEW_TRACK_HEIGHT {
+                rgv_core::MINIMUM_NEW_TRACK_HEIGHT
+            } else if self.default_track_height > rgv_core::MAXIMUM_NEW_TRACK_HEIGHT {
+                rgv_core::MAXIMUM_NEW_TRACK_HEIGHT
+            } else {
+                self.default_track_height
+            };
         settings.tooltip_delay_ms = if self.tooltip_delay_ms > rgv_core::MAXIMUM_TOOLTIP_DELAY_MS {
             rgv_core::MAXIMUM_TOOLTIP_DELAY_MS
         } else {

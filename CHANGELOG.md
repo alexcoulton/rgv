@@ -5,6 +5,11 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Reload tracks from disk, and a default height for new tracks.** **Tracks > Reload tracks
+  from disk** reads every annotation track's file again as it now is, keeping each track's
+  settings, place and height. **Settings** has the height a newly added annotation track
+  opens at (80 to 600 points; gene and GWAS tracks keep their own). Automation:
+  `reload_tracks`, `default_track_height`.
 - **A whole-genome view.** The chromosome list has an **All** entry (and the locus box takes
   `All`) that lays the main chromosomes end to end on one axis. The overview box, panning and
   zooming work on it as they do on a chromosome, so you can sit on the whole genome or on a
@@ -13,7 +18,7 @@ versions follow Semantic Versioning.
   cohorts, GWAS tracks (a Manhattan plot, coloured by chromosome), quantitative tracks,
   mutations, features and variants draw across the genome, each read chromosome by chromosome
   within a budget so no file is loaded whole for it. Tooltips and the guide line give
-  chromosome positions. A region drawn on the axis is kept as chromosome coordinates, and a
+  chromosome positions. Feature and gene lanes draw as a density there. A region drawn on the axis is kept as chromosome coordinates, and a
   session saved on the axis reopens there, as does an IGV session whose locus is `All`. An
   alignment track's coverage lane shows where its BAM index places alignments along each
   chromosome (an estimate, labelled as one, read from the index without decoding reads).

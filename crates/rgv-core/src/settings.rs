@@ -76,6 +76,12 @@ pub struct RecentServer {
     pub server_command: String,
 }
 
+/// The height a new annotation track opens at until the user changes it, and its limits (the
+/// limits of a lane's own height), in points.
+pub const DEFAULT_NEW_TRACK_HEIGHT: u16 = 120;
+pub const MINIMUM_NEW_TRACK_HEIGHT: u16 = 80;
+pub const MAXIMUM_NEW_TRACK_HEIGHT: u16 = 600;
+
 /// How long the pointer rests before a tooltip appears until the user changes it, and the
 /// longest it can be made, in milliseconds.
 pub const DEFAULT_TOOLTIP_DELAY_MS: u16 = 250;
@@ -133,6 +139,10 @@ pub struct DesktopSettings {
     pub hover_tooltips: bool,
     /// How long the pointer rests before a tooltip appears, in milliseconds.
     pub tooltip_delay_ms: u16,
+    /// The height a newly added annotation track opens at, in points. Absent in older files,
+    /// which load at the height tracks always opened at. Gene and GWAS tracks keep their
+    /// own opening heights.
+    pub default_track_height: u16,
     /// The user's gene lists (**Regions > Gene lists**). Absent in older files.
     pub gene_lists: Vec<crate::GeneList>,
     /// Absent in files written before themes existed, which therefore load as Light.
@@ -181,6 +191,7 @@ impl Default for DesktopSettings {
             hide_track_names: false,
             hover_tooltips: true,
             tooltip_delay_ms: DEFAULT_TOOLTIP_DELAY_MS,
+            default_track_height: DEFAULT_NEW_TRACK_HEIGHT,
             gene_lists: Vec::new(),
             theme: InterfaceTheme::default(),
             coverage_cache_enabled: true,

@@ -930,6 +930,20 @@ impl Viewer {
                 self.apply_action(crate::action::Action::SetPreferences(preferences))?;
                 return Ok(());
             }
+            AutomationOptionScope::Workspace if key == "default_track_height" => {
+                let mut preferences = crate::action::Preferences::of(&self.session.settings);
+                preferences.default_track_height = value
+                    .as_u64()
+                    .and_then(|height| u16::try_from(height).ok())
+                    .ok_or_else(|| anyhow::anyhow!("{key} must be a height in points"))?;
+                self.apply_action(crate::action::Action::SetPreferences(preferences))?;
+                return Ok(());
+            }
+            // Reads every annotation track's file again.
+            AutomationOptionScope::Workspace if key == "reload_tracks" => {
+                self.reload_tracks_from_disk();
+                return Ok(());
+            }
             // Shows or hides the notifications list.
             AutomationOptionScope::Workspace if key == "notifications_window" => {
                 self.shell.notifications_open = value

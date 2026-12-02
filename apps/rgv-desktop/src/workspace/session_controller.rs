@@ -236,6 +236,11 @@ impl Viewer {
     ) -> Result<TrackId> {
         let id = self.allocate_track_id();
         let mut config = TrackConfig::new(id, name, track_kind, track_source(path));
+        // The user's opening height, for the kinds that open at the general one (gene and
+        // GWAS tracks have their own).
+        if (config.height - f32::from(rgv_core::DEFAULT_NEW_TRACK_HEIGHT)).abs() < f32::EPSILON {
+            config.height = f32::from(self.session.settings.default_track_height);
+        }
         config.format = format;
         config.remote_index_url = remote_index_url;
         // A UCSC `track` line in a local text file sets the new track's name, colours and

@@ -47,6 +47,7 @@ pub(crate) struct SystemDialogDraft {
     pub(crate) hide_track_names: bool,
     pub(crate) hover_tooltips: bool,
     pub(crate) tooltip_delay_ms: u16,
+    pub(crate) default_track_height: u16,
     pub(crate) coverage_cache_enabled: bool,
     pub(crate) track_pipeline: rgv_core::TrackPipeline,
     pub(crate) clear_recent_requested: bool,
@@ -310,6 +311,17 @@ pub(crate) fn show_system_dialogs(
                                     .range(0..=rgv_core::MAXIMUM_TOOLTIP_DELAY_MS)
                                     .speed(10.0)
                                     .suffix(" ms"),
+                            );
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label("Height a new annotation track opens at");
+                            ui.add(
+                                egui::DragValue::new(&mut draft.default_track_height)
+                                    .range(
+                                        rgv_core::MINIMUM_NEW_TRACK_HEIGHT
+                                            ..=rgv_core::MAXIMUM_NEW_TRACK_HEIGHT,
+                                    )
+                                    .suffix(" pt"),
                             );
                         });
                         ui.checkbox(&mut draft.hide_track_names, "Hide the track names column");

@@ -328,6 +328,8 @@ pub enum AutomationCommand {
         /// progress), `copy_region_sequence` (a region's name), `sort_samples_by_region`
         /// (`{"region": name, "by": "amplification" | "deletion" | "file_order"}`: sorts
         /// the samples of every copy-number track),
+        /// `reload_tracks` (reads every annotation track's file again, as it now is on disk),
+        /// `default_track_height` (the height a new annotation track opens at, 80 to 600),
         /// `hover_tooltips` (whether the tracks show tooltips), `tooltip_delay_ms` (how long
         /// the pointer rests first, 0 to 3000), `help_window` (`user_guide` or `about`),
         /// `track_names_width` (the width of the track names column in points, 72 to 480),

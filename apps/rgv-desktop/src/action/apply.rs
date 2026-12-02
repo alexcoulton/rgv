@@ -485,6 +485,56 @@ impl Viewer {
         ))
     }
 
+    /// Reads every annotation track's file again, as it now is on disk: each track is
+    /// closed and opened afresh with the settings, place and arrangement it had. Returns how
+    /// many were reloaded. Not an undo step: nothing about the workspace changes but the data.
+    pub(crate) fn reload_auxiliary_tracks(&mut self) -> Result<usize> {
+        let saved = self
+            .session
+            .tracks
+            .tracks()
+            .iter()
+            .enumerate()
+            .filter_map(|(index, config)| {
+                Some((
+                    index,
+                    track_spec_kind(config.kind, &config.source, config.format)?,
+                    config.clone(),
+                ))
+            })
+            .collect::<Vec<_>>();
+        if saved.is_empty() {
+            return Ok(0);
+        }
+        let presentation = self.session.track_presentation.clone();
+        let suppressed = self.session.suppressed_builtin_gene_bundles.clone();
+        let ids = saved
+            .iter()
+            .map(|(_, _, config)| config.id)
+            .collect::<BTreeSet<_>>();
+        self.remove_tracks_now(&ids)?;
+        let mut reloaded = 0;
+        let mut first_error = None;
+        for (index, kind, config) in saved {
+            let name = config.name.clone();
+            match self.restore_auxiliary_track(index, kind, config) {
+                Ok(()) => reloaded += 1,
+                Err(error) => {
+                    first_error.get_or_insert(format!("{name}: {error}"));
+                }
+            }
+        }
+        self.session.suppressed_builtin_gene_bundles = suppressed;
+        self.session.track_presentation = presentation;
+        self.track_arrangement_replaced();
+        self.request_all_panel_queries();
+        self.mark_display_dirty("tracks reloaded from disk");
+        if let Some(error) = first_error {
+            anyhow::bail!("could not reload {error}");
+        }
+        Ok(reloaded)
+    }
+
     fn restore_auxiliary_track(
         &mut self,
         index: usize,

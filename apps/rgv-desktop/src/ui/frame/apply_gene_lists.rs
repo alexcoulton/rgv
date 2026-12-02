@@ -19,6 +19,9 @@ impl Viewer {
         if let Some(how) = st.lists.metadata_arrange_requested.take() {
             self.arrange_tracks_by_attribute(st.lists.metadata_filter_column, how);
         }
+        if std::mem::take(&mut st.commands.reload_tracks_requested) {
+            self.reload_tracks_from_disk();
+        }
         let mut state = std::mem::take(&mut st.gene_lists);
         if state.import_requested
             && let Some(path) = rfd::FileDialog::new()
@@ -61,6 +64,23 @@ impl Viewer {
             self.open_gene_list_page(index, state.page, state.page_size());
         }
         self.gene_lists_ui = state.without_requests();
+    }
+
+    /// Reads the tracks' files again and says how it went.
+    pub(crate) fn reload_tracks_from_disk(&mut self) {
+        match self.reload_auxiliary_tracks() {
+            Ok(0) => {
+                "No annotation tracks are open to reload".clone_into(&mut self.session.data_status);
+            }
+            Ok(count) => {
+                self.session.data_status = format!(
+                    "Reloaded {count} track{} from disk",
+                    if count == 1 { "" } else { "s" }
+                );
+            }
+            Err(error) => self.report_error(error.to_string()),
+        }
+        self.window.request_redraw();
     }
 
     /// Adds `list` to the user's lists, replacing one of the same name. Returns its place.

@@ -248,6 +248,7 @@ impl Viewer {
             hide_track_names: st.commands.hide_track_names,
             hover_tooltips: st.commands.hover_tooltips,
             tooltip_delay_ms: st.commands.tooltip_delay_ms,
+            default_track_height: st.commands.default_track_height,
             coverage_cache_enabled: st.commands.coverage_cache_enabled,
             track_pipeline: st.commands.track_pipeline,
             clear_recent_requested: st.commands.clear_recent_requested,
@@ -290,6 +291,7 @@ impl Viewer {
         st.commands.hide_track_names = system_dialogs.hide_track_names;
         st.commands.hover_tooltips = system_dialogs.hover_tooltips;
         st.commands.tooltip_delay_ms = system_dialogs.tooltip_delay_ms;
+        st.commands.default_track_height = system_dialogs.default_track_height;
         st.commands.coverage_cache_enabled = system_dialogs.coverage_cache_enabled;
         st.commands.track_pipeline = system_dialogs.track_pipeline;
         st.commands.clear_recent_requested = system_dialogs.clear_recent_requested;

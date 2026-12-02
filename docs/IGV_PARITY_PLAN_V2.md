@@ -566,8 +566,12 @@ both. See §11.
   from the BAM index, labelled as one; nothing for CRAM or SAM); regions made on the axis are
   kept as chromosome coordinates and drawn in place; a session saved on the axis, and an IGV
   session whose locus is `All`, open on it.
-- Not yet: a density view for features and variants in place of thinned records;
-  interactions; selecting and inspecting on the axis (a click says to go into a chromosome);
+- Done since: feature and gene lanes draw as a density on the axis, from an even sample of
+  the genome's features (so dense chromosomes keep their height; the tooltip gives no count).
+- Not yet: variants as a density (they are an even sample, drawn as variants);
+  interactions; selecting and inspecting on the axis (a click says to go into a chromosome,
+  and the tooltip gives the true chromosome coordinates; making each inspector translate axis
+  coordinates back is a change to seven inspectors that has not been made);
   bigWig and TDF checked on real files (they take the same path as text signal, which was
   checked); headless snapshots; exact coverage on the axis (it would mean decoding every
   read once).
@@ -656,9 +660,12 @@ both. See §11.
   shown in a window) and **Help > About RGV** with the version; tooltip preferences (on or
   off, and the delay; with tooltips off the ring still shows what the pointer is on).
   Automation: `hover_tooltips`, `tooltip_delay_ms`, `help_window`.
-- Not built: a reload-tracks command (re-reading files from disk), removing cached genomes
-  from the interface, loading a genome from a URL in the Genomes menu, tooltips on click,
-  default track heights, nucleotide colours, autosave on exit as its own option.
+- Done since: **Tracks > Reload tracks from disk** (every annotation track is closed and
+  opened afresh with its settings, place and height; automation `reload_tracks`), and the
+  height a new annotation track opens at (**Settings**; automation `default_track_height`).
+- Not built: removing cached genomes from the interface, loading a genome from a URL in the
+  Genomes menu, tooltips on click, nucleotide colours, autosave on exit as its own option.
+  Reload does not re-read alignment files, which are read from disk as the view moves.
 
 ---
 

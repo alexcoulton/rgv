@@ -310,6 +310,9 @@ pub(super) struct CommandDraft {
     pub(super) hide_track_names: bool,
     pub(super) hover_tooltips: bool,
     pub(super) tooltip_delay_ms: u16,
+    pub(super) default_track_height: u16,
+    /// **Tracks > Reload tracks from disk** was chosen.
+    pub(super) reload_tracks_requested: bool,
     /// Sessions opened lately, newest first, for the File menu.
     pub(super) recent_sessions: Vec<String>,
     pub(super) coverage_cache_enabled: bool,
