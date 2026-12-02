@@ -136,6 +136,7 @@ fn gpu_export_writes_a_png_and_agrees_with_the_cpu_rasteriser_on_hard_edged_geom
         text: "chr1:1,000-2,000".to_owned(),
         font_size: 11.0,
         color: Rgba::new(0.1, 0.1, 0.1, 1.0),
+        proportional: false,
     });
     let gpu_path = directory.path().join("gpu.png");
     let cpu_path = directory.path().join("cpu.png");

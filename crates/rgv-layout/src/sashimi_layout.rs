@@ -378,6 +378,7 @@ pub fn layout_sashimi_with_presentation(
                     text: label,
                     font_size: 10.0,
                     color: Rgba::new(0.10, 0.10, 0.12, 0.94),
+                    proportional: false,
                 },
                 [
                     f64::from(label_left),

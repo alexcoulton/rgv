@@ -361,6 +361,7 @@ pub(crate) fn sashimi_export_display(bundle: &SashimiExportBundle) -> (DisplayLi
             text: track.name.chars().take(128).collect(),
             font_size: 12.0,
             color: rgv_layout::Rgba::new(0.08, 0.08, 0.10, 1.0),
+            proportional: false,
         });
         let options = SashimiLayoutOptions {
             top: top + 24.0,
@@ -408,6 +409,7 @@ pub(crate) fn sashimi_export_display(bundle: &SashimiExportBundle) -> (DisplayLi
             ),
             font_size: 11.0,
             color: rgv_layout::Rgba::new(0.55, 0.24, 0.08, 1.0),
+            proportional: false,
         });
         top += 28.0;
     }

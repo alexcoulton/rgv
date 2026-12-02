@@ -118,7 +118,7 @@ pub(crate) fn measured_feature_label_widths(
                 fonts
                     .layout_no_wrap(
                         label,
-                        egui::FontId::monospace(font_size),
+                        egui::FontId::proportional(font_size),
                         egui::Color32::WHITE,
                     )
                     .size()
@@ -750,8 +750,9 @@ pub(crate) fn gwas_record_index_at_point(
 mod label_width_tests {
     use super::*;
 
-    /// Labels are painted in monospace (`paint_genomic_text`); measuring them in the narrower
-    /// proportional font let neighbouring labels touch ("FBXL2 +1LINC01811 +1").
+    /// Feature names are painted in the interface's proportional face (`paint_genomic_text`,
+    /// for a text marked `proportional`). They must be measured in the same face: measured
+    /// in a narrower one, neighbouring labels touched ("FBXL2 +1LINC01811 +1").
     #[test]
     fn label_widths_are_measured_in_the_font_labels_are_painted_with() {
         let context = egui::Context::default();
@@ -775,7 +776,7 @@ mod label_width_tests {
             fonts
                 .layout_no_wrap(
                     "LINC01811".to_owned(),
-                    egui::FontId::monospace(9.0),
+                    egui::FontId::proportional(9.0),
                     egui::Color32::WHITE,
                 )
                 .size()

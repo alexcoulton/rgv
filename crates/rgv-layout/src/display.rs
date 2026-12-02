@@ -214,6 +214,10 @@ pub struct TextPrimitive {
     pub text: String,
     pub font_size: f32,
     pub color: Rgba,
+    /// Set in the interface's own typeface, not monospace: a name (a feature's, a gene's),
+    /// as the track names beside it are. Letters and figures that line up in columns (bases,
+    /// values) stay monospace.
+    pub proportional: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -550,6 +554,7 @@ mod tests {
                 text: "I12".to_owned(),
                 font_size: 9.0,
                 color: Rgba::new(0.5, 0.2, 0.8, 1.0),
+                proportional: false,
             }],
         };
         let original = display.clone();

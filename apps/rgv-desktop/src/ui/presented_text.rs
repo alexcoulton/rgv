@@ -216,6 +216,7 @@ mod tests {
             text: text.to_owned(),
             font_size: 11.0,
             color: Rgba::new(0.0, 0.0, 0.0, 1.0),
+            proportional: false,
         }
     }
 

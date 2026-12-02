@@ -257,6 +257,7 @@ fn text(x: f32, y: f32, value: impl Into<String>, font_size: f32) -> TextPrimiti
         text: value.into(),
         font_size,
         color: LABEL,
+        proportional: false,
     }
 }
 

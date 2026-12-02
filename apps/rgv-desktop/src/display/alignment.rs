@@ -63,6 +63,7 @@ pub(crate) fn index_only_read_display(
         text: index_only_read_notice(mapped_record_count),
         font_size: 12.0,
         color: Rgba::new(0.25, 0.29, 0.35, 1.0),
+        proportional: false,
     });
     display
 }
@@ -107,6 +108,7 @@ pub(crate) fn read_state_display(
         text: message.into(),
         font_size: 12.0,
         color: Rgba::new(0.27, 0.30, 0.36, 1.0),
+        proportional: false,
     });
     display
 }

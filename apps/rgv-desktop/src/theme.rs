@@ -375,6 +375,7 @@ mod tests {
             text: "chr1".into(),
             color: Rgba::new(0.1, 0.1, 0.1, 1.0),
             font_size: 10.0,
+            proportional: false,
         });
         let alignment = [rectangle(7.0, Rgba::new(0.9, 0.1, 0.1, 1.0))];
 

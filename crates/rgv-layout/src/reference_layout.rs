@@ -75,6 +75,7 @@ pub fn layout_reference_slice_with_options(
                     color.blue * 0.5,
                     text_alpha,
                 ),
+                proportional: false,
             });
         }
     }
@@ -183,6 +184,7 @@ pub fn layout_reference_translation_in_contig(
                 text: char::from(amino_acid).to_string(),
                 font_size: 12.0,
                 color: Rgba::new(0.08, 0.10, 0.14, 1.0),
+                proportional: false,
             });
         }
         start = start.saturating_add(3);

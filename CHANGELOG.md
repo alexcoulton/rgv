@@ -5,6 +5,9 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Feature names are set in the interface's typeface**, as the track names beside them
+  are, on screen and in SVG exports. Base letters and values, which line up in columns,
+  stay monospace.
 - **Plainer words and softer controls.** The status bar says `76 reads loaded` where it
   said `76 complete alignments · all 3 rows prepared`; the toolbar's first selector is
   labelled **Genome**, the scale reads `4.6 bp per pixel`, and the panel selector `1 panel`.

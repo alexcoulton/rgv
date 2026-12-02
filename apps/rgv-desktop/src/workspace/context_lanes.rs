@@ -889,6 +889,7 @@ mod tests {
                 text: "GENE".to_owned(),
                 font_size: 10.0,
                 color: Rgba::new(0.0, 0.0, 0.0, 1.0),
+                proportional: false,
             }],
         };
         let mut projected = DisplayList::default();
@@ -928,6 +929,7 @@ mod tests {
                 text: "GENE".to_owned(),
                 font_size: 10.0,
                 color: Rgba::new(0.0, 0.0, 0.0, 1.0),
+                proportional: false,
             }],
         };
         let mut projected = DisplayList::default();
@@ -960,6 +962,7 @@ mod tests {
                     text: format!("G{index}"),
                     font_size: 10.0,
                     color: Rgba::new(0.0, 0.0, 0.0, 1.0),
+                    proportional: false,
                 })
                 .collect(),
         };

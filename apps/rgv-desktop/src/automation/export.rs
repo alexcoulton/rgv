@@ -547,6 +547,7 @@ pub(crate) fn variant_legend_display(
                 text: item.label.clone(),
                 font_size: VARIANT_LEGEND_FONT_SIZE,
                 color: rgv_layout::Rgba::new(red, green, blue, 1.0),
+                proportional: false,
             });
             x += entry_width(item);
         }
@@ -861,9 +862,14 @@ pub(crate) fn display_list_svg_export(
             let green = (text.color.green.clamp(0.0, 1.0) * 255.0).round() as u8;
             let blue = (text.color.blue.clamp(0.0, 1.0) * 255.0).round() as u8;
             let element = format!(
-                "<text x=\"{:.2}\" y=\"{:.2}\" text-anchor=\"middle\" dominant-baseline=\"middle\" font-family=\"monospace\" font-size=\"{:.2}\" fill=\"rgb({red},{green},{blue})\">{}</text>\n",
+                "<text x=\"{:.2}\" y=\"{:.2}\" text-anchor=\"middle\" dominant-baseline=\"middle\" font-family=\"{}\" font-size=\"{:.2}\" fill=\"rgb({red},{green},{blue})\">{}</text>\n",
                 text.x,
                 text.y,
+                if text.proportional {
+                    "sans-serif"
+                } else {
+                    "monospace"
+                },
                 text.font_size,
                 xml_escape(&text.text),
             );

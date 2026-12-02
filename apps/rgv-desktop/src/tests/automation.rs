@@ -376,6 +376,7 @@ fn active_panel_snapshot_cropping_clips_and_rebases_semantic_primitives() {
             text: "A".to_owned(),
             font_size: 12.0,
             color: Rgba::new(0.0, 0.0, 0.0, 1.0),
+            proportional: false,
         }],
     };
     let bounds = egui::Rect::from_min_max(egui::pos2(100.0, 100.0), egui::pos2(150.0, 150.0));
@@ -435,6 +436,7 @@ fn automation_svg_is_deterministic_bounded_and_xml_escaped() {
             text: "A<&".to_owned(),
             font_size: 12.0,
             color: Rgba::new(0.0, 0.0, 0.0, 1.0),
+            proportional: false,
         }],
     };
     let first = display_list_svg_export(&display, 100, 80, "sample <private> & safe");
@@ -814,6 +816,7 @@ fn the_export_action_writes_an_svg_and_a_track_export_holds_only_that_row() {
         text: text.to_owned(),
         font_size: 10.0,
         color: Rgba::new(0.0, 0.0, 0.0, 1.0),
+        proportional: false,
     };
     // Two track rows in a workspace that starts at (160, 60): one at y 100..140, one at 200..240.
     let display = || DisplayList {

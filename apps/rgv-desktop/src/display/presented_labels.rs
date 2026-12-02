@@ -52,6 +52,7 @@ pub(crate) fn alignment_text_primitive(label: &CpuProjectedPrimitive) -> Option<
         text: text.to_owned(),
         font_size,
         color,
+        proportional: false,
     })
 }
 
@@ -140,6 +141,7 @@ pub(crate) fn row_group_chips(
             text: shown,
             font_size: 10.0,
             color: ink,
+            proportional: false,
         });
     }
     (backdrops, texts)
@@ -209,6 +211,7 @@ fn junction_text_primitive(label: &AlignmentSummaryGpuJunctionLabel) -> TextPrim
         text: label.text.clone(),
         font_size: 10.0,
         color: Rgba::new(0.10, 0.10, 0.12, 0.94),
+        proportional: false,
     }
 }
 

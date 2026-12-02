@@ -367,6 +367,7 @@ pub(crate) fn modification_legend_display(
                 text: item.label.clone(),
                 font_size: LEGEND_FONT_SIZE,
                 color: Rgba::new(red, green, blue, 1.0),
+                proportional: false,
             });
         }
     }

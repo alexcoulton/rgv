@@ -2929,6 +2929,7 @@ fn panel_text_stays_inside_its_own_panel() {
         text: "A".to_owned(),
         font_size: 12.0,
         color: rgv_layout::Rgba::new(0.0, 0.0, 0.0, 1.0),
+        proportional: false,
     };
     // Panel 7 spans 0-200 and panel 2 spans 200-400; each drew letters past its edge.
     let mut first = test_panel(7);

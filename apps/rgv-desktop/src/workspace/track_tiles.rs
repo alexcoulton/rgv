@@ -1089,6 +1089,7 @@ impl Viewer {
                                 text: label.text.to_string(),
                                 font_size: LABEL_FONT_SIZE,
                                 color: Rgba::new(0.16, 0.18, 0.22, 0.96),
+                                proportional: false,
                             })
                     }));
                 }

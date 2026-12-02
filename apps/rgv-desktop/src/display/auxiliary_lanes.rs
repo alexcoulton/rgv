@@ -959,6 +959,7 @@ mod lane_text_tests {
             text: format!("{y}"),
             font_size: 10.0,
             color: rgv_layout::Rgba::new(0.0, 0.0, 0.0, 1.0),
+            proportional: false,
         };
         // Ten-point lines: 105 and 145 just fit; 104 and 146 are cut by an edge.
         let mut display = DisplayList {

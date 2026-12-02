@@ -472,7 +472,7 @@ pub fn layout_feature_lane(
             .and_then(|widths| widths.get(placement.record_index))
             .copied()
             .filter(|width| width.is_finite() && *width >= 0.0)
-            .unwrap_or_else(|| text.chars().count() as f32 * font_size * 0.62);
+            .unwrap_or_else(|| text.chars().count() as f32 * font_size * 0.56);
         if text_width + 4.0 > viewport_width {
             continue;
         }
@@ -570,6 +570,8 @@ pub fn layout_feature_lane(
             text: label.text,
             font_size,
             color: Rgba::new(0.16, 0.18, 0.22, 0.96),
+            // A name, in the type the track names are set in.
+            proportional: true,
         });
     }
     add_feature_overflow_indicator(
@@ -1026,6 +1028,7 @@ pub(crate) fn add_breakend_partners(
                 text,
                 font_size: 9.0,
                 color: Rgba::new(0.18, 0.16, 0.22, 0.92),
+                proportional: false,
             });
             offscreen_partner_count = offscreen_partner_count.saturating_add(1);
         }
@@ -1057,6 +1060,7 @@ pub fn layout_gwas(
             text: format!("{maximum_score:.1}"),
             font_size: 9.0,
             color: Rgba::new(0.20, 0.22, 0.25, 0.90),
+            proportional: false,
         });
         display.texts.push(TextPrimitive {
             x: 6.0,
@@ -1064,6 +1068,7 @@ pub fn layout_gwas(
             text: "0".to_owned(),
             font_size: 9.0,
             color: Rgba::new(0.20, 0.22, 0.25, 0.90),
+            proportional: false,
         });
     }
     let mut rendered = 0_usize;
@@ -1482,6 +1487,7 @@ pub fn layout_interactions(
                     text: bounded_interaction_label(label),
                     font_size: 10.5,
                     color: Rgba::new(0.18, 0.16, 0.22, 0.92),
+                    proportional: false,
                 });
                 labels = labels.saturating_add(1);
             }
@@ -1526,6 +1532,7 @@ pub fn layout_interactions(
                     )),
                     font_size: 10.5,
                     color: Rgba::new(0.18, 0.16, 0.22, 0.92),
+                    proportional: false,
                 });
                 labels = labels.saturating_add(1);
             }
@@ -1858,6 +1865,7 @@ pub fn layout_quantitative_with_context(
                 text,
                 font_size: 9.0,
                 color: Rgba::new(0.20, 0.30, 0.50, 0.92),
+                proportional: false,
             });
         }
     }
@@ -1936,6 +1944,7 @@ pub fn layout_quantitative_with_context(
                         text: char::from(base.to_ascii_uppercase()).to_string(),
                         font_size: (bottom - top - 1.0).min(width * 1.5).clamp(7.0, 28.0),
                         color: Rgba::new(0.08, 0.10, 0.14, 0.95),
+                        proportional: false,
                     });
                 }
             }
@@ -2048,6 +2057,7 @@ pub fn layout_quantitative_with_context(
             text: format_quantitative_value(upper),
             font_size: 11.0,
             color: Rgba::new(0.16, 0.17, 0.19, 0.92),
+            proportional: false,
         });
         display.texts.push(TextPrimitive {
             x: label_x,
@@ -2055,6 +2065,7 @@ pub fn layout_quantitative_with_context(
             text: format_quantitative_value(lower),
             font_size: 11.0,
             color: Rgba::new(0.16, 0.17, 0.19, 0.92),
+            proportional: false,
         });
     }
     let primitive_count = display.rectangles.len();
@@ -2295,6 +2306,7 @@ pub fn layout_mutations_with_samples(
                 text: bounded_interaction_label(&record.gene),
                 font_size: (row_height - 5.0).clamp(8.0, 12.0),
                 color: Rgba::new(0.10, 0.10, 0.11, 0.96),
+                proportional: false,
             });
             labels = labels.saturating_add(1);
         }
@@ -2922,6 +2934,7 @@ pub fn layout_copy_number_with_context(
                 text: format_quantitative_value(segment.value),
                 font_size: (row_height - 4.0).clamp(8.0, 12.0),
                 color: Rgba::new(0.08, 0.08, 0.08, 0.92),
+                proportional: false,
             });
             labels = labels.saturating_add(1);
         }
@@ -2985,6 +2998,7 @@ pub fn layout_copy_number_with_context(
             ),
             font_size: 10.0,
             color: Rgba::new(0.16, 0.17, 0.19, 0.92),
+            proportional: false,
         });
     }
     CopyNumberLayout {
@@ -3740,6 +3754,7 @@ fn add_feature_codons(
                 text: char::from(residue).to_string(),
                 font_size: (height - 1.0).min(11.0),
                 color: Rgba::new(1.0, 1.0, 1.0, 0.98),
+                proportional: false,
             });
         }
     }

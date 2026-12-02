@@ -438,6 +438,7 @@ mod tests {
             text: "A".to_owned(),
             font_size: 12.0,
             color: Rgba::new(0.0, 0.0, 0.0, 1.0),
+            proportional: false,
         };
 
         let remapped = remap_genomic_texts_for_layout(&[original], &previous, &current);
@@ -457,6 +458,7 @@ mod tests {
             text: "stale".to_owned(),
             font_size: 12.0,
             color: Rgba::new(0.0, 0.0, 0.0, 1.0),
+            proportional: false,
         };
 
         assert!(remap_genomic_texts_for_layout(&[outside], &previous, &current).is_empty());

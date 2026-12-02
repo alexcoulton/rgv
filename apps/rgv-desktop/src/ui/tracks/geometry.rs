@@ -101,7 +101,11 @@ pub fn paint_genomic_text(ui: &Ui, clip_rect: Rect, texts: &[TextPrimitive]) {
             pos2(text.x, text.y),
             Align2::CENTER_CENTER,
             &text.text,
-            FontId::monospace(text.font_size),
+            if text.proportional {
+                FontId::proportional(text.font_size)
+            } else {
+                FontId::monospace(text.font_size)
+            },
             color,
         );
     }
