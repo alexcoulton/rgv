@@ -5,6 +5,8 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **The sample attribute strip rings the cell under the pointer**, with the same highlight
+  and fade as a hovered read or variant (and no fade under reduced motion).
 - **Regions can be selected and deleted on the tracks.** Each region has a small bar along
   the top of the tracks. Clicking the bar selects the region (its outline strengthens) and
   **Delete** removes it; Undo brings it back. A click anywhere else lets go of it.

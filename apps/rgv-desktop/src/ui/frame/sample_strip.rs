@@ -143,6 +143,16 @@ pub(crate) fn sorted_by_attribute<T: Clone>(items: &[(T, Option<String>)]) -> Ve
         .collect()
 }
 
+/// How long a strip cell's hover ring takes to come and go.
+const STRIP_HOVER_FADE_SECONDS: f32 = 0.12;
+
+/// The strip cell under the pointer and the one it just left, as sample and column.
+#[derive(Clone, Default)]
+struct StripHover {
+    current: Option<(String, usize)>,
+    leaving: Option<(String, usize)>,
+}
+
 impl Viewer {
     /// The sample a whole track shows: its own sample key, else the sample table's mapping
     /// for its name, else its name where that is a sample's.
@@ -270,12 +280,70 @@ impl Viewer {
             egui::Id::new("sample-attribute-strip"),
             egui::Sense::click(),
         );
-        let pointer = response.hover_pos()?;
-        let (row, column) = rows.iter().find_map(|row| {
-            (0..columns)
-                .find(|column| cell_rect(row, *column).expand(0.5).contains(pointer))
-                .map(|column| (row, column))
-        })?;
+        let hovered = response.hover_pos().and_then(|pointer| {
+            rows.iter().find_map(|row| {
+                (0..columns)
+                    .find(|column| cell_rect(row, *column).expand(0.5).contains(pointer))
+                    .map(|column| (row, column))
+            })
+        });
+        // The hovered cell is ringed as a hovered read or variant is: the ring grows in, and
+        // the one just left fades out where it was.
+        let hover_key = egui::Id::new("sample-attribute-strip-hover");
+        let now_hovered = hovered.map(|(row, column)| (row.sample.clone(), column));
+        let (current, leaving) = ui.ctx().data_mut(|data| {
+            let state = data.get_temp_mut_or_default::<StripHover>(hover_key);
+            if state.current != now_hovered {
+                state.leaving = state.current.take();
+                state.current.clone_from(&now_hovered);
+            }
+            (state.current.clone(), state.leaving.clone())
+        });
+        let fade = if self.session.settings.reduced_motion {
+            0.0
+        } else {
+            STRIP_HOVER_FADE_SECONDS
+        };
+        let color = crate::ui::read_hover::palette_color32(
+            crate::theme::active()
+                .palette()
+                .color(rgv_render::palette::PaletteToken::INTERACTION_HOVERED),
+        );
+        for (cell, shown) in [(leaving, false), (current, true)] {
+            let Some((sample, column)) = cell else {
+                continue;
+            };
+            let alpha = ui.ctx().animate_bool_with_time(
+                egui::Id::new(("sample-attribute-strip-cell", &sample, column)),
+                shown,
+                fade,
+            );
+            let Some(rect) = rows
+                .iter()
+                .find(|row| row.sample == sample)
+                .map(|row| cell_rect(row, column))
+                .filter(|rect| rect.height() > 0.0 && alpha > 0.0)
+            else {
+                continue;
+            };
+            let outline = |gap: f64| {
+                let rect = rect.expand(gap as f32);
+                [
+                    rect.left_top(),
+                    rect.right_top(),
+                    rect.right_bottom(),
+                    rect.left_bottom(),
+                ]
+                .map(|corner| [f64::from(corner.x), f64::from(corner.y)])
+                .to_vec()
+            };
+            for shape in crate::ui::read_hover::highlight_shapes(outline, alpha, band, color) {
+                ui.painter()
+                    .with_clip_rect(shape.clip_rect)
+                    .add(shape.shape);
+            }
+        }
+        let (row, column) = hovered?;
         let name = table.columns.get(column)?;
         let value = table
             .row(&row.sample)
