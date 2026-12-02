@@ -29,7 +29,7 @@ pub(crate) use diagnostics::{
     show_diagnostics, toggled_diagnostics,
 };
 pub use menu::{SEARCHABLE_COMMANDS, UiCommand, command_matches};
-pub use navigation::{GenomeOverviewData, OverviewInteraction, paint_genome_context};
+pub use navigation::{GenomeOverviewData, OverviewInteraction, paint_named_genome_context};
 pub use status::status_bar_with_badge;
 pub(crate) use tracks::{ANNOTATION_PANE_GUTTER_COLOR, READ_PANE_GUTTER_COLOR};
 pub use tracks::{
@@ -196,6 +196,15 @@ pub struct WorkspaceLayoutInput {
 }
 
 impl WorkspaceLayoutInput {
+    /// The same input with the track names column asked to be `width` points wide; nothing
+    /// hides it.
+    #[must_use]
+    pub fn with_track_names_width(mut self, width: f32) -> Self {
+        self.requested_track_gutter_width = width.max(0.0);
+        self.minimum_track_gutter_width = self.minimum_track_gutter_width.min(width.max(0.0));
+        self
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         workspace: egui::Rect,

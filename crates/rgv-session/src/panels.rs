@@ -105,6 +105,8 @@ impl ReadPanelScrollState {
 /// generation and the retained query results. Nothing here names a window, GPU or widget type.
 pub struct PanelState {
     pub id: PanelId,
+    /// The name the user gave the panel, shown in place of `Panel N`.
+    pub name: Option<String>,
     pub viewport: Viewport,
     pub generation_clock: GenerationClock,
     /// Keyed by contig name: a contig id is only meaningful in one dictionary.
@@ -256,6 +258,7 @@ impl PanelState {
         let home = NavigationEntry::new(contig_name.clone(), initial_interval);
         Self {
             id,
+            name: None,
             viewport,
             generation_clock: GenerationClock::default(),
             navigation_history: NamedNavigationHistory::new(home.clone()),
@@ -419,6 +422,7 @@ impl<P: Panel> PanelWorkspace<P> {
                     saved.locus.contig.clone(),
                     contig_length,
                 );
+                panel.name.clone_from(&saved.name);
                 panel.vertical_scroll_points = saved.vertical_scroll_points;
                 panel.vertical_content_origin_points = saved.vertical_content_origin_points;
                 panel.read_stack_scroll_points = saved.read_stack_scroll_points;
@@ -636,6 +640,7 @@ pub fn session_panel_documents<P: Panel>(
         .map(|panel| {
             let panel = panel.state();
             let mut saved = SessionViewPanel::new(panel.id, locus_of(panel));
+            saved.name.clone_from(&panel.name);
             saved.vertical_scroll_points = panel.vertical_scroll_points;
             // Keep the existing per-panel session field as a compatibility
             // projection of the single workspace annotation camera.

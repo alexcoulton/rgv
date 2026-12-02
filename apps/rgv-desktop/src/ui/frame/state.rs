@@ -306,6 +306,8 @@ pub(super) struct CommandDraft {
     pub(super) cursor_guide: bool,
     pub(super) search_flank_bases: u32,
     pub(super) sample_strip: bool,
+    pub(super) track_names_width: u16,
+    pub(super) hide_track_names: bool,
     pub(super) coverage_cache_enabled: bool,
     pub(super) track_pipeline: rgv_core::TrackPipeline,
     pub(super) recent_loci: Vec<String>,
@@ -351,6 +353,8 @@ pub(super) struct LayoutFrame {
 /// Locus bar, assembly/contig choices, panel selector and navigation requests.
 #[allow(clippy::struct_excessive_bools)]
 pub(super) struct NavigationDraft {
+    /// The focused panel's name as edited in the View menu.
+    pub(super) panel_name: String,
     pub(super) locus_editor: String,
     pub(super) navigate_requested: bool,
     pub(super) assembly_label: String,

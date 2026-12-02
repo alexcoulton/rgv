@@ -105,6 +105,9 @@ pub use settings::{
     MINIMUM_INTERFACE_SCALE_PERCENT, MINIMUM_READ_BROWSING_BUFFER_PERCENT, RecentServer,
     SETTINGS_SCHEMA_VERSION, SettingsError, SettingsRecovery, TrackPipeline,
 };
+pub use settings::{
+    DEFAULT_TRACK_NAMES_WIDTH, MAXIMUM_TRACK_NAMES_WIDTH, MINIMUM_TRACK_NAMES_WIDTH,
+};
 pub use source::{
     ClassifiedGenomicSource, GenomicSourceFormat, classify_by_name, classify_genomic_source,
     default_genomic_source_label, format_hint_in_query, sniff_genomic_source_format,

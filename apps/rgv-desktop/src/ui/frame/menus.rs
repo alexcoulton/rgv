@@ -29,6 +29,25 @@ impl Viewer {
         ui.checkbox(&mut st.properties_expanded, "Properties panel");
         ui.checkbox(&mut st.commands.cursor_guide, "Guide line at the pointer");
         ui.checkbox(&mut st.commands.sample_strip, "Sample attribute strip");
+        let mut track_names = !st.commands.hide_track_names;
+        if ui
+            .checkbox(&mut track_names, "Track names")
+            .on_hover_text(
+                "The column of track names and their controls. Drag its right edge to \
+                 change its width.",
+            )
+            .changed()
+        {
+            st.commands.hide_track_names = !track_names;
+        }
+        ui.menu_button("Name the focused panel", |ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut st.nav.panel_name)
+                    .hint_text("Panel name (empty for Panel N)")
+                    .desired_width(180.0)
+                    .char_limit(64),
+            );
+        });
         if st.commands.split_screen_active
             && ui
                 .button("Back to previous view (leave split screen)")

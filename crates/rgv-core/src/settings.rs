@@ -76,6 +76,11 @@ pub struct RecentServer {
     pub server_command: String,
 }
 
+/// The width of the track names column until the user changes it, and its limits, in points.
+pub const DEFAULT_TRACK_NAMES_WIDTH: u16 = 168;
+pub const MINIMUM_TRACK_NAMES_WIDTH: u16 = 72;
+pub const MAXIMUM_TRACK_NAMES_WIDTH: u16 = 480;
+
 /// User-controlled desktop preferences. Diagnostics are disabled unless the
 /// user explicitly opts in.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -113,6 +118,11 @@ pub struct DesktopSettings {
     /// Whether sample attributes are drawn as a strip beside the track names. Absent in older
     /// files, which load with it on.
     pub sample_strip: bool,
+    /// The width of the track names column, in points. Absent in older files, which load at
+    /// the width it always had.
+    pub track_names_width: u16,
+    /// Whether the track names column is hidden, giving its width to the tracks.
+    pub hide_track_names: bool,
     /// The user's gene lists (**Regions > Gene lists**). Absent in older files.
     pub gene_lists: Vec<crate::GeneList>,
     /// Absent in files written before themes existed, which therefore load as Light.
@@ -157,6 +167,8 @@ impl Default for DesktopSettings {
             cursor_guide: false,
             search_flank_bases: 0,
             sample_strip: true,
+            track_names_width: DEFAULT_TRACK_NAMES_WIDTH,
+            hide_track_names: false,
             gene_lists: Vec::new(),
             theme: InterfaceTheme::default(),
             coverage_cache_enabled: true,

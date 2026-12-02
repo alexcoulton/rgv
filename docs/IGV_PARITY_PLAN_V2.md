@@ -615,9 +615,17 @@ both. See §11.
   with B6); choosing which columns the strip shows; sorting a variant lane's samples from the
   strip (it has its own sample-order settings); naming groups after their value.
 
-### [ ] E7 — Panels and gutter (**S/M**)
-- Adjustable name-panel width, show/hide name panel, user-defined track panels with drag between
-  them, named locus panels.
+### [x] E7 — Panels and gutter (**S/M**)
+- Done: the track names column is as wide as the user makes it (drag its right edge, or
+  **Settings**; 72 to 480 points, saved) and can be hidden (**View > Track names**), which
+  gives its width to the tracks. A locus panel can be named (**View > Name the focused
+  panel**); the name replaces `Panel N` in its header and is saved with the session.
+  Automation: `track_names_width`, `hide_track_names`, panel option `name`.
+- **Not built, on purpose: user-defined track panels.** IGV lets tracks be dragged between any
+  number of separately scrolling panels. RGV has two panes, annotations and reads, each with
+  its own way of scrolling, and track groups within them (which can be made, named, collapsed
+  and dragged, and since E6 made from a sample attribute). More scrolling panes would be a
+  second layout model beside that one; groups are RGV's answer to the same need.
 
 ### [ ] E8 — Shell conveniences (**S**)
 - Recent sessions in the File menu, a reload-tracks command, Help → User Guide and About with

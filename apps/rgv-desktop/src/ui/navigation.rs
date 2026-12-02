@@ -252,6 +252,7 @@ fn layout_metadata_text(
 }
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+#[cfg(test)]
 pub fn paint_genome_context(
     ui: &mut Ui,
     assembly: &GenomeAssembly,
@@ -261,6 +262,50 @@ pub fn paint_genome_context(
     overview_data: &GenomeOverviewData,
     id_salt: u64,
     layout: &WorkspacePanelLayout,
+) -> OverviewInteraction {
+    paint_named_genome_context(
+        ui,
+        assembly,
+        contig_name,
+        contig_length,
+        viewport,
+        overview_data,
+        id_salt,
+        layout,
+        None,
+    )
+}
+
+/// The longest panel name drawn in a panel's header; a longer one is cut short there.
+pub const MAXIMUM_DRAWN_PANEL_NAME_CHARACTERS: usize = 24;
+
+/// What a panel's header calls it: the name the user gave it, cut to what the header has room
+/// for, or `Panel N`.
+pub fn panel_header_label(id: u64, name: Option<&str>) -> String {
+    match name.map(str::trim).filter(|name| !name.is_empty()) {
+        Some(name) if name.chars().count() > MAXIMUM_DRAWN_PANEL_NAME_CHARACTERS => format!(
+            "{}…",
+            name.chars()
+                .take(MAXIMUM_DRAWN_PANEL_NAME_CHARACTERS - 1)
+                .collect::<String>()
+        ),
+        Some(name) => name.to_owned(),
+        None => format!("Panel {id}"),
+    }
+}
+
+/// [`paint_genome_context`] for a panel the user may have named.
+#[allow(clippy::too_many_arguments)]
+pub fn paint_named_genome_context(
+    ui: &mut Ui,
+    assembly: &GenomeAssembly,
+    contig_name: &str,
+    contig_length: u64,
+    viewport: Viewport,
+    overview_data: &GenomeOverviewData,
+    id_salt: u64,
+    layout: &WorkspacePanelLayout,
+    panel_name: Option<&str>,
 ) -> OverviewInteraction {
     let rect = layout.header_genomic;
     let rows = layout.context_rows;
@@ -273,7 +318,7 @@ pub fn paint_genome_context(
     let painter = ui.painter().with_clip_rect(rect);
     painter.rect_filled(rect, 0.0, crate::theme::adapt(Color32::from_gray(250)));
     let metadata_font = FontId::proportional(11.0);
-    let panel_label = format!("Panel {id_salt}");
+    let panel_label = panel_header_label(id_salt, panel_name);
     let panel_font = FontId::proportional(10.0);
     let panel_size = painter
         .layout_no_wrap(
@@ -851,6 +896,19 @@ fn stain_color(stain: CytobandStain) -> Color32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_panel_is_called_by_its_name_or_its_number() {
+        assert_eq!(super::panel_header_label(3, None), "Panel 3");
+        assert_eq!(super::panel_header_label(3, Some("  ")), "Panel 3");
+        assert_eq!(super::panel_header_label(3, Some(" Tumour ")), "Tumour");
+        let long = super::panel_header_label(1, Some("a very long panel name that will not fit"));
+        assert_eq!(
+            long.chars().count(),
+            super::MAXIMUM_DRAWN_PANEL_NAME_CHARACTERS
+        );
+        assert!(long.ends_with('…'));
+    }
+
     use super::*;
 
     #[test]

@@ -52,6 +52,10 @@ pub struct SessionLocus {
 pub struct SessionViewPanel {
     pub id: PanelId,
     pub locus: SessionLocus,
+    /// The name the user gave the panel, shown in place of `Panel N`. Absent in older
+    /// sessions and for a panel that was never named.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     #[serde(default)]
     pub vertical_scroll_points: f32,
     /// Compatibility projection of the workspace-wide annotation camera.
@@ -249,6 +253,7 @@ impl SessionViewPanel {
         Self {
             id,
             locus,
+            name: None,
             vertical_scroll_points: 0.0,
             annotation_scroll_points: 0.0,
             vertical_content_origin_points: 0.0,

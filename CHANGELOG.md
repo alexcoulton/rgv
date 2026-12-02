@@ -5,6 +5,12 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **The track names column can be resized and hidden, and panels can be named.** Drag the
+  right edge of the track names to make the column wider or narrower (72 to 480 points); the
+  width is remembered. **View > Track names** hides the column and gives its width to the
+  tracks. **View > Name the focused panel** gives a locus panel a name, which replaces
+  `Panel N` in its header and is saved with the session. Automation: `track_names_width`,
+  `hide_track_names`, and the panel option `name`.
 - **Sample attributes are drawn as a strip beside the track names.** With a sample table
   loaded, each sample row of a copy-number, mutation or variant lane, and each track that
   belongs to a sample, has a row of small coloured cells at the right of its name, one to an

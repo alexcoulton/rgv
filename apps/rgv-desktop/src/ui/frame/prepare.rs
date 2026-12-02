@@ -810,6 +810,8 @@ impl Viewer {
         let cursor_guide = self.session.settings.cursor_guide;
         let search_flank_bases = self.session.settings.search_flank_bases;
         let sample_strip = self.session.settings.sample_strip;
+        let track_names_width = self.session.settings.track_names_width;
+        let hide_track_names = self.session.settings.hide_track_names;
         let coverage_cache_enabled = self.session.settings.coverage_cache_enabled;
         let track_pipeline = self.session.settings.track_pipeline;
         let recent_loci = self.session.settings.recent_loci.clone();
@@ -893,6 +895,8 @@ impl Viewer {
             cursor_guide,
             search_flank_bases,
             sample_strip,
+            track_names_width,
+            hide_track_names,
             coverage_cache_enabled,
             track_pipeline,
             recent_loci,
@@ -1152,6 +1156,13 @@ impl Viewer {
         let panel_to_close = None;
         let panel_to_move = None;
         NavigationDraft {
+            panel_name: self
+                .session
+                .panels
+                .active()
+                .name
+                .clone()
+                .unwrap_or_default(),
             locus_editor,
             navigate_requested,
             assembly_label,

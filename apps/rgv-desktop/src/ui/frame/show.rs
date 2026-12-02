@@ -243,6 +243,8 @@ impl Viewer {
             cursor_guide: st.commands.cursor_guide,
             search_flank_bases: st.commands.search_flank_bases,
             sample_strip: st.commands.sample_strip,
+            track_names_width: st.commands.track_names_width,
+            hide_track_names: st.commands.hide_track_names,
             coverage_cache_enabled: st.commands.coverage_cache_enabled,
             track_pipeline: st.commands.track_pipeline,
             clear_recent_requested: st.commands.clear_recent_requested,
@@ -281,6 +283,8 @@ impl Viewer {
         st.commands.cursor_guide = system_dialogs.cursor_guide;
         st.commands.search_flank_bases = system_dialogs.search_flank_bases;
         st.commands.sample_strip = system_dialogs.sample_strip;
+        st.commands.track_names_width = system_dialogs.track_names_width;
+        st.commands.hide_track_names = system_dialogs.hide_track_names;
         st.commands.coverage_cache_enabled = system_dialogs.coverage_cache_enabled;
         st.commands.track_pipeline = system_dialogs.track_pipeline;
         st.commands.clear_recent_requested = system_dialogs.clear_recent_requested;

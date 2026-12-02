@@ -45,7 +45,14 @@ impl Viewer {
                 ui::GenomeContextMetrics::measured(ui),
                 self.window.scale_factor() as f32,
                 self.egui_context.zoom_factor(),
-            );
+            )
+            // The width the user gave the names column this frame (dragging its edge), or
+            // none at all when the column is hidden.
+            .with_track_names_width(if st.commands.hide_track_names {
+                0.0
+            } else {
+                f32::from(st.commands.track_names_width)
+            });
             let candidate_layout = ui::WorkspaceLayoutSnapshot::compute(
                 layout_input.clone(),
                 st.layout.previous_workspace_layout.revision,
@@ -81,7 +88,7 @@ impl Viewer {
                 .zip(&workspace_layout.panels)
                 .enumerate()
             {
-                let interaction = ui::paint_genome_context(
+                let interaction = ui::paint_named_genome_context(
                     ui,
                     &self.session.assembly,
                     name,
@@ -90,6 +97,10 @@ impl Viewer {
                     genome_overview,
                     id.get(),
                     panel_layout,
+                    self.session
+                        .panels
+                        .get(*id)
+                        .and_then(|panel| panel.name.as_deref()),
                 );
                 if interaction.pointer_down
                     || interaction.activate_requested
@@ -222,6 +233,30 @@ impl Viewer {
                     strip_columns,
                     st.layout.pane_annotation_bottom,
                 );
+            }
+            // The right edge of the names column drags to change its width.
+            if geometry.gutter.width() > 0.0 {
+                let edge = egui::Rect::from_center_size(
+                    egui::pos2(geometry.gutter.right(), geometry.gutter.center().y),
+                    egui::vec2(6.0, geometry.gutter.height()),
+                );
+                let handle = ui
+                    .interact(
+                        edge,
+                        egui::Id::new("track-names-width"),
+                        egui::Sense::drag(),
+                    )
+                    .on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
+                if handle.dragged()
+                    && let Some(pointer) = handle.interact_pointer_pos()
+                {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+                    st.commands.track_names_width =
+                        (pointer.x - geometry.gutter.left()).round().clamp(
+                            f32::from(rgv_core::MINIMUM_TRACK_NAMES_WIDTH),
+                            f32::from(rgv_core::MAXIMUM_TRACK_NAMES_WIDTH),
+                        ) as u16;
+                }
             }
             st.layout.pane_divider_rect = gutter.pane_divider_rect;
             st.tracks.track_ui_actions.extend(gutter.actions);

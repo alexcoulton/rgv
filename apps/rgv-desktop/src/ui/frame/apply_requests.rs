@@ -19,6 +19,14 @@ impl Viewer {
     pub(super) fn apply_locus_search_and_panel_changes(&mut self, st: &mut ShellFrame) {
         self.locus_editor = std::mem::take(&mut st.nav.locus_editor);
         self.check_pending_mutation();
+        // The focused panel's name, as edited in the View menu.
+        let edited = std::mem::take(&mut st.nav.panel_name);
+        let edited = (!edited.trim().is_empty()).then(|| edited.trim().to_owned());
+        if self.session.panels.active().name != edited {
+            self.session.panels.active_mut().name = edited;
+            self.bump_workspace_revision();
+            self.window.request_redraw();
+        }
         if st.nav.locus_search_changed
             && !st.nav.navigate_requested
             && self.locus_editor.trim().chars().count() >= 2
@@ -289,6 +297,8 @@ impl Viewer {
             cursor_guide: st.commands.cursor_guide,
             search_flank_bases: st.commands.search_flank_bases,
             sample_strip: st.commands.sample_strip,
+            track_names_width: st.commands.track_names_width,
+            hide_track_names: st.commands.hide_track_names,
             coverage_cache_enabled: st.commands.coverage_cache_enabled,
             track_pipeline: st.commands.track_pipeline,
         };

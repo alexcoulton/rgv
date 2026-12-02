@@ -43,6 +43,8 @@ pub(crate) struct SystemDialogDraft {
     pub(crate) cursor_guide: bool,
     pub(crate) search_flank_bases: u32,
     pub(crate) sample_strip: bool,
+    pub(crate) track_names_width: u16,
+    pub(crate) hide_track_names: bool,
     pub(crate) coverage_cache_enabled: bool,
     pub(crate) track_pipeline: rgv_core::TrackPipeline,
     pub(crate) clear_recent_requested: bool,
@@ -294,6 +296,18 @@ pub(crate) fn show_system_dialogs(
                             &mut draft.sample_strip,
                             "Show sample attributes as a strip beside the track names",
                         );
+                        ui.checkbox(&mut draft.hide_track_names, "Hide the track names column");
+                        ui.horizontal(|ui| {
+                            ui.label("Width of the track names column");
+                            ui.add(
+                                egui::DragValue::new(&mut draft.track_names_width)
+                                    .range(
+                                        rgv_core::MINIMUM_TRACK_NAMES_WIDTH
+                                            ..=rgv_core::MAXIMUM_TRACK_NAMES_WIDTH,
+                                    )
+                                    .suffix(" pt"),
+                            );
+                        });
                         ui.horizontal(|ui| {
                             ui.label("Bases shown either side of a searched gene or feature");
                             ui.add(

@@ -894,6 +894,25 @@ impl Viewer {
                 );
                 return Ok(());
             }
+            AutomationOptionScope::Workspace
+                if key == "track_names_width" || key == "hide_track_names" =>
+            {
+                let mut preferences = crate::action::Preferences::of(&self.session.settings);
+                if key == "hide_track_names" {
+                    preferences.hide_track_names = value
+                        .as_bool()
+                        .ok_or_else(|| anyhow::anyhow!("{key} must be true or false"))?;
+                } else {
+                    preferences.track_names_width = value
+                        .as_u64()
+                        .and_then(|width| u16::try_from(width).ok())
+                        .ok_or_else(|| anyhow::anyhow!("{key} must be a width in points"))?;
+                }
+                self.apply_action(crate::action::Action::SetPreferences(preferences))?;
+                self.mark_display_dirty("track names column changed");
+                self.window.request_redraw();
+                return Ok(());
+            }
             AutomationOptionScope::Workspace if key == "sample_strip" => {
                 let mut preferences = crate::action::Preferences::of(&self.session.settings);
                 preferences.sample_strip = value
@@ -1304,6 +1323,21 @@ impl Viewer {
                             scroll.min(crate::workspace::panels::maximum_annotation_scroll_points(
                                 &self.session.panels,
                             ));
+                    }
+                    // The name shown in the panel's header in place of `Panel N`; null clears.
+                    "name" => {
+                        let name = if value.is_null() {
+                            None
+                        } else {
+                            Some(automation_name(value, key)?)
+                                .filter(|name| !name.trim().is_empty())
+                        };
+                        self.session
+                            .panels
+                            .get_mut(panel_id)
+                            .expect("panel existence was checked above")
+                            .name = name;
+                        self.bump_workspace_revision();
                     }
                     _ => anyhow::bail!("unknown panel option {key}"),
                 }

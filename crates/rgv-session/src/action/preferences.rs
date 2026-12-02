@@ -31,6 +31,8 @@ pub struct Preferences {
     pub cursor_guide: bool,
     pub search_flank_bases: u32,
     pub sample_strip: bool,
+    pub track_names_width: u16,
+    pub hide_track_names: bool,
     pub coverage_cache_enabled: bool,
     pub track_pipeline: TrackPipeline,
 }
@@ -55,6 +57,8 @@ impl Preferences {
             cursor_guide: settings.cursor_guide,
             search_flank_bases: settings.search_flank_bases,
             sample_strip: settings.sample_strip,
+            track_names_width: settings.track_names_width,
+            hide_track_names: settings.hide_track_names,
             coverage_cache_enabled: settings.coverage_cache_enabled,
             track_pipeline: settings.track_pipeline,
         }
@@ -74,6 +78,15 @@ impl Preferences {
         settings.reduced_motion = self.reduced_motion;
         settings.cursor_guide = self.cursor_guide;
         settings.sample_strip = self.sample_strip;
+        settings.track_names_width = if self.track_names_width < rgv_core::MINIMUM_TRACK_NAMES_WIDTH
+        {
+            rgv_core::MINIMUM_TRACK_NAMES_WIDTH
+        } else if self.track_names_width > rgv_core::MAXIMUM_TRACK_NAMES_WIDTH {
+            rgv_core::MAXIMUM_TRACK_NAMES_WIDTH
+        } else {
+            self.track_names_width
+        };
+        settings.hide_track_names = self.hide_track_names;
         settings.search_flank_bases = if self.search_flank_bases > MAXIMUM_SEARCH_FLANK_BASES {
             MAXIMUM_SEARCH_FLANK_BASES
         } else {
