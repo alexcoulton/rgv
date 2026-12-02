@@ -3347,3 +3347,61 @@ fn the_frequency_at_a_position_counts_the_drawn_samples_either_way() {
         (1, 1, 2)
     );
 }
+
+#[test]
+fn selecting_a_feature_in_thin_fitted_rows_moves_nothing() {
+    let features = (0..12_u64)
+        .map(|index| FeatureRecord {
+            contig: "chr1".to_owned(),
+            start: 100 + index * 10,
+            end: 600 + index * 10,
+            name: Some(format!("f{index}")),
+            feature_type: None,
+            score: None,
+            strand: Strand::Forward,
+            blocks: Vec::new(),
+            coding_interval: None,
+            peak: None,
+            attributes: Vec::new(),
+        })
+        .collect::<Vec<_>>();
+    let viewport = Viewport::new(
+        GenomicInterval::new(ContigId::new(0), 0, 1_000).unwrap(),
+        1_000.0,
+    )
+    .unwrap();
+    let options = TrackLayoutOptions {
+        height: 120.0,
+        fit_rows: true,
+        ..TrackLayoutOptions::default()
+    };
+    let (plain, _, _) = layout_feature_lane(&features, viewport, options, None, None, None);
+    let (selected, _, labels) = layout_feature_lane(
+        &features,
+        viewport,
+        TrackLayoutOptions {
+            selected_record: Some(5),
+            ..options
+        },
+        None,
+        None,
+        None,
+    );
+    // Rows ten points tall have no room for a name: none is drawn, and every feature stays
+    // in its row.
+    assert!(labels.is_empty());
+    assert!(selected.texts.is_empty());
+    let tops = |display: &DisplayList| {
+        let mut tops = display
+            .rectangles
+            .iter()
+            .map(|rectangle| (rectangle.y * 100.0).round() as i64)
+            .collect::<Vec<_>>();
+        tops.sort_unstable();
+        tops.dedup();
+        tops
+    };
+    // The selection adds its own outline and takes nothing away.
+    let selected_tops = tops(&selected);
+    assert!(tops(&plain).iter().all(|top| selected_tops.contains(top)));
+}

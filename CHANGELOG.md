@@ -5,6 +5,14 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Fitting a lane is easier to reach.** The double-click that fits a lane to its content now
+  works anywhere along the lane's bottom boundary, across the data as well as the names
+  column, and **Fit height to content** is in each track's menu. The edge's drag target is
+  a little taller too.
+- **Fixed: selecting a feature in thin rows broke the lane.** In a feature lane whose rows
+  are too thin for names, the selected feature's name was still given room, which pushed
+  that row's features down over the row below. A name is now drawn only in a row that has
+  room for it; the selection outline and the Properties panel still show what is selected.
 - **Double-click a lane's bottom edge to fit its content.** A sample lane (copy number,
   mutations, variant genotypes) takes its samples at the row height a new track has; a
   feature lane takes exactly the rows its features stack into in the view; any other lane

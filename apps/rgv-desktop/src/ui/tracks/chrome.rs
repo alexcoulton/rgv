@@ -257,6 +257,11 @@ fn resize_handle_y(edge: f32, clip_top: f32, clip_bottom: f32) -> f32 {
     edge.clamp(clip_top, clip_bottom.max(clip_top))
 }
 
+/// How far above and below a lane's bottom edge the pointer can be and still drag it.
+const RESIZE_HANDLE_REACH: f32 = 5.0;
+/// How far above the edge a double-click still fits the lane.
+const FIT_DOUBLE_CLICK_REACH: f32 = 10.0;
+
 /// Whether the primary button was double-clicked inside `rect` this frame. The edges sense
 /// drags alone, so that a drag begins on the press; the double-click is read beside it.
 fn double_clicked_in(ui: &Ui, rect: Rect) -> bool {
@@ -962,6 +967,20 @@ impl GutterChromePass<'_> {
                 });
                 ui.close();
             }
+            if !group_header
+                && !frame.collapsed
+                && matches!(frame.key, TrackFrameKey::Auxiliary(_))
+                && ui
+                    .button("Fit height to content")
+                    .on_hover_text(
+                        "Makes the track as tall as what it shows needs. Double-clicking the \
+                         track's bottom edge does the same.",
+                    )
+                    .clicked()
+            {
+                result.actions.push(TrackUiAction::FitAnnotation(frame.key));
+                ui.close();
+            }
             // This track's row only, across every panel. The whole view is File > Export.
             if !group_header && ui.button("Export track as PNG…").clicked() {
                 result.actions.push(TrackUiAction::Export(frame.key));
@@ -1423,8 +1442,8 @@ impl GutterChromePass<'_> {
         }
         let handle_y = resize_handle_y(bottom, frame_clip_top, frame_clip_bottom);
         let handle = Rect::from_min_max(
-            pos2(geometry.gutter.left(), handle_y - 3.0),
-            pos2(geometry.gutter.right(), handle_y + 3.0),
+            pos2(geometry.gutter.left(), handle_y - RESIZE_HANDLE_REACH),
+            pos2(geometry.gutter.right(), handle_y + RESIZE_HANDLE_REACH),
         )
         .intersect(Rect::from_min_max(
             pos2(geometry.gutter.left(), frame_clip_top),
@@ -1433,7 +1452,17 @@ impl GutterChromePass<'_> {
         let resize = ui
             .interact(handle, resize_id, Sense::drag())
             .on_hover_cursor(egui::CursorIcon::ResizeVertical);
-        if double_clicked_in(ui, handle)
+        // The double-click that fits a lane takes the whole boundary, across the names and the
+        // data, and a little more of the lane above it than the drag does.
+        let fit_zone = Rect::from_min_max(
+            pos2(geometry.gutter.left(), handle_y - FIT_DOUBLE_CLICK_REACH),
+            pos2(geometry.viewport.right(), handle_y + RESIZE_HANDLE_REACH),
+        )
+        .intersect(Rect::from_min_max(
+            pos2(geometry.gutter.left(), frame_clip_top),
+            pos2(geometry.viewport.right(), frame_clip_bottom),
+        ));
+        if double_clicked_in(ui, fit_zone)
             && !read_pane_frame
             && matches!(frame.key, TrackFrameKey::Auxiliary(_))
         {

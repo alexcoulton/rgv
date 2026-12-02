@@ -452,10 +452,15 @@ pub fn layout_feature_lane(
         let squished = options.fit_rows
             && options.feature_display_mode == FeatureDisplayMode::Squished
             && !selected;
+        // A selected feature is named even when names are off. In fitted rows that holds only
+        // where a row has room for a name: its band in a thinner row would push the row's
+        // features out of it and over the row below.
+        let too_thin = row_height < minimum_labelled_row;
         if !labelable
             || squished
             || names_give_way
-            || ((row_height < minimum_labelled_row || options.hide_feature_names) && !selected)
+            || (too_thin && (options.fit_rows || !selected))
+            || (options.hide_feature_names && !selected)
         {
             continue;
         }
