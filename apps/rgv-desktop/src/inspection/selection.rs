@@ -129,6 +129,8 @@ impl Viewer {
         self.clear_promoted_read();
         // What was selected before this click: a click on a stack of mutations moves on from it.
         let previous_mutation = self.session.panels.active().selected_mutation;
+        // A click in the tracks selects what is drawn there, not the tracks themselves.
+        self.tracks_selected_from_headers = false;
         self.interaction_end = None;
         self.session.panels.active_mut().retained_evidence = None;
         self.session.panels.active_mut().pending_read_selection = None;

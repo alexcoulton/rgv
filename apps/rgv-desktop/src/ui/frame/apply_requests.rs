@@ -267,6 +267,7 @@ impl Viewer {
             high_contrast: st.commands.high_contrast,
             theme: st.commands.interface_theme,
             reduced_motion: st.commands.reduced_motion,
+            cursor_guide: st.commands.cursor_guide,
             coverage_cache_enabled: st.commands.coverage_cache_enabled,
             track_pipeline: st.commands.track_pipeline,
         };

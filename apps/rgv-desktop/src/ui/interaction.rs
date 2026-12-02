@@ -601,6 +601,8 @@ impl Viewer {
             Key::Named(NamedKey::PageUp) => self.keyboard_scroll_reads(-self.canvas_page_height()),
             Key::Named(NamedKey::PageDown) => self.keyboard_scroll_reads(self.canvas_page_height()),
             Key::Named(NamedKey::Home) => self.navigate_home(),
+            // Delete (and the Mac's delete key) removes the tracks selected on their headers.
+            Key::Named(NamedKey::Delete | NamedKey::Backspace) => self.remove_selected_tracks(),
             Key::Named(NamedKey::Enter) => {
                 if let Some(track) = self.session.panels.active_mut().selected_track {
                     self.open_panel = Some(UiPanel::TrackSettings(track));

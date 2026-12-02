@@ -28,6 +28,7 @@ pub struct Preferences {
     pub high_contrast: bool,
     pub theme: InterfaceTheme,
     pub reduced_motion: bool,
+    pub cursor_guide: bool,
     pub coverage_cache_enabled: bool,
     pub track_pipeline: TrackPipeline,
 }
@@ -46,6 +47,7 @@ impl Preferences {
             high_contrast: settings.high_contrast,
             theme: settings.theme,
             reduced_motion: settings.reduced_motion,
+            cursor_guide: settings.cursor_guide,
             coverage_cache_enabled: settings.coverage_cache_enabled,
             track_pipeline: settings.track_pipeline,
         }
@@ -63,6 +65,7 @@ impl Preferences {
         settings.high_contrast = self.high_contrast;
         settings.theme = self.theme;
         settings.reduced_motion = self.reduced_motion;
+        settings.cursor_guide = self.cursor_guide;
         settings.coverage_cache_enabled = self.coverage_cache_enabled;
         settings.track_pipeline = self.track_pipeline;
     }

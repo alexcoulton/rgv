@@ -32,6 +32,7 @@ mod commit;
 pub(crate) use commit::remote_source_loads;
 pub(crate) mod annotation_hover;
 pub(crate) mod annotation_parts;
+mod cursor_guide;
 mod menus;
 mod prepare;
 mod read_hover_overlay;

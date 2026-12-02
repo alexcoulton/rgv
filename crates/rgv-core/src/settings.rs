@@ -104,6 +104,9 @@ pub struct DesktopSettings {
     pub interface_scale_percent: u16,
     pub high_contrast: bool,
     pub reduced_motion: bool,
+    /// A vertical line through the tracks at the pointer, with its position. Absent in older
+    /// files, which load with it off.
+    pub cursor_guide: bool,
     /// Absent in files written before themes existed, which therefore load as Light.
     pub theme: InterfaceTheme,
     /// Whether alignment coverage tiles are persisted in the per-user coverage cache directory.
@@ -143,6 +146,7 @@ impl Default for DesktopSettings {
             interface_scale_percent: DEFAULT_INTERFACE_SCALE_PERCENT,
             high_contrast: false,
             reduced_motion: false,
+            cursor_guide: false,
             theme: InterfaceTheme::default(),
             coverage_cache_enabled: true,
             track_pipeline: TrackPipeline::Legacy,

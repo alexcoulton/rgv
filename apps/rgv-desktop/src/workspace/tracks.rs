@@ -648,12 +648,54 @@ impl Viewer {
             | TrackFrameKey::Group { .. } => return,
         };
         let panel_id = self.session.panels.active().id;
-        if let Err(error) = self.apply_action(crate::action::Action::SelectTrack {
+        match self.apply_action(crate::action::Action::SelectTrack {
             panel_id,
             target,
             extent,
         }) {
-            self.report_error(error.to_string());
+            Ok(_) => self.tracks_selected_from_headers = true,
+            Err(error) => self.report_error(error.to_string()),
+        }
+    }
+
+    /// The tracks Delete would remove: those selected on their headers in the active panel.
+    /// None when the selection came from picking something drawn in a track, so that Delete
+    /// after clicking a read never takes its whole track away.
+    pub(crate) fn tracks_delete_would_remove(&self) -> Vec<TrackId> {
+        if !self.tracks_selected_from_headers {
+            return Vec::new();
+        }
+        self.session
+            .panels
+            .active()
+            .selected_presentation_nodes
+            .iter()
+            .filter_map(|node| match node {
+                PresentationNodeId::Track { track_id, .. } => Some(*track_id),
+                PresentationNodeId::Reference | PresentationNodeId::Group { .. } => None,
+            })
+            .collect()
+    }
+
+    /// Removes the tracks selected on their headers, as one step that Undo brings back.
+    pub(crate) fn remove_selected_tracks(&mut self) {
+        let track_ids = self.tracks_delete_would_remove();
+        if track_ids.is_empty() {
+            return;
+        }
+        let count = track_ids.len();
+        match self.apply_action(crate::action::Action::RemoveTracks { track_ids }) {
+            Ok(outcome) if outcome.changed => {
+                self.tracks_selected_from_headers = false;
+                self.session.data_status = format!(
+                    "Removed {count} track{}; Undo brings {} back",
+                    if count == 1 { "" } else { "s" },
+                    if count == 1 { "it" } else { "them" },
+                );
+                self.mark_display_dirty("tracks removed with Delete");
+            }
+            Ok(_) => {}
+            Err(error) => self.report_error(error.to_string()),
         }
     }
 

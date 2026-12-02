@@ -1136,6 +1136,7 @@ impl Viewer {
             track_tiles: crate::workspace::track_tiles::TrackTilePipelineState::default(),
             feature_part: None,
             interaction_end: None,
+            tracks_selected_from_headers: false,
             locus_editor,
             resizing_annotation_track: None,
             resizing_read_track: None,

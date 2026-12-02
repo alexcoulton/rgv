@@ -5,6 +5,13 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **A guide line at the pointer, and Delete removes selected tracks.** **View > Guide line at
+  the pointer** draws a vertical line through every lane of the panel under the pointer, with
+  the position it stands on, so what lines up across tracks can be read off; it is a saved
+  preference, off by default, and takes no input. Delete (or the Mac's delete key) removes the
+  tracks selected on their headers in one step that Undo brings back. It does nothing when the
+  selection came from clicking a read or anything else drawn in a track. Automation:
+  `cursor_guide`, `press_key`.
 - **The other annotation lanes have targets of their own too.** An interaction is picked by
   what is drawn under the pointer: its arc when the pointer is on the curve (no longer
   anywhere beneath it), or either of its ends, which is ringed by itself with the arc

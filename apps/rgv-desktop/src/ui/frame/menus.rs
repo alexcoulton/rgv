@@ -27,6 +27,7 @@ impl Viewer {
         ui.checkbox(&mut st.commands.diagnostics_open, "Diagnostics");
         ui.checkbox(&mut st.lists.metadata_open, "Sample metadata");
         ui.checkbox(&mut st.properties_expanded, "Properties panel");
+        ui.checkbox(&mut st.commands.cursor_guide, "Guide line at the pointer");
         if st.commands.split_screen_active
             && ui
                 .button("Back to previous view (leave split screen)")

@@ -688,6 +688,26 @@ impl Viewer {
                 self.window.request_redraw();
                 return Ok(());
             }
+            // The guide line at the pointer: a preference, saved with the settings.
+            AutomationOptionScope::Workspace if key == "cursor_guide" => {
+                let mut preferences = crate::action::Preferences::of(&self.session.settings);
+                preferences.cursor_guide = value
+                    .as_bool()
+                    .ok_or_else(|| anyhow::anyhow!("{key} must be true or false"))?;
+                self.apply_action(crate::action::Action::SetPreferences(preferences))?;
+                self.window.request_redraw();
+                return Ok(());
+            }
+            // A key, as pressed in the tracks.
+            AutomationOptionScope::Workspace if key == "press_key" => {
+                match automation_name(value, key)?.as_str() {
+                    "Delete" => self.keyboard_input(&winit::keyboard::Key::Named(
+                        winit::keyboard::NamedKey::Delete,
+                    )),
+                    other => anyhow::bail!("{key} does not know the key {other:?}"),
+                }
+                return Ok(());
+            }
             // The sample table, as tab-separated text; null removes it.
             AutomationOptionScope::Workspace if key == "sample_metadata" => {
                 self.session.sample_metadata = if value.is_null() {

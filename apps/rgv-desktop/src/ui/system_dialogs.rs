@@ -40,6 +40,7 @@ pub(crate) struct SystemDialogDraft {
     pub(crate) high_contrast: bool,
     pub(crate) interface_theme: rgv_core::InterfaceTheme,
     pub(crate) reduced_motion: bool,
+    pub(crate) cursor_guide: bool,
     pub(crate) coverage_cache_enabled: bool,
     pub(crate) track_pipeline: rgv_core::TrackPipeline,
     pub(crate) clear_recent_requested: bool,
@@ -283,6 +284,10 @@ pub(crate) fn show_system_dialogs(
                         });
                         ui.checkbox(&mut draft.high_contrast, "Increase interface contrast");
                         ui.checkbox(&mut draft.reduced_motion, "Reduce interface motion");
+                        ui.checkbox(
+                            &mut draft.cursor_guide,
+                            "Show a guide line at the pointer",
+                        );
                         ui.small(
                             "Scaling applies immediately. Reduced motion replaces animated loading indicators with the status text.",
                         );

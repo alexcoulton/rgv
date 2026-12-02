@@ -1605,6 +1605,9 @@ struct Viewer {
     /// The experimental track tile pipeline: its engine, renderer and per-lane state. Empty
     /// and untouched while `settings.track_pipeline` is `Legacy`.
     track_tiles: workspace::track_tiles::TrackTilePipelineState,
+    /// Whether the panel's track selection was last made on the track headers (not by picking
+    /// something drawn in a track): only then does Delete remove the selected tracks.
+    tracks_selected_from_headers: bool,
     /// The end of the selected interaction that is selected, when one is.
     interaction_end: Option<(
         rgv_session::selection::InteractionSelection,

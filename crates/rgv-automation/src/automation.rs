@@ -313,6 +313,8 @@ pub enum AutomationCommand {
         /// `pointer` (`{"x", "y"}` in window points, with `"down": true` to hold the primary
         /// button or `"click": true` to click the canvas there: holds the pointer there so
         /// hover, drag feedback and selection can be exercised; null releases it),
+        /// `cursor_guide` (whether the guide line at the pointer is shown), `press_key`
+        /// (`"Delete"`: removes the tracks selected on their headers, as the key does),
         /// `sample_metadata` (the sample table as tab-separated text, first column the sample
         /// name; null removes it),
         /// `copy_feature_sequence` (`genomic`, `spliced`, `coding`, `part` for the selected

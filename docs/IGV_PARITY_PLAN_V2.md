@@ -116,7 +116,7 @@ Sizes: **S** up to a day, **M** two to four days, **L** one to two weeks.
   third duplicate state ("Mark", a hatch on duplicates left visible); in B3, adjusting a file's
   colours for contrast against the theme, `track` lines of remote files, and the less common
   directives (`useScore`, `yLineMark`, `gffTags`, `featureVisibilityWindow`).
-- [ ] **Phase C** — Alignment tracks (`C1`–`C10`)
+- [x] **Phase C** — Alignment tracks (`C1`–`C10`)
 - [x] **Phase D** — Annotation, quantitative, interaction and copy-number tracks (`D1`–`D8`)
 - [ ] **Phase E** — Navigation, whole-genome view, regions and sample attributes (`E1`–`E8`)
 - [ ] **Phase F** — IGV ecosystem compatibility (`F1`–`F6`)
@@ -551,10 +551,16 @@ both. See §11.
   bounded genome-wide scans for SEG, GWAS and mutation files. Nothing loads a whole file into
   memory.
 
-### [ ] E2 — Ruler and mouse navigation (**S**)
-- Click the ruler to centre, drag on the ruler to zoom to a range, double-click to zoom in
-  (modifier to zoom out). Selecting a chromosome shows the whole chromosome. Optional cursor
-  guide line. `Home`/`End`/page keys. Delete removes selected tracks (undoable).
+### [x] E2 — Cursor guide line and Delete (**S**)
+- **Reduced on purpose.** RGV moves with its own zoom boxes (drag the box on the overview strip
+  to pan and zoom, the box beside the reads to scroll and change density). IGV's ruler click,
+  ruler drag, double-click zoom and `Home`/`End`/page keys are its substitutes for those and
+  were not added: they would be a second, competing way to move, and `Home` and the page keys
+  already mean something here.
+- Done: an optional guide line at the pointer with its position (**View > Guide line at the
+  pointer**, a saved preference; automation `cursor_guide`), and Delete removes the tracks
+  selected on their headers as one undoable step (never after picking something drawn in a
+  track; automation `press_key`).
 
 ### [ ] E3 — Locus search (**M**) *(was T5.4)*
 - `GENE:V600E`, `GENE:123G>C` and basic HGVS `c.`/`p.`/`g.` resolved against loaded gene models
