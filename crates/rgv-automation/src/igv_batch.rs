@@ -435,7 +435,7 @@ pub fn parse_igv_line(text: &str, line: u32) -> Result<Vec<IgvStatement>, IgvBat
             }
         }
         "separate" => IgvStatement::Separate {
-            track: track_name(&arguments),
+            track: track_name(arguments),
         },
         "group" => IgvStatement::Group {
             option: arguments
