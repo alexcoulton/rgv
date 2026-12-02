@@ -779,6 +779,70 @@ pub fn paint_named_genome_context(
         }
     }
 
+    // The base under the pointer: a line on the ruler and the position beside it, which
+    // come and go with the pointer.
+    {
+        let zone = Rect::from_min_max(
+            pos2(ruler_left, rows.ruler.top()),
+            pos2(rows.ruler.right(), rows.ruler.bottom()),
+        );
+        let hovered_x = ui
+            .ctx()
+            .input(|input| input.pointer.hover_pos())
+            .filter(|pointer| zone.contains(*pointer))
+            .map(|pointer| pointer.x);
+        let remembered = egui::Id::new(("ruler-hover-x", id_salt));
+        if let Some(x) = hovered_x {
+            ui.ctx().data_mut(|data| data.insert_temp(remembered, x));
+        }
+        let strength = ui
+            .ctx()
+            .animate_bool(egui::Id::new(("ruler-hover", id_salt)), hovered_x.is_some());
+        let x = hovered_x.or_else(|| ui.ctx().data(|data| data.get_temp::<f32>(remembered)));
+        if let Some(x) = x.filter(|_| strength > 0.0) {
+            let position = ruler_viewport
+                .genomic_at_pixel(f64::from(x - ruler_left))
+                .floor()
+                .max(0.0) as u64;
+            // On the genome axis a position is its chromosome's own.
+            let label = match genome.and_then(|projection| projection.locate(position)) {
+                Some((chromosome, _)) => format!(
+                    "{}:{}",
+                    chromosome.name,
+                    format_genomic_position(position.saturating_sub(chromosome.offset) + 1)
+                ),
+                None if genome.is_some() => String::new(),
+                None => format!("{contig_name}:{}", format_genomic_position(position + 1)),
+            };
+            let accent = crate::theme::adapt(Color32::from_rgb(47, 95, 208));
+            painter.line_segment(
+                [pos2(x, rows.ruler.top() + 1.0), pos2(x, baseline_y)],
+                Stroke::new(1.25, accent.gamma_multiply(strength)),
+            );
+            if !label.is_empty() {
+                let galley = painter.layout_no_wrap(
+                    label,
+                    FontId::new(10.5, crate::theme::medium_family()),
+                    Color32::WHITE,
+                );
+                let size = galley.size() + vec2(10.0, 4.0);
+                // Beside the line, on whichever side has the room.
+                let left = if x + 5.0 + size.x <= rows.ruler.right() {
+                    x + 5.0
+                } else {
+                    x - 5.0 - size.x
+                };
+                let chip = Rect::from_min_size(pos2(left, rows.ruler.top()), size);
+                painter.rect_filled(chip, 4.0, accent.gamma_multiply(strength));
+                painter.galley(
+                    chip.min + vec2(5.0, 2.0),
+                    galley,
+                    Color32::WHITE.gamma_multiply(strength),
+                );
+            }
+        }
+    }
+
     let pointer_position = overview_response.interact_pointer_pos();
     let drag_delta = overview_response.drag_delta();
     let press_point = pointer_position.map(|value| value - drag_delta);

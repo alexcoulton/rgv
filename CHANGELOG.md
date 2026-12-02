@@ -5,6 +5,9 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **The ruler says which base the pointer is over.** A line appears on the ruler under the
+  pointer with the position beside it (`chr1:2,174`), fading in and out. On the
+  whole-genome view it gives the chromosome and the position on it.
 - **Chromosome and position share one field** in the toolbar: the chromosome selector sits
   inside the position box, which takes a position or a gene name as before.
 - **Regular-weight type and flat controls.** The interface is set in Ubuntu Regular (with
