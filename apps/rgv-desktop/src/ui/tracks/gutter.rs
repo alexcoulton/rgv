@@ -149,6 +149,8 @@ pub enum TrackUiAction {
     ResizeAnnotationDragged(TrackFrameKey, f32),
     ResizeAnnotationStopped(TrackFrameKey),
     ResizeAnnotationKeyboard(TrackFrameKey, f32, f32),
+    /// The lane's edge was double-clicked: it takes the height that suits its content.
+    FitAnnotation(TrackFrameKey),
     ResizeReadTrackStarted(TrackId, f32),
     ResizeReadTrackDragged(TrackId, f32),
     ResizeReadTrackStopped(TrackId),

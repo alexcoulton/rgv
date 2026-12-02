@@ -5,6 +5,7 @@ pub(super) mod alignments;
 pub(super) mod context_lanes;
 pub(super) mod genomes;
 pub(super) mod landmarks;
+pub(super) mod lane_fit;
 pub(super) mod lists;
 pub(super) mod locus_names;
 pub(super) mod navigation;

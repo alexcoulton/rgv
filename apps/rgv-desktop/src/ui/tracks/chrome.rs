@@ -257,6 +257,20 @@ fn resize_handle_y(edge: f32, clip_top: f32, clip_bottom: f32) -> f32 {
     edge.clamp(clip_top, clip_bottom.max(clip_top))
 }
 
+/// Whether the primary button was double-clicked inside `rect` this frame. The edges sense
+/// drags alone, so that a drag begins on the press; the double-click is read beside it.
+fn double_clicked_in(ui: &Ui, rect: Rect) -> bool {
+    ui.input(|input| {
+        input
+            .pointer
+            .button_double_clicked(egui::PointerButton::Primary)
+            && input
+                .pointer
+                .interact_pos()
+                .is_some_and(|position| rect.contains(position))
+    })
+}
+
 impl GutterChromePass<'_> {
     /// Step 1: the gutter fill for both panes and its right-hand rule.
     fn paint_pane_backgrounds(&mut self) {
@@ -1419,12 +1433,18 @@ impl GutterChromePass<'_> {
         let resize = ui
             .interact(handle, resize_id, Sense::drag())
             .on_hover_cursor(egui::CursorIcon::ResizeVertical);
+        if double_clicked_in(ui, handle)
+            && !read_pane_frame
+            && matches!(frame.key, TrackFrameKey::Auxiliary(_))
+        {
+            result.actions.push(TrackUiAction::FitAnnotation(frame.key));
+        }
         resize.widget_info(|| {
             egui::WidgetInfo::labeled(
                 egui::WidgetType::ResizeHandle,
                 true,
                 format!(
-                    "Resize {} track; arrow up or down changes height",
+                    "Resize {} track; arrow up or down changes height, double-click fits its content",
                     frame.name
                 ),
             )
@@ -1543,12 +1563,24 @@ impl GutterChromePass<'_> {
             sections,
             painter,
             result,
+            frames,
+            annotation_scroll,
             ..
         } = self;
         let geometry = *geometry;
         let annotation_clip_bottom = *annotation_clip_bottom;
         let sections = &*sections;
         let painter = &*painter;
+        // The bottom annotation lane's edge lies under this divider when the pane ends where
+        // its lanes do: a double-click there is for that lane.
+        let lane_at_divider = frames
+            .iter()
+            .filter(|frame| matches!(frame.key, TrackFrameKey::Auxiliary(_)) && !frame.collapsed)
+            .find(|frame| {
+                let (_, bottom) = frame_screen_bounds(frame, *annotation_scroll);
+                (bottom - annotation_clip_bottom).abs() <= 3.0
+            })
+            .map(|frame| frame.key);
         if sections.annotation_expanded
             && sections.reads_expanded
             && annotation_clip_bottom > geometry.viewport.top()
@@ -1567,6 +1599,11 @@ impl GutterChromePass<'_> {
                 )
                 .on_hover_cursor(egui::CursorIcon::ResizeVertical)
                 .on_hover_text("Resize annotation and read panes");
+            if double_clicked_in(ui, divider_handle)
+                && let Some(key) = lane_at_divider
+            {
+                result.actions.push(TrackUiAction::FitAnnotation(key));
+            }
             divider.widget_info(|| {
                 egui::WidgetInfo::labeled(
                     egui::WidgetType::ResizeHandle,

@@ -204,6 +204,9 @@ impl Viewer {
         let mut presentation_intents = Vec::new();
         // How far the annotation pane follows a lane being resized past its bottom.
         let mut annotation_resize_follow = 0.0_f32;
+        // A double-click's second press also begins a drag of the same edge: once the lane has
+        // been fitted, that drag is not started, so it cannot put the height back.
+        let mut fitted_lane = None;
         for action in actions {
             match action {
                 TrackUiAction::ToggleSection(channel) => {
@@ -543,11 +546,15 @@ impl Viewer {
                     }
                 }
                 TrackUiAction::ResizeAnnotationStarted(key, height) => {
-                    self.resizing_annotation_track = Some((key, height));
+                    if fitted_lane != Some(key) {
+                        self.resizing_annotation_track = Some((key, height));
+                    }
                 }
                 TrackUiAction::ResizeAnnotationDragged(key, delta) => {
+                    // A press that has not moved resizes nothing.
                     if let Some((active, current)) = self.resizing_annotation_track
                         && active == key
+                        && delta != 0.0
                     {
                         let requested = ui::resized_annotation_track_height(current, delta);
                         self.resizing_annotation_track = Some((key, requested));
@@ -603,6 +610,22 @@ impl Viewer {
                         .is_some_and(|(active, _)| active == key)
                     {
                         self.resizing_annotation_track = None;
+                    }
+                }
+                TrackUiAction::FitAnnotation(key) => {
+                    if let TrackFrameKey::Auxiliary(track_id) = key
+                        && let Some(height) = self.fit_lane_to_content(track_id)
+                    {
+                        fitted_lane = Some(key);
+                        self.resizing_annotation_track = None;
+                        presentation_intents.push(TrackIntent::ResizeNode {
+                            target: PresentationNodeId::Track {
+                                channel: ui::TrackPane::Annotation,
+                                track_id,
+                            },
+                            preferred_height: height,
+                        });
+                        outcome.annotation_geometry_changed = true;
                     }
                 }
                 TrackUiAction::ResizeAnnotationKeyboard(key, current, delta) => {

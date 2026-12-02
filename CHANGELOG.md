@@ -5,6 +5,11 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Double-click a lane's bottom edge to fit its content.** A sample lane (copy number,
+  mutations, variant genotypes) takes its samples at the row height a new track has; a
+  feature lane takes exactly the rows its features stack into in the view; any other lane
+  returns to the height new tracks open at. A double-click never makes a lane taller than
+  600 points.
 - **Dragging a variant lane's edge resizes its sample rows.** A variant track showing
   genotypes is as tall as its samples, so its edge could not be dragged. Dragging it now
   makes every sample row taller or thinner (2 to 40 points), with all samples still filling
