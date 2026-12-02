@@ -58,6 +58,14 @@ impl Viewer {
         {
             self.run_igv_batch_script(&path);
         }
+        if std::mem::take(&mut st.commands.export_igv_session_requested)
+            && let Some(path) = rfd::FileDialog::new()
+                .set_file_name("rgv-session.igv.json")
+                .add_filter("IGV session", &["json"])
+                .save_file()
+        {
+            self.export_igv_session(path);
+        }
         if std::mem::take(&mut st.commands.reload_tracks_requested) {
             self.reload_tracks_from_disk();
         }

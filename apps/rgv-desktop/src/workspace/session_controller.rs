@@ -69,6 +69,17 @@ pub(crate) fn dropped_track_load(path: &Path, kind: DroppedFileKind) -> Option<T
     })
 }
 
+/// Where the account of an exported IGV session is written: beside it, as
+/// `<session>.report.txt`.
+pub(crate) fn igv_export_report_path(session: &Path) -> std::path::PathBuf {
+    let mut name = session
+        .file_name()
+        .map(std::ffi::OsStr::to_os_string)
+        .unwrap_or_default();
+    name.push(".report.txt");
+    session.with_file_name(name)
+}
+
 impl Viewer {
     /// Replaces an imported IGV session's placeholder locus (see
     /// [`ImportedLocusRequest`]); `None` for every other project.
@@ -149,6 +160,26 @@ impl Viewer {
     /// Blocks until every queued save is on disk; call last at exit.
     pub(crate) fn finish_settings_writer(&mut self) {
         self.session.settings_writer.finish();
+    }
+
+    /// Writes the workspace as an IGV JSON session at `path`, with the account of what IGV
+    /// could not be given beside it, and says so.
+    pub(crate) fn export_igv_session(&mut self, path: std::path::PathBuf) {
+        let export = self.session_document().export_igv_json();
+        let report_path = igv_export_report_path(&path);
+        let omitted = export.report.omitted.len();
+        let approximated = export.report.approximated.len();
+        let report = export.report.to_text();
+        let json = export.json;
+        self.start_export_job(path, move |path| {
+            std::fs::write(path, json)?;
+            std::fs::write(&report_path, report)
+        });
+        self.report_warning(format!(
+            "Exported an IGV session: {approximated} thing{} approximated and {omitted} left \
+             out; the list is in the .report.txt beside it",
+            if approximated == 1 { "" } else { "s" }
+        ));
     }
 
     pub(crate) fn handle_dropped_file(&mut self, path: &Path) {

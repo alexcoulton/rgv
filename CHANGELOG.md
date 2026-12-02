@@ -5,6 +5,12 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Export an IGV session.** **File > Export IGV session** writes the workspace as an IGV
+  JSON session for someone who uses IGV: the reference, every panel's locus, the regions of
+  interest and each track with its file, name, height, colours and scale. What IGV has no
+  place for (alignment display settings, cohort ordering, the sample table, and so on) is
+  left out and listed in a `.report.txt` written beside the session. Automation: export kind
+  `igv_session`.
 - **IGV's command line is understood.** `rgv reads.bam,genes.bed chr1:100-200 -g hg38` opens
   the files and goes to the locus, as the same line does for IGV: the first alignment file
   opens as `--bam` does and the others as if dropped on the window. `-l` is the locus, `-n`

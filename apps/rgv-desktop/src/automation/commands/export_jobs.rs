@@ -129,6 +129,15 @@ impl Viewer {
         let contig = self.session.panels.active().contig_name.clone();
         let interval = self.session.panels.active().viewport.interval();
         match kind {
+            AutomationExportKind::IgvSession => {
+                let export = self.session_document().export_igv_json();
+                self.start_automation_export_job(command_index, path, move |path| {
+                    let report_path =
+                        crate::workspace::session_controller::igv_export_report_path(&path);
+                    std::fs::write(path, export.json)?;
+                    std::fs::write(report_path, export.report.to_text())
+                })
+            }
             AutomationExportKind::Regions => {
                 let regions = self.session.regions_of_interest.clone();
                 self.start_automation_export_job(command_index, path, move |path| {

@@ -254,6 +254,17 @@ impl Viewer {
             st.commands.export_svg_requested = true;
             ui.close();
         }
+        if ui
+            .button("Export IGV session…")
+            .on_hover_text(
+                "Writes this workspace as an IGV session for someone who uses IGV, with a \
+                 list of what IGV has no place for.",
+            )
+            .clicked()
+        {
+            st.commands.export_igv_session_requested = true;
+            ui.close();
+        }
     }
 
     #[allow(clippy::too_many_lines)]

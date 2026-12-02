@@ -100,6 +100,7 @@ pub use session::{
     TrackIntent, TrackIntentError, UltimaDisplayOptions, UltimaQualityMode,
     UnresolvedSessionSource, WorkspacePresentation,
 };
+pub use session::{IgvExportReport, IgvSessionExport};
 pub use settings::{
     AlignmentMemoryPolicy, DEFAULT_AUTOSAVE_INTERVAL_SECONDS, DEFAULT_AUTOSAVE_RETENTION,
     DEFAULT_CACHE_BUDGET_MIB, DEFAULT_INTERFACE_SCALE_PERCENT,

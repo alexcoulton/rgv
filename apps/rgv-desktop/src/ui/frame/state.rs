@@ -311,6 +311,8 @@ pub(super) struct CommandDraft {
     pub(super) hover_tooltips: bool,
     pub(super) tooltip_delay_ms: u16,
     pub(super) default_track_height: u16,
+    /// **File > Export IGV session** was chosen.
+    pub(super) export_igv_session_requested: bool,
     /// **Tools > Run IGV batch script** was chosen.
     pub(super) igv_batch_requested: bool,
     /// **Tracks > Reload tracks from disk** was chosen.

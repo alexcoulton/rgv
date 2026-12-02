@@ -37,9 +37,11 @@ const MULTI_PANEL_SESSION_SCHEMA_VERSION: u32 = 3;
 
 mod igv;
 mod igv_json;
+mod igv_json_export;
 #[cfg(test)]
 use igv::infer_track_kind;
 pub use igv_json::is_igv_json_session;
+pub use igv_json_export::{IgvExportReport, IgvSessionExport};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct SessionLocus {

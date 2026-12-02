@@ -723,9 +723,15 @@ All of this is translation into RGV's typed automation model. There is one execu
 - `-p` waits for F3. URLs among the files are not opened this way yet (use `--bam` or
   **File > Open URL**).
 
-### [ ] F5 — Export an IGV session (**M**)
-- Write the current workspace as IGV JSON, with a report of what IGV cannot represent. Lets a
-  user hand a session to a colleague who uses IGV.
+### [x] F5 — Export an IGV session (**M**)
+- Done: **File > Export IGV session** and the automation export kind `igv_session` write the
+  workspace as IGV JSON: the reference (or the genome's name), every panel's locus, the
+  regions of interest, and each track with its file, index, format, name, height, colours,
+  scale and feature display mode. An account of what was written, approximated and left out
+  is written beside it as `<session>.report.txt`. What is exported reads back through RGV's
+  own IGV JSON importer as the same tracks, loci and regions (tested).
+- The keys match those IGV's `JSONSessionReader` reads; an exported file has not been opened
+  in IGV itself.
 
 ### [ ] F6 — Sashimi comparison window (**M**) *(was T5.7)*
 - Multi-track stacked Sashimi with compressed introns, a shared gene model and vector export.

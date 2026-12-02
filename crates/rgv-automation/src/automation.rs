@@ -3636,6 +3636,9 @@ pub enum AutomationExportKind {
     Regions,
     /// The names of the workspace's tracks.
     TrackNames,
+    /// The workspace as an IGV JSON session, for someone who uses IGV. What IGV has no place
+    /// for is left out and listed in `<path>.report.txt`, written beside it.
+    IgvSession,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
