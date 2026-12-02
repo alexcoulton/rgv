@@ -33,6 +33,7 @@ pub(crate) use commit::remote_source_loads;
 pub(crate) mod annotation_hover;
 pub(crate) mod annotation_parts;
 mod apply_gene_lists;
+pub(crate) mod coverage_hover;
 mod cursor_guide;
 mod menus;
 mod prepare;

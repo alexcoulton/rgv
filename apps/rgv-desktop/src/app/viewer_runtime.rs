@@ -1020,6 +1020,8 @@ impl Viewer {
             sashimi_hover_annotation: None,
             read_hover: crate::ui::read_hover::ReadHoverAnimator::default(),
             variant_hover: std::cell::RefCell::default(),
+            coverage_hover: std::cell::RefCell::default(),
+            coverage_hover_rects: std::cell::RefCell::default(),
             variant_hover_rects: std::cell::RefCell::default(),
             annotation_hover: std::cell::RefCell::default(),
             automation_pointer: None,

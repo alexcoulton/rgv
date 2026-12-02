@@ -5,6 +5,9 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **The coverage lane answers the pointer.** The column under the pointer is lit and ringed
+  with the same highlight and fade as a hovered read, and once the pointer rests a card
+  gives the depth, the position, the reference base and the bases counted there.
 - **The user guide window reads as a document.** It showed the guide's Markdown source
   as written: marks and all, broken at the source's line length, with no margins. It is now
   set as text: paragraphs flow to a readable column, headings, lists, code and tables are

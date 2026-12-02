@@ -1433,6 +1433,13 @@ struct Viewer {
     /// painting, from the pointer the frame is drawn for.
     variant_hover:
         std::cell::RefCell<ui::read_hover::HoverAnimator<rgv_session::selection::VariantSelection>>,
+    /// The hovered coverage column, animated like a hovered read, and where each lit column
+    /// was last drawn.
+    coverage_hover: std::cell::RefCell<
+        ui::read_hover::HoverAnimator<ui::frame::coverage_hover::CoverageHoverTarget>,
+    >,
+    coverage_hover_rects:
+        std::cell::RefCell<Vec<(ui::frame::coverage_hover::CoverageHoverTarget, egui::Rect)>>,
     /// The hovered record of any other annotation lane (a feature, a GWAS point, a
     /// quantitative bar, a copy-number segment, a mutation, an interaction), animated like a
     /// hovered read.

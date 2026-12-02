@@ -278,6 +278,7 @@ impl Viewer {
             self.paint_sashimi_overlays(ui, st, geometry.genomic);
             self.paint_read_hover_tooltip(ui, geometry.genomic);
             self.paint_variant_hover(ui, geometry.genomic);
+            self.paint_coverage_hover(ui, geometry.genomic);
             self.paint_annotation_hover(ui, geometry.genomic);
             self.paint_genome_alignment_density(ui, geometry.genomic);
             self.paint_genome_boundaries(ui, geometry.genomic);
