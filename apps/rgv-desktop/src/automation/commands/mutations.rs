@@ -1218,6 +1218,10 @@ impl Viewer {
                     }),
                     _ => None,
                 };
+                // A variant lane is as tall as its sample rows: a height resizes the rows.
+                if key == "height" && self.lane_height_is_its_variant_rows(track_id) {
+                    self.fit_variant_rows_to_height(track_id, automation_f32(value, key)?);
+                }
                 if let Some(intent) = presentation_intent {
                     self.apply_track_intents(&[intent])?;
                     self.rebuild_all_panel_displays();

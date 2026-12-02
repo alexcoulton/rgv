@@ -577,6 +577,17 @@ impl Viewer {
                             }
                             TrackFrameKey::Group { .. } => None,
                         };
+                        // A variant lane is as tall as its sample rows: dragging its edge
+                        // resizes the rows.
+                        if let TrackFrameKey::Auxiliary(track_id) = key
+                            && self.lane_height_is_its_variant_rows(track_id)
+                        {
+                            self.deferred_sample_sorts.push(
+                                crate::workspace::region_tools::DeferredSampleSort::VariantRows(
+                                    track_id, requested,
+                                ),
+                            );
+                        }
                         if let Some(target) = target {
                             presentation_intents.push(TrackIntent::ResizeNode {
                                 target,
@@ -596,6 +607,15 @@ impl Viewer {
                 }
                 TrackUiAction::ResizeAnnotationKeyboard(key, current, delta) => {
                     let requested = ui::resized_annotation_track_height(current, delta);
+                    if let TrackFrameKey::Auxiliary(track_id) = key
+                        && self.lane_height_is_its_variant_rows(track_id)
+                    {
+                        self.deferred_sample_sorts.push(
+                            crate::workspace::region_tools::DeferredSampleSort::VariantRows(
+                                track_id, requested,
+                            ),
+                        );
+                    }
                     let target = match key {
                         TrackFrameKey::Reference => Some(PresentationNodeId::Reference),
                         TrackFrameKey::Alignment(track_id) | TrackFrameKey::Auxiliary(track_id) => {

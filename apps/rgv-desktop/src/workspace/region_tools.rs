@@ -30,15 +30,73 @@ pub(crate) struct RegionToAdd {
 /// A change to how a lane's samples are ordered, asked for while a frame was being shown. It
 /// is applied after the frame has committed its own track settings, which would otherwise
 /// write the settings it began with over the change.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum DeferredSampleSort {
     /// One lane's samples by a sample-table column.
     Attribute(rgv_core::TrackId, String),
     /// Every copy-number track's samples by their value over a region.
     Region(RegionOfInterest, CopyNumberSortMode),
+    /// A variant lane's edge was dragged to this height: its sample rows are resized to fill
+    /// it.
+    VariantRows(rgv_core::TrackId, f32),
 }
 
 impl Viewer {
+    /// Whether dragging this lane's edge resizes sample rows: a variant track showing
+    /// genotypes, whose height is that of its rows.
+    pub(crate) fn lane_height_is_its_variant_rows(&self, track_id: rgv_core::TrackId) -> bool {
+        self.session.tracks.tracks().iter().any(|track| {
+            track.id == track_id
+                && track.kind == rgv_core::TrackKind::Variant
+                && track.variant.show_genotypes
+        })
+    }
+
+    /// Gives a variant lane the row height at which its sample rows fill `height`.
+    pub(crate) fn fit_variant_rows_to_height(&mut self, track_id: rgv_core::TrackId, height: f32) {
+        let panel = self.session.panels.active();
+        let Some(query) = panel
+            .track_snapshots
+            .iter()
+            .find(|snapshot| snapshot.id == track_id)
+            .and_then(|snapshot| match &snapshot.data {
+                rgv_engine::TrackSnapshotData::Variants(query) => Some(query.as_ref()),
+                _ => None,
+            })
+        else {
+            return;
+        };
+        let mut tracks = self.session.tracks.tracks().to_vec();
+        let Some(track) = tracks.iter_mut().find(|track| track.id == track_id) else {
+            return;
+        };
+        let interval = panel.viewport.interval();
+        let samples = rgv_layout::variant_sample_order(
+            query,
+            &track.variant,
+            self.session.sample_metadata.as_ref(),
+            self.selected_auxiliary_record(panel.id, track_id),
+            Some((interval.start(), interval.end())),
+        )
+        .rows
+        .len();
+        let Some(row_height) =
+            rgv_layout::variant_row_height_for_track_height(samples, &track.variant, height)
+        else {
+            return;
+        };
+        if track.variant.display_mode == rgv_core::FeatureDisplayMode::Expanded
+            && (track.variant.genotype_row_height - row_height).abs() < 0.01
+        {
+            return;
+        }
+        // The dragged height is the row height itself, so the presets step aside.
+        track.variant.display_mode = rgv_core::FeatureDisplayMode::Expanded;
+        track.variant.genotype_row_height = row_height;
+        self.set_changed_track_configs(tracks);
+        self.mark_display_dirty("variant rows resized");
+    }
+
     /// Applies the sample sorts asked for during the frame just committed.
     pub(crate) fn apply_deferred_sample_sorts(&mut self) {
         for sort in std::mem::take(&mut self.deferred_sample_sorts) {
@@ -48,6 +106,9 @@ impl Viewer {
                 }
                 DeferredSampleSort::Region(region, mode) => {
                     self.sort_samples_by_region(&region, mode);
+                }
+                DeferredSampleSort::VariantRows(track_id, height) => {
+                    self.fit_variant_rows_to_height(track_id, height);
                 }
             }
         }

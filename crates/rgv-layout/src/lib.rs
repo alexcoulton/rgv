@@ -99,7 +99,7 @@ pub use variant_layout::{
     variant_allele_frequency, variant_allele_frequency_detail, variant_carrier_fraction,
     variant_category_color, variant_color_legends, variant_display_interval,
     variant_genotype_category, variant_genotype_is_phased, variant_is_reference_block,
-    variant_passes_filters, variant_record_at_sort_locus, variant_sample_order,
-    variant_site_band_height, variant_sort_anchor_snapshot, variant_track_height,
-    variant_unstored_color_ranges,
+    variant_passes_filters, variant_record_at_sort_locus, variant_row_height_for_track_height,
+    variant_sample_order, variant_site_band_height, variant_sort_anchor_snapshot,
+    variant_track_height, variant_unstored_color_ranges,
 };

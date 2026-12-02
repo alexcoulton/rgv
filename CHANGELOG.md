@@ -5,6 +5,10 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Dragging a variant lane's edge resizes its sample rows.** A variant track showing
+  genotypes is as tall as its samples, so its edge could not be dragged. Dragging it now
+  makes every sample row taller or thinner (2 to 40 points), with all samples still filling
+  the lane. Setting the track's height from a script does the same.
 - **Fixed: hover boxes drawn beside what they outline.** Zoomed in to bases with the view
   resting between two bases, the outline around a hovered variant, genotype cell, feature
   part or density column was up to a base to one side of it. Outlines are now placed from

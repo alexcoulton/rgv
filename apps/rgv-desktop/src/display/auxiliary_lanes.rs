@@ -393,7 +393,11 @@ impl Viewer {
 
     /// Index of the record selected on `track_id` in the active panel,
     /// whichever kind of auxiliary selection holds it.
-    fn selected_auxiliary_record(&self, panel_id: PanelId, track_id: TrackId) -> Option<usize> {
+    pub(crate) fn selected_auxiliary_record(
+        &self,
+        panel_id: PanelId,
+        track_id: TrackId,
+    ) -> Option<usize> {
         self.session
             .panels
             .panel(panel_id)

@@ -131,10 +131,33 @@ pub struct VariantLayout {
 #[must_use]
 pub fn effective_variant_genotype_row_height(settings: &VariantTrackSettings) -> f32 {
     match settings.display_mode {
-        FeatureDisplayMode::Expanded => settings.genotype_row_height.clamp(4.0, 40.0),
+        FeatureDisplayMode::Expanded => settings
+            .genotype_row_height
+            .clamp(VARIANT_MINIMUM_ROW_HEIGHT, VARIANT_MAXIMUM_ROW_HEIGHT),
         FeatureDisplayMode::Squished => (settings.genotype_row_height * 0.35).clamp(3.0, 8.0),
         FeatureDisplayMode::Collapsed => 3.0,
     }
+}
+
+/// The thinnest and tallest a genotype row is drawn.
+pub const VARIANT_MINIMUM_ROW_HEIGHT: f32 = 2.0;
+pub const VARIANT_MAXIMUM_ROW_HEIGHT: f32 = 40.0;
+
+/// The row height at which `sample_count` genotype rows fill a lane of `track_height`: the
+/// inverse of [`variant_track_height`], within the heights a row is drawn at. `None` when
+/// there are no rows to fit.
+#[must_use]
+pub fn variant_row_height_for_track_height(
+    sample_count: usize,
+    settings: &VariantTrackSettings,
+    track_height: f32,
+) -> Option<f32> {
+    if sample_count == 0 || !track_height.is_finite() {
+        return None;
+    }
+    let site_band = settings.site_band_height.clamp(16.0, 160.0);
+    let rows = track_height - site_band - VARIANT_SITE_BAND_GAP - 4.0;
+    Some((rows / sample_count as f32).clamp(VARIANT_MINIMUM_ROW_HEIGHT, VARIANT_MAXIMUM_ROW_HEIGHT))
 }
 
 #[must_use]
@@ -4054,5 +4077,35 @@ mod tests {
             80.0,
         );
         assert_eq!(rows.iter().copied().collect::<BTreeSet<_>>().len(), 12);
+    }
+
+    #[test]
+    fn a_dragged_lane_height_is_the_row_height_that_fills_it() {
+        let settings = VariantTrackSettings::default();
+        // The height the lane takes for a row height gives that row height back.
+        for row_height in [2.0_f32, 7.5, 18.0, 40.0] {
+            let mut sized = settings.clone();
+            sized.display_mode = FeatureDisplayMode::Expanded;
+            sized.genotype_row_height = row_height;
+            let height = variant_track_height(8, &sized);
+            let fitted = variant_row_height_for_track_height(8, &settings, height).unwrap();
+            assert!(
+                (fitted - row_height).abs() < 1e-3,
+                "{row_height} gave {fitted}"
+            );
+        }
+        // Rows are never thinner or taller than they can be drawn.
+        assert_eq!(
+            variant_row_height_for_track_height(8, &settings, 10.0),
+            Some(VARIANT_MINIMUM_ROW_HEIGHT)
+        );
+        assert_eq!(
+            variant_row_height_for_track_height(2, &settings, 5_000.0),
+            Some(VARIANT_MAXIMUM_ROW_HEIGHT)
+        );
+        assert_eq!(
+            variant_row_height_for_track_height(0, &settings, 200.0),
+            None
+        );
     }
 }
