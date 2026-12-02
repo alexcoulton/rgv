@@ -652,10 +652,9 @@ impl Viewer {
         let viewport = active_panel.viewport;
         let interval = viewport.interval();
         let panel_rect = self.active_panel_rect();
-        let pixel = |position: u64| {
-            panel_rect.left()
-                + ((position as f64 - interval.start() as f64) / viewport.bases_per_pixel()) as f32
-        };
+        // From the view's exact start, not its whole-base one: zoomed in to bases the two are
+        // up to a base apart, which is many pixels.
+        let pixel = |position: u64| panel_rect.left() + viewport.pixel_at_genomic(position) as f32;
         let (display_start, display_end) = rgv_layout::variant_display_interval(record);
         let (mut left, mut right) = (pixel(display_start), pixel(display_end));
         if right - left < 4.0 {

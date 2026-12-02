@@ -113,8 +113,9 @@ impl Viewer {
                 _ => None,
             })?;
         // The lane is laid out over a wider interval than the view; the pointer in its terms.
-        let x =
-            pointer.local_x + laid_out.pixel_at_genomic(panel.viewport.interval().start()) as f32;
+        let x = pointer.local_x
+            + ((panel.viewport.exact_start() - laid_out.exact_start()) / laid_out.bases_per_pixel())
+                as f32;
         let y = pointer.content_y;
         let on_end = |endpoint: &rgv_hts::InteractionEndpoint| {
             rgv_core::contig_names_match(&endpoint.contig, &panel.contig_name)

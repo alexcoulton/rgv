@@ -486,8 +486,8 @@ impl Viewer {
                     .rectangles
                     .iter()
                     .find(|primitive| primitive.x <= x && x < primitive.x + primitive.width)?;
-                let view_start =
-                    laid_out.pixel_at_genomic(panel.viewport.interval().start()) as f32;
+                let view_start = ((panel.viewport.exact_start() - laid_out.exact_start())
+                    / laid_out.bases_per_pixel()) as f32;
                 single(
                     egui::Rect::from_min_size(
                         egui::pos2(column.x + left - view_start, column.y - scroll),
@@ -558,7 +558,8 @@ impl Viewer {
         // Lane coordinates are the panel's content: to the screen by the panel's left edge
         // and the annotation scroll.
         // (and, across, from the laid-out viewport to the view on screen).
-        let view_start = laid_out.pixel_at_genomic(panel.viewport.interval().start()) as f32;
+        let view_start = ((panel.viewport.exact_start() - laid_out.exact_start())
+            / laid_out.bases_per_pixel()) as f32;
         let rect = rect.translate(egui::vec2(
             self.active_panel_rect().left() - view_start,
             -self.session.panels.annotation_scroll_points,

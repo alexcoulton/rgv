@@ -5,6 +5,10 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Fixed: hover boxes drawn beside what they outline.** Zoomed in to bases with the view
+  resting between two bases, the outline around a hovered variant, genotype cell, feature
+  part or density column was up to a base to one side of it. Outlines are now placed from
+  the view's exact position.
 - **More of IGV's script language runs.** `overlay` and `separate` for signal tracks;
   `colorBy` (strand, insert size, sample, read group, a tag, and more); `sort` and `group` by
   a tag, `reverse` on a sort, and more of IGV's sort and group options; `load` with
