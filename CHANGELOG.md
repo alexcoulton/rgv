@@ -5,6 +5,10 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Fixed: lane text written over the lane below.** A lane's shapes were cut off at its bottom
+  edge but its text was not, so in a short copy-number lane the value labels of the sample
+  rows that did not fit were drawn across the next lane. Text that does not fit wholly inside
+  its lane is no longer drawn; a row cut by the edge shows its colour without a label.
 - **Hover on every annotation lane, as on reads.** A feature, a GWAS point, a quantitative bar,
   a copy-number segment, a mutation or an interaction under the pointer is now ringed with the
   same highlight a hovered read gets (a ring that grows out as it fades in, with a soft halo)

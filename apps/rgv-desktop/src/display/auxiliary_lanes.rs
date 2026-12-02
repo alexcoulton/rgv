@@ -41,6 +41,16 @@ struct AuxiliaryMemberLane<'a> {
     visible_interval: (u64, u64),
 }
 
+/// Drops the text of `display` that does not lie wholly within its lane, from `top` to
+/// `bottom`: a line is placed by its middle and is as tall as its font, and one cut by the
+/// lane's edge would hang over the next lane.
+pub(crate) fn keep_texts_within_lane(display: &mut DisplayList, top: f32, bottom: f32) {
+    display.texts.retain(|text| {
+        let half = text.font_size * 0.5;
+        text.y - half >= top && text.y + half <= bottom
+    });
+}
+
 /// What the gutter says beside a genotype matrix whose cells are not all single loaded
 /// genotypes, most important first.
 pub(crate) fn variant_matrix_note(
@@ -284,7 +294,7 @@ impl Viewer {
                             composite_member: None,
                         });
                     }
-                    let track_display = self.layout_auxiliary_member(
+                    let mut track_display = self.layout_auxiliary_member(
                         panel_id,
                         AuxiliaryMemberLane {
                             member,
@@ -302,6 +312,10 @@ impl Viewer {
                         &mut subtracks,
                         object_ids,
                     );
+                    // A lane's shapes are cut off at its frame when drawn; its text is not, so
+                    // text laid out beyond the frame (the value labels of sample rows that do
+                    // not fit a short lane) would be written over the lane below.
+                    keep_texts_within_lane(&mut track_display, top, bottom);
                     context_lane_drafts.push(ContextLaneDraft {
                         key: ContextLaneKey::Auxiliary(member.id),
                         generation: self
@@ -858,5 +872,34 @@ impl Viewer {
             strip_object_ids(&mut display);
         }
         display
+    }
+}
+
+#[cfg(test)]
+mod lane_text_tests {
+    use super::*;
+
+    #[test]
+    fn text_laid_out_beyond_a_lane_is_not_drawn_over_the_next() {
+        let text = |y: f32| rgv_layout::TextPrimitive {
+            x: 10.0,
+            y,
+            text: format!("{y}"),
+            font_size: 10.0,
+            color: rgv_layout::Rgba::new(0.0, 0.0, 0.0, 1.0),
+        };
+        // Ten-point lines: 105 and 145 just fit; 104 and 146 are cut by an edge.
+        let mut display = DisplayList {
+            texts: [95.0, 104.0, 105.0, 145.0, 146.0, 170.0]
+                .into_iter()
+                .map(text)
+                .collect(),
+            ..DisplayList::default()
+        };
+        keep_texts_within_lane(&mut display, 100.0, 150.0);
+        assert_eq!(
+            display.texts.iter().map(|text| text.y).collect::<Vec<_>>(),
+            [105.0, 145.0]
+        );
     }
 }
