@@ -5,6 +5,10 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **A click on the ruler centres the view on that base.**
+- **Fixed: the position box kept the old range after a click moved the view.** A click on
+  the overview strip (and now the ruler) moved the view and left the toolbar's position
+  box showing where it had been.
 - **The ruler says which base the pointer is over.** A line appears on the ruler under the
   pointer with the position beside it (`chr1:2,174`), fading in and out. On the
   whole-genome view it gives the chromosome and the position on it.

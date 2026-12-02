@@ -784,6 +784,14 @@ impl Viewer {
                     viewport,
                     crate::action::ViewportCommit::Discrete,
                 );
+                // The position box says where the view now is.
+                let interval = viewport.interval();
+                self.locus_editor = format!(
+                    "{}:{}-{}",
+                    self.session.panels.active().contig_name,
+                    interval.start() + 1,
+                    interval.end()
+                );
             }
             return;
         }

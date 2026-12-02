@@ -781,6 +781,7 @@ pub fn paint_named_genome_context(
 
     // The base under the pointer: a line on the ruler and the position beside it, which
     // come and go with the pointer.
+    let mut ruler_clicked_position = None;
     {
         let zone = Rect::from_min_max(
             pos2(ruler_left, rows.ruler.top()),
@@ -791,6 +792,27 @@ pub fn paint_named_genome_context(
             .input(|input| input.pointer.hover_pos())
             .filter(|pointer| zone.contains(*pointer))
             .map(|pointer| pointer.x);
+        // A click on the ruler centres the view on that base. On the genome axis the ruler's
+        // names are what is clicked, to go into a chromosome.
+        if genome.is_none() {
+            let response = ui
+                .interact(
+                    zone,
+                    egui::Id::new(("ruler-centre", id_salt)),
+                    egui::Sense::click(),
+                )
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            if response.clicked()
+                && let Some(pointer) = response.interact_pointer_pos()
+            {
+                ruler_clicked_position = Some(
+                    ruler_viewport
+                        .genomic_at_pixel(f64::from(pointer.x - ruler_left))
+                        .floor()
+                        .max(0.0) as u64,
+                );
+            }
+        }
         let remembered = egui::Id::new(("ruler-hover-x", id_salt));
         if let Some(x) = hovered_x {
             ui.ctx().data_mut(|data| data.insert_temp(remembered, x));
@@ -869,7 +891,8 @@ pub fn paint_named_genome_context(
             .then_some(pointer_position)
             .flatten()
             .map(|value| contig_axis.position_at_x(value.x))
-            .or(ideogram_clicked_position),
+            .or(ideogram_clicked_position)
+            .or(ruler_clicked_position),
         pointer_position: pointer_position.map(|value| contig_axis.position_at_x(value.x)),
         pointer_x: pointer_position.map(|value| f64::from(value.x)),
         pointer_y: pointer_position.map(|value| f64::from(value.y)),

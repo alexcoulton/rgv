@@ -17,7 +17,12 @@ use std::path::Path;
 
 impl Viewer {
     pub(super) fn apply_locus_search_and_panel_changes(&mut self, st: &mut ShellFrame) {
-        self.locus_editor = std::mem::take(&mut st.nav.locus_editor);
+        // The frame's copy of the position text is taken back only when it was typed in:
+        // a view moved during the frame (a click on the ruler or the overview) has already
+        // put the new position in the box, which an unedited copy would overwrite.
+        if st.nav.locus_search_changed {
+            self.locus_editor = std::mem::take(&mut st.nav.locus_editor);
+        }
         self.check_pending_mutation();
         // The focused panel's name, as edited in the View menu.
         let edited = std::mem::take(&mut st.nav.panel_name);
