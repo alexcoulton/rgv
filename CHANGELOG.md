@@ -5,6 +5,11 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Fixed: resizing a lane stopped at the reads panel.** Dragging a lane's bottom edge down
+  past the bottom of the annotation pane ended the resize, because the edge's handle only
+  existed while the edge was in view. A resize in progress now keeps its handle, so the lane
+  goes on growing as the pointer travels over the reads, and the annotation pane scrolls along
+  to keep the edge being dragged in view.
 - **Dragging a lane to reorder it now shows what is happening.** Holding a lane by its label
   and moving it dims the lane where it lies, as if lifted out; a chip with its name follows
   the pointer; and a line marks the boundary it will land on, gliding from one boundary to the

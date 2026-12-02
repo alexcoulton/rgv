@@ -251,6 +251,12 @@ pub fn paint_track_viewport_chrome_with_sections(
     pass.result
 }
 
+/// Where a lane's resize handle sits: on its bottom edge, or on the nearer edge of the pane
+/// when the lane's edge lies outside it.
+fn resize_handle_y(edge: f32, clip_top: f32, clip_bottom: f32) -> f32 {
+    edge.clamp(clip_top, clip_bottom.max(clip_top))
+}
+
 impl GutterChromePass<'_> {
     /// Step 1: the gutter fill for both panes and its right-hand rule.
     fn paint_pane_backgrounds(&mut self) {
@@ -1393,23 +1399,25 @@ impl GutterChromePass<'_> {
         if frame.collapsed || only_read_data_panel {
             return;
         }
-        if !boundary_inside_clip(bottom, frame_clip_top, frame_clip_bottom) {
+        let resize_id = egui::Id::new(("track-resize", frame.key, read_pane_frame));
+        // A resize in progress keeps its handle wherever the edge has gone: dragged past
+        // the bottom of the pane (onto the reads below), the edge is out of sight, and a
+        // handle that vanished with it would end the drag under the pointer.
+        let resizing = ui.ctx().is_being_dragged(resize_id);
+        if !resizing && !boundary_inside_clip(bottom, frame_clip_top, frame_clip_bottom) {
             return;
         }
+        let handle_y = resize_handle_y(bottom, frame_clip_top, frame_clip_bottom);
         let handle = Rect::from_min_max(
-            pos2(geometry.gutter.left(), bottom - 3.0),
-            pos2(geometry.gutter.right(), bottom + 3.0),
+            pos2(geometry.gutter.left(), handle_y - 3.0),
+            pos2(geometry.gutter.right(), handle_y + 3.0),
         )
         .intersect(Rect::from_min_max(
             pos2(geometry.gutter.left(), frame_clip_top),
             pos2(geometry.gutter.right(), frame_clip_bottom),
         ));
         let resize = ui
-            .interact(
-                handle,
-                egui::Id::new(("track-resize", frame.key, read_pane_frame)),
-                Sense::drag(),
-            )
+            .interact(handle, resize_id, Sense::drag())
             .on_hover_cursor(egui::CursorIcon::ResizeVertical);
         resize.widget_info(|| {
             egui::WidgetInfo::labeled(
@@ -1628,5 +1636,18 @@ impl GutterChromePass<'_> {
                 data.remove::<TrackRenameState>(rename_state_id);
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod resize_handle_tests {
+    use super::resize_handle_y;
+
+    #[test]
+    fn a_resize_handle_stays_on_the_pane_when_its_edge_leaves_it() {
+        assert!((resize_handle_y(250.0, 100.0, 400.0) - 250.0).abs() < 0.01);
+        // The edge dragged below the pane: the handle waits on the pane's bottom edge.
+        assert!((resize_handle_y(520.0, 100.0, 400.0) - 400.0).abs() < 0.01);
+        assert!((resize_handle_y(40.0, 100.0, 400.0) - 100.0).abs() < 0.01);
     }
 }

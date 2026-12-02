@@ -110,6 +110,16 @@ pub(crate) fn presentation_drop_target(
     })
 }
 
+/// How far the annotation pane scrolls to keep the bottom edge of a lane in view while the
+/// lane grows by `growth`: as far as the edge, now at `edge`, would pass `pane_bottom`.
+/// Nothing for a lane that shrinks or whose edge stays inside the pane.
+pub(crate) fn resize_follow_scroll(edge: f32, growth: f32, pane_bottom: f32) -> f32 {
+    if growth <= 0.0 {
+        return 0.0;
+    }
+    (edge.min(pane_bottom) + growth - pane_bottom).max(0.0)
+}
+
 /// `None` means no movement; `Some(None)` means move to the end.
 fn presentation_keyboard_move(
     presentation: &WorkspacePresentation,
@@ -192,6 +202,8 @@ impl Viewer {
             ..TrackActionOutcome::default()
         };
         let mut presentation_intents = Vec::new();
+        // How far the annotation pane follows a lane being resized past its bottom.
+        let mut annotation_resize_follow = 0.0_f32;
         for action in actions {
             match action {
                 TrackUiAction::ToggleSection(channel) => {
@@ -539,6 +551,21 @@ impl Viewer {
                     {
                         let requested = ui::resized_annotation_track_height(current, delta);
                         self.resizing_annotation_track = Some((key, requested));
+                        // A lane growing past the bottom of its pane takes the pane with it,
+                        // so the edge being dragged stays in view.
+                        if let Some(item) = draft
+                            .pane_layout
+                            .annotation
+                            .items
+                            .iter()
+                            .find(|item| item.frame.key == key)
+                        {
+                            annotation_resize_follow += resize_follow_scroll(
+                                item.row_rect.bottom(),
+                                requested - current,
+                                draft.pane_layout.annotation.pane_rect.bottom(),
+                            );
+                        }
                         let target = match key {
                             TrackFrameKey::Reference => Some(PresentationNodeId::Reference),
                             TrackFrameKey::Alignment(track_id)
@@ -707,6 +734,9 @@ impl Viewer {
                 Err(error) => self.report_error(error.to_string()),
             }
         }
+        if annotation_resize_follow > 0.0 {
+            self.scroll_annotations_by(annotation_resize_follow);
+        }
         outcome
     }
 
@@ -847,5 +877,23 @@ mod tests {
             read_pane_resize_origin(360.0, 100.0, 900.0, f32::NAN),
             360.0
         );
+    }
+}
+
+#[cfg(test)]
+mod resize_follow_tests {
+    use super::resize_follow_scroll;
+
+    #[test]
+    fn the_pane_follows_a_lane_growing_past_its_bottom_and_no_other() {
+        // The edge is 30 points above the bottom of the pane and the lane grows by 50: the
+        // pane scrolls the 20 points the edge would pass it by.
+        assert!((resize_follow_scroll(370.0, 50.0, 400.0) - 20.0).abs() < 0.01);
+        // An edge that stays inside the pane moves nothing.
+        assert!(resize_follow_scroll(300.0, 50.0, 400.0).abs() < 0.01);
+        // An edge already out of sight is followed by exactly what the lane grows.
+        assert!((resize_follow_scroll(460.0, 12.0, 400.0) - 12.0).abs() < 0.01);
+        // A lane made shorter never scrolls the pane.
+        assert!(resize_follow_scroll(460.0, -30.0, 400.0).abs() < 0.01);
     }
 }
