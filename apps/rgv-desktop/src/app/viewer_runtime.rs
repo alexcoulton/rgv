@@ -1139,6 +1139,7 @@ impl Viewer {
             pending_locus_names: None,
             launch_files: options.launch_files.clone(),
             igv_snapshot_directory: None,
+            selected_region: None,
             igv_overlay_names: std::collections::HashMap::new(),
             gene_lists_ui: ui::gene_lists::GeneListsUi::default(),
             deferred_sample_sorts: Vec::new(),

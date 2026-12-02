@@ -323,7 +323,8 @@ pub enum AutomationCommand {
         /// (a list's name), `gene_lists_window` (true, false, or a list's name to show the
         /// window with that list selected),
         /// `add_region` (a locus with a range, or `{"locus", "name"}`: adds a region of
-        /// interest), `draw_region` (`{"from_x", "to_x", "y"}` in window points: draws a
+        /// interest), `click_region_bar` (`{"x", "y"}` in window points: selects the region
+        /// whose bar is there, as a click does), `draw_region` (`{"from_x", "to_x", "y"}` in window points: draws a
         /// region as a drag across the tracks does; `"hold": true` leaves the drag in
         /// progress), `copy_region_sequence` (a region's name), `sort_samples_by_region`
         /// (`{"region": name, "by": "amplification" | "deletion" | "file_order"}`: sorts

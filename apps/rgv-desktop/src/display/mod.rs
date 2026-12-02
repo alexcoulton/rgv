@@ -605,6 +605,20 @@ pub(crate) fn pane_layout_snapshot(
     snapshot
 }
 
+/// How tall a region's bar is, along the top of the tracks.
+pub(crate) const REGION_BAR_HEIGHT: f32 = 7.0;
+
+/// The span of a region's bar: the region's own, and never too narrow to click.
+pub(crate) fn region_bar_span(left: f32, right: f32) -> (f32, f32) {
+    const MINIMUM: f32 = 10.0;
+    if right - left >= MINIMUM {
+        (left, right)
+    } else {
+        let centre = f32::midpoint(left, right);
+        (centre - MINIMUM / 2.0, centre + MINIMUM / 2.0)
+    }
+}
+
 impl Viewer {
     pub(crate) fn rebuild_genomic_display(&mut self, panel_id: PanelId) {
         let annotation_auto_fit = self.session.track_presentation.annotation_pane_auto_fit;
@@ -1201,7 +1215,11 @@ impl Viewer {
         ));
     }
 
-    pub(crate) fn add_region_overlays(&self, panel_id: PanelId, display: &mut DisplayList) {
+    /// The regions in view in a panel, each with the screen span it covers.
+    pub(crate) fn region_spans(
+        &self,
+        panel_id: PanelId,
+    ) -> Vec<(&rgv_core::RegionOfInterest, f32, f32)> {
         let viewport = self.session.panels.panel(panel_id).viewport.interval();
         let panel = self.panel_rect(panel_id);
         let bases_per_pixel = self
@@ -1212,8 +1230,7 @@ impl Viewer {
             .bases_per_pixel();
         // On the genome axis a region stands where its chromosome does.
         let genome = self.panel_genome_projection(panel_id);
-        for (region, x, right) in self
-            .session
+        self.session
             .regions_of_interest
             .iter()
             .filter_map(|region| {
@@ -1236,33 +1253,68 @@ impl Viewer {
                 .map(|(x, right)| (region, x, right))
             })
             .take(MAX_RENDERED_REGIONS_OF_INTEREST)
-        {
+            .collect()
+    }
+
+    /// A region's tint down the tracks, its edges, and the bar along the top that selects it.
+    pub(crate) fn add_region_overlays(&self, panel_id: PanelId, display: &mut DisplayList) {
+        let top = self.canvas_geometry().viewport.top();
+        let height = self.canvas_geometry().viewport.height();
+        for (region, x, right) in self.region_spans(panel_id) {
+            let selected = self.selected_region == Some(region.id);
+            let channel = |index: usize| f32::from(region.color[index]) / 255.0;
+            let tint = (f32::from(region.color[3]) / 255.0).min(0.18);
             let color = Rgba::new(
-                f32::from(region.color[0]) / 255.0,
-                f32::from(region.color[1]) / 255.0,
-                f32::from(region.color[2]) / 255.0,
-                (f32::from(region.color[3]) / 255.0).min(0.18),
+                channel(0),
+                channel(1),
+                channel(2),
+                if selected {
+                    (tint * 1.6).min(0.3)
+                } else {
+                    tint
+                },
             );
-            display.rectangles.push(RectPrimitive {
-                x,
-                y: self.canvas_geometry().viewport.top(),
-                width: (right - x).max(1.0),
-                height: self.canvas_geometry().viewport.height(),
-                color,
-                object_id: 0,
-                shape: Default::default(),
-            });
-            for boundary in [x, right - 1.0] {
+            let mut rectangle = |x: f32, y: f32, width: f32, height: f32, color: Rgba| {
                 display.rectangles.push(RectPrimitive {
-                    x: boundary,
-                    y: self.canvas_geometry().viewport.top(),
-                    width: 1.0,
-                    height: self.canvas_geometry().viewport.height(),
-                    color: Rgba::new(color.red, color.green, color.blue, 0.72),
+                    x,
+                    y,
+                    width,
+                    height,
+                    color,
                     object_id: 0,
                     shape: Default::default(),
                 });
+            };
+            rectangle(x, top, (right - x).max(1.0), height, color);
+            let edge = if selected { 2.0 } else { 1.0 };
+            let edge_color = Rgba::new(
+                color.red,
+                color.green,
+                color.blue,
+                if selected { 1.0 } else { 0.72 },
+            );
+            for boundary in [x, right - edge] {
+                rectangle(boundary, top, edge, height, edge_color);
             }
+            // The bar: what a click takes hold of, as the tint itself lets clicks through to
+            // the reads and features under it.
+            let (bar_left, bar_right) = region_bar_span(x, right);
+            rectangle(
+                bar_left,
+                top,
+                bar_right - bar_left,
+                if selected {
+                    REGION_BAR_HEIGHT + 2.0
+                } else {
+                    REGION_BAR_HEIGHT
+                },
+                Rgba::new(
+                    color.red,
+                    color.green,
+                    color.blue,
+                    if selected { 1.0 } else { 0.85 },
+                ),
+            );
         }
     }
 

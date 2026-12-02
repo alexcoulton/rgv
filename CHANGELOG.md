@@ -5,6 +5,9 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Regions can be selected and deleted on the tracks.** Each region has a small bar along
+  the top of the tracks. Clicking the bar selects the region (its outline strengthens) and
+  **Delete** removes it; Undo brings it back. A click anywhere else lets go of it.
 - **Fitting a lane is easier to reach.** The double-click that fits a lane to its content now
   works anywhere along the lane's bottom boundary, across the data as well as the names
   column, and **Fit height to content** is in each track's menu. The edge's drag target is

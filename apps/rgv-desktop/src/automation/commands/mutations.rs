@@ -896,6 +896,26 @@ impl Viewer {
                 }
                 return Ok(());
             }
+            // A press at a point of the window, as a click on a region's bar makes it.
+            AutomationOptionScope::Workspace if key == "click_region_bar" => {
+                let coordinate = |name: &str| {
+                    value
+                        .get(name)
+                        .and_then(serde_json::Value::as_f64)
+                        .filter(|coordinate| coordinate.is_finite() && *coordinate >= 0.0)
+                        .ok_or_else(|| {
+                            anyhow::anyhow!("{key} is {{\"x\", \"y\"}} in window points")
+                        })
+                };
+                let (x, y) = (coordinate("x")?, coordinate("y")?);
+                let scale = self.window.scale_factor();
+                self.cursor = winit::dpi::PhysicalPosition::new(x * scale, y * scale);
+                anyhow::ensure!(
+                    self.region_bar_press(),
+                    "{key}: no region's bar is at {x}, {y}"
+                );
+                return Ok(());
+            }
             // A command of the regions window on the region with this name.
             AutomationOptionScope::Workspace
                 if key == "copy_region_sequence" || key == "sort_samples_by_region" =>

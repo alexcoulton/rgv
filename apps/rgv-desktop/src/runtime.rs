@@ -296,10 +296,12 @@ impl ApplicationHandler for Application {
                     )
                 {
                     // Drawing a region: the press anchors it and is not a pan.
-                    if viewer.region_draw_press() {
+                    if viewer.region_draw_press() || viewer.region_bar_press() {
                         viewer.finish_native_input_observation(recording_observation.take());
                         return;
                     }
+                    // A press anywhere else lets go of the selected region.
+                    viewer.clear_selected_region();
                     if let Some(panel_id) = viewer.panel_at_cursor() {
                         viewer.activate_view_panel(panel_id);
                     }

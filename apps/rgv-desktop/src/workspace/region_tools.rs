@@ -218,6 +218,105 @@ impl Viewer {
         ))
     }
 
+    /// The region whose bar, along the top of the tracks, is under the pointer.
+    pub(crate) fn region_bar_at_cursor(&self) -> Option<u64> {
+        let scale = self.window.scale_factor();
+        let (x, y) = (
+            (self.cursor.x / scale) as f32,
+            (self.cursor.y / scale) as f32,
+        );
+        let top = self.canvas_geometry().viewport.top();
+        // A little below the bar as well: it is thin.
+        if y < top || y > top + crate::display::REGION_BAR_HEIGHT + 4.0 {
+            return None;
+        }
+        let panel_id = self.panel_at_cursor()?;
+        self.region_spans(panel_id)
+            .into_iter()
+            .filter(|(_, left, right)| {
+                let (left, right) = crate::display::region_bar_span(*left, *right);
+                (left..=right).contains(&x)
+            })
+            // The narrowest under the pointer: a region inside another stays reachable.
+            .min_by(|(_, left_a, right_a), (_, left_b, right_b)| {
+                (right_a - left_a).total_cmp(&(right_b - left_b))
+            })
+            .map(|(region, _, _)| region.id)
+    }
+
+    /// A press on a region's bar selects the region; returns whether the press was taken.
+    pub(crate) fn region_bar_press(&mut self) -> bool {
+        let Some(id) = self.region_bar_at_cursor() else {
+            return false;
+        };
+        self.selected_region = Some(id);
+        if let Some(region) = self
+            .session
+            .regions_of_interest
+            .iter()
+            .find(|region| region.id == id)
+        {
+            self.session.data_status = format!(
+                "Selected region {} · {}:{}-{} · Delete removes it",
+                region.name,
+                region.locus.contig,
+                region.locus.start + 1,
+                region.locus.end
+            );
+        }
+        self.rebuild_all_panel_displays();
+        self.mark_display_dirty("region selected");
+        self.window.request_redraw();
+        true
+    }
+
+    /// Clears the region selection; returns whether there was one.
+    pub(crate) fn clear_selected_region(&mut self) -> bool {
+        if self.selected_region.take().is_none() {
+            return false;
+        }
+        self.rebuild_all_panel_displays();
+        self.mark_display_dirty("region deselected");
+        self.window.request_redraw();
+        true
+    }
+
+    /// Delete on a selected region: removes it, as one step Undo brings back. Returns whether
+    /// a region was selected.
+    pub(crate) fn remove_selected_region(&mut self) -> bool {
+        let Some(id) = self.selected_region.take() else {
+            return false;
+        };
+        let Some(name) = self
+            .session
+            .regions_of_interest
+            .iter()
+            .find(|region| region.id == id)
+            .map(|region| region.name.clone())
+        else {
+            return false;
+        };
+        let regions = self
+            .session
+            .regions_of_interest
+            .iter()
+            .filter(|region| region.id != id)
+            .cloned()
+            .collect();
+        match self.apply_action(crate::action::Action::SetWorkspaceLists {
+            regions,
+            review_items: self.session.review_items.clone(),
+        }) {
+            Ok(_) => {
+                self.session.data_status = format!("Removed region {name}; Undo brings it back");
+                self.rebuild_all_panel_displays();
+                self.mark_display_dirty("region removed with Delete");
+            }
+            Err(error) => self.report_error(error.to_string()),
+        }
+        true
+    }
+
     /// The primary button went down over the tracks. In the draw mode this anchors the
     /// region and the press is not a pan; returns whether it was taken.
     pub(crate) fn region_draw_press(&mut self) -> bool {
