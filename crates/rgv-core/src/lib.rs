@@ -4,6 +4,7 @@ mod coordinates;
 mod gene_lists;
 mod generation;
 mod genome;
+mod genome_projection;
 mod igv_genome;
 mod landmarks;
 mod locus;
@@ -35,6 +36,10 @@ pub use genome::{
     GenomeAssemblyIdentity, GenomeAssetProvenance, GenomeConfiguration, GenomeConfigurationError,
     MAXIMUM_DEFAULT_ANNOTATIONS, MAXIMUM_GENOME_ASSET_PROVENANCE, ReferenceTranslationFrame,
     parse_ucsc_cytobands, parse_ucsc_cytobands_with_aliases,
+};
+pub use genome_projection::{
+    GenomeProjection, ProjectedContig, WHOLE_GENOME_CONTIG, WHOLE_GENOME_CONTIG_ID,
+    is_whole_genome_contig, main_chromosome_rank,
 };
 pub use igv_genome::{
     IGV_HOSTED_GENOME_LIST_URL, IgvGenomeDescription, IgvGenomeError, IgvGenomeListEntry,

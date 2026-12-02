@@ -109,6 +109,18 @@ impl Viewer {
     /// Whether the expression should navigate directly and not be sent to
     /// ID/annotation search (see [`locus_expression_is_navigable`]).
     pub(crate) fn locus_expression_is_coordinates(&self, expression: &str) -> bool {
+        // `All` (or a range of it) is the whole genome, when the genome has an axis to show.
+        if rgv_core::split_loci(expression).iter().all(|item| {
+            crate::workspace::navigation::whole_genome_request(
+                item,
+                Some(&self.session.assembly.dictionary),
+            )
+            .is_some()
+        }) && !expression.trim().is_empty()
+            && self.genome_projection().is_some()
+        {
+            return true;
+        }
         let dictionary = self
             .session
             .panels

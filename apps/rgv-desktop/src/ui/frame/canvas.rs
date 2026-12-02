@@ -101,11 +101,13 @@ impl Viewer {
                         .panels
                         .get(*id)
                         .and_then(|panel| panel.name.as_deref()),
+                    self.panel_genome_projection(*id).as_ref(),
                 );
                 if interaction.pointer_down
                     || interaction.activate_requested
                     || interaction.clicked_position.is_some()
                     || interaction.show_all
+                    || interaction.chromosome_requested.is_some()
                     || interaction.keyboard_pan_fraction.is_some()
                     || interaction.keyboard_zoom_factor.is_some()
                 {
@@ -277,6 +279,7 @@ impl Viewer {
             self.paint_read_hover_tooltip(ui, geometry.genomic);
             self.paint_variant_hover(ui, geometry.genomic);
             self.paint_annotation_hover(ui, geometry.genomic);
+            self.paint_genome_boundaries(ui, geometry.genomic);
             self.paint_cursor_guide(ui, geometry.genomic);
             self.paint_region_draw(ui, geometry.genomic);
             self.paint_modification_legends(ui, geometry.genomic);

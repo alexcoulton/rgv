@@ -28,6 +28,9 @@ pub struct PanelContext<'a> {
     /// The dictionary a new panel falls back to when no source dictionary is open.
     pub fallback_dictionary: &'a ReferenceDictionary,
     pub aliases: &'a ContigAliases,
+    /// The assembly's declared chromosome order, for the whole-genome view; empty when it
+    /// declares none.
+    pub chromosome_order: &'a [String],
     /// Canvas width, in logical points, each panel gets when the workspace holds that many.
     pub canvas_width_for: &'a dyn Fn(usize) -> f32,
     /// Top of the track viewport, where a new panel's content starts.
@@ -83,10 +86,38 @@ pub const fn is_panel_action(action: &Action) -> bool {
 }
 
 fn resolve_locus(ctx: &PanelContext<'_>, locus: &str) -> Result<(GenomicInterval, String, u64)> {
+    // `All` is the whole genome, on an axis of its own.
+    if let Some(range) = crate::navigation::whole_genome_request(locus, ctx.dictionary) {
+        return crate::navigation::resolve_whole_genome(
+            ctx.dictionary.unwrap_or(ctx.fallback_dictionary),
+            ctx.chromosome_order,
+            range,
+        );
+    }
     match ctx.dictionary {
         Some(dictionary) => resolve_initial_locus(dictionary, ctx.aliases, Some(locus)),
         None => standalone_locus(locus),
     }
+}
+
+/// [`resolve_history_entry`], for an entry that may be a place on the whole-genome axis.
+fn resolve_entry(
+    ctx: &PanelContext<'_>,
+    entry: &NavigationEntry,
+    current: HistoryPanelContig<'_>,
+) -> Result<(GenomicInterval, String, u64)> {
+    if rgv_core::is_whole_genome_contig(&entry.contig_name)
+        && ctx
+            .dictionary
+            .is_none_or(|dictionary| dictionary.id_by_name(&entry.contig_name).is_none())
+    {
+        return crate::navigation::resolve_whole_genome(
+            ctx.dictionary.unwrap_or(ctx.fallback_dictionary),
+            ctx.chromosome_order,
+            Some((entry.start, entry.end)),
+        );
+    }
+    resolve_history_entry(entry, ctx.dictionary, ctx.aliases, current)
 }
 
 fn ensure_panel<P: Panel>(panels: &PanelWorkspace<P>, panel_id: PanelId) -> Result<()> {
@@ -206,10 +237,9 @@ fn navigate_to_entry<P: Panel>(
     record: bool,
 ) -> Result<Reduced> {
     let panel = panels.panel(panel_id).state();
-    let (interval, contig_name, contig_length) = resolve_history_entry(
+    let (interval, contig_name, contig_length) = resolve_entry(
+        ctx,
         entry,
-        ctx.dictionary,
-        ctx.aliases,
         HistoryPanelContig {
             id: panel.viewport.interval().contig(),
             name: &panel.contig_name,
@@ -430,7 +460,14 @@ pub fn reduce_panel_action<P: Panel>(
             );
             let dictionary = ctx.dictionary.unwrap_or(ctx.fallback_dictionary);
             let (interval, contig_name, contig_length) =
-                resolve_initial_locus(dictionary, ctx.aliases, Some(locus))?;
+                match crate::navigation::whole_genome_request(locus, ctx.dictionary) {
+                    Some(range) => crate::navigation::resolve_whole_genome(
+                        dictionary,
+                        ctx.chromosome_order,
+                        range,
+                    )?,
+                    None => resolve_initial_locus(dictionary, ctx.aliases, Some(locus))?,
+                };
             let viewport = Viewport::new(interval, f64::from(width.max(1.0)))?;
             let mut panel = PanelState::new(
                 panels.next_id(),
@@ -458,10 +495,9 @@ pub fn reduce_panel_action<P: Panel>(
                 "the window is too narrow to add another readable panel"
             );
             let focused = panels.active().state();
-            let (interval, contig_name, contig_length) = resolve_history_entry(
+            let (interval, contig_name, contig_length) = resolve_entry(
+                ctx,
                 &restore.locus,
-                ctx.dictionary,
-                ctx.aliases,
                 HistoryPanelContig {
                     id: focused.viewport.interval().contig(),
                     name: &restore.locus.contig_name,

@@ -613,6 +613,7 @@ impl<P: Panel> Session<P> {
             dictionary: alignment_dictionary.or(self.reference_dictionary.as_ref()),
             fallback_dictionary: &self.assembly.dictionary,
             aliases: &self.contig_aliases,
+            chromosome_order: &self.assembly.chromosome_order,
             canvas_width_for: canvas.width_for,
             content_top: canvas.content_top,
         };

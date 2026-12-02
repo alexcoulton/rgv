@@ -712,6 +712,23 @@ impl Viewer {
 
     #[allow(clippy::too_many_lines)]
     pub(crate) fn handle_overview_interaction(&mut self, interaction: ui::OverviewInteraction) {
+        // A chromosome's name on the whole-genome axis: go into that chromosome.
+        if let Some(index) = interaction.chromosome_requested {
+            let panel_id = self.session.panels.active().id;
+            if let Some(name) = self
+                .panel_genome_projection(panel_id)
+                .and_then(|projection| {
+                    projection
+                        .contigs()
+                        .get(index)
+                        .map(|contig| contig.name.clone())
+                })
+                && let Err(error) = self.navigate_to_locus(panel_id, &name)
+            {
+                self.report_error(error.to_string());
+            }
+            return;
+        }
         if interaction.pointer_down && self.overview_capture.is_none() {
             self.suppress_horizontal_overview_click = false;
         }

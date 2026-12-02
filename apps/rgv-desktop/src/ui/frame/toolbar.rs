@@ -103,6 +103,21 @@ impl Viewer {
                         .selected_text(&st.snapshot.contig_name)
                         .width(90.0)
                         .show_ui(ui, |ui| {
+                            // The whole genome, when it has chromosomes to lay end to end.
+                            if self.genome_projection().is_some()
+                                && ui
+                                    .selectable_label(
+                                        rgv_core::is_whole_genome_contig(&st.snapshot.contig_name),
+                                        rgv_core::WHOLE_GENOME_CONTIG,
+                                    )
+                                    .on_hover_text(
+                                        "The whole genome: the main chromosomes end to end",
+                                    )
+                                    .clicked()
+                            {
+                                st.commands.recent_locus_requested =
+                                    Some(rgv_core::WHOLE_GENOME_CONTIG.to_owned());
+                            }
                             for contig in self.session.assembly.ordered_contigs() {
                                 if ui
                                     .selectable_label(

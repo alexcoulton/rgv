@@ -17,4 +17,5 @@ pub(super) mod region_tools;
 pub(super) mod session_controller;
 pub(super) mod track_tiles;
 pub(super) mod tracks;
+pub(super) mod whole_genome;
 mod worker_retirement;

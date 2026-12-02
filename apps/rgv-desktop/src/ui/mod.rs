@@ -5,6 +5,7 @@ pub(crate) mod frame;
 pub(crate) mod gene_lists;
 #[cfg(test)]
 pub(crate) use frame::remote_source_loads;
+pub(crate) mod genome_axis;
 pub(crate) mod gestures;
 pub(crate) mod help;
 pub(crate) mod icons;

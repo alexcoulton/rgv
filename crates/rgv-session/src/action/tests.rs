@@ -71,6 +71,7 @@ impl Harness {
             dictionary: Some(&self.dictionary),
             fallback_dictionary: &self.dictionary,
             aliases: &self.aliases,
+            chromosome_order: &[],
             canvas_width_for: &canvas_width_for,
             content_top: 0.0,
         };

@@ -144,6 +144,8 @@ pub struct OverviewInteraction {
     pub show_all: bool,
     pub keyboard_pan_fraction: Option<f64>,
     pub keyboard_zoom_factor: Option<f64>,
+    /// A chromosome's name on the whole-genome axis was clicked: its place in the projection.
+    pub chromosome_requested: Option<usize>,
 }
 
 fn elided_text(painter: &egui::Painter, value: &str, font: &FontId, maximum_width: f32) -> String {
@@ -273,6 +275,7 @@ pub fn paint_genome_context(
         id_salt,
         layout,
         None,
+        None,
     )
 }
 
@@ -306,6 +309,7 @@ pub fn paint_named_genome_context(
     id_salt: u64,
     layout: &WorkspacePanelLayout,
     panel_name: Option<&str>,
+    genome: Option<&rgv_core::GenomeProjection>,
 ) -> OverviewInteraction {
     let rect = layout.header_genomic;
     let rows = layout.context_rows;
@@ -635,8 +639,65 @@ pub fn paint_named_genome_context(
         FontId::proportional(11.0),
         crate::theme::adapt(Color32::from_gray(45)),
     );
+    let mut chromosome_requested = None;
+    if let Some(projection) = genome {
+        // The genome axis is read by chromosome: a boundary where each begins and its name
+        // across its extent, which is clicked to go into it.
+        for mark in
+            super::genome_axis::chromosome_marks(projection, ruler_viewport, rows.ruler.width())
+        {
+            let (left, right) = (ruler_left + mark.left, ruler_left + mark.right);
+            if mark.starts_in_view {
+                painter.line_segment(
+                    [pos2(left, baseline_y), pos2(left, rows.ruler.top() + 2.0)],
+                    Stroke::new(1.0, crate::theme::adapt(Color32::from_gray(100))),
+                );
+            }
+            let color = crate::theme::adapt(Color32::from_gray(40));
+            let fits = |text: &str| {
+                let galley = painter.layout_no_wrap(text.to_owned(), ruler_font.clone(), color);
+                (galley.size().x + 6.0 <= right - left).then_some(galley)
+            };
+            let Some(galley) = fits(&mark.name)
+                .or_else(|| fits(super::genome_axis::short_chromosome_name(&mark.name)))
+            else {
+                continue;
+            };
+            let label_rect = Rect::from_center_size(
+                pos2(
+                    (left + right) * 0.5,
+                    baseline_y - RULER_LABEL_BASELINE_GAP - galley.size().y * 0.5,
+                ),
+                galley.size(),
+            );
+            let response = ui
+                .interact(
+                    label_rect.expand2(vec2(3.0, 2.0)),
+                    egui::Id::new(("genome-axis-chromosome", id_salt, mark.index)),
+                    egui::Sense::click(),
+                )
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(format!("Go to {}", mark.name));
+            if response.clicked() {
+                chromosome_requested = Some(mark.index);
+            }
+            painter.galley(label_rect.min, galley, color);
+        }
+        // The same boundaries along the overview, so the zoom box is read against them.
+        let total = projection.total_length().max(1) as f32;
+        for contig in projection.contigs().iter().skip(1) {
+            let x = overview_rect.left() + overview_rect.width() * (contig.offset as f32 / total);
+            painter.line_segment(
+                [
+                    pos2(x, overview_rect.top()),
+                    pos2(x, overview_rect.bottom()),
+                ],
+                Stroke::new(1.0, crate::theme::adapt(Color32::from_gray(120))),
+            );
+        }
+    }
     let mut previous_label_right = f32::NEG_INFINITY;
-    for tick in ruler.ticks {
+    for tick in ruler.ticks.into_iter().filter(|_| genome.is_none()) {
         let x = ruler_left + tick.x;
         let height = if tick.major { 8.0 } else { 4.0 };
         painter.line_segment(
@@ -705,6 +766,7 @@ pub fn paint_named_genome_context(
         show_all: overview_response.double_clicked() || keyboard_show_all,
         keyboard_pan_fraction,
         keyboard_zoom_factor,
+        chromosome_requested,
     }
 }
 

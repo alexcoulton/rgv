@@ -577,3 +577,49 @@ mod tests {
         );
     }
 }
+
+/// The whole-genome view of `dictionary`: the interval `start..end` of the genome axis (all
+/// of it when `range` is `None`), the whole-genome contig's name, and the axis's length.
+///
+/// # Errors
+/// When the genome has fewer than two chromosomes to lay end to end.
+pub fn resolve_whole_genome(
+    dictionary: &ReferenceDictionary,
+    chromosome_order: &[String],
+    range: Option<(u64, u64)>,
+) -> Result<(GenomicInterval, String, u64)> {
+    let projection = rgv_core::GenomeProjection::of(dictionary, chromosome_order).context(
+        "the whole-genome view needs a genome with more than one chromosome; open a \
+         reference or an alignment file first",
+    )?;
+    let total = projection.total_length();
+    let (start, end) = range.map_or((0, total), |(start, end)| {
+        let end = end.min(total);
+        (start.min(end.saturating_sub(1)), end)
+    });
+    let interval =
+        GenomicInterval::new(rgv_core::WHOLE_GENOME_CONTIG_ID, start, end.max(start + 1))?
+            .widened_to_minimum_view(total);
+    Ok((interval, rgv_core::WHOLE_GENOME_CONTIG.to_owned(), total))
+}
+
+/// The range a typed locus asks for when it names the whole-genome contig (`All`,
+/// `All:1,000-2,000`): `Some(None)` for all of it. `None` for any other locus, and for a
+/// genome that has a real contig of that name.
+#[must_use]
+pub fn whole_genome_request(
+    locus: &str,
+    dictionary: Option<&ReferenceDictionary>,
+) -> Option<Option<(u64, u64)>> {
+    let parsed = Locus::parse(locus.trim()).ok()?;
+    if !rgv_core::is_whole_genome_contig(&parsed.contig)
+        || dictionary.is_some_and(|dictionary| dictionary.id_by_name(&parsed.contig).is_some())
+    {
+        return None;
+    }
+    Some(match parsed.range {
+        LocusRange::WholeContig => None,
+        LocusRange::Position(position) => Some((position, position + 1)),
+        LocusRange::Interval { start, end } => Some((start, end)),
+    })
+}
