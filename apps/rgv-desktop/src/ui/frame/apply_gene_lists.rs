@@ -19,6 +19,37 @@ impl Viewer {
         if let Some(how) = st.lists.metadata_arrange_requested.take() {
             self.arrange_tracks_by_attribute(st.lists.metadata_filter_column, how);
         }
+        // The rest of an IGV-style command line, opened once the window is up: each file as
+        // a drop of it would be, then given its name.
+        for (path, name) in std::mem::take(&mut self.launch_files) {
+            let before = self
+                .session
+                .tracks
+                .tracks()
+                .iter()
+                .map(|track| track.id)
+                .collect::<std::collections::BTreeSet<_>>();
+            self.handle_dropped_file(&path);
+            if let Some(name) = name {
+                let added = self
+                    .session
+                    .tracks
+                    .tracks()
+                    .iter()
+                    .map(|track| track.id)
+                    .filter(|id| !before.contains(id))
+                    .collect::<Vec<_>>();
+                for track_id in added {
+                    if let Err(error) = self.apply_automation_option(
+                        &rgv_automation::AutomationOptionScope::Track { track_id },
+                        "name",
+                        &serde_json::json!(name),
+                    ) {
+                        self.report_warning(format!("{}: {error}", path.display()));
+                    }
+                }
+            }
+        }
         if std::mem::take(&mut st.commands.igv_batch_requested)
             && let Some(path) = rfd::FileDialog::new()
                 .add_filter("IGV batch scripts", &["txt", "bat", "batch", "igv"])

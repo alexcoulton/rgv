@@ -520,10 +520,20 @@ pub fn igv_batch_commands(text: &str) -> Result<crate::AutomationBatch, IgvBatch
                 timeout_millis: IGV_SNAPSHOT_SETTLE_TIMEOUT_MILLIS,
             });
         }
+        // An IGV session opens in the background; what follows it waits for it.
+        let opens_session = matches!(
+            &line.statement,
+            IgvStatement::Load { path, .. } if path.to_ascii_lowercase().ends_with(".xml")
+        );
         commands.push(crate::AutomationCommand::Igv {
             line: line.line,
             statement: line.statement,
         });
+        if opens_session {
+            commands.push(crate::AutomationCommand::WaitUntilSettled {
+                timeout_millis: IGV_SNAPSHOT_SETTLE_TIMEOUT_MILLIS,
+            });
+        }
     }
     Ok(crate::AutomationBatch {
         schema_version: crate::AUTOMATION_SCHEMA_VERSION,

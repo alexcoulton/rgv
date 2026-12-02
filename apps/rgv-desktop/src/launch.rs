@@ -12,8 +12,28 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Clone, Debug, Parser)]
-#[command(about = "A fast native genome viewer written in Rust")]
+#[command(about = "A fast native genome viewer written in Rust", version)]
 pub(super) struct LaunchOptions {
+    /// IGV's command line: files to open, separated by commas (`reads.bam,genes.bed`). The
+    /// first alignment file is opened as `--bam` would open it; the rest are opened as if
+    /// dropped on the window, each recognised by what it is.
+    #[arg(value_name = "FILES")]
+    pub(super) igv_files: Option<String>,
+    /// IGV's command line: the locus to open at, after the files.
+    #[arg(value_name = "LOCUS")]
+    pub(super) igv_locus: Option<String>,
+    /// IGV's `-n`: names for the files of the command line, separated by commas, in order.
+    #[arg(short = 'n', long = "name", value_name = "NAMES")]
+    pub(super) igv_names: Option<String>,
+    /// IGV's `-i`: index files for the files of the command line. Accepted so that an IGV
+    /// command line still starts; RGV finds a file's index beside it and reports one it
+    /// cannot find.
+    #[arg(short = 'i', long = "index-file", value_name = "INDEXES")]
+    pub(super) igv_indexes: Option<String>,
+    /// Files of an IGV-style command line still to open once the window exists, each with
+    /// the name it was given.
+    #[arg(skip)]
+    pub(super) launch_files: Vec<(PathBuf, Option<String>)>,
     /// Indexed BAM or CRAM file to open. If omitted, the synthetic GPU demo is shown.
     #[arg(long)]
     pub(super) bam: Option<PathBuf>,
@@ -27,7 +47,7 @@ pub(super) struct LaunchOptions {
     #[arg(long)]
     pub(super) remote_reference_index_url: Option<String>,
     /// Initial one-based locus, for example chr1:900001-920000.
-    #[arg(long)]
+    #[arg(short = 'l', long)]
     pub(super) locus: Option<String>,
     /// Opens File > Connect to server… and connects to SERVER (user@host, or an alias from
     /// ~/.ssh/config), ready to browse its files.
@@ -46,7 +66,7 @@ pub(super) struct LaunchOptions {
     pub(super) genome_config: Option<PathBuf>,
     /// IGV-compatible genome: a hosted genome id such as hg38, or the path or URL of an IGV
     /// genome JSON. Its small resources are cached, so it opens offline afterwards.
-    #[arg(long, conflicts_with_all = ["session", "import_igv", "genome_config"])]
+    #[arg(short = 'g', long, conflicts_with_all = ["session", "import_igv", "genome_config"])]
     pub(super) genome: Option<String>,
     /// UCSC cytoband TSV used to draw chromosome ideograms.
     #[arg(long)]
@@ -141,7 +161,7 @@ pub(super) struct LaunchOptions {
     /// Run an IGV batch script (one command to a line: `load`, `goto`, `snapshot`, …). Each
     /// line runs as the RGV automation command it stands for; a line RGV cannot run stops the
     /// script before anything runs, naming the command and its line.
-    #[arg(long, conflicts_with = "batch")]
+    #[arg(short = 'b', long, conflicts_with = "batch")]
     pub(super) igv_batch: Option<PathBuf>,
     /// Write structured automation results here (defaults beside the batch).
     #[arg(long)]
@@ -189,6 +209,49 @@ pub(super) struct LaunchOptions {
     pub(super) control_secret: Option<String>,
 }
 
+/// Whether a file of an IGV command line is an alignment file, by its name.
+fn is_alignment_file(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            ["bam", "cram", "sam"]
+                .iter()
+                .any(|known| extension.eq_ignore_ascii_case(known))
+        })
+}
+
+/// Splits the files of an IGV command line into the alignment file to open as `--bam` does
+/// (the first one, when `bam_given` is false) and the rest, each with its `-n` name.
+pub(super) fn igv_command_line_files(
+    files: &str,
+    names: Option<&str>,
+    bam_given: bool,
+) -> (Option<PathBuf>, Vec<(PathBuf, Option<String>)>) {
+    let mut names = names
+        .map(|names| names.split(',').map(str::trim).collect::<Vec<_>>())
+        .unwrap_or_default()
+        .into_iter();
+    let mut bam = None;
+    let mut rest = Vec::new();
+    for file in files
+        .split(',')
+        .map(str::trim)
+        .filter(|file| !file.is_empty())
+    {
+        let name = names
+            .next()
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned);
+        let path = PathBuf::from(file);
+        if !bam_given && bam.is_none() && is_alignment_file(&path) {
+            bam = Some(path);
+        } else {
+            rest.push((path, name));
+        }
+    }
+    (bam, rest)
+}
+
 impl LaunchOptions {
     /// Loads `--genome-config` or `--genome` and derives the reference and ideogram from it.
     fn load_launch_genome(&mut self) -> Result<()> {
@@ -227,6 +290,28 @@ impl LaunchOptions {
     }
 
     pub(super) fn load_session(&mut self) -> Result<()> {
+        // An IGV-style command line: `files [locus]`, with `-g`, `-l`, `-n`, `-b`.
+        if let Some(files) = self.igv_files.take() {
+            // A lone argument that is no file but reads as a locus is the locus.
+            if self.igv_locus.is_none()
+                && !files.contains(',')
+                && !Path::new(&files).exists()
+                && rgv_core::Locus::parse(&files).is_ok()
+                && Path::new(&files).extension().is_none()
+            {
+                self.locus.get_or_insert(files);
+            } else {
+                let (bam, rest) =
+                    igv_command_line_files(&files, self.igv_names.as_deref(), self.bam.is_some());
+                if bam.is_some() {
+                    self.bam = bam;
+                }
+                self.launch_files = rest;
+            }
+        }
+        if let Some(locus) = self.igv_locus.take() {
+            self.locus.get_or_insert(locus);
+        }
         let settings_path = self
             .settings_path
             .clone()
@@ -995,6 +1080,47 @@ impl RunMarker {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_igv_command_line_gives_files_a_locus_and_names() {
+        let options = LaunchOptions::parse_from([
+            "rgv",
+            "reads.bam,genes.bed,peaks.bed",
+            "chr1:100-200",
+            "-g",
+            "hg38",
+            "-n",
+            "Tumour,Genes",
+        ]);
+        assert_eq!(
+            options.igv_files.as_deref(),
+            Some("reads.bam,genes.bed,peaks.bed")
+        );
+        assert_eq!(options.igv_locus.as_deref(), Some("chr1:100-200"));
+        assert_eq!(options.genome.as_deref(), Some("hg38"));
+        // The first alignment file is the one `--bam` opens; names go to files in order.
+        let (bam, rest) = super::igv_command_line_files(
+            "reads.bam,genes.bed,peaks.bed",
+            Some("Tumour,Genes"),
+            false,
+        );
+        assert_eq!(bam, Some(PathBuf::from("reads.bam")));
+        assert_eq!(
+            rest,
+            [
+                (PathBuf::from("genes.bed"), Some("Genes".to_owned())),
+                (PathBuf::from("peaks.bed"), None),
+            ]
+        );
+        // With `--bam` given, every file of the command line is one of the rest.
+        let (bam, rest) = super::igv_command_line_files("more.bam", None, true);
+        assert_eq!(bam, None);
+        assert_eq!(rest.len(), 1);
+        // The short forms of the long options.
+        let short = LaunchOptions::parse_from(["rgv", "-l", "chr2:5", "-b", "script.txt"]);
+        assert_eq!(short.locus.as_deref(), Some("chr2:5"));
+        assert_eq!(short.igv_batch, Some(PathBuf::from("script.txt")));
+    }
+
     use super::*;
     use rgv_core::{SessionLocus, TrackConfig, TrackId, TrackKind};
     use std::time::Duration;

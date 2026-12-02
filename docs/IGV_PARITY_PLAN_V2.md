@@ -704,8 +704,8 @@ All of this is translation into RGV's typed automation model. There is one execu
   (`sort_tracks_by_attribute`, `sample_strip`; `sortByAttribute`, `showAttributes`), and
   `scrollToTop`. `load` takes `name=`.
 - Not yet: `overlay` and `separate`; sequence strand and translation; `scrollToTrack` and
-  `fitTracks`; `load` with `index=`, `format=` and a locus; loading an IGV session through
-  automation; `collapse`/`squish`/`expand` for alignment tracks (RGV packs reads with the read
+  `fitTracks`; `load` with `index=`, `format=` and a locus; (a script's `load` of an IGV
+  session `.xml` now opens it, and what follows waits for it); `collapse`/`squish`/`expand` for alignment tracks (RGV packs reads with the read
   pane's density, which has no three-way equivalent); `colorBy`; `sort` and `group` by tag.
 
 ### [ ] F3 — IGV port protocol, opt-in (**M**) *(was T5.6)*
@@ -715,9 +715,13 @@ All of this is translation into RGV's typed automation model. There is one execu
   links. IGV listens on 60151 by default with no authentication. RGV's authenticated control
   service remains the recommended interface.
 
-### [ ] F4 — IGV command-line flags (**S**)
-- Accept `file[,file] [locus]` positionally and `-g`, `-l`, `-n`, `-i`, `-b`, `-p`, `--version`,
-  mapping onto existing launch options.
+### [x] F4 — IGV command-line flags (**S**)
+- Done: `rgv file[,file…] [locus]`, with `-g` (genome), `-l` (locus), `-n` (names, in the
+  order of the files), `-b` (an IGV batch script), `-i` (accepted; RGV finds a file's index
+  beside it) and `--version`. The first alignment file opens as `--bam` does and the rest as
+  if dropped on the window, each recognised by what it is.
+- `-p` waits for F3. URLs among the files are not opened this way yet (use `--bam` or
+  **File > Open URL**).
 
 ### [ ] F5 — Export an IGV session (**M**)
 - Write the current workspace as IGV JSON, with a report of what IGV cannot represent. Lets a

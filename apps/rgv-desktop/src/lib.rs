@@ -1577,6 +1577,8 @@ struct Viewer {
     pending_annotation_navigation: Option<String>,
     /// Why the last name submitted from the locus box went nowhere, shown beside the box.
     locus_search_note: Option<workspace::navigation_controller::LocusSearchNote>,
+    /// Files of an IGV-style command line still to open, each with the name it was given.
+    launch_files: Vec<(std::path::PathBuf, Option<String>)>,
     /// Where an IGV script's `snapshot` lines write, once `snapshotDirectory` has said.
     igv_snapshot_directory: Option<std::path::PathBuf>,
     /// The gene lists window: what is selected, the page last opened, the entry editor.

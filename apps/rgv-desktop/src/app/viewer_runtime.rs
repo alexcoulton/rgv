@@ -1124,6 +1124,7 @@ impl Viewer {
             pending_annotation_navigation: None,
             locus_search_note: None,
             pending_locus_names: None,
+            launch_files: options.launch_files.clone(),
             igv_snapshot_directory: None,
             gene_lists_ui: ui::gene_lists::GeneListsUi::default(),
             deferred_sample_sorts: Vec::new(),

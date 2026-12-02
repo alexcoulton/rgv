@@ -5,6 +5,11 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **IGV's command line is understood.** `rgv reads.bam,genes.bed chr1:100-200 -g hg38` opens
+  the files and goes to the locus, as the same line does for IGV: the first alignment file
+  opens as `--bam` does and the others as if dropped on the window. `-l` is the locus, `-n`
+  names the files in order, `-b` runs an IGV batch script, and `--version` prints the
+  version. A script's `load` of an IGV session file opens the session.
 - **More IGV script commands, and the options behind them.** Scripts can now use `setColor`,
   `setAltColor`, `setDataRange` (a range or `auto`), `setLogScale`, `collapse`, `squish` and
   `expand` (feature tracks), `setTrackHeight`, `renameTrack`, `sortByAttribute`,

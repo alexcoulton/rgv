@@ -268,11 +268,14 @@ impl Viewer {
                 }
                 let lower = path.to_ascii_lowercase();
                 if lower.ends_with(".xml") {
-                    return Err(
-                        "loading an IGV session from a script is not supported yet; open it \
-                         with File > Open session"
-                            .to_owned(),
-                    );
+                    // An IGV session: opened as a drop of the file opens it. The script's
+                    // next line waits for it (see `igv_batch_commands`).
+                    let session = std::path::Path::new(path);
+                    if !session.is_file() {
+                        return Err(format!("the IGV session {path} was not found"));
+                    }
+                    self.handle_dropped_file(session);
+                    return Ok(IgvResolved::Done(format!("Opening the IGV session {path}")));
                 }
                 command(AutomationCommand::LoadTrack {
                     source: igv_source(path),
