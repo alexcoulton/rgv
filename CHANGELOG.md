@@ -5,6 +5,8 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Chromosome and position share one field** in the toolbar: the chromosome selector sits
+  inside the position box, which takes a position or a gene name as before.
 - **Regular-weight type and flat controls.** The interface is set in Ubuntu Regular (with
   Medium for headings), shipped with the app, in place of the toolkit's light weight.
   Buttons and selectors are flat rounded pills with a chevron, icon buttons are bare until

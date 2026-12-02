@@ -118,54 +118,86 @@ impl Viewer {
                             format!("Genome assembly; {}", st.nav.assembly_label),
                         )
                     });
-                    let contig_response = egui::ComboBox::from_id_salt("contig-selector")
-                        .icon(ui::icons::combo_chevron)
-                        .selected_text(&st.snapshot.contig_name)
-                        .width(90.0)
-                        .show_ui(ui, |ui| {
-                            // The whole genome, when it has chromosomes to lay end to end.
-                            if self.genome_projection().is_some()
-                                && ui
-                                    .selectable_label(
-                                        rgv_core::is_whole_genome_contig(&st.snapshot.contig_name),
-                                        rgv_core::WHOLE_GENOME_CONTIG,
-                                    )
-                                    .on_hover_text(
-                                        "The whole genome: the main chromosomes end to end",
-                                    )
-                                    .clicked()
-                            {
-                                st.commands.recent_locus_requested =
-                                    Some(rgv_core::WHOLE_GENOME_CONTIG.to_owned());
-                            }
-                            for contig in self.session.assembly.ordered_contigs() {
-                                if ui
-                                    .selectable_label(
-                                        contig.name() == st.snapshot.contig_name,
-                                        contig.name(),
-                                    )
-                                    .clicked()
-                                {
-                                    st.nav.requested_contig = Some(contig.id());
-                                }
-                            }
-                        });
-                    contig_response.response.widget_info(|| {
-                        egui::WidgetInfo::labeled(
-                            egui::WidgetType::ComboBox,
-                            true,
-                            format!("Chromosome or contig; {}", st.snapshot.contig_name),
-                        )
-                    });
-                    let locus_label = ui.label("Locus");
-                    let locus_response = ui
-                        .add(
-                            egui::TextEdit::singleline(&mut st.nav.locus_editor)
-                                .id(egui::Id::new(LOCUS_EDITOR_ID))
-                                .desired_width(190.0)
-                                .hint_text("chr1:1-100000 chr2:1-100000"),
-                        )
-                        .labelled_by(locus_label.id);
+                    // Where the view is: the chromosome and the position share one field, as
+                    // they are one answer.
+                    let field = egui::Frame::new()
+                        .fill(ui.visuals().extreme_bg_color)
+                        .stroke(egui::Stroke::new(
+                            1.0,
+                            crate::theme::adapt(egui::Color32::from_rgb(213, 217, 223)),
+                        ))
+                        .corner_radius(6.0)
+                        .inner_margin(egui::Margin::symmetric(2, 0));
+                    let locus_response = field
+                        .show(ui, |ui| {
+                            ui.spacing_mut().item_spacing.x = 2.0;
+                            // As tall as the controls beside it, not as the toolbar.
+                            ui.set_height(ui.spacing().interact_size.y);
+                            // The selector sits in the field, without a ground of its own.
+                            ui.visuals_mut().widgets.inactive.weak_bg_fill =
+                                egui::Color32::TRANSPARENT;
+                            let contig_response = egui::ComboBox::from_id_salt("contig-selector")
+                                .icon(ui::icons::combo_chevron)
+                                .selected_text(&st.snapshot.contig_name)
+                                .width(90.0)
+                                .show_ui(ui, |ui| {
+                                    // The whole genome, when it has chromosomes to lay end to end.
+                                    if self.genome_projection().is_some()
+                                        && ui
+                                            .selectable_label(
+                                                rgv_core::is_whole_genome_contig(
+                                                    &st.snapshot.contig_name,
+                                                ),
+                                                rgv_core::WHOLE_GENOME_CONTIG,
+                                            )
+                                            .on_hover_text(
+                                                "The whole genome: the main chromosomes end to end",
+                                            )
+                                            .clicked()
+                                    {
+                                        st.commands.recent_locus_requested =
+                                            Some(rgv_core::WHOLE_GENOME_CONTIG.to_owned());
+                                    }
+                                    for contig in self.session.assembly.ordered_contigs() {
+                                        if ui
+                                            .selectable_label(
+                                                contig.name() == st.snapshot.contig_name,
+                                                contig.name(),
+                                            )
+                                            .clicked()
+                                        {
+                                            st.nav.requested_contig = Some(contig.id());
+                                        }
+                                    }
+                                });
+                            contig_response.response.widget_info(|| {
+                                egui::WidgetInfo::labeled(
+                                    egui::WidgetType::ComboBox,
+                                    true,
+                                    format!("Chromosome or contig; {}", st.snapshot.contig_name),
+                                )
+                            });
+
+                            let (rule, _) =
+                                ui.allocate_exact_size(egui::vec2(1.0, 18.0), egui::Sense::hover());
+                            ui.painter().rect_filled(
+                                rule,
+                                0.0,
+                                crate::theme::adapt(crate::ui::HAIRLINE_COLOR),
+                            );
+                            let locus_response = ui.add(
+                                egui::TextEdit::singleline(&mut st.nav.locus_editor)
+                                    .id(egui::Id::new(LOCUS_EDITOR_ID))
+                                    .desired_width(200.0)
+                                    .frame(egui::Frame::NONE)
+                                    .hint_text("Position or gene"),
+                            );
+                            locus_response.widget_info(|| {
+                                egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Locus")
+                            });
+                            locus_response
+                        })
+                        .inner;
                     st.nav.locus_search_changed = locus_response.changed();
                     st.nav.search_popup_position = Some(locus_response.rect.left_bottom());
                     // The results popup, when open, takes the place under the box.
