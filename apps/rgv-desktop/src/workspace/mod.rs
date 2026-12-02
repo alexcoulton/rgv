@@ -6,6 +6,7 @@ pub(super) mod context_lanes;
 pub(super) mod genomes;
 pub(super) mod landmarks;
 pub(super) mod lists;
+pub(super) mod locus_names;
 pub(super) mod navigation;
 pub(super) mod navigation_controller;
 pub(super) mod navigation_transaction;

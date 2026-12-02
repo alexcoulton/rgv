@@ -232,6 +232,7 @@ impl Viewer {
             interface_theme: st.commands.interface_theme,
             reduced_motion: st.commands.reduced_motion,
             cursor_guide: st.commands.cursor_guide,
+            search_flank_bases: st.commands.search_flank_bases,
             coverage_cache_enabled: st.commands.coverage_cache_enabled,
             track_pipeline: st.commands.track_pipeline,
             clear_recent_requested: st.commands.clear_recent_requested,
@@ -268,6 +269,7 @@ impl Viewer {
         st.commands.interface_theme = system_dialogs.interface_theme;
         st.commands.reduced_motion = system_dialogs.reduced_motion;
         st.commands.cursor_guide = system_dialogs.cursor_guide;
+        st.commands.search_flank_bases = system_dialogs.search_flank_bases;
         st.commands.coverage_cache_enabled = system_dialogs.coverage_cache_enabled;
         st.commands.track_pipeline = system_dialogs.track_pipeline;
         st.commands.clear_recent_requested = system_dialogs.clear_recent_requested;

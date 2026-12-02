@@ -808,6 +808,7 @@ impl Viewer {
         let interface_theme = self.session.settings.theme;
         let reduced_motion = self.session.settings.reduced_motion;
         let cursor_guide = self.session.settings.cursor_guide;
+        let search_flank_bases = self.session.settings.search_flank_bases;
         let coverage_cache_enabled = self.session.settings.coverage_cache_enabled;
         let track_pipeline = self.session.settings.track_pipeline;
         let recent_loci = self.session.settings.recent_loci.clone();
@@ -889,6 +890,7 @@ impl Viewer {
             interface_theme,
             reduced_motion,
             cursor_guide,
+            search_flank_bases,
             coverage_cache_enabled,
             track_pipeline,
             recent_loci,

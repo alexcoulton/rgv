@@ -304,6 +304,7 @@ pub(super) struct CommandDraft {
     pub(super) interface_theme: rgv_core::InterfaceTheme,
     pub(super) reduced_motion: bool,
     pub(super) cursor_guide: bool,
+    pub(super) search_flank_bases: u32,
     pub(super) coverage_cache_enabled: bool,
     pub(super) track_pipeline: rgv_core::TrackPipeline,
     pub(super) recent_loci: Vec<String>,

@@ -41,6 +41,7 @@ pub(crate) struct SystemDialogDraft {
     pub(crate) interface_theme: rgv_core::InterfaceTheme,
     pub(crate) reduced_motion: bool,
     pub(crate) cursor_guide: bool,
+    pub(crate) search_flank_bases: u32,
     pub(crate) coverage_cache_enabled: bool,
     pub(crate) track_pipeline: rgv_core::TrackPipeline,
     pub(crate) clear_recent_requested: bool,
@@ -288,6 +289,15 @@ pub(crate) fn show_system_dialogs(
                             &mut draft.cursor_guide,
                             "Show a guide line at the pointer",
                         );
+                        ui.horizontal(|ui| {
+                            ui.label("Bases shown either side of a searched gene or feature");
+                            ui.add(
+                                egui::DragValue::new(&mut draft.search_flank_bases)
+                                    .range(0..=1_000_000)
+                                    .speed(50.0)
+                                    .suffix(" bp"),
+                            );
+                        });
                         ui.small(
                             "Scaling applies immediately. Reduced motion replaces animated loading indicators with the status text.",
                         );

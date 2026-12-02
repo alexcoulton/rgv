@@ -107,6 +107,9 @@ pub struct DesktopSettings {
     /// A vertical line through the tracks at the pointer, with its position. Absent in older
     /// files, which load with it off.
     pub cursor_guide: bool,
+    /// Bases shown either side of a gene or feature that a name search goes to. Absent in
+    /// older files, which load as 0: the feature fills the view, as before.
+    pub search_flank_bases: u32,
     /// Absent in files written before themes existed, which therefore load as Light.
     pub theme: InterfaceTheme,
     /// Whether alignment coverage tiles are persisted in the per-user coverage cache directory.
@@ -147,6 +150,7 @@ impl Default for DesktopSettings {
             high_contrast: false,
             reduced_motion: false,
             cursor_guide: false,
+            search_flank_bases: 0,
             theme: InterfaceTheme::default(),
             coverage_cache_enabled: true,
             track_pipeline: TrackPipeline::Legacy,

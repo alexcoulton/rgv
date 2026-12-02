@@ -562,11 +562,18 @@ both. See §11.
   selected on their headers as one undoable step (never after picking something drawn in a
   track; automation `press_key`).
 
-### [ ] E3 — Locus search (**M**) *(was T5.4)*
-- `GENE:V600E`, `GENE:123G>C` and basic HGVS `c.`/`p.`/`g.` resolved against loaded gene models
-  and the reference. Several names at once open as panels. Settings for search flank.
-- **Better than IGV.** Resolved locally and offline from the loaded annotation; a remote search
-  service is an opt-in fallback, off by default.
+### [x] E3 — Locus search (**M**) *(was T5.4)*
+- Done: `GENE:V600E`, `GENE:p.Val600Glu`, `GENE:c.1799T>A`, `GENE:1799T>A`, intron offsets
+  (`c.123+5`) and `contig:g.N`, resolved against the loaded annotation along the transcript
+  with the longest coding sequence that reaches the place. Once the reference there loads, the
+  residue or base it reads is compared with what was typed and said beside the locus box.
+  Several names, mutations and loci at once open as one panel each; nothing opens if any item
+  fails. A search-flank preference (Settings; default 0, so a gene still fills the view).
+  Automation: `locus_box`, `search_flank_bases`.
+- **Better than IGV.** Resolved locally and offline from the loaded annotation.
+- Not built: the opt-in remote search service fallback; `c.-N` and `c.*N` (untranslated
+  positions); choosing among transcripts by which one reads the typed residue (the longest
+  coding sequence is taken and a mismatch is reported instead).
 
 ### [ ] E4 — Regions of interest (**M**)
 - Draw a region on the canvas, `Ctrl-R` / `Ctrl-Shift-R`, copy region sequence, sort samples by

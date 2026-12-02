@@ -18,13 +18,23 @@ use std::path::Path;
 impl Viewer {
     pub(super) fn apply_locus_search_and_panel_changes(&mut self, st: &mut ShellFrame) {
         self.locus_editor = std::mem::take(&mut st.nav.locus_editor);
+        self.check_pending_mutation();
         if st.nav.locus_search_changed
             && !st.nav.navigate_requested
             && self.locus_editor.trim().chars().count() >= 2
-            && !self.locus_expression_is_coordinates(&self.locus_editor)
         {
-            let query = self.locus_editor.clone();
-            self.request_annotation_search(&query, false, false);
+            // While a mutation is being typed against a gene, the list shows the gene.
+            let query = match rgv_layout::parse_mutation_query(&self.locus_editor) {
+                Some(mutation) => {
+                    (!matches!(mutation.place, rgv_layout::MutationPlace::Genomic { .. }))
+                        .then_some(mutation.name)
+                }
+                None => (!self.locus_expression_is_coordinates(&self.locus_editor))
+                    .then(|| self.locus_editor.clone()),
+            };
+            if let Some(query) = query {
+                self.request_annotation_search(&query, false, false);
+            }
         }
         for action in crate::action::translate::panel_strip_requests(
             st.nav.panel_to_move,
@@ -219,23 +229,32 @@ impl Viewer {
         }
         if st.nav.navigate_requested {
             let locus = self.locus_editor.clone();
-            if self.locus_expression_is_coordinates(&locus) {
-                if let Err(error) = self.navigate_to_loci(&locus) {
-                    self.report_error(error.to_string());
-                } else {
-                    self.persist_settings();
-                }
-            } else if self
-                .annotation_search_results
-                .query
-                .trim()
-                .eq_ignore_ascii_case(locus.trim())
-                && self.annotation_search_results.variant_ids_included
-            {
-                self.submit_annotation_search_results(&locus);
+            self.submit_locus_box(&locus);
+        }
+    }
+
+    /// The locus box, submitted: a mutation or several names resolve through the annotation,
+    /// coordinates navigate, and anything else is searched for as a name.
+    pub(crate) fn submit_locus_box(&mut self, locus: &str) {
+        self.pending_locus_names = None;
+        if self.locus_entry_needs_names(locus) {
+            self.submit_locus_names(locus);
+        } else if self.locus_expression_is_coordinates(locus) {
+            if let Err(error) = self.navigate_to_loci(locus) {
+                self.report_error(error.to_string());
             } else {
-                self.request_annotation_search(&locus, true, true);
+                self.persist_settings();
             }
+        } else if self
+            .annotation_search_results
+            .query
+            .trim()
+            .eq_ignore_ascii_case(locus.trim())
+            && self.annotation_search_results.variant_ids_included
+        {
+            self.submit_annotation_search_results(locus);
+        } else {
+            self.request_annotation_search(locus, true, true);
         }
     }
 
@@ -268,6 +287,7 @@ impl Viewer {
             theme: st.commands.interface_theme,
             reduced_motion: st.commands.reduced_motion,
             cursor_guide: st.commands.cursor_guide,
+            search_flank_bases: st.commands.search_flank_bases,
             coverage_cache_enabled: st.commands.coverage_cache_enabled,
             track_pipeline: st.commands.track_pipeline,
         };

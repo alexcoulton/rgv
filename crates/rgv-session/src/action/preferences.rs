@@ -29,9 +29,13 @@ pub struct Preferences {
     pub theme: InterfaceTheme,
     pub reduced_motion: bool,
     pub cursor_guide: bool,
+    pub search_flank_bases: u32,
     pub coverage_cache_enabled: bool,
     pub track_pipeline: TrackPipeline,
 }
+
+/// The widest flank a name search adds either side of what it finds.
+pub const MAXIMUM_SEARCH_FLANK_BASES: u32 = 1_000_000;
 
 impl Preferences {
     pub const fn of(settings: &DesktopSettings) -> Self {
@@ -48,6 +52,7 @@ impl Preferences {
             theme: settings.theme,
             reduced_motion: settings.reduced_motion,
             cursor_guide: settings.cursor_guide,
+            search_flank_bases: settings.search_flank_bases,
             coverage_cache_enabled: settings.coverage_cache_enabled,
             track_pipeline: settings.track_pipeline,
         }
@@ -66,6 +71,11 @@ impl Preferences {
         settings.theme = self.theme;
         settings.reduced_motion = self.reduced_motion;
         settings.cursor_guide = self.cursor_guide;
+        settings.search_flank_bases = if self.search_flank_bases > MAXIMUM_SEARCH_FLANK_BASES {
+            MAXIMUM_SEARCH_FLANK_BASES
+        } else {
+            self.search_flank_bases
+        };
         settings.coverage_cache_enabled = self.coverage_cache_enabled;
         settings.track_pipeline = self.track_pipeline;
     }

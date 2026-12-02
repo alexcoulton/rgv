@@ -200,6 +200,10 @@ impl Viewer {
     /// Navigates to the one feature a locus-box search found, or says beside the box (and, for
     /// a failure, in the notification log) why it did not.
     pub(crate) fn submit_annotation_search_results(&mut self, query: &str) {
+        // A mutation or one of several names: these results are one step of resolving it.
+        if self.locus_names_search_completed(query) {
+            return;
+        }
         match locus_search_outcome(&self.annotation_search_results, query) {
             LocusSearchOutcome::Navigate(hit) => {
                 let hit = hit.clone();
@@ -217,7 +221,16 @@ impl Viewer {
     }
 
     pub(crate) fn navigate_to_annotation_hit(&mut self, hit: &TrackSearchHit) {
-        let locus = annotation_search_hit_locus(hit);
+        // With a search flank set, the feature is shown with that much either side of it.
+        let locus = match u64::from(self.session.settings.search_flank_bases) {
+            0 => annotation_search_hit_locus(hit),
+            flank => crate::workspace::locus_names::flanked_locus(
+                &hit.record.contig,
+                hit.record.start,
+                hit.record.end,
+                flank,
+            ),
+        };
         match self.navigate_to_locus(self.session.panels.active().id, &locus) {
             Ok(()) => {
                 replace_panel_track_selection(

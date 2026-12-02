@@ -698,6 +698,26 @@ impl Viewer {
                 self.window.request_redraw();
                 return Ok(());
             }
+            // The locus box, as typed and entered: coordinates, a name, a mutation, several.
+            AutomationOptionScope::Workspace if key == "locus_box" => {
+                let typed = value
+                    .as_str()
+                    .ok_or_else(|| anyhow::anyhow!("{key} must be text"))?
+                    .to_owned();
+                self.locus_editor.clone_from(&typed);
+                self.submit_locus_box(&typed);
+                self.window.request_redraw();
+                return Ok(());
+            }
+            AutomationOptionScope::Workspace if key == "search_flank_bases" => {
+                let mut preferences = crate::action::Preferences::of(&self.session.settings);
+                preferences.search_flank_bases = value
+                    .as_u64()
+                    .and_then(|bases| u32::try_from(bases).ok())
+                    .ok_or_else(|| anyhow::anyhow!("{key} must be a whole number of bases"))?;
+                self.apply_action(crate::action::Action::SetPreferences(preferences))?;
+                return Ok(());
+            }
             // A key, as pressed in the tracks.
             AutomationOptionScope::Workspace if key == "press_key" => {
                 match automation_name(value, key)?.as_str() {

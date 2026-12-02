@@ -7,6 +7,7 @@ mod display;
 mod feature_parts;
 mod feature_presentation;
 mod genome_context;
+mod mutation_locus;
 mod object_id;
 mod reference_layout;
 mod sashimi_layout;
@@ -38,6 +39,10 @@ pub use feature_presentation::{
 pub use genome_context::{
     ContigAxis, CoordinateRulerLayout, CoordinateRulerOptions, IdeogramCentromere, IdeogramLayout,
     IdeogramSegment, RulerTick, format_genomic_position, layout_coordinate_ruler, layout_ideogram,
+};
+pub use mutation_locus::{
+    MutationPlace, MutationQuery, coding_length, mutation_interval, mutation_reference_found,
+    parse_mutation_query,
 };
 pub use object_id::{NO_OBJECT_ID, ObjectIdAllocator, ObjectIdRange, offset_object_id};
 pub use reference_layout::{

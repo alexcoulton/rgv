@@ -1576,6 +1576,10 @@ struct Viewer {
     pending_annotation_navigation: Option<String>,
     /// Why the last name submitted from the locus box went nowhere, shown beside the box.
     locus_search_note: Option<workspace::navigation_controller::LocusSearchNote>,
+    /// A locus box entry whose names are being resolved through the annotation.
+    pending_locus_names: Option<workspace::locus_names::PendingLocusNames>,
+    /// A mutation that was navigated to, waiting for its reference to load.
+    pending_mutation_check: Option<workspace::locus_names::PendingMutationCheck>,
     /// Derived strings of the read shown in the inspector, reused across frames.
     read_inspector_derived: std::cell::RefCell<crate::inspection::read::ReadInspectorDerivedCache>,
     /// Complete tags of selected reads from a server, fetched on demand (ADR 0010).

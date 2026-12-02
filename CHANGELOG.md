@@ -5,6 +5,17 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **The locus box finds mutations named against a gene, and opens several names at once.**
+  `BRAF:V600E`, `BRAF:p.Val600Glu`, `BRAF:c.1799T>A`, `BRAF:1799T>A`, intron positions such as
+  `BRAF:c.1799+5` and `chr7:g.140753336` go to that codon or base with 20 bases either side.
+  The gene is found in the loaded annotation and the place is counted along its transcript
+  with the longest coding sequence that reaches it, offline. When the reference there has
+  loaded, a note beside the box says whether it reads the residue or base that was typed, and
+  warns that another transcript or assembly may be meant when it does not. Several names,
+  mutations and loci separated by spaces open as one panel each; if any of them does not
+  resolve, nothing opens and the note says which. **Settings** has a new *bases shown either
+  side of a searched gene or feature* (0 by default, as before). Automation: `locus_box`,
+  `search_flank_bases`.
 - **A guide line at the pointer, and Delete removes selected tracks.** **View > Guide line at
   the pointer** draws a vertical line through every lane of the panel under the pointer, with
   the position it stands on, so what lines up across tracks can be read off; it is a saved

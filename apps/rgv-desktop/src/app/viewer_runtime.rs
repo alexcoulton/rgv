@@ -1123,6 +1123,8 @@ impl Viewer {
             annotation_search_results: TrackSearchResults::default(),
             pending_annotation_navigation: None,
             locus_search_note: None,
+            pending_locus_names: None,
+            pending_mutation_check: None,
             next_autosave,
             recovery_candidates: options.recovery_candidates,
             recovery_open,
