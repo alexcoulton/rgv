@@ -269,7 +269,7 @@ pub(super) fn paint_annotation_scrollbar_with_id(
         });
     }
     let painter = ui.painter();
-    painter.rect_filled(rect, 0.0, crate::theme::adapt(Color32::from_gray(250)));
+    painter.rect_filled(rect, 0.0, crate::theme::adapt(Color32::WHITE));
     painter.rect_filled(geometry.track, 0.0, crate::theme::adapt(Color32::WHITE));
     if let Some(overview) = overview.filter(|overview| !overview.bins.is_empty()) {
         for (index, bin) in overview.bins.iter().enumerate() {
@@ -286,25 +286,25 @@ pub(super) fn paint_annotation_scrollbar_with_id(
                     pos2(geometry.track.left(), y),
                     pos2(geometry.track.right(), y),
                 ],
-                Stroke::new(0.75, crate::theme::adapt(Color32::from_gray(72))),
+                Stroke::new(0.75, crate::theme::adapt(Color32::from_gray(205))),
             );
         }
     }
     painter.rect_stroke(
         geometry.track,
         0.0,
-        Stroke::new(0.75, crate::theme::adapt(Color32::from_gray(95))),
+        Stroke::new(0.75, crate::theme::adapt(crate::ui::HAIRLINE_COLOR)),
         egui::StrokeKind::Inside,
     );
     painter.rect_filled(
         geometry.thumb,
         1.0,
-        crate::theme::adapt(Color32::from_rgba_unmultiplied(75, 91, 112, 42)),
+        crate::theme::adapt(Color32::from_rgba_unmultiplied(75, 91, 112, 26)),
     );
     painter.rect_stroke(
         geometry.thumb,
         1.0,
-        Stroke::new(1.5, crate::theme::adapt(Color32::from_rgb(75, 91, 112))),
+        Stroke::new(1.0, crate::theme::adapt(Color32::from_rgb(150, 158, 170))),
         egui::StrokeKind::Outside,
     );
     if response.has_focus() {
@@ -637,7 +637,7 @@ pub(super) fn paint_vertical_scrollbar_with_id(
         },
     );
     let painter = ui.painter();
-    painter.rect_filled(rect, 0.0, crate::theme::adapt(Color32::from_gray(250)));
+    painter.rect_filled(rect, 0.0, crate::theme::adapt(Color32::WHITE));
     painter.rect_filled(geometry.track, 0.0, crate::theme::adapt(Color32::WHITE));
     if let Some(overview) = overview.filter(|overview| !overview.bins.is_empty()) {
         for (index, bin) in overview.bins.iter().enumerate() {
@@ -654,14 +654,14 @@ pub(super) fn paint_vertical_scrollbar_with_id(
                     pos2(geometry.track.left(), y),
                     pos2(geometry.track.right(), y),
                 ],
-                Stroke::new(0.75, crate::theme::adapt(Color32::from_gray(72))),
+                Stroke::new(0.75, crate::theme::adapt(Color32::from_gray(205))),
             );
         }
     }
     painter.rect_stroke(
         geometry.track,
         0.0,
-        Stroke::new(0.75, crate::theme::adapt(Color32::from_gray(95))),
+        Stroke::new(0.75, crate::theme::adapt(crate::ui::HAIRLINE_COLOR)),
         egui::StrokeKind::Inside,
     );
     if provisional {
@@ -682,9 +682,9 @@ pub(super) fn paint_vertical_scrollbar_with_id(
                 92,
                 175,
                 if response.hovered() || response.dragged() {
-                    52
+                    44
                 } else {
-                    30
+                    20
                 },
             ))
         },
@@ -693,11 +693,18 @@ pub(super) fn paint_vertical_scrollbar_with_id(
         geometry.thumb,
         1.0,
         Stroke::new(
-            if provisional { 1.0 } else { 2.0 },
-            if provisional {
-                crate::theme::adapt(Color32::from_gray(110))
+            // Quiet at rest; the thumb answers the pointer.
+            if provisional || !(response.hovered() || response.dragged()) {
+                1.0
             } else {
+                1.5
+            },
+            if provisional {
+                crate::theme::adapt(Color32::from_gray(150))
+            } else if response.hovered() || response.dragged() {
                 crate::theme::adapt(Color32::from_rgb(45, 92, 175))
+            } else {
+                crate::theme::adapt(Color32::from_rgb(134, 158, 208))
             },
         ),
         egui::StrokeKind::Outside,
@@ -733,7 +740,8 @@ pub(super) fn scrollbar_overview_color(kind: Option<TrackKind>, density: f32) ->
         Some(TrackKind::Interaction) => [176, 112, 46],
         None => [110, 116, 124],
     };
-    let strength = 0.16 + density.clamp(0.0, 1.0) * 0.72;
+    // Pale: the rail is a map of what is there, not something to read before the data.
+    let strength = 0.07 + density.clamp(0.0, 1.0) * 0.30;
     let blend = |channel: u8| {
         (255.0 + (f32::from(channel) - 255.0) * strength)
             .round()

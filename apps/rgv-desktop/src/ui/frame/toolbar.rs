@@ -613,6 +613,31 @@ impl Viewer {
                         {
                             st.properties_expanded = true;
                         }
+                        // The tab says what it opens, set down its length.
+                        let galley = ui.painter().layout_no_wrap(
+                            "Properties".to_owned(),
+                            egui::FontId::proportional(12.0),
+                            crate::theme::adapt(egui::Color32::from_rgb(92, 99, 112)),
+                        );
+                        let (rect, response) = ui.allocate_exact_size(
+                            egui::vec2(galley.size().y, galley.size().x + 8.0),
+                            egui::Sense::click(),
+                        );
+                        ui.painter().add(
+                            egui::epaint::TextShape::new(
+                                egui::pos2(rect.right(), rect.top() + 4.0),
+                                galley,
+                                crate::theme::adapt(egui::Color32::from_rgb(92, 99, 112)),
+                            )
+                            .with_angle(std::f32::consts::FRAC_PI_2),
+                        );
+                        if response
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .on_hover_text("Expand Properties panel")
+                            .clicked()
+                        {
+                            st.properties_expanded = true;
+                        }
                     });
                 })
                 .response

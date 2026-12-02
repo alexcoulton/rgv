@@ -20,13 +20,13 @@ use crate::display::hit_test::{alignment_lane_at_screen_y, alignment_track_at_co
 use crate::display::reference_bases_label;
 use crate::display::reference_lanes::append_reference_translation_lanes;
 use crate::display::{
-    ANNOTATION_PANE_BACKGROUND, PINNED_ALIGNMENT_COVERAGE_HEIGHT,
-    PINNED_ALIGNMENT_JUNCTION_COLLAPSED_HEIGHT, PINNED_ALIGNMENT_JUNCTION_EXPANDED_HEIGHT,
-    PINNED_ALIGNMENT_MODIFICATION_HEIGHT, READ_PANE_HEADER_HEIGHT, SYNTHETIC_READ_ROW_STRIDE,
-    alignment_activity_overview_from_counts, alignment_annotation_lane_heights,
-    alignment_scene_read_extent, annotation_frame_content_height,
-    append_annotation_pane_background, ensure_annotation_presentation_frames, pane_layout_snapshot,
-    pinned_gene_track_height, primary_pinned_gene_id, read_panel_scrollbar_maximum,
+    PINNED_ALIGNMENT_COVERAGE_HEIGHT, PINNED_ALIGNMENT_JUNCTION_COLLAPSED_HEIGHT,
+    PINNED_ALIGNMENT_JUNCTION_EXPANDED_HEIGHT, PINNED_ALIGNMENT_MODIFICATION_HEIGHT,
+    READ_PANE_HEADER_HEIGHT, SYNTHETIC_READ_ROW_STRIDE, alignment_activity_overview_from_counts,
+    alignment_annotation_lane_heights, alignment_scene_read_extent,
+    annotation_frame_content_height, annotation_pane_background, append_annotation_pane_background,
+    ensure_annotation_presentation_frames, pane_layout_snapshot, pinned_gene_track_height,
+    primary_pinned_gene_id, read_panel_scrollbar_maximum,
     reconcile_read_panel_scroll_for_authority, reflow_annotation_presentation,
     reflow_annotation_presentation_with_heights, resolve_read_panel_overview,
     synthetic_read_rows_for_bounds, synthetic_section_display, track_section_geometry,
@@ -528,7 +528,7 @@ fn annotation_pane_background_is_bounded_and_precedes_track_geometry() {
     assert_eq!(display.rectangles[0].y, 10.0);
     assert_eq!(display.rectangles[0].width, 300.0);
     assert_eq!(display.rectangles[0].height, 80.0);
-    assert_eq!(display.rectangles[0].color, ANNOTATION_PANE_BACKGROUND);
+    assert_eq!(display.rectangles[0].color, annotation_pane_background());
     assert_eq!(display.rectangles[0].object_id, 0);
     assert_eq!(display.rectangles[1], foreground);
 

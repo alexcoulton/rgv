@@ -35,18 +35,20 @@ pub(super) fn paint_track_section_header(
         pos2(gutter.left(), full_rect.top()),
         pos2(gutter.right(), full_rect.bottom()),
     );
-    let (label, fill) = match channel {
-        TrackPane::Annotation => (
-            "Annotations",
-            crate::theme::adapt(Color32::from_rgb(219, 230, 242)),
-        ),
-        TrackPane::Reads => ("Read data", crate::theme::adapt(Color32::from_gray(236))),
+    // A section is named in the names column, in the chrome's own tone; no band crosses
+    // the data.
+    let label = match channel {
+        TrackPane::Annotation => "Annotations",
+        TrackPane::Reads => "Read data",
     };
-    painter.rect_filled(full_rect, 0.0, fill.gamma_multiply(0.72));
-    painter.rect_filled(gutter_rect, 0.0, fill);
+    painter.rect_filled(
+        full_rect,
+        0.0,
+        crate::theme::adapt(super::gutter::CHROME_COLOR),
+    );
     painter.line_segment(
         [full_rect.left_bottom(), full_rect.right_bottom()],
-        Stroke::new(1.0, crate::theme::adapt(Color32::from_gray(165))),
+        Stroke::new(1.0, crate::theme::adapt(super::gutter::HAIRLINE_COLOR)),
     );
     let response = ui
         .interact(
@@ -102,7 +104,7 @@ pub(super) fn paint_track_section_header(
     for segment in group_chevron_segments(toggle_rect, !expanded) {
         painter.line_segment(
             segment,
-            Stroke::new(1.5, crate::theme::adapt(Color32::from_gray(65))),
+            Stroke::new(1.5, crate::theme::adapt(Color32::from_gray(95))),
         );
     }
     let count_label = if track_count == 1 {
@@ -113,8 +115,8 @@ pub(super) fn paint_track_section_header(
     paint_elided_text(
         painter,
         &format!("{label} · {count_label}"),
-        FontId::proportional(13.0),
-        crate::theme::adapt(Color32::from_gray(45)),
+        FontId::proportional(12.0),
+        crate::theme::adapt(Color32::from_rgb(92, 99, 112)),
         (gutter_rect.width() - 34.0).max(0.0),
         pos2(gutter_rect.left() + 28.0, gutter_rect.center().y),
         false,
@@ -309,7 +311,7 @@ impl GutterChromePass<'_> {
         }
         painter.line_segment(
             [geometry.gutter.right_top(), geometry.gutter.right_bottom()],
-            Stroke::new(1.0, crate::theme::adapt(Color32::from_gray(175))),
+            Stroke::new(1.0, crate::theme::adapt(super::gutter::HAIRLINE_COLOR)),
         );
     }
 
@@ -1425,7 +1427,7 @@ impl GutterChromePass<'_> {
                     pos2(geometry.viewport.left(), bottom),
                     pos2(geometry.viewport.right(), bottom),
                 ],
-                Stroke::new(1.0, crate::theme::adapt(Color32::from_gray(205))),
+                Stroke::new(1.0, crate::theme::adapt(super::gutter::HAIRLINE_COLOR)),
             );
         }
 
@@ -1678,7 +1680,7 @@ impl GutterChromePass<'_> {
                 if divider.hovered() || divider.dragged() {
                     Stroke::new(3.0, crate::theme::adapt(Color32::from_rgb(45, 92, 175)))
                 } else {
-                    Stroke::new(1.5, crate::theme::adapt(Color32::from_gray(165)))
+                    Stroke::new(1.0, crate::theme::adapt(super::gutter::HAIRLINE_COLOR))
                 },
             );
         }

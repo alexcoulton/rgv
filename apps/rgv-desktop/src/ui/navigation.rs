@@ -630,7 +630,7 @@ pub fn paint_named_genome_context(
             pos2(ruler_left, baseline_y),
             pos2(rows.ruler.right(), baseline_y),
         ],
-        Stroke::new(1.0, crate::theme::adapt(Color32::from_gray(95))),
+        Stroke::new(1.0, crate::theme::adapt(Color32::from_gray(200))),
     );
     painter.text(
         rows.span.center(),
@@ -650,7 +650,7 @@ pub fn paint_named_genome_context(
             if mark.starts_in_view {
                 painter.line_segment(
                     [pos2(left, baseline_y), pos2(left, rows.ruler.top() + 2.0)],
-                    Stroke::new(1.0, crate::theme::adapt(Color32::from_gray(100))),
+                    Stroke::new(1.0, crate::theme::adapt(Color32::from_gray(160))),
                 );
             }
             let color = crate::theme::adapt(Color32::from_gray(40));
@@ -704,7 +704,7 @@ pub fn paint_named_genome_context(
                     let height = if tick.major { 8.0 } else { 4.0 };
                     painter.line_segment(
                         [pos2(x, baseline_y), pos2(x, baseline_y - height)],
-                        Stroke::new(1.0, crate::theme::adapt(Color32::from_gray(100))),
+                        Stroke::new(1.0, crate::theme::adapt(Color32::from_gray(160))),
                     );
                     if let Some(text) = tick.label {
                         let tick_galley = painter.layout_no_wrap(
@@ -756,7 +756,7 @@ pub fn paint_named_genome_context(
         let height = if tick.major { 8.0 } else { 4.0 };
         painter.line_segment(
             [pos2(x, baseline_y), pos2(x, baseline_y - height)],
-            Stroke::new(1.0, crate::theme::adapt(Color32::from_gray(100))),
+            Stroke::new(1.0, crate::theme::adapt(Color32::from_gray(160))),
         );
         if let Some(label) = tick.label {
             let galley = painter.layout_no_wrap(

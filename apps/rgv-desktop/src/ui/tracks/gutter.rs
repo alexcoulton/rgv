@@ -202,9 +202,14 @@ pub(super) const GUTTER_TEXT_GAP: f32 = 6.0;
 
 pub(super) const MAX_GUTTER_LABEL_FRACTION: f32 = 0.55;
 
-pub(crate) const ANNOTATION_PANE_GUTTER_COLOR: Color32 = Color32::from_rgb(234, 241, 248);
+pub(crate) const ANNOTATION_PANE_GUTTER_COLOR: Color32 = CHROME_COLOR;
 
-pub(crate) const READ_PANE_GUTTER_COLOR: Color32 = Color32::from_gray(249);
+pub(crate) const READ_PANE_GUTTER_COLOR: Color32 = CHROME_COLOR;
+/// The one tone of everything that is not data: the track names, the toolbar, the panels.
+/// Data is drawn on white.
+pub(crate) const CHROME_COLOR: Color32 = Color32::from_rgb(244, 245, 247);
+/// The hairline between two areas of the same tone.
+pub(crate) const HAIRLINE_COLOR: Color32 = Color32::from_rgb(225, 228, 232);
 
 pub(super) fn gutter_row_widths(
     label_width: f32,

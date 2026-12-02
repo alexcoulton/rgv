@@ -1370,7 +1370,9 @@ impl Viewer {
         let mut properties_expanded = self
             .egui_context
             .data(|data| data.get_temp::<bool>(properties_expanded_id))
-            .unwrap_or(true);
+            // Closed until there is something to show: the panel opens itself when a
+            // selection gives it evidence, and the data has the width until then.
+            .unwrap_or(false);
         let previous_evidence_revision = self
             .egui_context
             .data(|data| data.get_temp::<u64>(properties_revision_id));

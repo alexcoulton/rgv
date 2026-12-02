@@ -29,7 +29,8 @@ pub fn status_bar_with_badge(
                     .color(crate::theme::adapt(Color32::from_gray(70))),
             );
             ui.separator();
-            ui.monospace(locus);
+            // In the interface's own type: the locus box above is where a position is edited.
+            ui.label(locus);
             ui.separator();
             let response =
                 ui.add(egui::Label::new(status).sense(egui::Sense::focusable_noninteractive()));

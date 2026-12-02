@@ -190,7 +190,19 @@ impl DesktopTheme {
     /// The `(base, dark-mode)` egui visuals of this theme, before accessibility adjustments.
     pub(crate) fn visuals(&self) -> egui::Visuals {
         if !self.is_dark() {
-            return egui::Visuals::light();
+            // The light theme's chrome is one quiet tone with soft separators; data is on
+            // white.
+            let mut visuals = egui::Visuals::light();
+            let chrome = Color32::from_rgb(244, 245, 247);
+            let hairline = Color32::from_rgb(225, 228, 232);
+            visuals.panel_fill = chrome;
+            visuals.window_fill = Color32::from_rgb(250, 250, 251);
+            visuals.faint_bg_color = Color32::from_rgb(236, 238, 241);
+            visuals.widgets.noninteractive.bg_stroke.color = hairline;
+            visuals.widgets.inactive.bg_fill = Color32::from_rgb(233, 235, 239);
+            visuals.widgets.inactive.weak_bg_fill = Color32::from_rgb(233, 235, 239);
+            visuals.window_stroke.color = Color32::from_rgb(208, 212, 218);
+            return visuals;
         }
         let mut visuals = egui::Visuals::dark();
         visuals.panel_fill = self.chrome_fill();
@@ -298,7 +310,7 @@ mod tests {
     /// was always false while the desktop forced `Visuals::light()`. The theme setting now
     /// decides it, with or without the high-contrast adjustments.
     #[test]
-    fn dark_themes_turn_on_egui_dark_mode_and_light_themes_keep_the_legacy_visuals() {
+    fn dark_themes_turn_on_egui_dark_mode_and_light_themes_keep_a_quiet_chrome() {
         for theme in INTERFACE_THEMES {
             let desktop = DesktopTheme::new(theme_id(theme));
             for high_contrast in [false, true] {
@@ -311,10 +323,11 @@ mod tests {
                 }
             }
             if !desktop.is_dark() {
-                assert_eq!(
-                    crate::themed_visuals(&desktop, false),
-                    egui::Visuals::light()
-                );
+                // The light chrome is one quiet tone, and data stays on white.
+                let light = crate::themed_visuals(&desktop, false);
+                assert_eq!(light.panel_fill, Color32::from_rgb(244, 245, 247));
+                assert_eq!(light.extreme_bg_color, Color32::WHITE);
+                assert_eq!(light.override_text_color, None);
                 let high = crate::themed_visuals(&desktop, true);
                 assert_eq!(high.override_text_color, Some(Color32::BLACK));
                 assert_eq!(high.extreme_bg_color, Color32::WHITE);

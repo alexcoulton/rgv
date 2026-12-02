@@ -49,7 +49,17 @@ pub(super) const PINNED_ALIGNMENT_COVERAGE_HEIGHT: f32 = 48.0;
 pub(super) const PINNED_ALIGNMENT_JUNCTION_COLLAPSED_HEIGHT: f32 = 52.0;
 pub(super) const PINNED_ALIGNMENT_JUNCTION_EXPANDED_HEIGHT: f32 = 120.0;
 pub(super) const PINNED_ALIGNMENT_MODIFICATION_HEIGHT: f32 = 26.0;
-pub(crate) const ANNOTATION_PANE_BACKGROUND: Rgba = Rgba::new(0.953, 0.969, 0.984, 1.0);
+/// The ground annotation lanes are drawn on: the canvas the reads are drawn on, so the data
+/// shares one ground in every theme (white in the light ones).
+pub(crate) fn annotation_pane_background() -> Rgba {
+    let [red, green, blue, _] = crate::theme::active().canvas().to_srgba_unmultiplied();
+    Rgba::new(
+        f32::from(red) / 255.0,
+        f32::from(green) / 255.0,
+        f32::from(blue) / 255.0,
+        1.0,
+    )
+}
 const SYNTHETIC_READ_ROW_HEIGHT: f32 = 5.0;
 pub(crate) const SYNTHETIC_READ_ROW_STRIDE: f32 = 7.0;
 
@@ -312,7 +322,7 @@ pub(crate) fn append_annotation_pane_background(
         y: top,
         width,
         height: bottom - top,
-        color: ANNOTATION_PANE_BACKGROUND,
+        color: annotation_pane_background(),
         object_id: 0,
         shape: Default::default(),
     });
@@ -1897,7 +1907,7 @@ pub(crate) fn center_line_rectangle(left: f32, right: f32, top: f32, height: f32
         y: top,
         width: 1.0,
         height,
-        color: Rgba::new(0.35, 0.35, 0.38, 0.5),
+        color: Rgba::new(0.35, 0.38, 0.45, 0.22),
         object_id: 0,
         shape: Default::default(),
     }

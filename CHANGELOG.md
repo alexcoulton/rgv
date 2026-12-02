@@ -5,6 +5,12 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **A quieter look.** The interface is one pale tone and the data is on white, in the
+  annotation lanes as in the reads; the bands across the section headers and most of the
+  rules between areas are gone or softened; the overview rails beside the tracks are pale
+  until the pointer is on them; the centre line is fainter. The Properties panel stays
+  closed, as a labelled tab, until a selection gives it something to show, so the tracks
+  have the window's width.
 - **The coverage lane answers the pointer.** The column under the pointer is lit and ringed
   with the same highlight and fade as a hovered read, and once the pointer rests a card
   gives the depth, the position, the reference base and the bases counted there.
