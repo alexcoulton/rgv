@@ -144,9 +144,10 @@ pub(crate) fn paint_icon(painter: &Painter, target: Rect, icon: AppIcon, color: 
             line((5.0, 9.0), (5.0, 17.0));
             line((5.0, 17.0), (15.0, 17.0));
             line((15.0, 17.0), (15.0, 9.0));
-            line((9.0, 17.0), (9.0, 12.0));
-            line((9.0, 12.0), (12.5, 12.0));
-            line((12.5, 12.0), (12.5, 17.0));
+            // The door, centred under the roof's peak.
+            line((8.25, 17.0), (8.25, 12.0));
+            line((8.25, 12.0), (11.75, 12.0));
+            line((11.75, 12.0), (11.75, 17.0));
         }
         AppIcon::ZoomOut => line((4.0, 10.0), (16.0, 10.0)),
         AppIcon::ZoomIn => {
