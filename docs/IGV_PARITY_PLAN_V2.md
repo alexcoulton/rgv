@@ -689,16 +689,24 @@ All of this is translation into RGV's typed automation model. There is one execu
   tuning commands (`setSleepInterval`, `maxPanelHeight`, …) are accepted and do nothing.
 - A command RGV cannot run stops the script before anything runs, naming the command and its
   line; a failure while running names the line.
-- Not yet (F2): `collapse`/`expand`/`squish`, `colorBy`, `setColor`, `setDataRange`,
-  `setTrackHeight`, `overlay`, `sortByAttribute`, `preference` and the rest listed as
-  unsupported; `load` with `index=` or `format=`; `genome` by hosted id; IGV session files
-  from a script. `rgv-snapshot` does not run scripts.
+- More commands run since F2 (see there). Still refused: `overlay`, `separate`, `colorBy`,
+  `preference` and the rest listed as unsupported; `load` with `index=` or `format=`;
+  `genome` by hosted id; IGV session files from a script. `rgv-snapshot` does not run scripts.
 
-### [ ] F2 — Fill the automation gaps (**M**)
-- Typed commands for what IGV scripts use and RGV lacks: add region, track colour and alt colour,
-  data range and log scale, overlay and separate, sort by attribute, show attributes, sequence
-  strand and translation, scroll to track, fit tracks, and `load` with index, format, name and
-  locus arguments. Loading an IGV session through automation. This is also what makes F1 useful.
+### [~] F2 — Fill the automation gaps (**M**)
+- Done, as options any batch can set and as the IGV commands that use them: a region
+  (`add_region`; `region`), a track's colour and alternate colour (`quantitative_positive_color`
+  and `_negative_color`, `feature_color` and `feature_negative_strand_color`; `setColor`,
+  `setAltColor`), data range and log scale (`quantitative_fixed_range`,
+  `quantitative_scale_mode`, `quantitative_log_scale`; `setDataRange`, `setLogScale`),
+  feature display mode (`feature_display_mode`; `collapse`, `squish`, `expand`), track height
+  and name (`setTrackHeight`, `renameTrack`), sort by attribute and show attributes
+  (`sort_tracks_by_attribute`, `sample_strip`; `sortByAttribute`, `showAttributes`), and
+  `scrollToTop`. `load` takes `name=`.
+- Not yet: `overlay` and `separate`; sequence strand and translation; `scrollToTrack` and
+  `fitTracks`; `load` with `index=`, `format=` and a locus; loading an IGV session through
+  automation; `collapse`/`squish`/`expand` for alignment tracks (RGV packs reads with the read
+  pane's density, which has no three-way equivalent); `colorBy`; `sort` and `group` by tag.
 
 ### [ ] F3 — IGV port protocol, opt-in (**M**) *(was T5.6)*
 - `--igv-port <port>` enables a loopback-only adapter for socket commands and the HTTP `/load`,

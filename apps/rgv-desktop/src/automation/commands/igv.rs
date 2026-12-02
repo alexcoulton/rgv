@@ -167,6 +167,67 @@ impl Viewer {
         }
     }
 
+    /// The annotation tracks a track command applies to: the one named, when it is of one of
+    /// `kinds`, or every track of those kinds. `what` names the kinds in a message.
+    fn igv_annotation_tracks(
+        &self,
+        track: Option<&str>,
+        kinds: &[rgv_core::TrackKind],
+        what: &str,
+    ) -> Result<Vec<(TrackId, rgv_core::TrackKind)>, String> {
+        let tracks = self.session.tracks.tracks();
+        match track {
+            Some(name) => {
+                let found = tracks
+                    .iter()
+                    .find(|candidate| candidate.name == name)
+                    .ok_or_else(|| format!("no annotation track is named {name}"))?;
+                if kinds.contains(&found.kind) {
+                    Ok(vec![(found.id, found.kind)])
+                } else {
+                    Err(format!("{name} is not {what}"))
+                }
+            }
+            None => {
+                let all = tracks
+                    .iter()
+                    .filter(|candidate| kinds.contains(&candidate.kind))
+                    .map(|candidate| (candidate.id, candidate.kind))
+                    .collect::<Vec<_>>();
+                if all.is_empty() {
+                    Err(format!("there is no {what} to act on"))
+                } else {
+                    Ok(all)
+                }
+            }
+        }
+    }
+
+    /// Sets one option on each of `tracks`, and says how many it was set on.
+    fn igv_set_track_option(
+        &mut self,
+        tracks: &[(TrackId, rgv_core::TrackKind)],
+        option: impl Fn(rgv_core::TrackKind) -> (&'static str, serde_json::Value),
+        done: &str,
+    ) -> Result<IgvResolved, String> {
+        for (track_id, kind) in tracks {
+            let (key, value) = option(*kind);
+            self.apply_automation_option(
+                &AutomationOptionScope::Track {
+                    track_id: *track_id,
+                },
+                key,
+                &value,
+            )
+            .map_err(|error| error.to_string())?;
+        }
+        Ok(IgvResolved::Done(format!(
+            "{done} on {} track{}",
+            tracks.len(),
+            if tracks.len() == 1 { "" } else { "s" }
+        )))
+    }
+
     fn igv_alignment_track_ids(&self) -> Result<Vec<TrackId>, String> {
         let ids = self
             .session
@@ -377,6 +438,146 @@ impl Viewer {
             IgvStatement::SaveSession { path } => {
                 command(AutomationCommand::Save { path: path.clone() })
             }
+            IgvStatement::SetColor {
+                color,
+                alternate,
+                track,
+            } => {
+                use rgv_core::TrackKind;
+                let tracks = self.igv_annotation_tracks(
+                    track.as_deref(),
+                    &[
+                        TrackKind::Quantitative,
+                        TrackKind::Feature,
+                        TrackKind::GeneModel,
+                    ],
+                    "a signal or feature track",
+                )?;
+                let (color, alternate) = (*color, *alternate);
+                self.igv_set_track_option(
+                    &tracks,
+                    |kind| {
+                        let key = match (kind, alternate) {
+                            (TrackKind::Quantitative, false) => "quantitative_positive_color",
+                            (TrackKind::Quantitative, true) => "quantitative_negative_color",
+                            (_, false) => "feature_color",
+                            (_, true) => "feature_negative_strand_color",
+                        };
+                        (key, serde_json::json!(color))
+                    },
+                    if alternate {
+                        "Set the alternate colour"
+                    } else {
+                        "Set the colour"
+                    },
+                )
+            }
+            IgvStatement::SetDataRange { range, track } => {
+                let tracks = self.igv_annotation_tracks(
+                    track.as_deref(),
+                    &[rgv_core::TrackKind::Quantitative],
+                    "a signal track",
+                )?;
+                let range = *range;
+                self.igv_set_track_option(
+                    &tracks,
+                    |_| match range {
+                        Some(range) => ("quantitative_fixed_range", serde_json::json!(range)),
+                        None => ("quantitative_scale_mode", serde_json::json!("automatic")),
+                    },
+                    "Set the data range",
+                )
+            }
+            IgvStatement::SetLogScale { enabled, track } => {
+                let tracks = self.igv_annotation_tracks(
+                    track.as_deref(),
+                    &[rgv_core::TrackKind::Quantitative],
+                    "a signal track",
+                )?;
+                let enabled = *enabled;
+                self.igv_set_track_option(
+                    &tracks,
+                    |_| ("quantitative_log_scale", serde_json::json!(enabled)),
+                    "Set the scale",
+                )
+            }
+            IgvStatement::DisplayMode { mode, track } => {
+                // Reads here are packed by the read pane's own density control; the command
+                // is taken for the feature tracks it also applies to in IGV.
+                let tracks = self.igv_annotation_tracks(
+                    track.as_deref(),
+                    &[rgv_core::TrackKind::Feature, rgv_core::TrackKind::GeneModel],
+                    "a feature track (alignment tracks are packed by the read pane's density)",
+                )?;
+                let mode = mode.clone();
+                self.igv_set_track_option(
+                    &tracks,
+                    |_| ("feature_display_mode", serde_json::json!(mode)),
+                    "Set the display mode",
+                )
+            }
+            IgvStatement::SetTrackHeight { height, track } => {
+                use rgv_core::TrackKind;
+                let tracks = self.igv_annotation_tracks(
+                    track.as_deref(),
+                    &[
+                        TrackKind::Quantitative,
+                        TrackKind::Feature,
+                        TrackKind::GeneModel,
+                        TrackKind::Variant,
+                        TrackKind::CopyNumber,
+                        TrackKind::Mutation,
+                        TrackKind::Interaction,
+                        TrackKind::Gwas,
+                    ],
+                    "an annotation track",
+                )?;
+                let height = *height;
+                self.igv_set_track_option(
+                    &tracks,
+                    |_| ("height", serde_json::json!(height)),
+                    "Set the height",
+                )
+            }
+            IgvStatement::RenameTrack { track, name } => {
+                let track_id = self
+                    .session
+                    .alignment_tracks
+                    .iter()
+                    .map(|candidate| (candidate.config.id, &candidate.config.name))
+                    .chain(
+                        self.session
+                            .tracks
+                            .tracks()
+                            .iter()
+                            .map(|candidate| (candidate.id, &candidate.name)),
+                    )
+                    .find(|(_, candidate)| *candidate == track)
+                    .map(|(id, _)| id)
+                    .ok_or_else(|| format!("no track is named {track}"))?;
+                command(AutomationCommand::SetOption {
+                    scope: AutomationOptionScope::Track { track_id },
+                    key: "name".to_owned(),
+                    value: serde_json::json!(name),
+                })
+            }
+            IgvStatement::SortByAttribute { attribute } => command(AutomationCommand::SetOption {
+                scope: AutomationOptionScope::Workspace,
+                key: "sort_tracks_by_attribute".to_owned(),
+                value: serde_json::json!(attribute),
+            }),
+            IgvStatement::ShowAttributes => command(AutomationCommand::SetOption {
+                scope: AutomationOptionScope::Workspace,
+                key: "sample_strip".to_owned(),
+                value: serde_json::json!(true),
+            }),
+            IgvStatement::ScrollToTop => command(AutomationCommand::SetOption {
+                scope: AutomationOptionScope::Panel {
+                    panel_id: self.session.panels.active().id,
+                },
+                key: "annotation_scroll_points".to_owned(),
+                value: serde_json::json!(0.0),
+            }),
             IgvStatement::Echo => Ok(IgvResolved::Done("echo".to_owned())),
             IgvStatement::Ignored { command: name } => Ok(IgvResolved::Done(format!(
                 "`{name}` tunes IGV itself and does nothing here"

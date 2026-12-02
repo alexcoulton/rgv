@@ -244,6 +244,27 @@ pub(crate) fn set_quantitative_option(
         "quantitative_heatmap_mid_color" => {
             settings.heatmap_mid_color = (!value.is_null()).then(|| color(value)).transpose()?;
         }
+        "quantitative_scale_mode" => {
+            settings.scale_mode = serde_json::from_value(value.clone())
+                .map_err(|_| anyhow::anyhow!("{key} is automatic, fixed or shared"))?;
+        }
+        // The range a fixed scale shows, as [minimum, maximum]; it makes the scale fixed.
+        "quantitative_fixed_range" => {
+            let [minimum, maximum] = value
+                .as_array()
+                .and_then(|range| <[serde_json::Value; 2]>::try_from(range.clone()).ok())
+                .ok_or_else(|| anyhow::anyhow!("{key} is [minimum, maximum]"))?;
+            settings.fixed_minimum = automation_f32(&minimum, key)?;
+            settings.fixed_maximum = automation_f32(&maximum, key)?;
+            settings.scale_mode = rgv_core::QuantitativeScaleMode::Fixed;
+        }
+        "quantitative_log_scale" => {
+            settings.scale_transform = if automation_bool(value, key)? {
+                rgv_core::QuantitativeScaleTransform::SignedLog10
+            } else {
+                rgv_core::QuantitativeScaleTransform::Linear
+            };
+        }
         "quantitative_positive_color" => settings.positive_color = color(value)?,
         "quantitative_negative_color" => settings.negative_color = color(value)?,
         _ => anyhow::bail!("unknown quantitative-track option {key}"),
@@ -258,6 +279,39 @@ pub(crate) fn set_feature_option(
     value: &serde_json::Value,
 ) -> Result<()> {
     match key {
+        "feature_display_mode" => {
+            settings.display_mode = match automation_name(value, key)?.as_str() {
+                "collapsed" => rgv_core::FeatureDisplayMode::Collapsed,
+                "squished" => rgv_core::FeatureDisplayMode::Squished,
+                "expanded" => rgv_core::FeatureDisplayMode::Expanded,
+                _ => anyhow::bail!("{key} is collapsed, squished or expanded"),
+            };
+        }
+        // A colour for every feature of the track, as [red, green, blue]; null gives the
+        // features back their own.
+        "feature_color" | "feature_negative_strand_color" => {
+            let color = if value.is_null() {
+                None
+            } else {
+                let channels = value
+                    .as_array()
+                    .filter(|channels| channels.len() == 3)
+                    .ok_or_else(|| anyhow::anyhow!("{key} is [red, green, blue] or null"))?;
+                let mut color = [0_u8; 3];
+                for (slot, channel) in color.iter_mut().zip(channels) {
+                    *slot = channel
+                        .as_u64()
+                        .and_then(|channel| u8::try_from(channel).ok())
+                        .ok_or_else(|| anyhow::anyhow!("{key} channels must be 0 to 255"))?;
+                }
+                Some(color)
+            };
+            if key == "feature_color" {
+                settings.color = color;
+            } else {
+                settings.negative_strand_color = color;
+            }
+        }
         "feature_hide_names" => settings.hide_names = automation_bool(value, key)?,
         "feature_group_by_strand" => settings.group_by_strand = automation_bool(value, key)?,
         "feature_alternate_exon_colors" => {

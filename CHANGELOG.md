@@ -5,6 +5,13 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **More IGV script commands, and the options behind them.** Scripts can now use `setColor`,
+  `setAltColor`, `setDataRange` (a range or `auto`), `setLogScale`, `collapse`, `squish` and
+  `expand` (feature tracks), `setTrackHeight`, `renameTrack`, `sortByAttribute`,
+  `showAttributes` and `scrollToTop`, each for a named track or for every track it applies
+  to. The same things are new automation options for any batch: `quantitative_fixed_range`,
+  `quantitative_scale_mode`, `quantitative_log_scale`, `feature_display_mode`, `feature_color`
+  and `feature_negative_strand_color`.
 - **IGV batch scripts run.** `--igv-batch <file>` and **Tools > Run IGV batch script** run an
   IGV batch script: `new`, `genome`, `load`, `goto` (a locus or a gene), `snapshotDirectory`,
   `snapshot`, `region`, `sort`, `group`, `viewaspairs`, `zoomin`, `zoomout`, `remove`,

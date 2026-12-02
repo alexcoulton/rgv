@@ -14,7 +14,7 @@
 use serde::{Deserialize, Serialize};
 
 /// One line of an IGV batch script.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "statement", rename_all = "snake_case")]
 pub enum IgvStatement {
@@ -96,6 +96,59 @@ pub enum IgvStatement {
         /// The RGV session file to write.
         path: String,
     },
+    /// `setColor <colour> [<track>]` and `setAltColor`.
+    SetColor {
+        /// The colour, as red, green and blue.
+        color: [u8; 3],
+        /// True for `setAltColor`: the colour of negative values or reverse-strand features.
+        alternate: bool,
+        /// The track to colour; every signal and feature track when absent.
+        track: Option<String>,
+    },
+    /// `setDataRange <min,max | auto> [<track>]`.
+    SetDataRange {
+        /// The range's minimum and maximum; absent for `auto`.
+        range: Option<[f32; 2]>,
+        /// The signal track to scale; every one when absent.
+        track: Option<String>,
+    },
+    /// `setLogScale <true | false> [<track>]`.
+    SetLogScale {
+        /// Whether the signal is drawn on a logarithmic scale.
+        enabled: bool,
+        /// The signal track; every one when absent.
+        track: Option<String>,
+    },
+    /// `collapse`, `squish` and `expand`, each with an optional track.
+    DisplayMode {
+        /// `collapsed`, `squished` or `expanded`.
+        mode: String,
+        /// The feature track; every one when absent.
+        track: Option<String>,
+    },
+    /// `setTrackHeight <height> [<track>]`.
+    SetTrackHeight {
+        /// The height in points.
+        height: u32,
+        /// The track; every annotation track when absent.
+        track: Option<String>,
+    },
+    /// `renameTrack <current name> <new name>`.
+    RenameTrack {
+        /// The track's current name.
+        track: String,
+        /// Its new name.
+        name: String,
+    },
+    /// `sortByAttribute <attribute>`: orders the tracks by a column of the sample table.
+    SortByAttribute {
+        /// The sample-table column.
+        attribute: String,
+    },
+    /// `showAttributes`: shows the sample attribute strip.
+    ShowAttributes,
+    /// `scrollToTop`.
+    ScrollToTop,
     /// `echo`: answers and does nothing.
     Echo,
     /// A command that only tunes IGV itself; accepted and ignored.
@@ -108,7 +161,7 @@ pub enum IgvStatement {
 }
 
 /// A statement and the line it came from.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct IgvBatchLine {
     /// One-based line of the script.
     pub line: u32,
@@ -143,28 +196,16 @@ const UNSUPPORTED_COMMANDS: &[(&str, &str)] = &[
         "preference",
         "is not supported: IGV preferences have no RGV equivalent",
     ),
-    ("collapse", "is not supported yet"),
-    ("expand", "is not supported yet"),
-    ("squish", "is not supported yet"),
     ("colorby", "is not supported yet"),
-    ("setcolor", "is not supported yet"),
-    ("setaltcolor", "is not supported yet"),
-    ("setdatarange", "is not supported yet"),
-    ("setlogscale", "is not supported yet"),
-    ("settrackheight", "is not supported yet"),
     ("setrowheight", "is not supported yet"),
     ("overlay", "is not supported yet"),
     ("separate", "is not supported yet"),
-    ("sortbyattribute", "is not supported yet"),
-    ("showattributes", "is not supported yet"),
     ("showdatarange", "is not supported yet"),
     ("setsequencestrand", "is not supported yet"),
     ("setsequenceshowtranslation", "is not supported yet"),
     ("scrolltotrack", "is not supported yet"),
     ("gototrack", "is not supported yet"),
-    ("scrolltotop", "is not supported yet"),
     ("fittracks", "is not supported yet"),
-    ("renametrack", "is not supported yet"),
     ("maxdepth", "is not supported yet"),
     ("samplingwindowsize", "is not supported yet"),
     ("samplingreadcount", "is not supported yet"),
@@ -178,6 +219,29 @@ const UNSUPPORTED_COMMANDS: &[(&str, &str)] = &[
     ("reset", "is not supported yet"),
     ("clear", "is not supported yet"),
 ];
+
+/// A track name as a script gives it: the rest of the line, with IGV's `%20` for a space.
+/// `None` when the line names no track, which means every track the command applies to.
+fn track_name(arguments: &[String]) -> Option<String> {
+    let name = arguments.join(" ").replace("%20", " ");
+    (!name.trim().is_empty()).then(|| name.trim().to_owned())
+}
+
+/// A colour as IGV scripts write one: `255,0,0`, `FF0000` or `#FF0000`.
+#[must_use]
+pub fn parse_igv_color(text: &str) -> Option<[u8; 3]> {
+    let text = text.trim();
+    let hex = text.strip_prefix('#').unwrap_or(text);
+    if hex.len() == 6 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()) && !text.contains(',') {
+        let channel = |index: usize| u8::from_str_radix(&hex[index..index + 2], 16).ok();
+        return Some([channel(0)?, channel(2)?, channel(4)?]);
+    }
+    let mut parts = text.split(',').map(|part| part.trim().parse::<u8>());
+    match (parts.next(), parts.next(), parts.next(), parts.next()) {
+        (Some(Ok(red)), Some(Ok(green)), Some(Ok(blue)), None) => Some([red, green, blue]),
+        _ => None,
+    }
+}
 
 /// Splits a line on whitespace, keeping a `"quoted part"` (as a path with spaces is written)
 /// together and without its quotes.
@@ -325,6 +389,80 @@ pub fn parse_igv_line(text: &str, line: u32) -> Result<Vec<IgvStatement>, IgvBat
             track: arguments.join(" "),
         },
         "savesession" => IgvStatement::SaveSession { path: first()? },
+        "setcolor" | "setaltcolor" => IgvStatement::SetColor {
+            color: parse_igv_color(&first()?).ok_or_else(|| {
+                fail("needs a colour as red,green,blue or six hexadecimal digits")
+            })?,
+            alternate: lower == "setaltcolor",
+            track: track_name(arguments.get(1..).unwrap_or_default()),
+        },
+        "setdatarange" => {
+            let text = first()?;
+            let range =
+                if text.eq_ignore_ascii_case("auto") || text.eq_ignore_ascii_case("autoscale") {
+                    None
+                } else {
+                    // `min,max`, or IGV's `min,baseline,max`, of which the ends are the range.
+                    let numbers = text
+                        .split(',')
+                        .map(|number| number.trim().parse::<f32>())
+                        .collect::<Result<Vec<_>, _>>()
+                        .map_err(|_| fail("needs auto or min,max"))?;
+                    match numbers.as_slice() {
+                        [minimum, maximum] | [minimum, _, maximum]
+                            if minimum.is_finite() && maximum.is_finite() && minimum < maximum =>
+                        {
+                            Some([*minimum, *maximum])
+                        }
+                        _ => return Err(fail("needs auto or min,max with min below max")),
+                    }
+                };
+            IgvStatement::SetDataRange {
+                range,
+                track: track_name(arguments.get(1..).unwrap_or_default()),
+            }
+        }
+        "setlogscale" => IgvStatement::SetLogScale {
+            enabled: !first()?.eq_ignore_ascii_case("false"),
+            track: track_name(arguments.get(1..).unwrap_or_default()),
+        },
+        "collapse" | "squish" | "expand" => IgvStatement::DisplayMode {
+            mode: match lower.as_str() {
+                "collapse" => "collapsed",
+                "squish" => "squished",
+                _ => "expanded",
+            }
+            .to_owned(),
+            track: track_name(arguments),
+        },
+        "settrackheight" => {
+            // IGV takes the height and the track in either order.
+            let (height, rest) = match arguments {
+                [height, rest @ ..] if height.parse::<u32>().is_ok() => (height, rest.to_vec()),
+                [rest @ .., height] if height.parse::<u32>().is_ok() => (height, rest.to_vec()),
+                _ => return Err(fail("needs a height in points")),
+            };
+            IgvStatement::SetTrackHeight {
+                height: height
+                    .parse()
+                    .map_err(|_| fail("needs a height in points"))?,
+                track: track_name(&rest),
+            }
+        }
+        "renametrack" => {
+            let [track, name] = arguments else {
+                return Err(fail("needs the current name and the new name"));
+            };
+            IgvStatement::RenameTrack {
+                track: track.replace("%20", " "),
+                name: name.replace("%20", " "),
+            }
+        }
+        "sortbyattribute" => IgvStatement::SortByAttribute {
+            attribute: first()?,
+        },
+        "showattributes" => IgvStatement::ShowAttributes,
+        "scrolltotop" => IgvStatement::ScrollToTop,
         "echo" => IgvStatement::Echo,
         "exit" => IgvStatement::Exit,
         ignored if IGNORED_COMMANDS.contains(&ignored) => IgvStatement::Ignored {
@@ -498,7 +636,75 @@ mod tests {
         // The batch survives its own wire form.
         let json = serde_json::to_string(&batch).unwrap();
         assert_eq!(crate::AutomationBatch::from_json(&json).unwrap(), batch);
-        assert!(igv_batch_commands("new\nsquish\n").is_err());
+        assert!(igv_batch_commands("new\noverlay\n").is_err());
+    }
+
+    #[test]
+    fn track_commands_take_a_value_and_an_optional_track() {
+        assert_eq!(
+            one("setColor 255,0,0 my signal"),
+            IgvStatement::SetColor {
+                color: [255, 0, 0],
+                alternate: false,
+                track: Some("my signal".to_owned()),
+            }
+        );
+        assert_eq!(
+            one("setAltColor #0000ff"),
+            IgvStatement::SetColor {
+                color: [0, 0, 255],
+                alternate: true,
+                track: None,
+            }
+        );
+        assert_eq!(
+            one("setDataRange 0,5.5 coverage.bw"),
+            IgvStatement::SetDataRange {
+                range: Some([0.0, 5.5]),
+                track: Some("coverage.bw".to_owned()),
+            }
+        );
+        // IGV's min,baseline,max gives its ends; auto has no range.
+        assert_eq!(
+            one("setDataRange -1,0,1"),
+            IgvStatement::SetDataRange {
+                range: Some([-1.0, 1.0]),
+                track: None
+            }
+        );
+        assert_eq!(
+            one("setDataRange auto"),
+            IgvStatement::SetDataRange {
+                range: None,
+                track: None
+            }
+        );
+        assert!(parse_igv_line("setDataRange 5,1", 1).is_err());
+        assert_eq!(
+            one("squish genes.bed"),
+            IgvStatement::DisplayMode {
+                mode: "squished".to_owned(),
+                track: Some("genes.bed".to_owned()),
+            }
+        );
+        // The height and the track in either order.
+        let expected = IgvStatement::SetTrackHeight {
+            height: 200,
+            track: Some("genes.bed".to_owned()),
+        };
+        assert_eq!(one("setTrackHeight 200 genes.bed"), expected);
+        assert_eq!(one("setTrackHeight genes.bed 200"), expected);
+        assert_eq!(
+            one("renameTrack old%20name new"),
+            IgvStatement::RenameTrack {
+                track: "old name".to_owned(),
+                name: "new".to_owned(),
+            }
+        );
+        assert_eq!(parse_igv_color("ff8000"), Some([255, 128, 0]));
+        assert_eq!(parse_igv_color("1,2,3"), Some([1, 2, 3]));
+        assert_eq!(parse_igv_color("red"), None);
+        assert!(parse_igv_line("setColor red", 1).is_err());
     }
 
     #[test]
@@ -523,6 +729,6 @@ mod tests {
         assert!(parse_igv_line("region chr1 9 3", 2).is_err());
         assert!(parse_igv_line("load", 2).is_err());
         assert!(parse_igv_line("remove", 2).is_err());
-        assert_eq!(parse_igv_line("collapse", 4).unwrap_err().line, 4);
+        assert_eq!(parse_igv_line("overlay", 4).unwrap_err().line, 4);
     }
 }

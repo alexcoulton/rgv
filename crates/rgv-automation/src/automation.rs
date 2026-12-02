@@ -328,6 +328,11 @@ pub enum AutomationCommand {
         /// progress), `copy_region_sequence` (a region's name), `sort_samples_by_region`
         /// (`{"region": name, "by": "amplification" | "deletion" | "file_order"}`: sorts
         /// the samples of every copy-number track),
+        /// track options `quantitative_scale_mode` (`automatic`, `fixed`, `shared`),
+        /// `quantitative_fixed_range` (`[minimum, maximum]`; makes the scale fixed),
+        /// `quantitative_log_scale`, `feature_display_mode` (`collapsed`, `squished`,
+        /// `expanded`), `feature_color` and `feature_negative_strand_color` (`[red, green,
+        /// blue]` or null),
         /// `reload_tracks` (reads every annotation track's file again, as it now is on disk),
         /// `default_track_height` (the height a new annotation track opens at, 80 to 600),
         /// `hover_tooltips` (whether the tracks show tooltips), `tooltip_delay_ms` (how long
