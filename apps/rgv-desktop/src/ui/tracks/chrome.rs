@@ -114,8 +114,9 @@ pub(super) fn paint_track_section_header(
     };
     paint_elided_text(
         painter,
-        &format!("{label} · {count_label}"),
-        FontId::proportional(12.0),
+        // Capitals, small and quiet: a label for the section, not a title over it.
+        &format!("{} · {count_label}", label.to_uppercase()),
+        FontId::proportional(11.0),
         crate::theme::adapt(Color32::from_rgb(92, 99, 112)),
         (gutter_rect.width() - 34.0).max(0.0),
         pos2(gutter_rect.left() + 28.0, gutter_rect.center().y),

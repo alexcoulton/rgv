@@ -130,6 +130,22 @@ fn mirror_lightness(rgb: [u8; 3]) -> [u8; 3] {
     [r, g, b].map(|channel| ((channel + offset).clamp(0.0, 1.0) * 255.0).round() as u8)
 }
 
+/// Buttons, fields and menus with gently rounded corners, in every theme.
+fn soften_controls(visuals: &mut egui::Visuals) {
+    let radius = egui::CornerRadius::same(5);
+    for widget in [
+        &mut visuals.widgets.noninteractive,
+        &mut visuals.widgets.inactive,
+        &mut visuals.widgets.hovered,
+        &mut visuals.widgets.active,
+        &mut visuals.widgets.open,
+    ] {
+        widget.corner_radius = radius;
+    }
+    visuals.menu_corner_radius = egui::CornerRadius::same(7);
+    visuals.window_corner_radius = egui::CornerRadius::same(8);
+}
+
 /// One theme as the desktop uses it: the shared [`Theme`] plus `Color32` views of its chrome.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct DesktopTheme {
@@ -202,9 +218,11 @@ impl DesktopTheme {
             visuals.widgets.inactive.bg_fill = Color32::from_rgb(233, 235, 239);
             visuals.widgets.inactive.weak_bg_fill = Color32::from_rgb(233, 235, 239);
             visuals.window_stroke.color = Color32::from_rgb(208, 212, 218);
+            soften_controls(&mut visuals);
             return visuals;
         }
         let mut visuals = egui::Visuals::dark();
+        soften_controls(&mut visuals);
         visuals.panel_fill = self.chrome_fill();
         visuals.window_fill = self.chrome_fill();
         visuals.extreme_bg_color = self.canvas();

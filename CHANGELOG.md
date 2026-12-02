@@ -5,6 +5,10 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Plainer words and softer controls.** The status bar says `76 reads loaded` where it
+  said `76 complete alignments · all 3 rows prepared`; the toolbar's first selector is
+  labelled **Genome**, the scale reads `4.6 bp per pixel`, and the panel selector `1 panel`.
+  Section headers are small capitals, and buttons, fields and menus have rounded corners.
 - **A quieter look.** The interface is one pale tone and the data is on white, in the
   annotation lanes as in the reads; the bands across the section headers and most of the
   rules between areas are gone or softened; the overview rails beside the tracks are pale

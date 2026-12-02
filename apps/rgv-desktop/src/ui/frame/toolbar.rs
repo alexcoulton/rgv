@@ -86,9 +86,27 @@ impl Viewer {
             .exact_size(NAVIGATION_HEIGHT)
             .show(ui, |ui| {
                 ui.horizontal_centered(|ui| {
+                    // The selector says what it selects: "BAM header" alone reads as a setting.
+                    let mut assembly_text = egui::text::LayoutJob::default();
+                    assembly_text.append(
+                        "Genome  ",
+                        0.0,
+                        egui::TextFormat::simple(
+                            egui::FontId::proportional(12.0),
+                            ui.visuals().weak_text_color(),
+                        ),
+                    );
+                    assembly_text.append(
+                        &st.nav.assembly_label,
+                        0.0,
+                        egui::TextFormat::simple(
+                            egui::FontId::proportional(13.0),
+                            ui.visuals().text_color(),
+                        ),
+                    );
                     let assembly_response = egui::ComboBox::from_id_salt("assembly-selector")
-                        .selected_text(&st.nav.assembly_label)
-                        .width(145.0)
+                        .selected_text(assembly_text)
+                        .width(170.0)
                         .show_ui(ui, |ui| {
                             let _ = ui.selectable_label(true, &st.nav.assembly_label);
                         });
@@ -172,8 +190,13 @@ impl Viewer {
                     Self::panel_selector_ui(ui, st);
                     self.locus_history_and_zoom_ui(ui, st);
                     ui.separator();
-                    ui.small(format!(
-                        "{:.3} bp/px · {:?}",
+                    ui.label(
+                        egui::RichText::new(bases_per_pixel_label(st.snapshot.bases_per_pixel))
+                            .small()
+                            .weak(),
+                    )
+                    .on_hover_text(format!(
+                        "{:.3} bases per pixel · drawing {:?}",
                         st.snapshot.bases_per_pixel, st.snapshot.detail
                     ));
                     ui.allocate_ui_with_layout(
@@ -227,7 +250,10 @@ impl Viewer {
     #[allow(clippy::too_many_lines)]
     pub(super) fn panel_selector_ui(ui: &mut egui::Ui, st: &mut ShellFrame) {
         let panel_response = egui::ComboBox::from_id_salt("view-panel-selector")
-            .selected_text(format!("Panels {}", st.nav.panel_controls.len()))
+            .selected_text(match st.nav.panel_controls.len() {
+                1 => "1 panel".to_owned(),
+                count => format!("{count} panels"),
+            })
             .width(110.0)
             .show_ui(ui, |ui| {
                 for (index, id, label) in &st.nav.panel_controls {
@@ -644,6 +670,21 @@ impl Viewer {
                 .rect
         }
     }
+}
+
+/// The scale beside the toolbar, to as many digits as mean something: `5.6 bp per pixel`,
+/// `0.04 bp per pixel`, `1,200 bp per pixel`.
+pub(crate) fn bases_per_pixel_label(bases_per_pixel: f64) -> String {
+    let value = if bases_per_pixel >= 100.0 {
+        crate::inspection::inspector_controller::grouped_position(bases_per_pixel.round() as u64)
+    } else if bases_per_pixel >= 10.0 {
+        format!("{bases_per_pixel:.0}")
+    } else if bases_per_pixel >= 1.0 {
+        format!("{bases_per_pixel:.1}")
+    } else {
+        format!("{bases_per_pixel:.2}")
+    };
+    format!("{value} bp per pixel")
 }
 
 /// The genome zoom slider's top end: `log10(contig / narrowest span)`, so its maximum lands

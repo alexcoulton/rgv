@@ -406,27 +406,25 @@ pub fn poll_alignment_events<H: PresentationHost>(host: &mut H) {
                                     prepared_rows,
                                     total_rows,
                                 } => format!(
-                                    "{records} complete alignments · preparing instant vertical browsing ({prepared_rows}/{total_rows} rows)"
+                                    "{records} reads loaded · preparing rows {prepared_rows}/{total_rows}"
                                 ),
                                 AlignmentVerticalResidency::Complete { total_rows } => {
-                                    format!(
-                                        "{records} complete alignments · all {total_rows} rows prepared"
-                                    )
+                                    format!("{records} reads loaded")
                                 }
                                 AlignmentVerticalResidency::BudgetLimited {
                                     prepared_rows,
                                     total_rows,
                                 } => format!(
-                                    "{records} complete alignments · {prepared_rows}/{total_rows} rows resident (cache budget reached)"
+                                    "{records} reads loaded · {prepared_rows} of {total_rows} rows in memory (memory limit reached)"
                                 ),
                                 AlignmentVerticalResidency::Unavailable {
                                     prepared_rows,
                                     total_rows,
                                 } => format!(
-                                    "{records} complete alignments · {prepared_rows}/{total_rows} rows prepared (instant deep scrolling unavailable)"
+                                    "{records} reads loaded · {prepared_rows} of {total_rows} rows ready; deeper rows load as you scroll"
                                 ),
                                 AlignmentVerticalResidency::ViewportBounded => {
-                                    format!("{records} complete alignments")
+                                    format!("{records} reads loaded")
                                 }
                             };
                         }
@@ -595,19 +593,19 @@ pub fn poll_alignment_events<H: PresentationHost>(host: &mut H) {
                                         prepared_rows,
                                         total_rows,
                                     } => format!(
-                                        "{records} complete alignments · {prepared_rows}/{total_rows} rows resident (cache budget reached)"
+                                        "{records} reads loaded · {prepared_rows} of {total_rows} rows in memory (memory limit reached)"
                                     ),
                                     AlignmentVerticalResidency::Unavailable {
                                         prepared_rows,
                                         total_rows,
                                     } => format!(
-                                        "{records} complete alignments · {prepared_rows}/{total_rows} rows prepared (instant deep scrolling unavailable)"
+                                        "{records} reads loaded · {prepared_rows} of {total_rows} rows ready; deeper rows load as you scroll"
                                     ),
                                     AlignmentVerticalResidency::Complete { total_rows } => format!(
-                                        "{records} complete alignments · all {total_rows} rows prepared"
+                                        "{records} reads loaded"
                                     ),
                                     AlignmentVerticalResidency::ViewportBounded => format!(
-                                        "{records} complete alignments · instant deep scrolling is limited by the cache budget"
+                                        "{records} reads loaded · deeper rows load as you scroll (memory limit)"
                                     ),
                                 },
                             );

@@ -350,11 +350,8 @@ impl Viewer {
             let reads = self.alignment_gpu_prefetch.read_residency.take();
             let summaries = self.alignment_gpu_prefetch.summary_residency.take();
             if let Some(request) = read_requests.first() {
-                self.session.data_status = format!(
-                    "{} complete alignments · all {} rows ready for instant browsing",
-                    request.scene.evidence().record_count(),
-                    request.scene.atlas().row_count()
-                );
+                self.session.data_status =
+                    format!("{} reads loaded", request.scene.evidence().record_count());
             }
             self.alignment_gpu_residency_bundle = Some(AlignmentGpuResidencyBundle {
                 authority,
