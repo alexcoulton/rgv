@@ -209,6 +209,10 @@ impl Viewer {
         let mut fitted_lane = None;
         for action in actions {
             match action {
+                // A region's bar lies in the annotation section's header strip: a click on
+                // the bar is for the region, not the section.
+                TrackUiAction::ToggleSection(ui::TrackPane::Annotation)
+                    if self.region_bar_at_cursor().is_some() => {}
                 TrackUiAction::ToggleSection(channel) => {
                     presentation_intents.push(TrackIntent::SetSectionExpanded {
                         channel,
