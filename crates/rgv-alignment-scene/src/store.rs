@@ -523,7 +523,7 @@ impl EvidenceStore {
     pub fn cached_chunk_fragment(
         &self,
         id: SourceChunkId,
-        handles: &[crate::AlignmentHandle],
+        handles: crate::ChunkHandles<'_>,
         required_payload: &PayloadContract,
     ) -> Option<&Arc<EvidenceChunk>> {
         let matches = |cached: &&CachedEvidenceChunk| {
@@ -3006,7 +3006,7 @@ mod tests {
             .prepare(target, no_payload(), ReservationKind::Normal)
             .unwrap();
         let canonical_chunk = Arc::clone(&canonical.root().chunks()[0]);
-        let retained_handle = canonical_chunk.chunk().handles()[0];
+        let retained_handle = canonical_chunk.chunk().handles().get(0).unwrap();
         let filter = crate::AlignmentViewFilterContract::new(
             1,
             [crate::AlignmentFilterPredicate::MappingQuality {
@@ -3646,7 +3646,14 @@ mod tests {
                 // Same owner unit, different record population: never a match.
                 assert!(
                     store
-                        .cached_chunk_fragment(chunk.chunk().id(), &[], &no_payload())
+                        .cached_chunk_fragment(
+                            chunk.chunk().id(),
+                            crate::ChunkHandles::of(
+                                chunk.chunk().source_revision(),
+                                &rgv_model::AlignmentBatch::default(),
+                            ),
+                            &no_payload(),
+                        )
                         .is_none()
                 );
             }

@@ -5,6 +5,11 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Deep places take much less memory.** Two internal lists that each cost 56 bytes for every
+  loaded read are gone: which reads pass the filters is now one bit a read, and a read's
+  identity is read from what is already stored. At a place with a million reads this is about
+  160 MiB less, and such a place now fits the default cache budget with room to spare.
+
 - **Downsampling now saves memory.** A downsampled view used to keep every read of the loaded
   stretch in full and only choose which to draw. It now keeps bases, qualities and tags only
   for the reads that may be drawn, and their positions for the rest, from which coverage,

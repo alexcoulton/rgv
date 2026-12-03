@@ -279,6 +279,26 @@ connected. Two things were seen and need a proper measurement:
 `measure.py` did not work on this file (the view stayed on "checking" while it polled);
 why is not known.
 
+*GAPDH, and where the memory really was, 3 December 2026.* With the drive back, GAPDH
+(`chr12:6534000-6539000`, 970,154 reads) loads on the default 512 MiB budget and draws a
+sample. The read store was still 380 MiB, so the app's own ledger was read by kind:
+
+| MiB | what |
+|---|---|
+| 228 | positions of every read (names 46, source positions 24, alignment descriptions 27, a 56-byte handle per read 54, the rest fixed columns) |
+| 103 | the list of reads passing the view's filter: a 56-byte handle per read, held by two roots |
+| 47 | payload after thinning, of which about 37 is per-read bookkeeping for reads let go |
+| 2 | row layout |
+
+Two of these were duplication and are gone: the filter list is one bit a read, and a block
+derives its handles from the revision and positions it already holds. The store is now
+223 MiB at GAPDH. The refusal message's "they need N MiB" is the store's pinned total at the
+moment of refusal, not what the view would need; it under-reads when loading stops early.
+
+Still to take, in order of size: the per-read bookkeeping of a thinned payload (about 37
+MiB), columns a position-only record never uses (about 13), and slack in names and
+alignment descriptions (about 16).
+
 What this leaves of the plan: per-base and modification counts taken at load, so that
 zooming in at a deep place does not need every read's payload (stage 3); fetching one read's
 payload on demand (4.6), which view as pairs and "mark reads with this base" need at such

@@ -430,7 +430,7 @@ impl AlignmentPresentationScene {
                 .chunk()
                 .handles()
                 .iter()
-                .position(|candidate| *candidate == handle)
+                .position(|candidate| candidate == handle)
             else {
                 continue;
             };
@@ -767,7 +767,7 @@ impl AlignmentPresentationScene {
                 .chunk()
                 .handles()
                 .iter()
-                .position(|candidate| *candidate == handle)
+                .position(|candidate| candidate == handle)
             else {
                 continue;
             };
@@ -784,7 +784,7 @@ impl AlignmentPresentationScene {
         let mut output = Vec::new();
         for chunk in self.evidence.chunks() {
             let batch = chunk.chunk().batch();
-            for (index, handle) in chunk.chunk().handles().iter().copied().enumerate() {
+            for (index, handle) in chunk.chunk().handles().iter().enumerate() {
                 if self.evidence.contains_handle(handle)
                     && batch.read_name(index) == Some(read_name)
                     && let Some(flags) = batch.flags(index)

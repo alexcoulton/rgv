@@ -914,7 +914,7 @@ impl PositionedAlignmentBackend {
                 let (Some(name), Some(start), Some(handle)) = (
                     decoded.read_name(index),
                     decoded.start(index),
-                    core.handles().get(index).copied(),
+                    core.handles().get(index),
                 ) else {
                     return true;
                 };

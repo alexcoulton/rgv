@@ -245,7 +245,7 @@ impl EvidenceRootBuilder {
                     [only] => only.chunk.handles().len(),
                     fragments => fragments
                         .iter()
-                        .flat_map(|chunk| chunk.chunk.handles().iter().copied())
+                        .flat_map(|chunk| chunk.chunk.handles().iter())
                         .collect::<HashSet<_>>()
                         .len(),
                 })
@@ -280,7 +280,7 @@ impl EvidenceRootBuilder {
             coverage: Arc::clone(&coverage),
             eligible_coverage: coverage,
             view_filter: EvidenceViewFilter::unfiltered(record_count),
-            allowed_handles: None,
+            allowed: None,
             metadata_allocation,
             read_groups: self.read_groups,
         }))
@@ -301,7 +301,7 @@ pub struct EvidenceRoot {
     /// lets explicit full-eligible export tell the truth without consulting a filtered summary.
     eligible_coverage: Arc<CertifiedCoverageSet>,
     view_filter: EvidenceViewFilter,
-    allowed_handles: Option<Arc<[AlignmentHandle]>>,
+    allowed: Option<Arc<AllowedRecords>>,
     metadata_allocation: AllocationLease,
     /// The sample and library of each read group of the source, from its header.
     read_groups: Arc<crate::ReadGroupLabels>,
@@ -410,22 +410,28 @@ impl EvidenceRoot {
     /// canonical chunks retained behind it.
     #[must_use]
     pub fn contains_handle(&self, handle: AlignmentHandle) -> bool {
-        self.allowed_handles
-            .as_ref()
-            .is_none_or(|allowed| allowed.binary_search(&handle).is_ok())
-            && self.record_ref(handle).is_some()
+        self.record_ref(handle)
+            .is_some_and(|record| self.allows(record))
     }
 
     /// Conservative number of physical records retained by the root without allocating a
     /// temporary deduplication set. Builders use this to reserve before selecting records.
     #[must_use]
     pub fn record_count_upper_bound(&self) -> usize {
-        if let Some(handles) = &self.allowed_handles {
-            return handles.len();
+        if let Some(allowed) = &self.allowed {
+            return allowed.count;
         }
         self.chunks.iter().fold(0_usize, |total, chunk| {
             total.saturating_add(chunk.chunk.handles().len())
         })
+    }
+
+    /// Whether the record passes this derived view's filter (every record does where the view
+    /// has none).
+    fn allows(&self, record: EvidenceRecordRef) -> bool {
+        self.allowed
+            .as_ref()
+            .is_none_or(|allowed| allowed.contains(record.chunk as usize, record.record as usize))
     }
 
     pub fn pin(&self) -> Result<EvidencePins, LedgerError> {
@@ -510,16 +516,16 @@ impl EvidenceRoot {
             for record_index in chunk.chunk.overlap_index().select(batch, interval) {
                 let record_index_u32 = u32::try_from(record_index)
                     .map_err(|_| EvidenceSelectionError::IndexOverflow)?;
-                let handle = *chunk
+                let handle = chunk
                     .chunk
                     .handles()
                     .get(record_index)
                     .ok_or(EvidenceSelectionError::InvalidChunkIndex)?;
                 if apply_view_filter
                     && self
-                        .allowed_handles
+                        .allowed
                         .as_ref()
-                        .is_some_and(|handles| handles.binary_search(&handle).is_err())
+                        .is_some_and(|allowed| !allowed.contains(chunk_index, record_index))
                 {
                     continue;
                 }
@@ -582,15 +588,9 @@ impl EvidenceRoot {
         )?;
         let mut records = Vec::with_capacity(handles.len());
         for handle in handles {
-            if self
-                .allowed_handles
-                .as_ref()
-                .is_some_and(|allowed| allowed.binary_search(&handle).is_err())
-            {
-                return Err(EvidenceSelectionError::MissingHandle(handle));
-            }
             records.push(
                 self.record_ref(handle)
+                    .filter(|record| self.allows(*record))
                     .ok_or(EvidenceSelectionError::MissingHandle(handle))?,
             );
         }
@@ -616,14 +616,10 @@ impl EvidenceRoot {
         handle: AlignmentHandle,
     ) -> Result<Option<&PayloadSidecar>, EvidenceSelectionError> {
         let missing = EvidenceSelectionError::MissingHandle(handle);
-        if self
-            .allowed_handles
-            .as_ref()
-            .is_some_and(|allowed| allowed.binary_search(&handle).is_err())
-        {
-            return Err(missing);
-        }
-        let record = self.record_ref(handle).ok_or(missing)?;
+        let record = self
+            .record_ref(handle)
+            .filter(|record| self.allows(*record))
+            .ok_or(missing)?;
         Ok(self
             .chunks
             .get(record.chunk as usize)
@@ -671,18 +667,22 @@ impl EvidenceRoot {
     ) -> Result<Arc<Self>, EvidenceBuildError> {
         handles.sort_unstable();
         handles.dedup();
-        let excluded = eligible_records.saturating_sub(handles.len());
+        // The list of handles is needed only to mark which records pass. A handle is 56 bytes
+        // and a mark is one bit, which at a million reads is 54 MiB against 120 KiB.
+        let allowed = AllowedRecords::marking(&self.chunks, &handles);
+        let handles = handles.len();
+        let excluded = eligible_records.saturating_sub(handles);
         let source_provenance = self.coverage.exact_provenance(target);
         let provenance = source_provenance.map_or(
             crate::FilteredRecordProvenance {
                 records_seen: eligible_records as u64,
-                eligible_records: handles.len() as u64,
+                eligible_records: handles as u64,
                 user_filter: excluded as u64,
                 ..crate::FilteredRecordProvenance::default()
             },
             |source| crate::FilteredRecordProvenance {
                 records_seen: source.records_seen,
-                eligible_records: handles.len() as u64,
+                eligible_records: handles as u64,
                 unmapped: source.unmapped,
                 secondary: source.secondary,
                 supplementary: source.supplementary,
@@ -700,7 +700,7 @@ impl EvidenceRoot {
             .chunks
             .len()
             .saturating_mul(size_of::<Arc<EvidenceChunk>>())
-            .saturating_add(handles.len().saturating_mul(size_of::<AlignmentHandle>()))
+            .saturating_add(allowed.retained_bytes())
             .saturating_add(predicate_matches.len().saturating_mul(size_of::<usize>()))
             .saturating_add(size_of::<GenomicInterval>())
             .saturating_add(size_of::<crate::CompleteCoverage>());
@@ -711,7 +711,7 @@ impl EvidenceRoot {
                 reservation_kind,
             )?
             .register(retained_bytes, publication_revision)?;
-        let matching_records = handles.len();
+        let matching_records = handles;
         Ok(Arc::new(Self {
             revision,
             source_revision: self.source_revision,
@@ -727,7 +727,7 @@ impl EvidenceRoot {
                 matching_records,
                 predicate_matches: predicate_matches.into(),
             },
-            allowed_handles: Some(handles.into()),
+            allowed: Some(Arc::new(allowed)),
             metadata_allocation: allocation,
             read_groups: Arc::clone(&self.read_groups),
         }))
@@ -765,7 +765,7 @@ impl EvidenceRoot {
             coverage: Arc::clone(&self.eligible_coverage),
             eligible_coverage: Arc::clone(&self.eligible_coverage),
             view_filter: EvidenceViewFilter::unfiltered(record_count),
-            allowed_handles: None,
+            allowed: None,
             metadata_allocation: allocation,
             read_groups: Arc::clone(&self.read_groups),
         }))
@@ -816,6 +816,58 @@ pub struct EvidenceRecordRef {
     pub chunk: u32,
     pub record: u32,
     pub handle: AlignmentHandle,
+}
+
+/// Which records of a root's chunks pass its view filter: one bit a record, in chunk order.
+#[derive(Debug)]
+struct AllowedRecords {
+    /// Per chunk, where its bits begin in `bits`.
+    chunk_starts: Vec<usize>,
+    bits: Vec<u64>,
+    /// How many distinct reads pass.
+    count: usize,
+}
+
+impl AllowedRecords {
+    /// Marks every record whose handle is in `handles`, which is sorted and without repeats.
+    fn marking(chunks: &[Arc<EvidenceChunk>], handles: &[AlignmentHandle]) -> Self {
+        let mut chunk_starts = Vec::with_capacity(chunks.len());
+        let mut total = 0_usize;
+        for chunk in chunks {
+            chunk_starts.push(total);
+            total = total.saturating_add(chunk.chunk.handles().len());
+        }
+        let mut bits = vec![0_u64; total.div_ceil(64)];
+        for (chunk, start) in chunks.iter().zip(&chunk_starts) {
+            for (record, handle) in chunk.chunk.handles().iter().enumerate() {
+                if handles.binary_search(&handle).is_ok() {
+                    let bit = start + record;
+                    bits[bit / 64] |= 1 << (bit % 64);
+                }
+            }
+        }
+        Self {
+            chunk_starts,
+            bits,
+            count: handles.len(),
+        }
+    }
+
+    fn contains(&self, chunk: usize, record: usize) -> bool {
+        self.chunk_starts.get(chunk).is_some_and(|start| {
+            let bit = start + record;
+            self.bits
+                .get(bit / 64)
+                .is_some_and(|word| word & (1 << (bit % 64)) != 0)
+        })
+    }
+
+    fn retained_bytes(&self) -> usize {
+        self.chunk_starts
+            .capacity()
+            .saturating_mul(size_of::<usize>())
+            .saturating_add(self.bits.capacity().saturating_mul(size_of::<u64>()))
+    }
 }
 
 /// Zero-copy logical record selection over immutable packed chunks.
@@ -1175,7 +1227,7 @@ mod tests {
         let expected = root
             .chunks()
             .iter()
-            .flat_map(|chunk| chunk.chunk().handles().iter().copied())
+            .flat_map(|chunk| chunk.chunk().handles().iter())
             .collect::<HashSet<_>>()
             .len();
 
@@ -1187,8 +1239,8 @@ mod tests {
     fn stable_handle_selection_resolves_only_requested_row_records() {
         let ledger = AllocationLedger::new(1 << 20, 0);
         let root = root(&ledger);
-        let first = root.chunks()[0].chunk().handles()[0];
-        let second = root.chunks()[1].chunk().handles()[0];
+        let first = root.chunks()[0].chunk().handles().get(0).unwrap();
+        let second = root.chunks()[1].chunk().handles().get(0).unwrap();
         let interval = GenomicInterval::new(ContigId::new(0), 0, 100).unwrap();
         let selection = root
             .select_handles_with_reservation_kind(

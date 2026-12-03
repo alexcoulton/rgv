@@ -33,9 +33,9 @@ impl EvidenceAcquisition {
             if chunk.chunk().record_contract() != coverage.record_contract() {
                 return Err(EvidenceAcquisitionError::RecordContractMismatch);
             }
-            for handle in chunk.chunk().handles() {
-                if !handles.insert(*handle) {
-                    return Err(EvidenceAcquisitionError::DuplicateHandle(*handle));
+            for handle in chunk.chunk().handles().iter() {
+                if !handles.insert(handle) {
+                    return Err(EvidenceAcquisitionError::DuplicateHandle(handle));
                 }
             }
             overlapping_records = overlapping_records

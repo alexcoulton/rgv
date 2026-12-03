@@ -50,8 +50,7 @@ pub struct CanonicalRecordChunk {
     id: SourceChunkId,
     record_contract: ContractFingerprint,
     batch: Arc<AlignmentBatch>,
-    handles: Arc<[AlignmentHandle]>,
-    /// Record indices ordered by handle, kept only when `handles` is not already ascending
+    /// Record indices ordered by handle, kept only when the handles are not already ascending
     /// (packed records may be reordered by genomic position). Either way a handle resolves by
     /// binary search instead of a scan of the chunk.
     handle_order: Option<Arc<[u32]>>,
@@ -106,7 +105,6 @@ impl CanonicalRecordChunk {
             id,
             record_contract,
             batch,
-            handles: handles.into(),
             handle_order,
             overlap: Arc::new(OnceLock::new()),
         })
@@ -139,9 +137,15 @@ impl CanonicalRecordChunk {
         &self.batch
     }
 
+    /// The handle of every record, in record order. A handle is the chunk's source revision
+    /// and the record's source position, both of which the chunk already holds, so the
+    /// handles are read from those and not kept a second time (56 bytes a read).
     #[must_use]
-    pub fn handles(&self) -> &[AlignmentHandle] {
-        &self.handles
+    pub fn handles(&self) -> ChunkHandles<'_> {
+        ChunkHandles {
+            source_revision: self.source_revision,
+            batch: &self.batch,
+        }
     }
 
     /// Resolves a stable source-position handle without scanning any other source chunk. Chunks
@@ -154,10 +158,11 @@ impl CanonicalRecordChunk {
         {
             return None;
         }
+        let handles = self.handles();
         match &self.handle_order {
-            None => self.handles.binary_search(&handle).ok(),
+            None => handles.binary_search(handle),
             Some(order) => order
-                .binary_search_by_key(&handle, |index| self.handles[*index as usize])
+                .binary_search_by_key(&Some(handle), |index| handles.get(*index as usize))
                 .ok()
                 .map(|position| order[position] as usize),
         }
@@ -166,18 +171,81 @@ impl CanonicalRecordChunk {
     /// Retained packed-record and stable-handle capacity owned by this chunk.
     #[must_use]
     pub fn estimated_bytes(&self) -> usize {
+        self.batch.estimated_bytes().saturating_add(
+            self.handle_order
+                .as_ref()
+                .map_or(0, |order| order.len().saturating_mul(size_of::<u32>())),
+        )
+    }
+}
+
+/// The handles of a chunk's records, in record order, read from the chunk's own columns.
+#[derive(Clone, Copy, Debug)]
+pub struct ChunkHandles<'a> {
+    source_revision: AlignmentSourceRevision,
+    batch: &'a AlignmentBatch,
+}
+
+impl<'a> ChunkHandles<'a> {
+    /// The handles of `batch`'s records under `source_revision`.
+    #[must_use]
+    pub const fn of(source_revision: AlignmentSourceRevision, batch: &'a AlignmentBatch) -> Self {
+        Self {
+            source_revision,
+            batch,
+        }
+    }
+
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.batch.len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.batch.is_empty()
+    }
+
+    #[must_use]
+    pub fn get(&self, index: usize) -> Option<AlignmentHandle> {
         self.batch
-            .estimated_bytes()
-            .saturating_add(
-                self.handles
-                    .len()
-                    .saturating_mul(size_of::<AlignmentHandle>()),
-            )
-            .saturating_add(
-                self.handle_order
-                    .as_ref()
-                    .map_or(0, |order| order.len().saturating_mul(size_of::<u32>())),
-            )
+            .source_position(index)
+            .map(|position| AlignmentHandle::new(self.source_revision, position))
+    }
+
+    pub fn iter(self) -> impl ExactSizeIterator<Item = AlignmentHandle> + 'a {
+        // Every record of a chunk has a source position: the chunk refuses one without.
+        (0..self.len()).map(move |index| self.get(index).expect("a chunk record has a position"))
+    }
+
+    /// The index of `handle` where the handles ascend in record order.
+    fn binary_search(&self, handle: AlignmentHandle) -> Option<usize> {
+        let (mut low, mut high) = (0_usize, self.len());
+        while low < high {
+            let middle = low + (high - low) / 2;
+            match self.get(middle)?.cmp(&handle) {
+                std::cmp::Ordering::Less => low = middle + 1,
+                std::cmp::Ordering::Greater => high = middle,
+                std::cmp::Ordering::Equal => return Some(middle),
+            }
+        }
+        None
+    }
+}
+
+impl PartialEq for ChunkHandles<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.source_revision == other.source_revision
+            && self.len() == other.len()
+            && (0..self.len()).all(|index| {
+                self.batch.source_position(index) == other.batch.source_position(index)
+            })
+    }
+}
+
+impl PartialEq<[AlignmentHandle]> for ChunkHandles<'_> {
+    fn eq(&self, other: &[AlignmentHandle]) -> bool {
+        self.len() == other.len() && self.iter().eq(other.iter().copied())
     }
 }
 
@@ -256,7 +324,7 @@ mod tests {
         )
         .unwrap();
 
-        assert_ne!(chunk.handles()[0], chunk.handles()[1]);
+        assert_ne!(chunk.handles().get(0), chunk.handles().get(1));
     }
 
     #[test]
@@ -287,10 +355,10 @@ mod tests {
             .unwrap();
             assert_eq!(chunk.handle_order.is_none(), step == 1, "case {case}");
             for (index, handle) in chunk.handles().iter().enumerate() {
-                assert_eq!(chunk.record_index(*handle), Some(index), "case {case}");
+                assert_eq!(chunk.record_index(handle), Some(index), "case {case}");
                 // The former linear scan is the oracle.
                 assert_eq!(
-                    chunk.record_index(*handle),
+                    chunk.record_index(handle),
                     chunk
                         .handles()
                         .iter()

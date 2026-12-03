@@ -293,7 +293,7 @@ mod tests {
             coverage.record_contract(),
         )
         .unwrap();
-        let handle = core.handles()[0];
+        let handle = core.handles().get(0).unwrap();
         let ledger = AllocationLedger::new(1 << 20, 0);
         let bytes = payload.estimated_bytes();
         let mut reservation = ledger
@@ -306,7 +306,7 @@ mod tests {
         let allocation = reservation.register(bytes, 1).unwrap();
         let sidecar = PayloadSidecar::new(&core, contract(), payload, allocation).unwrap();
 
-        assert_eq!(core.handles(), [handle]);
+        assert_eq!(core.handles().iter().collect::<Vec<_>>(), [handle]);
         assert!(core.batch().is_core_only());
         assert_eq!(
             sidecar.sequence(0),
