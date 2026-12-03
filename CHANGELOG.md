@@ -5,6 +5,11 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Zoom to data.** A toolbar button beside Home closes the view in on the data it shows:
+  the reads and the records of every track that lie in the view, with a little room each
+  side. The view never widens, so data running past both edges is left as it is, and the
+  status line says when there is nothing to zoom to.
+
 - **Right-click menus are plain rows again.** The menus on reads, features and variants drew
   every item as a filled button of its own width, which made them tall and heavy. Items are
   now text rows the width of the menu, closer together, lit under the pointer. A hover card

@@ -213,6 +213,8 @@ impl Viewer {
             self.navigate_history_forward();
         } else if st.nav.navigate_home_requested {
             self.navigate_home();
+        } else if st.nav.fit_data_requested {
+            self.session.data_status = self.fit_view_to_data();
         } else if st.nav.zoom_in_requested {
             self.keyboard_zoom(0.8);
         } else if st.nav.zoom_out_requested {

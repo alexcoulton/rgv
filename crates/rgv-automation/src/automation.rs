@@ -326,7 +326,8 @@ pub enum AutomationCommand {
         /// interest), `open_dialog` (`"settings"`, `"command_palette"`, `"regions"`,
         /// `"review"`, `"sample_metadata"`, `"open_url"`, or `{"dialog": "track_settings",
         /// "track_id" | "alignment_track_id": N}`: opens that dialog), `split_read_piece` (a piece's number, from 1: goes to that piece of the
-        /// selected split read, as a click on it in the Properties panel does), `click_tracks` (`{"x", "y"}` in window points:
+        /// selected split read, as a click on it in the Properties panel does), `zoom_to_data` (any value: tightens the active panel's view to the
+        /// data it shows, as the toolbar's button does), `click_tracks` (`{"x", "y"}` in window points:
         /// selects what is drawn there, as a click does), `click_region_bar` (`{"x", "y"}` in window points: selects the region
         /// whose bar is there, as a click does), `draw_region` (`{"from_x", "to_x", "y"}` in window points: draws a
         /// region as a drag across the tracks does; `"hold": true` leaves the drag in

@@ -381,6 +381,8 @@ pub(super) struct NavigationDraft {
     pub(super) navigate_back_requested: bool,
     pub(super) navigate_forward_requested: bool,
     pub(super) navigate_home_requested: bool,
+    /// The toolbar asked for the view to be tightened to its data.
+    pub(super) fit_data_requested: bool,
     pub(super) zoom_in_requested: bool,
     pub(super) zoom_out_requested: bool,
     pub(super) requested_span: Option<u64>,

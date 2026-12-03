@@ -435,6 +435,18 @@ impl Viewer {
         if home_locus.clicked() {
             st.nav.navigate_home_requested = true;
         }
+        let fit_data = ui
+            .add(ui::icons::IconButton::new(
+                ui::icons::AppIcon::FitData,
+                "Zoom to data",
+            ))
+            .on_hover_text("Zoom to the data in view");
+        fit_data.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Zoom to data")
+        });
+        if fit_data.clicked() {
+            st.nav.fit_data_requested = true;
+        }
         let zoom_out = ui
             .add(ui::icons::IconButton::new(
                 ui::icons::AppIcon::ZoomOut,

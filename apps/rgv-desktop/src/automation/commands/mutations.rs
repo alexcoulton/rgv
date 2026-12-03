@@ -945,6 +945,10 @@ impl Viewer {
             }
             // A click on the tracks at a point of the window: selects what is drawn there, as
             // the mouse does.
+            AutomationOptionScope::Workspace if key == "zoom_to_data" => {
+                self.session.data_status = self.fit_view_to_data();
+                self.window.request_redraw();
+            }
             AutomationOptionScope::Workspace if key == "click_tracks" => {
                 let coordinate = |name: &str| {
                     value

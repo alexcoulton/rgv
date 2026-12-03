@@ -1138,6 +1138,7 @@ impl Viewer {
         let navigate_back_requested = false;
         let navigate_forward_requested = false;
         let navigate_home_requested = false;
+        let fit_data_requested = false;
         let zoom_in_requested = false;
         let zoom_out_requested = false;
         let requested_span = None;
@@ -1188,6 +1189,7 @@ impl Viewer {
             navigate_back_requested,
             navigate_forward_requested,
             navigate_home_requested,
+            fit_data_requested,
             zoom_in_requested,
             zoom_out_requested,
             requested_span,

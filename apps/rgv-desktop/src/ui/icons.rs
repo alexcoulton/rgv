@@ -15,6 +15,8 @@ pub(crate) enum AppIcon {
     Previous,
     Next,
     Home,
+    /// Two edges with arrows running out to them: the view closed in on its data.
+    FitData,
     ZoomOut,
     ZoomIn,
     ChevronLeft,
@@ -148,6 +150,17 @@ pub(crate) fn paint_icon(painter: &Painter, target: Rect, icon: AppIcon, color: 
             line((8.25, 17.0), (8.25, 12.0));
             line((8.25, 12.0), (11.75, 12.0));
             line((11.75, 12.0), (11.75, 17.0));
+        }
+        AppIcon::FitData => {
+            // The two edges of the view.
+            line((3.5, 4.5), (3.5, 15.5));
+            line((16.5, 4.5), (16.5, 15.5));
+            // An arrow from the middle out to each.
+            line((6.5, 10.0), (13.5, 10.0));
+            line((6.5, 10.0), (9.0, 7.5));
+            line((6.5, 10.0), (9.0, 12.5));
+            line((13.5, 10.0), (11.0, 7.5));
+            line((13.5, 10.0), (11.0, 12.5));
         }
         AppIcon::ZoomOut => line((4.0, 10.0), (16.0, 10.0)),
         AppIcon::ZoomIn => {
