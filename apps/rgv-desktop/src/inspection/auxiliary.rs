@@ -2143,20 +2143,33 @@ fn present_mutation(document: &mut InspectorDocument, inspector: &MutationInspec
     document.header.kind = Some("Mutation".to_owned());
     document.header.subtitle = None;
     document.header.badges.clear();
-    if let Some(change) = annotation(&["HGVSp_Short", "Protein_Change", "HGVSp"]) {
-        document.header.title = if record.gene.is_empty() {
-            change
-        } else {
-            format!("{} {change}", record.gene)
-        };
-    }
-    for label in [&record.classification, &record.variant_type] {
-        if !label.is_empty() {
-            document.header.badges.push(InspectorBadge {
-                label: label.replace('_', " "),
-                tone: InspectorTone::Neutral,
-            });
-        }
+    // Named by its gene and what it does to the protein; failing those, by the kind of
+    // change, which then is not repeated as a tag. A plain .mut file has no gene column of
+    // its own, so one that names itself the gene is taken from its extra columns.
+    let gene = if record.gene.is_empty() {
+        annotation(&["gene", "gene_symbol", "symbol"]).unwrap_or_default()
+    } else {
+        record.gene.clone()
+    };
+    let change = annotation(&["HGVSp_Short", "Protein_Change", "HGVSp"]);
+    let kind_of_change = record.classification.replace('_', " ");
+    let titled_by_kind = change.is_none() && gene.is_empty() && !kind_of_change.is_empty();
+    document.header.title = match (gene.is_empty(), change) {
+        (false, Some(change)) => format!("{gene} {change}"),
+        (false, None) => gene,
+        (true, Some(change)) => change,
+        (true, None) if titled_by_kind => kind_of_change.clone(),
+        (true, None) => document.header.title.clone(),
+    };
+    let tags = [
+        (!titled_by_kind).then_some(kind_of_change),
+        Some(record.variant_type.clone()),
+    ];
+    for label in tags.into_iter().flatten().filter(|label| !label.is_empty()) {
+        document.header.badges.push(InspectorBadge {
+            label,
+            tone: InspectorTone::Neutral,
+        });
     }
     if let Some(sample) = inspector.query.samples.get(record.sample_index) {
         document.header.badges.push(InspectorBadge {
@@ -2234,6 +2247,7 @@ fn present_mutation(document: &mut InspectorDocument, inspector: &MutationInspec
             "Classification",
             "Variant type",
             "Mutation",
+            "Gene",
         ],
     );
     crate::inspection::presentation::drop_empty_answers(document);

@@ -1120,6 +1120,10 @@ impl Viewer {
                     "Delete" => self.keyboard_input(&winit::keyboard::Key::Named(
                         winit::keyboard::NamedKey::Delete,
                     )),
+                    // The menu key: the right-click menu of the read under the pointer.
+                    "ContextMenu" => {
+                        self.open_alignment_context_menu_at_cursor("keyboard");
+                    }
                     "Escape" => {
                         self.escape_pressed(false, false);
                     }

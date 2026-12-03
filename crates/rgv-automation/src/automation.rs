@@ -346,7 +346,8 @@ pub enum AutomationCommand {
         /// `hide_track_names` (whether that column is hidden),
         /// `cursor_guide` (whether the guide line at the pointer is shown), `press_key`
         /// (`"Delete"`: removes the tracks selected on their headers, as the key does;
-        /// `"Escape"`),
+        /// `"Escape"`; `"ContextMenu"`: opens the right-click menu of the read under the
+        /// pointer),
         /// `sample_metadata` (the sample table as tab-separated text, first column the sample
         /// name, optionally with IGV's `#sampleTable`, `#sampleMapping` and `#colors`
         /// sections, or `{"file_name", "text"}` to read it as a file of that name such as a

@@ -229,6 +229,27 @@ fn soften_controls(visuals: &mut egui::Visuals) {
     visuals.window_corner_radius = egui::CornerRadius::same(8);
 }
 
+/// A right-click menu's rows: plain text the width of the menu, close together, lit under the
+/// pointer. Without this a menu's items are the window's filled buttons, each its own size.
+pub(crate) fn menu_rows(style: &mut egui::Style) {
+    style.spacing.button_padding = egui::vec2(8.0, 3.0);
+    style.spacing.item_spacing = egui::vec2(6.0, 1.0);
+    style.spacing.interact_size.y = 20.0;
+    let hovered = style.visuals.widgets.hovered.weak_bg_fill;
+    for widget in [
+        &mut style.visuals.widgets.inactive,
+        &mut style.visuals.widgets.hovered,
+        &mut style.visuals.widgets.active,
+        &mut style.visuals.widgets.open,
+    ] {
+        widget.bg_stroke = egui::Stroke::NONE;
+        widget.expansion = 0.0;
+    }
+    style.visuals.widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
+    style.visuals.widgets.inactive.bg_fill = Color32::TRANSPARENT;
+    style.visuals.widgets.open.weak_bg_fill = hovered;
+}
+
 /// One theme as the desktop uses it: the shared [`Theme`] plus `Color32` views of its chrome.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct DesktopTheme {

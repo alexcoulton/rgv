@@ -269,6 +269,8 @@ pub(crate) fn show_feature_context_menu(
         parent_ui.layer_id(),
     )
     .kind(egui::PopupKind::Menu)
+    .layout(egui::Layout::top_down_justified(egui::Align::LEFT))
+    .style(crate::theme::menu_rows)
     .open_bool(&mut open)
     .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
     .width(238.0)

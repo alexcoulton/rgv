@@ -5,6 +5,14 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Right-click menus are plain rows again.** The menus on reads, features and variants drew
+  every item as a filled button of its own width, which made them tall and heavy. Items are
+  now text rows the width of the menu, closer together, lit under the pointer. A hover card
+  no longer stays up beside an open menu.
+- **A mutation's panel is named by its gene.** The title is the gene (with the protein change
+  when the file gives one), or the kind of change when there is no gene, instead of the word
+  "Mutation". A plain `.mut` file's extra column named `gene` is used for this.
+
 - **The Modifications lane answers the pointer.** A site under the pointer is lit and ringed
   as a coverage column is, and once the pointer rests a card gives the place and the share
   of reads modified there.

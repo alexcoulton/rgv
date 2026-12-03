@@ -1543,6 +1543,13 @@ impl Viewer {
     }
 
     pub(crate) fn cursor_over_unobstructed_genomic_canvas(&self) -> bool {
+        // An open right-click menu has the pointer's attention: nothing beneath it answers.
+        if self.alignment_context_menu.is_some()
+            || self.feature_context_menu.is_some()
+            || self.variant_context_menu.is_some()
+        {
+            return false;
+        }
         if !self.cursor_in_genomic_canvas() {
             return false;
         }
