@@ -1674,6 +1674,7 @@ pub fn alignment_scene_build_contract(
                     maximum_reads,
                     sought_template,
                     view_filter: view_filter.clone(),
+                    allele_tally: None,
                 },
             )))
         }

@@ -405,6 +405,7 @@ mod tests {
             maximum_reads: std::num::NonZeroU32::new(maximum_reads).unwrap(),
             sought_template: None,
             view_filter: crate::AlignmentViewFilterContract::default(),
+            allele_tally: None,
         };
         let drawn_reads =
             contract().with_scope(crate::PayloadScope::DrawnReads(Arc::new(rule(100))));

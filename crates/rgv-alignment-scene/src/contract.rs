@@ -86,6 +86,21 @@ pub struct DrawnReadsRule {
     pub maximum_reads: std::num::NonZeroU32,
     pub sought_template: Option<u64>,
     pub view_filter: crate::AlignmentViewFilterContract,
+    /// Per-base counts the load takes from every read before letting its bases go, so that
+    /// the counts need no read held afterwards.
+    pub allele_tally: Option<AlleleTallySpec>,
+}
+
+/// The per-base counts a load takes as its reads go by: for which tiles, and by which rules.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct AlleleTallySpec {
+    /// Width of the summary tiles the counts are filed by.
+    pub tile_bases: std::num::NonZeroU64,
+    pub contig_length: u64,
+    pub contract: AlleleSummaryContract,
+    /// What the summary cache files a tile under for the view's filter: the fingerprint an
+    /// evidence root derived by that filter reports, zero for a view without one.
+    pub view_filter: ContractFingerprint,
 }
 
 impl PayloadScope {
@@ -168,7 +183,28 @@ impl PayloadContract {
             && (required.decode_reference.is_none()
                 || required.decode_reference == self.decode_reference)
             // What is held for every read serves a need for the drawn ones, never the reverse.
-            && (self.scope == PayloadScope::EveryRead || self.scope == required.scope)
+            && match (&self.scope, &required.scope) {
+                (PayloadScope::EveryRead, _) => true,
+                (PayloadScope::DrawnReads(_), PayloadScope::EveryRead) => false,
+                // A load that also took per-base counts serves a need for none.
+                (PayloadScope::DrawnReads(held), PayloadScope::DrawnReads(required)) => {
+                    held == required
+                        || (required.allele_tally.is_none()
+                            && DrawnReadsRule {
+                                allele_tally: None,
+                                ..(**held).clone()
+                            } == **required)
+                }
+            }
+    }
+
+    /// The per-base counts a load under this contract takes as its reads go by, if any.
+    #[must_use]
+    pub fn allele_tally(&self) -> Option<AlleleTallySpec> {
+        match &self.scope {
+            PayloadScope::DrawnReads(rule) => rule.allele_tally,
+            PayloadScope::EveryRead => None,
+        }
     }
 
     #[must_use]
@@ -219,6 +255,13 @@ impl PayloadContract {
             hash.write(&rule.maximum_reads.get().to_le_bytes());
             hash.write(&rule.sought_template.unwrap_or(u64::MAX).to_le_bytes());
             hash.write(&rule.view_filter.fingerprint().get().to_le_bytes());
+            if let Some(tally) = rule.allele_tally {
+                hash.write(&[0xfd]);
+                hash.write(&tally.tile_bases.get().to_le_bytes());
+                hash.write(&tally.contig_length.to_le_bytes());
+                hash.write(&tally.contract.fingerprint().get().to_le_bytes());
+                hash.write(&tally.view_filter.get().to_le_bytes());
+            }
         }
         hash.finish()
     }

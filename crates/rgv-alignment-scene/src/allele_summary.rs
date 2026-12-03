@@ -54,6 +54,174 @@ pub struct ExactAlleleSummaryTile {
     allocation: AllocationLease,
 }
 
+/// The finished per-base counts of one tile, taken as its reads were loaded. The store files it
+/// where the summary stage looks, in place of counting from reads held in memory.
+#[derive(Debug)]
+pub struct TalliedAlleleTile {
+    tile: CanonicalGenomicTile,
+    contract: AlleleSummaryContract,
+    view_filter: ContractFingerprint,
+    interval_start: u64,
+    sites: Vec<PileupBin>,
+    eligible_records: usize,
+    collapsed_mate_bases: u64,
+}
+
+impl TalliedAlleleTile {
+    #[must_use]
+    pub const fn tile(&self) -> CanonicalGenomicTile {
+        self.tile
+    }
+
+    #[must_use]
+    pub const fn contract(&self) -> AlleleSummaryContract {
+        self.contract
+    }
+
+    #[must_use]
+    pub const fn view_filter(&self) -> ContractFingerprint {
+        self.view_filter
+    }
+}
+
+/// A read waiting for every read that shares its start, so that it is counted in the order
+/// memory lists reads in.
+struct PendingRead {
+    start: u64,
+    end: u64,
+    position: rgv_model::AlignmentSourcePosition,
+    block: Arc<rgv_model::AlignmentBatch>,
+    index: usize,
+}
+
+/// Per-base counts taken as the reads of one load go by, for every summary tile the load
+/// covers whole.
+///
+/// The result equals what [`ExactAlleleSummaryTile`] counts from the same reads held in
+/// memory. That needs the same reads in the same order, because which mate of an overlapping
+/// pair is counted depends on which is met first. Memory lists reads by start, end and file
+/// position; a file lists them by start alone. So a read is held back until every read
+/// sharing its start has arrived, and the group is then counted in memory's order.
+pub struct LoadAlleleTally {
+    spec: crate::AlleleTallySpec,
+    tiles: Vec<(
+        CanonicalGenomicTile,
+        rgv_core::GenomicInterval,
+        AlleleTally,
+        usize,
+    )>,
+    pending: Vec<PendingRead>,
+}
+
+impl LoadAlleleTally {
+    /// Tallies for the tiles `target` covers whole. A tile it covers in part is left out: its
+    /// counts would be short.
+    pub fn new(
+        spec: crate::AlleleTallySpec,
+        target: rgv_core::GenomicInterval,
+    ) -> Result<Self, ExactAlleleSummaryError> {
+        let mut tiles = Vec::new();
+        for tile in CanonicalGenomicTile::covering(target, spec.tile_bases, spec.contig_length)? {
+            let interval = tile.interval(spec.contig_length)?;
+            if !target.contains_interval(interval) {
+                continue;
+            }
+            let bins = usize::try_from(interval.len())
+                .map_err(|_| ExactAlleleSummaryError::TileTooWide(interval.len()))?;
+            tiles.push((
+                tile,
+                interval,
+                AlleleTally::new(interval, bins, spec.contract, CigarWalk::EnterAtTile),
+                0,
+            ));
+        }
+        Ok(Self {
+            spec,
+            tiles,
+            pending: Vec::new(),
+        })
+    }
+
+    /// Adds the reads of the next block of a coordinate-ordered load. `counts(index)` says
+    /// whether a read is one memory would list: eligible, and passing the view's filter.
+    pub fn add_block(
+        &mut self,
+        block: &Arc<rgv_model::AlignmentBatch>,
+        counts: impl Fn(usize) -> bool,
+    ) -> Result<(), ExactAlleleSummaryError> {
+        let mut latest_start = None::<u64>;
+        for index in 0..block.len() {
+            let (Some(start), Some(end), Some(position)) = (
+                block.start(index),
+                block.end(index),
+                block.source_position(index),
+            ) else {
+                continue;
+            };
+            latest_start = Some(latest_start.map_or(start, |latest| latest.max(start)));
+            if counts(index) {
+                self.pending.push(PendingRead {
+                    start,
+                    end,
+                    position,
+                    block: Arc::clone(block),
+                    index,
+                });
+            }
+        }
+        // No later read starts before the latest start seen, so every group before it is whole.
+        match latest_start {
+            Some(latest) => self.count_pending_before(latest),
+            None => Ok(()),
+        }
+    }
+
+    fn count_pending_before(&mut self, start: u64) -> Result<(), ExactAlleleSummaryError> {
+        let (mut ready, waiting): (Vec<_>, Vec<_>) = std::mem::take(&mut self.pending)
+            .into_iter()
+            .partition(|read| read.start < start);
+        self.pending = waiting;
+        ready.sort_unstable_by_key(|read| (read.start, read.end, read.position));
+        for read in ready {
+            let record = read
+                .block
+                .record_view(read.index)
+                .ok_or(ExactAlleleSummaryError::MissingSequenceCapability)?;
+            let sequence = read
+                .block
+                .sequence(read.index)
+                .ok_or(ExactAlleleSummaryError::MissingSequenceCapability)?;
+            for (_, interval, tally, records) in &mut self.tiles {
+                if read.start < interval.end() && read.end > interval.start() {
+                    tally.add(record, sequence)?;
+                    *records += 1;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The finished tiles, once the load has delivered its last block.
+    pub fn finish(mut self) -> Result<Vec<TalliedAlleleTile>, ExactAlleleSummaryError> {
+        self.count_pending_before(u64::MAX)?;
+        self.tiles
+            .into_iter()
+            .map(|(tile, interval, tally, eligible_records)| {
+                let (sites, collapsed_mate_bases) = tally.finish()?;
+                Ok(TalliedAlleleTile {
+                    tile,
+                    contract: self.spec.contract,
+                    view_filter: self.spec.view_filter,
+                    interval_start: interval.start(),
+                    sites,
+                    eligible_records,
+                    collapsed_mate_bases,
+                })
+            })
+            .collect()
+    }
+}
+
 /// How a summary builder walks each overlapping read's CIGAR.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum CigarWalk {
@@ -191,6 +359,43 @@ impl ExactAlleleSummaryTile {
             sites,
             eligible_records: selection.len(),
             collapsed_mate_bases,
+            allocation,
+        }))
+    }
+
+    /// A tile from counts taken as its reads were loaded.
+    pub(crate) fn from_tally(
+        tallied: TalliedAlleleTile,
+        source_revision: AlignmentSourceRevision,
+        evidence_revision: EvidenceRevision,
+        record_contract: ContractFingerprint,
+        ledger: &AllocationLedger,
+        reservation_kind: ReservationKind,
+        publication_revision: u64,
+    ) -> Result<Arc<Self>, ExactAlleleSummaryError> {
+        let retained_bytes = size_of::<Self>().saturating_add(
+            tallied
+                .sites
+                .capacity()
+                .saturating_mul(size_of::<PileupBin>()),
+        );
+        let allocation = ledger
+            .reserve(
+                AllocationClass::ExactSummary,
+                retained_bytes,
+                reservation_kind,
+            )?
+            .register(retained_bytes, publication_revision)?;
+        Ok(Arc::new(Self {
+            source_revision,
+            evidence_revision,
+            record_contract,
+            contract: tallied.contract,
+            tile: tallied.tile,
+            interval_start: tallied.interval_start,
+            sites: tallied.sites,
+            eligible_records: tallied.eligible_records,
+            collapsed_mate_bases: tallied.collapsed_mate_bases,
             allocation,
         }))
     }
@@ -969,5 +1174,163 @@ mod tests {
 
         assert_eq!(left.site_at(9).unwrap().alleles.insertion, 1);
         assert!(right.sites().iter().all(|site| site.alleles.insertion == 0));
+    }
+    /// A small deterministic generator, so a failure names its case.
+    struct Lcg(u64);
+
+    impl Lcg {
+        fn below(&mut self, bound: u64) -> u64 {
+            self.0 = self
+                .0
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (self.0 >> 33) % bound
+        }
+    }
+
+    /// Counts taken as reads load equal counts taken from the same reads held in memory:
+    /// whatever the mate rule, however the file splits its blocks, and where mates share a
+    /// start so that which is counted depends on the order they are met in.
+    #[test]
+    fn counts_taken_as_reads_load_equal_counts_from_reads_held() {
+        for case in 0..60_u64 {
+            let mut random = Lcg(case + 1);
+            // Reads in file order: by start alone, mates among them, many sharing a start.
+            let mut reads = Vec::new();
+            for template in 0..(8 + random.below(20)) {
+                let name = format!("t{template}").into_bytes();
+                let bases = |random: &mut Lcg, length: u64| -> (Vec<u8>, Vec<u8>) {
+                    (0..length)
+                        .map(|_| {
+                            (
+                                b"ACGT"[random.below(4) as usize],
+                                [5_u8, 25, 40][random.below(3) as usize],
+                            )
+                        })
+                        .unzip()
+                };
+                let first_start = 5 + random.below(12) * 5;
+                let first_length = 4 + random.below(20);
+                let (first_bases, first_qualities) = bases(&mut random, first_length);
+                if random.below(3) == 0 {
+                    reads.push(record(
+                        &name,
+                        first_start,
+                        &first_bases,
+                        &first_qualities,
+                        0,
+                        None,
+                    ));
+                    continue;
+                }
+                // The mate starts where the first does, or a little after it.
+                let second_start = first_start + [0, 0, 5, 10][random.below(4) as usize];
+                let second_length = 4 + random.below(20);
+                let (second_bases, second_qualities) = bases(&mut random, second_length);
+                reads.push(record(
+                    &name,
+                    first_start,
+                    &first_bases,
+                    &first_qualities,
+                    0x1 | 0x40,
+                    Some(second_start),
+                ));
+                reads.push(record(
+                    &name,
+                    second_start,
+                    &second_bases,
+                    &second_qualities,
+                    0x1 | 0x80 | 0x10,
+                    Some(first_start),
+                ));
+            }
+            reads.sort_by_key(|read| read.start);
+            let contract = AlleleSummaryContract::new(
+                [
+                    OverlappingMatePolicy::CountOnce,
+                    OverlappingMatePolicy::CountBoth,
+                ][(case % 2) as usize],
+                [0, 20][((case / 2) % 2) as usize],
+                [
+                    AlleleSummaryDetail::Counts,
+                    AlleleSummaryDetail::QualityWeighted,
+                ][((case / 4) % 2) as usize],
+            );
+
+            let ledger = AllocationLedger::new(8 << 20, 0);
+            let held = ExactAlleleSummaryTile::build_with_selection(
+                None,
+                CigarWalk::EnterAtTile,
+                &evidence(&reads, &ledger),
+                tile(),
+                100,
+                contract,
+                &ledger,
+                ReservationKind::Normal,
+                3,
+            )
+            .unwrap();
+
+            let mut tally = LoadAlleleTally::new(
+                crate::AlleleTallySpec {
+                    tile_bases: NonZeroU64::new(100).unwrap(),
+                    contig_length: 100,
+                    contract,
+                    view_filter: ContractFingerprint::new(0),
+                },
+                GenomicInterval::new(ContigId::new(0), 0, 100).unwrap(),
+            )
+            .unwrap();
+            // The same positions the held reads were given, in blocks of a few reads each,
+            // each block ordered as a loader orders it (by name before file position).
+            let positioned = reads
+                .iter()
+                .enumerate()
+                .map(|(ordinal, read)| {
+                    (
+                        read,
+                        AlignmentSourcePosition::bam_virtual_offset(
+                            (9 << 16) | u64::try_from(ordinal + 1).unwrap(),
+                        ),
+                    )
+                })
+                .collect::<Vec<_>>();
+            let block_reads = 1 + random.below(6) as usize;
+            for block in positioned.chunks(block_reads) {
+                let mut block = block.to_vec();
+                block.sort_by(|left, right| {
+                    (left.0.start, left.0.end, &left.0.read_name, left.1).cmp(&(
+                        right.0.start,
+                        right.0.end,
+                        &right.0.read_name,
+                        right.1,
+                    ))
+                });
+                let mut decoded = AlignmentBatch::default();
+                for (read, position) in block {
+                    decoded.push_with_source_position(read, position).unwrap();
+                }
+                tally.add_block(&Arc::new(decoded), |_| true).unwrap();
+            }
+            let tiles = tally.finish().unwrap();
+            assert_eq!(tiles.len(), 1, "case {case}");
+            let loaded = ExactAlleleSummaryTile::from_tally(
+                tiles.into_iter().next().unwrap(),
+                source_revision(),
+                EvidenceRevision::new(RevisionFingerprint::new(5, 6)),
+                ContractFingerprint::new(7),
+                &ledger,
+                ReservationKind::Normal,
+                4,
+            )
+            .unwrap();
+            assert_eq!(loaded.key(), held.key(), "case {case}");
+            assert_eq!(loaded.sites(), held.sites(), "case {case}");
+            assert_eq!(
+                (loaded.eligible_records(), loaded.collapsed_mate_bases()),
+                (held.eligible_records(), held.collapsed_mate_bases()),
+                "case {case}"
+            );
+        }
     }
 }

@@ -896,6 +896,55 @@ impl EvidenceStore {
         Ok(summary)
     }
 
+    /// Files per-base counts taken as reads were loaded where [`Self::exact_allele_summary`]
+    /// looks, so that the summary stage finds them and counts nothing from memory. A tile
+    /// already held under the same key is kept: the counts are the same.
+    pub fn admit_allele_tallies(
+        &mut self,
+        tiles: Vec<crate::TalliedAlleleTile>,
+    ) -> Result<(), EvidenceStoreError> {
+        for tallied in tiles {
+            let key = ExactAlleleSummaryKey::new(
+                self.source_revision,
+                self.record_contract,
+                tallied.contract(),
+                tallied.tile(),
+            );
+            let view_filter = tallied.view_filter();
+            if !self
+                .allele_index
+                .positions(
+                    &self.allele_summaries,
+                    |cached| (cached.key, cached.view_filter),
+                    (key, view_filter),
+                )
+                .is_empty()
+            {
+                continue;
+            }
+            let revision = self.take_revision()?;
+            let summary = ExactAlleleSummaryTile::from_tally(
+                tallied,
+                self.source_revision,
+                EvidenceRevision::new(RevisionFingerprint::new(0, revision)),
+                self.record_contract,
+                &self.ledger,
+                ReservationKind::Normal,
+                revision,
+            )?;
+            self.allele_index
+                .appended((key, view_filter), self.allele_summaries.len());
+            self.allele_summaries.push(CachedAlleleSummary {
+                residency: AlignmentCacheResidencyClass::ActiveNearBuffer,
+                admitted_revision: revision,
+                key,
+                view_filter,
+                summary,
+            });
+        }
+        Ok(())
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn exact_junction_summary(
         &mut self,

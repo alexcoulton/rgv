@@ -302,6 +302,7 @@ mod thinner_tests {
             maximum_reads: NonZeroU32::new(10).unwrap(),
             sought_template: None,
             view_filter: crate::AlignmentViewFilterContract::default(),
+            allele_tally: None,
         };
         let reads = (0..500_u64)
             .map(|index| {
@@ -357,6 +358,7 @@ mod thinner_tests {
             maximum_reads: NonZeroU32::new(1).unwrap(),
             sought_template: Some(rgv_model::template_id(b"wanted").get()),
             view_filter: crate::AlignmentViewFilterContract::default(),
+            allele_tally: None,
         };
         let mut thinner = DrawnReadsThinner::new(rule.clone());
         // The window's one place goes to the lowest key; later reads of higher key lose it.

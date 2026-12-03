@@ -51,15 +51,19 @@ mod tile;
 mod view_filter;
 
 pub use acquisition::{EvidenceAcquisition, EvidenceAcquisitionError};
-pub use allele_summary::{ExactAlleleSummaryError, ExactAlleleSummaryKey, ExactAlleleSummaryTile};
+pub use allele_summary::{
+    ExactAlleleSummaryError, ExactAlleleSummaryKey, ExactAlleleSummaryTile, LoadAlleleTally,
+    TalliedAlleleTile,
+};
 pub use chunk::{CanonicalRecordChunk, ChunkError, ChunkHandles, SourceChunkId};
 pub use consensus::{ConsensusSites, QuickConsensus, alternate_fraction_passes};
 pub use contract::{
     AdmissionPolicy, AlignmentPageFamily, AlignmentReadLabelMode, AlignmentStyleContract,
-    AlleleSummaryContract, AlleleSummaryDetail, CapabilityRequirement, DepthSummaryContract,
-    DrawnReadsRule, FilterSummaryContract, GeometryLod, JunctionSummaryContract, LayoutContract,
-    MAXIMUM_HIDDEN_MODIFICATION_CODES, ModificationSummaryContract, PairSummaryContract,
-    PayloadContract, PayloadScope, PresentationContract, RecordContract, SummaryContract,
+    AlleleSummaryContract, AlleleSummaryDetail, AlleleTallySpec, CapabilityRequirement,
+    DepthSummaryContract, DrawnReadsRule, FilterSummaryContract, GeometryLod,
+    JunctionSummaryContract, LayoutContract, MAXIMUM_HIDDEN_MODIFICATION_CODES,
+    ModificationSummaryContract, PairSummaryContract, PayloadContract, PayloadScope,
+    PresentationContract, RecordContract, SummaryContract,
 };
 pub use coverage::{
     CertifiedCoverageSet, CompleteCoverage, CoverageError, FilteredRecordProvenance,
