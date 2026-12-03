@@ -257,6 +257,28 @@ thins each block as it packs it, when the view asks for payload of the drawn rea
   untouched build. **Not yet measured** at GAPDH: the drive holding that file was not
   connected.
 
+*Tried on a local pile, 3 December 2026.* A made-up file of a million 100-base reads in
+5,000 bases, release builds, default 512 MiB budget: the build before this work refuses
+("Too many reads"); this one draws a sample of the pile over exact coverage, and reports all
+1,000,000 reads counted.
+
+Memory could not be measured properly that day: the machine was swapping heavily (16 GB of
+swap in use), which makes resident-memory readings meaningless, and the GAPDH file was not
+connected. Two things were seen and need a proper measurement:
+
+- **Graphics memory, not the read store, is the large peak.** Going to the pile, the
+  process's footprint peaks near 4.9 GB, of which about 3.8 GB is graphics memory
+  (`IOAccelerator (graphics)` in `vmmap -summary`), falling back within seconds. The build
+  before this work does the same, at either budget, and even when it refuses the reads, so
+  it is not the drawn reads. Going to an empty place peaks under 1 GB. Nothing in the cache
+  budget counts this memory. Cause not yet found.
+- **The heap still peaks around 1 GB** while the pile loads, because a block's payload is
+  decoded whole before it is thinned. Thinning as records are decoded is the next step for
+  this plan's own goal.
+
+`measure.py` did not work on this file (the view stayed on "checking" while it polled);
+why is not known.
+
 What this leaves of the plan: per-base and modification counts taken at load, so that
 zooming in at a deep place does not need every read's payload (stage 3); fetching one read's
 payload on demand (4.6), which view as pairs and "mark reads with this base" need at such

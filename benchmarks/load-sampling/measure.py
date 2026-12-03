@@ -129,6 +129,8 @@ for run in range(runs):
                     settled = time.time() - started if state is not None else None
                 if os.environ.get("MEASURE_DEBUG"):
                     print("state:", state, "at view:", at_view, file=sys.stderr, flush=True)
+                    facts = re.findall('"(?:[a-z_]*read[a-z_]*|source_readiness|locus)": *[^,]*', text)
+                    print("  ", sorted(set(facts))[:40], file=sys.stderr, flush=True)
                 last = state
                 time.sleep(0.2)
             settled = settled if settled is not None else float("nan")
