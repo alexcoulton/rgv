@@ -208,7 +208,13 @@ pub(crate) fn build_row_oracle(
 ) -> Result<RowOracleOutput, RowOracleError> {
     validate_capabilities(evidence, contract)?;
     let selection = evidence.select(interval)?;
-    let retained = sampled_selection(&selection, contract.sampling, contract.sought_template)?;
+    let retained = sampled_selection(
+        &selection,
+        contract.sampling,
+        contract.sought_template,
+        contract.joins_reads(),
+        evidence.payload().scope().is_drawn_reads(),
+    )?;
     let mut candidates = build_candidates(&selection, interval, contract, retained.as_deref())?;
     let igv = contract.stacking == rgv_core::ReadStackingMode::Igv;
     if let Some((start, end)) = contract.igv_interval.filter(|_| igv) {
@@ -610,6 +616,8 @@ fn sampled_selection(
     selection: &EvidenceSelection,
     sampling: ReadSampling,
     sought_template: Option<u64>,
+    keep_templates_whole: bool,
+    only_reads_holding_payload: bool,
 ) -> Result<Option<Vec<bool>>, RowOracleError> {
     if !sampling.is_downsampled() {
         return Ok(None);
@@ -626,10 +634,19 @@ fn sampled_selection(
                 handle: reference.handle,
                 start: record.start(),
                 priority: sampling_priority(record.read_name()),
-                // A read asked for by name is drawn whatever its window holds.
-                decided: sought_template
+                // A read asked for by name is drawn whatever its window holds. Where payload is
+                // held for the drawn reads only, a read whose payload was let go is not drawn:
+                // the loader keeps every read sampling could choose, so this declines none
+                // that would have been.
+                decided: if sought_template
                     .is_some_and(|sought| template_id(record.read_name()).get() == sought)
-                    .then_some(true),
+                {
+                    Some(true)
+                } else if only_reads_holding_payload && !selection.holds_payload(index) {
+                    Some(false)
+                } else {
+                    None
+                },
             })
         })
         .collect::<Result<Vec<_>, RowOracleError>>()?;
@@ -637,6 +654,7 @@ fn sampled_selection(
         sampling,
         &candidates,
         &HashMap::new(),
+        keep_templates_whole,
     )))
 }
 

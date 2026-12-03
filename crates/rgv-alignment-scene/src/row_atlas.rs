@@ -1500,6 +1500,8 @@ impl AlignmentRowAtlas {
         work: &mut AlignmentRowAtlasConstructionWork,
     ) -> Result<(), AlignmentRowAtlasError> {
         let sampled = self.layout_contract.sampling.is_downsampled();
+        let keep_templates_whole = self.layout_contract.joins_reads();
+        let only_reads_holding_payload = evidence.payload().scope().is_drawn_reads();
         let selection = evidence.select(interval)?;
         work.records_visited = work.records_visited.saturating_add(selection.len() as u64);
         // Novel reads whose mate may overlap the incumbent interval: (position in `target`,
@@ -1532,6 +1534,7 @@ impl AlignmentRowAtlas {
                 0
             };
             if sampled
+                && keep_templates_whole
                 && view.flags().is_paired()
                 && view.mate_contig() == Some(self.interval.contig())
                 && let Some(mate_start) = view.mate_start()
@@ -1544,7 +1547,13 @@ impl AlignmentRowAtlas {
                 start: view.start(),
                 end: view.end(),
                 priority,
-                decided: sought.then_some(true),
+                decided: if sought {
+                    Some(true)
+                } else if sampled && only_reads_holding_payload && !selection.holds_payload(index) {
+                    Some(false)
+                } else {
+                    None
+                },
             });
         }
         self.resolve_incumbent_mate_decisions(evidence, extension, &incumbent_mates, target, work)
@@ -1637,7 +1646,12 @@ impl AlignmentRowAtlas {
                 decided: record.decided,
             })
             .collect::<Vec<_>>();
-        let retained = retained_by_sampling(sampling, &candidates, &occupied);
+        let retained = retained_by_sampling(
+            sampling,
+            &candidates,
+            &occupied,
+            self.layout_contract.joins_reads(),
+        );
         novel
             .into_iter()
             .zip(retained)

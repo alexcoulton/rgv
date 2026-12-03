@@ -874,6 +874,19 @@ impl EvidenceSelection {
             .record_view(record.record as usize)
     }
 
+    /// Whether the payload of record `index` is held: its chunk has a sidecar, and the sidecar
+    /// did not let this record go.
+    #[must_use]
+    pub fn holds_payload(&self, index: usize) -> bool {
+        self.records.get(index).is_some_and(|record| {
+            self.root
+                .chunks
+                .get(record.chunk as usize)
+                .and_then(|chunk| chunk.payload.as_ref())
+                .is_some_and(|payload| payload.holds_payload_of(record.record as usize))
+        })
+    }
+
     #[must_use]
     pub fn sequence(&self, index: usize) -> Option<SequenceView<'_>> {
         let record = self.records.get(index)?;

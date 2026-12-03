@@ -60,6 +60,10 @@ pub(crate) fn sampling_priority(read_name: &[u8]) -> u64 {
     value ^ (value >> 31)
 }
 
+/// The tags a read let go still answers for: those that counts over every read need. They are
+/// the strand of a spliced read as aligners write it, which junction counts read.
+pub const LIGHT_TAGS_OF_READS_LET_GO: [[u8; 2]; 3] = [*b"XS", *b"TS", *b"ts"];
+
 /// Decides, as reads come off a file, which keep their payload under
 /// [`crate::PayloadScope::DrawnReads`].
 ///
@@ -151,10 +155,17 @@ pub(crate) struct SamplingCandidate {
 /// decided (by `decided`, or in an earlier window) follow that decision first; the remaining
 /// capacity then goes to undecided templates in priority order, and each such decision is
 /// remembered for the template's other alignments.
+///
+/// `keep_templates_whole`: a template's first decision is followed by its other alignments,
+/// so a pair is never drawn with one mate missing. That depends on which alignment is met
+/// first, so it is used only where reads are drawn joined (as pairs, or linked), which is
+/// where it shows. Otherwise each read is decided in its own window, by its own priority,
+/// and the answer is the same however the window was reached.
 pub(crate) fn retained_by_sampling(
     sampling: ReadSampling,
     candidates: &[SamplingCandidate],
     occupied: &HashMap<u64, u32>,
+    keep_templates_whole: bool,
 ) -> Vec<bool> {
     let ReadSampling::Downsampled {
         window_bases,
@@ -179,6 +190,31 @@ pub(crate) fn retained_by_sampling(
         .filter_map(|candidate| candidate.decided.map(|kept| (candidate.priority, kept)))
         .collect::<HashMap<u64, bool>>();
     let mut retained = vec![false; candidates.len()];
+    if !keep_templates_whole {
+        for members in order.chunk_by(|left, right| {
+            candidates[*left].start / window == candidates[*right].start / window
+        }) {
+            let candidate_window = candidates[members[0]].start / window;
+            let mut remaining = maximum_reads
+                .get()
+                .saturating_sub(occupied.get(&candidate_window).copied().unwrap_or(0));
+            // A read already decided for (one sought by name) takes its place first.
+            for index in members.iter().copied() {
+                if candidates[index].decided == Some(true) {
+                    retained[index] = true;
+                    remaining = remaining.saturating_sub(1);
+                }
+            }
+            // `members` is in priority order: the lowest undecided take what is left.
+            for index in members.iter().copied() {
+                if candidates[index].decided.is_none() && remaining > 0 {
+                    retained[index] = true;
+                    remaining -= 1;
+                }
+            }
+        }
+        return retained;
+    }
     for members in order.chunk_by(|left, right| {
         candidates[*left].start / window == candidates[*right].start / window
     }) {
@@ -362,7 +398,7 @@ mod tests {
             .map(|index| candidate(index, 5, &format!("r{index}")))
             .collect::<Vec<_>>();
         assert!(
-            retained_by_sampling(ReadSampling::Complete, &candidates, &HashMap::new())
+            retained_by_sampling(ReadSampling::Complete, &candidates, &HashMap::new(), true)
                 .into_iter()
                 .all(|kept| kept)
         );
@@ -373,7 +409,7 @@ mod tests {
         let mut candidates = (0..40)
             .map(|index| candidate(index, index % 2 * 50 + index % 7, &format!("read-{index}")))
             .collect::<Vec<_>>();
-        let forward = retained_by_sampling(sampling(50, 3), &candidates, &HashMap::new());
+        let forward = retained_by_sampling(sampling(50, 3), &candidates, &HashMap::new(), true);
         let kept = |flags: &[bool], candidates: &[SamplingCandidate]| {
             let mut handles = candidates
                 .iter()
@@ -386,7 +422,7 @@ mod tests {
         let expected = kept(&forward, &candidates);
         assert_eq!(expected.len(), 6);
         candidates.reverse();
-        let reversed = retained_by_sampling(sampling(50, 3), &candidates, &HashMap::new());
+        let reversed = retained_by_sampling(sampling(50, 3), &candidates, &HashMap::new(), true);
         assert_eq!(kept(&reversed, &candidates), expected);
     }
 
@@ -396,7 +432,7 @@ mod tests {
             .map(|index| candidate(index, 120, &format!("n{index}")))
             .collect::<Vec<_>>();
         let occupied = HashMap::from([(2_u64, 2_u32)]);
-        let retained = retained_by_sampling(sampling(50, 3), &candidates, &occupied);
+        let retained = retained_by_sampling(sampling(50, 3), &candidates, &occupied, true);
         assert_eq!(retained.into_iter().filter(|kept| *kept).count(), 1);
     }
 
@@ -413,7 +449,7 @@ mod tests {
             candidates.push(candidate(index * 2, 10 + index, name));
             candidates.push(candidate(index * 2 + 1, 160 + index, name));
         }
-        let retained = retained_by_sampling(sampling(50, 2), &candidates, &HashMap::new());
+        let retained = retained_by_sampling(sampling(50, 2), &candidates, &HashMap::new(), true);
         for pair in retained.chunks(2) {
             assert_eq!(pair[0], pair[1], "mates must share one sampling decision");
         }
@@ -435,10 +471,10 @@ mod tests {
             .min_by_key(|index| candidates[*index].priority)
             .unwrap();
         candidates[best].decided = Some(false);
-        let retained = retained_by_sampling(sampling(50, 3), &candidates, &occupied);
+        let retained = retained_by_sampling(sampling(50, 3), &candidates, &occupied, true);
         assert_eq!(retained, (0..6).map(|index| index == 4).collect::<Vec<_>>());
 
-        let roomy = retained_by_sampling(sampling(50, 4), &candidates, &HashMap::new());
+        let roomy = retained_by_sampling(sampling(50, 4), &candidates, &HashMap::new(), true);
         assert!(roomy[4]);
         assert!(!roomy[best]);
         assert_eq!(roomy.iter().filter(|kept| **kept).count(), 4);

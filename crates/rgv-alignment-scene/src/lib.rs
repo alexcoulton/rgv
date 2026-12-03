@@ -175,7 +175,7 @@ pub use row_atlas::{
     RowAtlasRecordHit, RowExtent,
 };
 pub use row_oracle::{AlignmentRowGroup, AlignmentRowGroupKey, RowOracleError};
-pub use sampling::{DrawnReadsThinner, ReadSampling};
+pub use sampling::{DrawnReadsThinner, LIGHT_TAGS_OF_READS_LET_GO, ReadSampling};
 pub use scene_camera::{AlignmentSceneCamera, AlignmentSceneCameraError, AlignmentSceneRowDemand};
 pub use scene_snapshot::{
     AlignmentSceneAlleleSite, AlignmentScenePileupSite, AlignmentSceneSnapshot,

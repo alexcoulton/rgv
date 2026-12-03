@@ -5,6 +5,13 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Which reads a downsampled view draws no longer depends on how you got there.** Each read
+  is now chosen in its own 50-base window, by its name alone. Before, a read followed its
+  mate's fate, and which mate was decided first depended on where loading began, so the same
+  place could draw different reads by different routes. The consequence: where a window holds
+  more reads than are drawn, a read may be drawn without its mate. With **View as pairs** on,
+  pairs are still always whole, and at ordinary depth nothing changes. Counts are unaffected.
+
 - **A read you ask for is always drawn.** Going to a read's mate, finding a read by name, or
   opening a piece of a split read at a place with more reads than are shown used to leave the
   read out of the sample as often as not, so the view arrived with nothing selected. The read

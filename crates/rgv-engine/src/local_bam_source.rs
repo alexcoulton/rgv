@@ -61,6 +61,9 @@ pub struct PositionedAlignmentBackend {
     record_contract: ContractFingerprint,
     options: QueryOptions,
     receipts: ReceiptBook,
+    /// Which reads of the work in hand keep their payload, when the work asks for payload
+    /// for the drawn reads only: the work's id and its thinner, carried from block to block.
+    thinner: std::sync::Mutex<Option<(u64, rgv_alignment_scene::DrawnReadsThinner)>>,
 }
 
 /// Former name of [`PositionedAlignmentBackend`], from when it served local BAM only.
@@ -762,6 +765,7 @@ impl PositionedAlignmentBackend {
             record_contract,
             options,
             receipts: ReceiptBook::new(RECEIPT_BYTE_LIMIT),
+            thinner: std::sync::Mutex::new(None),
         })
     }
 
@@ -876,6 +880,48 @@ impl PositionedAlignmentBackend {
         Ok(resident)
     }
 
+    /// Per read of a decoded block, whether it keeps its payload under `rule`. The decision is
+    /// carried from block to block of one piece of work; a new piece starts afresh, which only
+    /// ever keeps more.
+    fn reads_keeping_payload(
+        &self,
+        work: &SourceWork,
+        rule: rgv_alignment_scene::DrawnReadsRule,
+        decoded: &AlignmentBatch,
+        core: &CanonicalRecordChunk,
+    ) -> Vec<bool> {
+        let mut state = self
+            .thinner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let id = work.id().get();
+        if !state
+            .as_ref()
+            .is_some_and(|(known, thinner)| *known == id && thinner.rule() == rule)
+        {
+            *state = Some((id, rgv_alignment_scene::DrawnReadsThinner::new(rule)));
+        }
+        let (_, thinner) = state.as_mut().expect("a thinner was just ensured");
+        // A coordinate-ordered stream does not return to windows before this block's first read.
+        if let Some(first) = decoded.starts().min() {
+            thinner.forget_before(first);
+        }
+        (0..decoded.len())
+            .map(|index| {
+                let (Some(name), Some(start), Some(handle)) = (
+                    decoded.read_name(index),
+                    decoded.start(index),
+                    core.handles().get(index).copied(),
+                ) else {
+                    return true;
+                };
+                let modified = decoded.has_auxiliary_tag(index, *b"MM")
+                    || decoded.has_auxiliary_tag(index, *b"Mm");
+                thinner.keeps(name, start, handle, modified)
+            })
+            .collect()
+    }
+
     fn pack_block(
         &self,
         work: &SourceWork,
@@ -936,13 +982,28 @@ impl PositionedAlignmentBackend {
             overlap_reservation.register(footprint.overlap_index_bytes, work.id().get())?;
 
         if let Some(payload_reservation) = payload_reservation.as_mut() {
-            let payload = Arc::new(AlignmentPayloadBatch::from_batch(
+            let whole = AlignmentPayloadBatch::from_batch(
                 &decoded,
                 payload_contract.sequence() == CapabilityRequirement::Required,
                 payload_contract.qualities() == CapabilityRequirement::Required,
                 (!payload_contract.all_auxiliary_tags())
                     .then_some(payload_contract.auxiliary_tags()),
-            )?);
+            )?;
+            // Asked for payload of the drawn reads only: the rest of the block keeps its
+            // placement and a few light tags, and what is charged is what is kept.
+            let payload = Arc::new(
+                if let rgv_alignment_scene::PayloadScope::DrawnReads(rule) =
+                    payload_contract.scope()
+                {
+                    let keeps = self.reads_keeping_payload(work, rule, &decoded, &core);
+                    whole.keeping_with_light_tags(
+                        |index| keeps.get(index).copied().unwrap_or(true),
+                        &rgv_alignment_scene::LIGHT_TAGS_OF_READS_LET_GO,
+                    )
+                } else {
+                    whole
+                },
+            );
             let payload_bytes = payload.estimated_bytes();
             let payload_allocation =
                 payload_reservation.register(payload_bytes, work.id().get())?;
