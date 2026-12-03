@@ -93,18 +93,24 @@ impl DrawnReadsThinner {
     }
 
     #[must_use]
-    pub const fn rule(&self) -> crate::DrawnReadsRule {
-        self.rule
+    pub const fn rule(&self) -> &crate::DrawnReadsRule {
+        &self.rule
     }
 
     /// Whether the read keeps its payload. Each read is offered once, in the order met.
+    /// `passes_filter`: whether it passes the rule's view filter. One that does not is never
+    /// drawn, so it keeps nothing and takes no place in its window.
     pub fn keeps(
         &mut self,
         read_name: &[u8],
         start: u64,
         handle: AlignmentHandle,
         carries_modifications: bool,
+        passes_filter: bool,
     ) -> bool {
+        if !passes_filter {
+            return false;
+        }
         // Counted in its window whatever else keeps it, so the window's lowest stay the lowest.
         let limit = self.rule.maximum_reads.get() as usize;
         let lowest = self
@@ -295,6 +301,7 @@ mod thinner_tests {
             window_bases: NonZeroU32::new(50).unwrap(),
             maximum_reads: NonZeroU32::new(10).unwrap(),
             sought_template: None,
+            view_filter: crate::AlignmentViewFilterContract::default(),
         };
         let reads = (0..500_u64)
             .map(|index| {
@@ -322,15 +329,15 @@ mod thinner_tests {
             (250..500).chain(0..250).collect(),
         ];
         for (case, order) in orders.iter().enumerate() {
-            let mut thinner = DrawnReadsThinner::new(rule);
+            let mut thinner = DrawnReadsThinner::new(rule.clone());
             let mut kept = Vec::new();
             for (step, index) in order.iter().enumerate() {
                 if case == 2 && step == 250 {
                     // A second loader, which met none of the first's reads.
-                    thinner = DrawnReadsThinner::new(rule);
+                    thinner = DrawnReadsThinner::new(rule.clone());
                 }
                 let (name, start, handle) = &reads[*index];
-                if thinner.keeps(name, *start, *handle, false) {
+                if thinner.keeps(name, *start, *handle, false, true) {
                     kept.push(*handle);
                 }
             }
@@ -349,17 +356,23 @@ mod thinner_tests {
             window_bases: NonZeroU32::new(50).unwrap(),
             maximum_reads: NonZeroU32::new(1).unwrap(),
             sought_template: Some(rgv_model::template_id(b"wanted").get()),
+            view_filter: crate::AlignmentViewFilterContract::default(),
         };
-        let mut thinner = DrawnReadsThinner::new(rule);
+        let mut thinner = DrawnReadsThinner::new(rule.clone());
         // The window's one place goes to the lowest key; later reads of higher key lose it.
         let mut names = (0..50)
             .map(|index| format!("r{index}").into_bytes())
             .collect::<Vec<_>>();
         names.sort_by_key(|name| sampling_priority(name));
-        assert!(thinner.keeps(&names[0], 10, handle(0), false));
-        assert!(!thinner.keeps(&names[40], 11, handle(1), false));
-        assert!(thinner.keeps(&names[41], 12, handle(2), true));
-        assert!(thinner.keeps(b"wanted", 13, handle(3), false));
+        assert!(thinner.keeps(&names[0], 10, handle(0), false, true));
+        assert!(!thinner.keeps(&names[40], 11, handle(1), false, true));
+        assert!(thinner.keeps(&names[41], 12, handle(2), true, true));
+        assert!(thinner.keeps(b"wanted", 13, handle(3), false, true));
+        // A read the filter hides keeps nothing and takes no place: the next of low key
+        // still gets the window's place.
+        let mut filtered = DrawnReadsThinner::new(rule.clone());
+        assert!(!filtered.keeps(&names[0], 10, handle(0), true, false));
+        assert!(filtered.keeps(&names[1], 10, handle(1), false, true));
     }
 }
 

@@ -236,6 +236,32 @@ for the undrawn case.
 Still to do in this stage: an evidence root built under the drawn-reads scope, and each
 consumer in section 8 handling a read whose payload is not held.
 
+*A first working version, 3 December 2026 (stages 4 and 5 together, in part).* The loader now
+thins each block as it packs it, when the view asks for payload of the drawn reads only.
+
+- **The rule** (`DrawnReadsThinner`): a read keeps its payload if, when met, it is among the
+  100 lowest-priority reads met so far in its window. That set always contains what sampling
+  draws, in whatever order and in however many pieces a window loads, and is a few hundred
+  reads where a window holds tens of thousands. Only reads the view's filter passes are
+  ranked, since those are what sampling chooses from: a first version ranked every read in the
+  block and left out eight reads of 3,668 it should have kept, found by comparing the drawn
+  reads with an untouched build.
+- **Kept regardless**: a read sought by name; any read carrying base-modification tags. A
+  read let go still answers for the strand tags junction counts read.
+- **When a view asks for it**: reads are sampled, and nothing shown is decided from the bases
+  or tags of reads not drawn. So not with per-base detail (under 2 bases a pixel), quick
+  consensus, view as pairs, linked reads, a grouping, a sort other than by start, IGV packing,
+  or a filter on tags or bases. Those views ask for every read's payload, and the store's
+  existing route re-reads the stretch.
+- **Checked** on a local pile of 5,873 reads: the same 3,668 reads on the same rows as an
+  untouched build. **Not yet measured** at GAPDH: the drive holding that file was not
+  connected.
+
+What this leaves of the plan: per-base and modification counts taken at load, so that
+zooming in at a deep place does not need every read's payload (stage 3); fetching one read's
+payload on demand (4.6), which view as pairs and "mark reads with this base" need at such
+places; the per-window count of reads left out; and stage 6.
+
 **Stage 5. Sample at load.** The sampler runs as reads stream; undrawn reads keep placement
 only. Declined reads wanted later are fetched by position.
 *Done when* GAPDH shows reads on the default budget, the drawn set is identical to today's on

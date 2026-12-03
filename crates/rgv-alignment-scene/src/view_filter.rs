@@ -76,6 +76,12 @@ impl AlignmentFilterPredicate {
     pub const fn requires_reference(&self) -> bool {
         matches!(self, Self::Substitution { .. })
     }
+
+    /// Whether deciding it reads a read's bases or tags, and not only its placement.
+    #[must_use]
+    pub const fn reads_payload(&self) -> bool {
+        matches!(self, Self::Auxiliary { .. } | Self::Substitution { .. })
+    }
 }
 
 /// Immutable, versioned logical-AND selection contract. It contains no camera position: position
@@ -128,6 +134,27 @@ impl AlignmentViewFilterContract {
         self.predicates
             .iter()
             .any(AlignmentFilterPredicate::requires_reference)
+    }
+
+    /// Whether a read passes, judged from its placement alone. Used where reads are decided as
+    /// they load, before any is held: `None` when some predicate reads bases or tags, which
+    /// cannot be judged that way.
+    #[must_use]
+    pub fn passes_by_placement(&self, record: AlignmentRecordView<'_>) -> Option<bool> {
+        let mut passes = true;
+        for predicate in self.predicates.iter() {
+            passes &= placement_matches(record, predicate)?;
+        }
+        Some(passes)
+    }
+
+    /// Whether any predicate reads a read's bases or tags. Such a filter is decided over every
+    /// read, so every read must hold its payload.
+    #[must_use]
+    pub fn reads_payload(&self) -> bool {
+        self.predicates
+            .iter()
+            .any(AlignmentFilterPredicate::reads_payload)
     }
 
     #[must_use]
@@ -286,14 +313,13 @@ pub fn alignment_filter_reference_horizon(
         .expect("the non-empty source horizon remains part of the reference requirement"))
 }
 
-fn record_matches(
-    selection: &crate::EvidenceSelection,
-    index: usize,
+/// A predicate decided from a read's placement alone; `None` for one that reads its bases or
+/// tags.
+fn placement_matches(
     record: AlignmentRecordView<'_>,
     predicate: &AlignmentFilterPredicate,
-    reference: Option<&ReferenceSlice>,
-) -> Result<bool, AlignmentFilterEvaluationError> {
-    Ok(match predicate {
+) -> Option<bool> {
+    Some(match predicate {
         AlignmentFilterPredicate::MappingQuality { minimum, maximum } => {
             record.mapping_quality().is_some_and(|value| {
                 in_range(
@@ -312,17 +338,6 @@ fn record_matches(
         AlignmentFilterPredicate::MateContig { contig } => {
             contig.is_some_and(|contig| record.mate_contig() == Some(contig))
         }
-        AlignmentFilterPredicate::Auxiliary {
-            tag,
-            comparison,
-            value,
-        } => auxiliary_matches(
-            selection
-                .auxiliary_field(index, *tag)?
-                .map(|field| field.value),
-            *comparison,
-            value.as_ref(),
-        ),
         AlignmentFilterPredicate::CigarEvent {
             event,
             scope,
@@ -346,6 +361,43 @@ fn record_matches(
                 });
             in_range(length, *minimum, *maximum)
         }
+        AlignmentFilterPredicate::Auxiliary { .. }
+        | AlignmentFilterPredicate::Substitution { .. } => {
+            return None;
+        }
+    })
+}
+
+fn record_matches(
+    selection: &crate::EvidenceSelection,
+    index: usize,
+    record: AlignmentRecordView<'_>,
+    predicate: &AlignmentFilterPredicate,
+    reference: Option<&ReferenceSlice>,
+) -> Result<bool, AlignmentFilterEvaluationError> {
+    if let Some(matched) = placement_matches(record, predicate) {
+        return Ok(matched);
+    }
+    Ok(match predicate {
+        AlignmentFilterPredicate::MappingQuality { .. }
+        | AlignmentFilterPredicate::Flag { .. }
+        | AlignmentFilterPredicate::TemplateLength { .. }
+        | AlignmentFilterPredicate::MateContig { .. }
+        | AlignmentFilterPredicate::CigarEvent { .. }
+        | AlignmentFilterPredicate::AlignedLength { .. } => {
+            unreachable!("a placement predicate was decided above")
+        }
+        AlignmentFilterPredicate::Auxiliary {
+            tag,
+            comparison,
+            value,
+        } => auxiliary_matches(
+            selection
+                .auxiliary_field(index, *tag)?
+                .map(|field| field.value),
+            *comparison,
+            value.as_ref(),
+        ),
         AlignmentFilterPredicate::Substitution {
             scope,
             observed_base,

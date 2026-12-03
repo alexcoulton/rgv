@@ -64,29 +64,33 @@ impl RecordContract {
 }
 
 /// Which reads a payload contract speaks for.
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub enum PayloadScope {
     /// Every read of the block holds what the contract names.
     #[default]
     EveryRead,
     /// Only the reads that may be drawn hold it; the rest hold their placement and a few
     /// light tags. A block that holds it for every read serves this too.
-    DrawnReads(DrawnReadsRule),
+    DrawnReads(Arc<DrawnReadsRule>),
 }
 
 /// Which reads keep their payload under [`PayloadScope::DrawnReads`]: those that sampling by
 /// this window and limit could draw, a read sought by name, and any read carrying
 /// base-modification tags (so that modification counts never meet a read let go).
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+///
+/// Sampling chooses among the reads that pass the view's filter, so the loader must rank the
+/// same reads: the rule carries that filter, which is judged from placement alone.
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DrawnReadsRule {
     pub window_bases: std::num::NonZeroU32,
     pub maximum_reads: std::num::NonZeroU32,
     pub sought_template: Option<u64>,
+    pub view_filter: crate::AlignmentViewFilterContract,
 }
 
 impl PayloadScope {
     #[must_use]
-    pub const fn is_drawn_reads(self) -> bool {
+    pub const fn is_drawn_reads(&self) -> bool {
         matches!(self, Self::DrawnReads(_))
     }
 }
@@ -147,8 +151,8 @@ impl PayloadContract {
     }
 
     #[must_use]
-    pub const fn scope(&self) -> PayloadScope {
-        self.scope
+    pub const fn scope(&self) -> &PayloadScope {
+        &self.scope
     }
 
     #[must_use]
@@ -209,11 +213,12 @@ impl PayloadContract {
             hash.write(&reference.fingerprint().low().to_le_bytes());
         }
         // Written only for the narrower scope, so every existing fingerprint is unchanged.
-        if let PayloadScope::DrawnReads(rule) = self.scope {
+        if let PayloadScope::DrawnReads(rule) = &self.scope {
             hash.write(&[0xfe]);
             hash.write(&rule.window_bases.get().to_le_bytes());
             hash.write(&rule.maximum_reads.get().to_le_bytes());
             hash.write(&rule.sought_template.unwrap_or(u64::MAX).to_le_bytes());
+            hash.write(&rule.view_filter.fingerprint().get().to_le_bytes());
         }
         hash.finish()
     }

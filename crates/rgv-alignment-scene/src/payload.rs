@@ -404,8 +404,10 @@ mod tests {
             window_bases: std::num::NonZeroU32::new(50).unwrap(),
             maximum_reads: std::num::NonZeroU32::new(maximum_reads).unwrap(),
             sought_template: None,
+            view_filter: crate::AlignmentViewFilterContract::default(),
         };
-        let drawn_reads = contract().with_scope(crate::PayloadScope::DrawnReads(rule(100)));
+        let drawn_reads =
+            contract().with_scope(crate::PayloadScope::DrawnReads(Arc::new(rule(100))));
 
         // It cannot stand for every read of the block.
         assert!(
@@ -429,7 +431,7 @@ mod tests {
         assert!(!drawn_reads.satisfies(&every_read));
         assert!(drawn_reads.satisfies(&drawn_reads));
         // Thinned for one sampling rule, it does not serve another.
-        let other = contract().with_scope(crate::PayloadScope::DrawnReads(rule(200)));
+        let other = contract().with_scope(crate::PayloadScope::DrawnReads(Arc::new(rule(200))));
         assert!(!drawn_reads.satisfies(&other) && every_read.satisfies(&other));
         assert_ne!(every_read.fingerprint(), drawn_reads.fingerprint());
     }

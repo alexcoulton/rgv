@@ -886,7 +886,7 @@ impl PositionedAlignmentBackend {
     fn reads_keeping_payload(
         &self,
         work: &SourceWork,
-        rule: rgv_alignment_scene::DrawnReadsRule,
+        rule: &rgv_alignment_scene::DrawnReadsRule,
         decoded: &AlignmentBatch,
         core: &CanonicalRecordChunk,
     ) -> Vec<bool> {
@@ -899,7 +899,10 @@ impl PositionedAlignmentBackend {
             .as_ref()
             .is_some_and(|(known, thinner)| *known == id && thinner.rule() == rule)
         {
-            *state = Some((id, rgv_alignment_scene::DrawnReadsThinner::new(rule)));
+            *state = Some((
+                id,
+                rgv_alignment_scene::DrawnReadsThinner::new(rule.clone()),
+            ));
         }
         let (_, thinner) = state.as_mut().expect("a thinner was just ensured");
         // A coordinate-ordered stream does not return to windows before this block's first read.
@@ -917,7 +920,16 @@ impl PositionedAlignmentBackend {
                 };
                 let modified = decoded.has_auxiliary_tag(index, *b"MM")
                     || decoded.has_auxiliary_tag(index, *b"Mm");
-                thinner.keeps(name, start, handle, modified)
+                // Sampling chooses among the reads the view's filter passes, so only those are
+                // ranked. A filter that cannot be judged from placement is never asked for
+                // with this scope; were it, every read would keep its payload.
+                let Some(passes) = decoded
+                    .record_view(index)
+                    .and_then(|record| rule.view_filter.passes_by_placement(record))
+                else {
+                    return true;
+                };
+                thinner.keeps(name, start, handle, modified, passes)
             })
             .collect()
     }

@@ -1643,6 +1643,42 @@ pub fn alignment_scene_build_contract(
     } else {
         alignment_scene_reference_revision(geometry_lod, reference_revision)
     };
+    // Complete record inspection/export is a product consumer. Retain the full payload once
+    // in canonical evidence rather than creating a second query authority on demand.
+    let payload = PayloadContract::new_all_auxiliary(
+        CapabilityRequirement::Required,
+        CapabilityRequirement::Required,
+        None,
+    );
+    // Where the view samples its reads and nothing it shows is decided from the bases or tags
+    // of reads that are not drawn, only the reads that may be drawn need hold their payload.
+    // The rest hold their placement, from which depth, pairs and junctions are counted. That
+    // is what lets a place with a million reads be loaded at all.
+    let payload = match scene_read_sampling(filters.read_sampling) {
+        ReadSampling::Downsampled {
+            window_bases,
+            maximum_reads,
+        } if allele_detail == AlleleSummaryDetail::None
+            && !filters.quick_consensus
+            && !filters.view_as_pairs
+            && matches!(filters.read_linking, rgv_core::ReadLinking::None)
+            && filters.alignment_group_mode == AlignmentGroupMode::None
+            && filters.alignment_sort_mode == rgv_core::AlignmentSortMode::Start
+            && filters.read_stacking_mode != rgv_core::ReadStackingMode::Igv
+            && !view_filter.reads_payload()
+            && !highlight_filter.reads_payload() =>
+        {
+            payload.with_scope(rgv_alignment_scene::PayloadScope::DrawnReads(Arc::new(
+                rgv_alignment_scene::DrawnReadsRule {
+                    window_bases,
+                    maximum_reads,
+                    sought_template,
+                    view_filter: view_filter.clone(),
+                },
+            )))
+        }
+        _ => payload,
+    };
     AlignmentSceneBuildContract {
         source_revision: metadata.source_revision,
         record_contract: metadata.record_contract,
@@ -1652,11 +1688,7 @@ pub fn alignment_scene_build_contract(
             .expect("the complete read limit is non-zero"),
         // Complete record inspection/export is a product consumer. Retain the full payload once
         // in canonical evidence rather than creating a second query authority on demand.
-        payload: PayloadContract::new_all_auxiliary(
-            CapabilityRequirement::Required,
-            CapabilityRequirement::Required,
-            None,
-        ),
+        payload,
         view_filter,
         highlight_filter,
         summaries: SummaryContract {

@@ -132,7 +132,13 @@ impl ExactModificationSummaryTile {
             reservation_kind,
         )?;
         let mut builder = ModificationSummaryBuilder::new(interval, bins);
+        let drawn_reads_only = evidence.payload().scope().is_drawn_reads();
         for index in 0..selection.len() {
+            // Under payload for the drawn reads only, a read let go carries no modification
+            // tags (the loader keeps every read that does), so it has nothing to count.
+            if drawn_reads_only && !selection.holds_payload(index) {
+                continue;
+            }
             let record = selection
                 .record_view(index)
                 .ok_or(EvidenceSelectionError::InvalidChunkIndex)?;
@@ -249,6 +255,11 @@ fn maximum_series(
     let mut groups = std::collections::BTreeSet::<(String, Option<String>)>::new();
     let mut series = 0_usize;
     for index in 0..selection.len() {
+        // A read whose payload was let go carries no modification tags: the loader keeps
+        // every read that does.
+        if !selection.holds_payload(index) {
+            continue;
+        }
         let mm_upper = selection.auxiliary_field(index, *b"MM")?;
         let mm_lower = selection.auxiliary_field(index, *b"Mm")?;
         let Some(AuxValue::String(mm)) = auxiliary_value(mm_upper.as_ref().or(mm_lower.as_ref()))

@@ -495,6 +495,9 @@ impl AlignmentPresentationScene {
         if payload.sequence() != CapabilityRequirement::Required
             || payload.qualities() != CapabilityRequirement::Required
             || !payload.all_auxiliary_tags()
+            // Whole records of every read are not here to give when only the drawn reads
+            // hold their payload.
+            || payload.scope().is_drawn_reads()
         {
             return Err(AlignmentExportError::FullPayloadUnavailable);
         }
@@ -626,6 +629,11 @@ impl AlignmentPresentationScene {
         }
         let selection = self.evidence.select(self.prepared_interval)?;
         for index in 0..selection.len().min(maximum_records) {
+            // A read whose payload was let go carries no modification tags: the loader keeps
+            // every read that does.
+            if !selection.holds_payload(index) {
+                continue;
+            }
             let mm = match selection.auxiliary_field(index, *b"MM")? {
                 Some(field) => Some(field),
                 None => selection.auxiliary_field(index, *b"Mm")?,

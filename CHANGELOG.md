@@ -5,6 +5,14 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Downsampling now saves memory.** A downsampled view used to keep every read of the loaded
+  stretch in full and only choose which to draw. It now keeps bases, qualities and tags only
+  for the reads that may be drawn, and their positions for the rest, from which coverage,
+  pairs and junctions are still counted exactly. That is what lets a very deep place show a
+  sample of its reads instead of "too many reads". It applies where nothing shown depends on
+  the reads that are not drawn; zooming in to per-base detail, viewing as pairs, grouping,
+  sorting by anything but position, or filtering on tags or bases still loads every read.
+
 - **Which reads a downsampled view draws no longer depends on how you got there.** Each read
   is now chosen in its own 50-base window, by its name alone. Before, a read followed its
   mate's fate, and which mate was decided first depended on where loading began, so the same
