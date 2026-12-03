@@ -5,6 +5,11 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **A split screen's panel title no longer covers the overview bar.** The title's backing
+  ran the width of the panel and a little too deep, hiding the top of the bar, the top of
+  the box that marks the view, and the chromosome's length. It now sits only behind its own
+  words.
+
 - **A split read's pieces are numbered along the read.** In the Properties panel's diagram,
   piece 1 is now the read's first bases (5′ to 3′) whichever record was clicked, so the
   read row always counts up and only the genome row can be out of order. Each box names its

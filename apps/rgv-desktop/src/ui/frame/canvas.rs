@@ -125,12 +125,22 @@ impl Viewer {
                     // after "Panel N", which it repeats.
                     let painter = ui.painter().with_clip_rect(panel_layout.header);
                     let font = egui::FontId::proportional(12.0);
+                    // Backed only behind its own words and only as tall as the name's row, so
+                    // it covers the contig name and nothing of the bar or its box below.
+                    let words = painter
+                        .layout_no_wrap(
+                            caption.to_owned(),
+                            font.clone(),
+                            ui.visuals().strong_text_color(),
+                        )
+                        .size()
+                        .x;
                     let row = egui::Rect::from_min_size(
                         panel_layout.header.left_top() + egui::vec2(44.0, 0.0),
                         egui::vec2(
                             // Room at the right for the panel's close button.
-                            (panel_layout.header.width() - 66.0).max(0.0),
-                            font.size + 6.0,
+                            (words + 10.0).min((panel_layout.header.width() - 66.0).max(0.0)),
+                            font.size + 2.0,
                         ),
                     );
                     painter.rect_filled(
