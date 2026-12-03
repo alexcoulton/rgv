@@ -723,6 +723,9 @@ pub struct AlignmentPayloadBatch {
     qualities: Vec<u8>,
     auxiliary_offsets: Vec<u32>,
     auxiliary_data: Vec<u8>,
+    /// Per record, whether its payload was let go by [`Self::keeping`]. Empty when every
+    /// record's payload is held, which is every batch decoded from a source.
+    let_go: Vec<bool>,
 }
 
 impl Default for AlignmentPayloadBatch {
@@ -740,6 +743,7 @@ impl Default for AlignmentPayloadBatch {
             qualities: Vec::new(),
             auxiliary_offsets: vec![0],
             auxiliary_data: Vec::new(),
+            let_go: Vec::new(),
         }
     }
 }
@@ -1949,6 +1953,92 @@ impl AlignmentPayloadBatch {
         Ok(payload)
     }
 
+    /// A copy holding the payload of only the records `keep` names; the rest keep their place
+    /// (so indices still match the core records) but hold no bases, qualities or tags.
+    ///
+    /// This is what lets a block hold in full only the reads that are drawn. A record whose
+    /// payload was let go reads as [`SequenceView::NotLoaded`], and asking for its tags is an
+    /// error, never an answer of "no such tag": what was let go is not known to be absent.
+    #[must_use]
+    pub fn keeping(&self, keep: impl Fn(usize) -> bool) -> Self {
+        let records = self.len();
+        let mut kept = Self {
+            sequence_capability_retained: self.sequence_capability_retained,
+            quality_capability_retained: self.quality_capability_retained,
+            all_auxiliary_tags_retained: self.all_auxiliary_tags_retained,
+            retained_auxiliary_tags: Arc::clone(&self.retained_auxiliary_tags),
+            source_positions: self.source_positions.clone(),
+            sequence_states: Vec::with_capacity(records),
+            sequence_offsets: Vec::with_capacity(records + 1),
+            sequences: Vec::new(),
+            quality_offsets: Vec::with_capacity(records + 1),
+            qualities: Vec::new(),
+            auxiliary_offsets: Vec::with_capacity(records + 1),
+            auxiliary_data: Vec::new(),
+            let_go: Vec::with_capacity(records),
+        };
+        kept.sequence_offsets.push(0);
+        kept.quality_offsets.push(0);
+        kept.auxiliary_offsets.push(0);
+        for index in 0..records {
+            let held = self.holds_payload_of(index) && keep(index);
+            if held {
+                kept.sequence_states.push(self.sequence_states[index]);
+                for (offsets, arena, target_offsets, target) in [
+                    (
+                        &self.sequence_offsets,
+                        &self.sequences,
+                        &mut kept.sequence_offsets,
+                        &mut kept.sequences,
+                    ),
+                    (
+                        &self.quality_offsets,
+                        &self.qualities,
+                        &mut kept.quality_offsets,
+                        &mut kept.qualities,
+                    ),
+                    (
+                        &self.auxiliary_offsets,
+                        &self.auxiliary_data,
+                        &mut kept.auxiliary_offsets,
+                        &mut kept.auxiliary_data,
+                    ),
+                ] {
+                    target.extend_from_slice(arena_slice(offsets, arena, index).unwrap_or(&[]));
+                    // No larger than the arena it was copied from, whose offsets are `u32`.
+                    target_offsets.push(target.len() as u32);
+                }
+            } else {
+                kept.sequence_states.push(PackedSequenceState::NotLoaded);
+                kept.sequence_offsets.push(kept.sequences.len() as u32);
+                kept.quality_offsets.push(kept.qualities.len() as u32);
+                kept.auxiliary_offsets
+                    .push(kept.auxiliary_data.len() as u32);
+            }
+            kept.let_go.push(!held);
+        }
+        if kept.let_go.iter().all(|let_go| !let_go) {
+            kept.let_go = Vec::new();
+        }
+        kept.sequences.shrink_to_fit();
+        kept.qualities.shrink_to_fit();
+        kept.auxiliary_data.shrink_to_fit();
+        debug_assert!(kept.validate());
+        kept
+    }
+
+    /// Whether the payload of record `index` is held (it was not let go by [`Self::keeping`]).
+    #[must_use]
+    pub fn holds_payload_of(&self, index: usize) -> bool {
+        index < self.len() && !self.let_go.get(index).copied().unwrap_or(false)
+    }
+
+    /// Whether some record's payload was let go.
+    #[must_use]
+    pub fn has_let_go(&self) -> bool {
+        !self.let_go.is_empty()
+    }
+
     #[must_use]
     pub fn len(&self) -> usize {
         self.sequence_states.len()
@@ -1996,20 +2086,34 @@ impl AlignmentPayloadBatch {
     /// Every present sequence retains qualities; records with no source sequence remain Missing.
     #[must_use]
     pub fn has_complete_quality_capability(&self) -> bool {
-        self.sequence_capability_retained && self.quality_capability_retained
+        self.sequence_capability_retained && self.quality_capability_retained && !self.has_let_go()
     }
 
     /// Whether every auxiliary field was decoded, including source records which contain none.
     #[must_use]
-    pub const fn has_all_auxiliary_tag_capability(&self) -> bool {
-        self.all_auxiliary_tags_retained
+    pub fn has_all_auxiliary_tag_capability(&self) -> bool {
+        self.all_auxiliary_tags_retained && !self.has_let_go()
     }
 
     /// Whether a requested tag was considered during decode. Absence from an individual record
     /// remains a truthful source value rather than evidence that the capability was omitted.
     #[must_use]
     pub fn has_auxiliary_tag_capability(&self, tag: [u8; 2]) -> bool {
-        self.all_auxiliary_tags_retained || self.retained_auxiliary_tags.binary_search(&tag).is_ok()
+        !self.has_let_go()
+            && (self.all_auxiliary_tags_retained
+                || self.retained_auxiliary_tags.binary_search(&tag).is_ok())
+    }
+
+    /// What was decoded for the records whose payload is held, whether or not some were let
+    /// go: sequence, qualities, every tag, and the tags by name when not every tag.
+    #[must_use]
+    pub fn decoded_capability(&self) -> (bool, bool, bool, &[[u8; 2]]) {
+        (
+            self.sequence_capability_retained,
+            self.quality_capability_retained,
+            self.all_auxiliary_tags_retained,
+            &self.retained_auxiliary_tags,
+        )
     }
 
     pub fn has_auxiliary_tag(&self, index: usize, tag: [u8; 2]) -> bool {
@@ -2089,8 +2193,15 @@ impl AlignmentPayloadBatch {
             && valid_offsets(&self.sequence_offsets, len, self.sequences.len())
             && valid_offsets(&self.quality_offsets, len, self.qualities.len())
             && valid_offsets(&self.auxiliary_offsets, len, self.auxiliary_data.len())
+            && (self.let_go.is_empty() || self.let_go.len() == len)
             && (0..len).all(|index| self.sequence(index).is_some())
             && (0..len).all(|index| {
+                if !self.holds_payload_of(index) {
+                    // Let go: nothing may be left behind, and nothing may be read from it.
+                    return self.sequence_states[index] == PackedSequenceState::NotLoaded
+                        && self.sequence_offsets[index] == self.sequence_offsets[index + 1]
+                        && self.auxiliary_offsets[index] == self.auxiliary_offsets[index + 1];
+                }
                 let Some(data) = self.auxiliary_bytes(index) else {
                     return false;
                 };
@@ -2139,9 +2250,14 @@ impl AlignmentPayloadBatch {
                     .len()
                     .saturating_mul(std::mem::size_of::<[u8; 2]>()),
             )
+            .saturating_add(self.let_go.capacity())
     }
 
+    /// `None` for a record whose payload was let go, so that no accessor answers for it.
     fn auxiliary_bytes(&self, index: usize) -> Option<&[u8]> {
+        if !self.holds_payload_of(index) {
+            return None;
+        }
         arena_slice(&self.auxiliary_offsets, &self.auxiliary_data, index)
     }
 }
@@ -2630,6 +2746,54 @@ mod tests {
             })
         );
         assert_eq!(batch.materialize_record(0).unwrap(), record);
+    }
+
+    #[test]
+    fn a_payload_batch_can_keep_the_payload_of_only_some_records() {
+        let mut batch = AlignmentBatch::default();
+        for offset in 0..3_u64 {
+            batch
+                .push_with_source_position(
+                    &complete_record(),
+                    AlignmentSourcePosition::bam_virtual_offset(100 + offset),
+                )
+                .unwrap();
+        }
+        let full = AlignmentPayloadBatch::from_batch(&batch, true, true, None).unwrap();
+        let kept = full.keeping(|index| index == 1);
+        assert!(kept.validate());
+        assert_eq!(kept.len(), 3);
+        // Indices and source positions still match the core records.
+        for index in 0..3 {
+            assert_eq!(kept.source_position(index), full.source_position(index));
+        }
+        // The kept record reads exactly as before.
+        assert!(kept.holds_payload_of(1));
+        assert_eq!(kept.sequence(1), full.sequence(1));
+        assert_eq!(
+            kept.auxiliary_fields(1).unwrap(),
+            full.auxiliary_fields(1).unwrap()
+        );
+        // A record let go has no bases, and its tags are an error, never "no such tag".
+        for index in [0, 2] {
+            assert!(!kept.holds_payload_of(index));
+            assert_eq!(kept.sequence(index), Some(SequenceView::NotLoaded));
+            assert!(kept.auxiliary_field(index, *b"NM").is_err());
+            assert!(kept.auxiliary_fields(index).is_err());
+            assert!(!kept.has_auxiliary_tag(index, *b"RG"));
+            assert_eq!(kept.auxiliary_encoded_len(index), None);
+        }
+        // It no longer stands for the whole block, and it is smaller.
+        assert!(kept.has_let_go());
+        assert!(!kept.has_complete_sequence_capability());
+        assert!(!kept.has_complete_quality_capability());
+        assert!(!kept.has_all_auxiliary_tag_capability());
+        assert!(kept.estimated_bytes() < full.estimated_bytes());
+        // Keeping everything lets nothing go; keeping again never brings a payload back.
+        let all = full.keeping(|_| true);
+        assert!(!all.has_let_go() && all.has_all_auxiliary_tag_capability());
+        assert_eq!(all.sequence(0), full.sequence(0));
+        assert!(!kept.keeping(|_| true).holds_payload_of(0));
     }
 
     #[test]
