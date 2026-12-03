@@ -934,6 +934,15 @@ impl Viewer {
                 }
                 return Ok(());
             }
+            // A click on one piece of the selected split read, in the Properties panel's diagram.
+            AutomationOptionScope::Workspace if key == "split_read_piece" => {
+                let piece = value
+                    .as_u64()
+                    .filter(|piece| *piece >= 1)
+                    .ok_or_else(|| anyhow::anyhow!("{key} is a piece's number, from 1"))?;
+                self.navigate_to_chain_segment(usize::try_from(piece - 1)?)?;
+                self.window.request_redraw();
+            }
             // A click on the tracks at a point of the window: selects what is drawn there, as
             // the mouse does.
             AutomationOptionScope::Workspace if key == "click_tracks" => {

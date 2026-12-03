@@ -5,6 +5,12 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **A click on a piece of a split read goes to that piece.** In the Properties panel's
+  diagram of a split read, a click on a piece now shows it with room around it and the read
+  selected there; before, the view was cut to exactly the piece and nothing was selected.
+  In a split screen, where each piece already has a panel, the click goes to that piece's
+  panel instead of moving the one you were in.
+
 - **The Properties panel says the important things first.** For every kind of selection
   (a read, a variant, a coverage position, a gene or feature, a splice junction, a
   copy-number segment, a mutation, a GWAS association, a signal value, an interaction, a

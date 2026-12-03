@@ -290,23 +290,49 @@ impl Viewer {
     }
 
     pub(crate) fn navigate_to_chain_segment(&mut self, index: usize) -> Result<()> {
-        let segment = self
+        let active = self.session.panels.active();
+        let chain = active
+            .selected_chain
+            .clone()
+            .filter(|chain| index < chain.segments.len())
+            .context("supplementary-chain segment is unavailable")?;
+        // A split screen already has a panel on this piece: go to that one, and leave this
+        // panel on its own piece.
+        // Each panel lists the pieces from its own record, so pieces are matched by place.
+        let wanted = &chain.segments[index];
+        let shown = self
             .session
             .panels
-            .active()
-            .selected_chain
-            .as_ref()
-            .and_then(|chain| chain.segments.get(index))
-            .context("supplementary-chain segment is unavailable")?;
-        let locus = format!(
-            "{}:{}-{}",
-            segment.reference_name,
-            segment.start + 1,
-            segment.end
-        );
-        self.navigate_to_locus(self.session.panels.active().id, &locus)?;
-        if let Some(chain) = &mut self.session.panels.active_mut().selected_chain {
-            chain.active_segment = index;
+            .iter()
+            .find(|panel| {
+                panel.caption.is_some()
+                    && panel.selected_chain.as_ref().is_some_and(|other| {
+                        other.read_name == chain.read_name
+                            && other
+                                .segments
+                                .get(other.active_segment)
+                                .is_some_and(|piece| {
+                                    piece.reference_name == wanted.reference_name
+                                        && piece.start == wanted.start
+                                        && piece.end == wanted.end
+                                })
+                    })
+            })
+            .map(|panel| panel.id);
+        if let Some(id) = shown {
+            self.activate_view_panel(id);
+            self.mark_display_dirty("supplementary diagram navigation");
+            return Ok(());
+        }
+        let id = active.id;
+        let track = active
+            .selected_alignment_track
+            .context("the read's track is no longer selected")?;
+        // With room around the piece, and the read selected where it lands.
+        self.go_to_chain_segment(track, &chain, index, false)?;
+        if let Some(panel) = self.session.panels.get_mut(id) {
+            // It no longer shows the piece its split-screen title names.
+            panel.caption = None;
         }
         Ok(())
     }
