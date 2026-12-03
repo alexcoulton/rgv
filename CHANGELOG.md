@@ -5,6 +5,10 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **No crash when the annotation tracks reach below a short track area.** Drawing the
+  "Read data" header assumed the annotation pane ended inside the visible track area; when it
+  did not (a small or shrinking window with tall annotation lanes), RGV stopped.
+
 - **The Settings window scrolls.** It was taller than a small window and its lower settings
   could not be reached; it now opens no taller than the window and scrolls.
 - **A crash leaves a record.** If RGV stops on an internal error, what went wrong, where, and

@@ -346,9 +346,13 @@ impl GutterChromePass<'_> {
             ),
             pos2(
                 geometry.viewport.right(),
-                sections
-                    .read_content_top
-                    .clamp(annotation_clip_bottom, geometry.viewport.bottom()),
+                // The annotation pane can end below a very short viewport (a small window, or
+                // one being dragged smaller): the lower bound then gives way, since a clamp
+                // whose bounds cross panics.
+                sections.read_content_top.clamp(
+                    annotation_clip_bottom.min(geometry.viewport.bottom()),
+                    geometry.viewport.bottom(),
+                ),
             ),
         );
         paint_track_section_header(
