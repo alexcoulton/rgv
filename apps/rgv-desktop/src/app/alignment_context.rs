@@ -2198,6 +2198,14 @@ pub(crate) fn show_alignment_context_menu(
                 action,
                 menu.target,
             );
+            context_radio(
+                ui,
+                "Stacking as IGV packs",
+                view.filters.read_stacking_mode == ReadStackingMode::Igv,
+                AlignmentContextAction::SetStacking(ReadStackingMode::Igv),
+                action,
+                menu.target,
+            );
             context_check(
                 ui,
                 "View as pairs",

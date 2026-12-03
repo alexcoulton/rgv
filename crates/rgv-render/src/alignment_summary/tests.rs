@@ -385,6 +385,7 @@ fn test_snapshot_from_authority(
     assert_eq!(reference.bases.len(), reference_interval.len() as usize);
     let layout = LayoutContract {
         stacking: ReadStackingMode::Compact,
+        igv_interval: None,
         grouping: AlignmentGroupMode::None,
         group_order: AlignmentOrderDirection::Natural,
         sorting: AlignmentSortMode::Start,

@@ -393,6 +393,10 @@ impl DepthSummaryContract {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct LayoutContract {
     pub stacking: ReadStackingMode,
+    /// Under [`ReadStackingMode::Igv`], the stretch (0-based, half-open) IGV would have
+    /// loaded: only reads overlapping it are packed, as only they are in IGV's list. `None`
+    /// packs every read of the interval.
+    pub igv_interval: Option<(u64, u64)>,
     /// Give every read (or pair, when viewed as pairs) a row of its own instead of packing
     /// reads end to end.
     pub one_per_row: bool,
@@ -429,7 +433,15 @@ impl LayoutContract {
         hash.write(&[match self.stacking {
             ReadStackingMode::Stable => 0,
             ReadStackingMode::Compact => 1,
+            ReadStackingMode::Igv => 2,
         }]);
+        if let Some((start, end)) = self.igv_interval {
+            hash.write(&[1]);
+            hash.write(&start.to_le_bytes());
+            hash.write(&end.to_le_bytes());
+        } else {
+            hash.write(&[0]);
+        }
         write_group_mode(&mut hash, self.grouping);
         hash.write(
             &self

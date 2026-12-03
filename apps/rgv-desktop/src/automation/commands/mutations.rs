@@ -945,6 +945,16 @@ impl Viewer {
             }
             // A click on the tracks at a point of the window: selects what is drawn there, as
             // the mouse does.
+            // Writes the rows of the primary read track's reads to a file, for checking the
+            // layout against another program's.
+            AutomationOptionScope::Workspace if key == "write_read_rows" => {
+                let path = value
+                    .as_str()
+                    .ok_or_else(|| anyhow::anyhow!("{key} is a file path"))?;
+                let table = self.read_rows_table(self.primary_alignment_track_id())?;
+                std::fs::write(path, table)
+                    .map_err(|error| anyhow::anyhow!("could not write {path}: {error}"))?;
+            }
             AutomationOptionScope::Workspace if key == "zoom_to_data" => {
                 self.session.data_status = self.fit_view_to_data();
                 self.window.request_redraw();

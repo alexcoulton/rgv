@@ -2696,6 +2696,7 @@ mod tests {
     fn layout_contract() -> LayoutContract {
         LayoutContract {
             stacking: ReadStackingMode::Stable,
+            igv_interval: None,
             grouping: AlignmentGroupMode::None,
             group_order: AlignmentOrderDirection::Natural,
             sorting: AlignmentSortMode::Start,

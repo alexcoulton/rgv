@@ -2153,11 +2153,18 @@ const fn supports_layered_extension(contract: LayoutContract) -> bool {
         && contract.sort_anchor.is_none()
         && !contract.joins_reads()
         && contract.promoted_template.is_none()
+        && !packs_as_igv(contract)
+}
+
+/// IGV's packing fills each row from the far left, so a read arriving anywhere can change
+/// every row: such a layout is rebuilt whole when the evidence grows, as a paired one is.
+const fn packs_as_igv(contract: LayoutContract) -> bool {
+    matches!(contract.stacking, ReadStackingMode::Igv)
 }
 
 /// Ordered layouts whose rightward extension is incremental: everything but view-as-pairs.
 const fn retains_row_order(contract: LayoutContract) -> bool {
-    !supports_layered_extension(contract) && !contract.joins_reads()
+    !supports_layered_extension(contract) && !contract.joins_reads() && !packs_as_igv(contract)
 }
 
 /// Reserved per potential new group label. A SAM tag value can be longer; the metadata
@@ -2357,6 +2364,7 @@ mod tests {
     fn contract(stacking: ReadStackingMode) -> LayoutContract {
         LayoutContract {
             stacking,
+            igv_interval: None,
             grouping: AlignmentGroupMode::None,
             group_order: AlignmentOrderDirection::Natural,
             sorting: AlignmentSortMode::Start,

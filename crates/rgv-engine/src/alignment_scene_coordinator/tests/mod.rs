@@ -109,6 +109,7 @@ fn test_coordinator_over(
         },
         layout: LayoutContract {
             stacking: ReadStackingMode::Compact,
+            igv_interval: None,
             grouping: AlignmentGroupMode::None,
             group_order: AlignmentOrderDirection::Natural,
             sorting: AlignmentSortMode::Start,

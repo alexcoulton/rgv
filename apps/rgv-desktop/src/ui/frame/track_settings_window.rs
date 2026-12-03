@@ -719,6 +719,7 @@ impl Viewer {
                 .selected_text(match st.align.read_stacking_mode {
                     ReadStackingMode::Stable => "Stable across navigation",
                     ReadStackingMode::Compact => "Compact each view",
+                    ReadStackingMode::Igv => "As IGV packs",
                 })
                 .show_ui(ui, |ui| {
                     ui.selectable_value(
@@ -736,6 +737,15 @@ impl Viewer {
                     )
                     .on_hover_text(
                         "Rebuilds the current view for density; reads may move while navigating",
+                    );
+                    ui.selectable_value(
+                        &mut st.align.read_stacking_mode,
+                        ReadStackingMode::Igv,
+                        "As IGV packs",
+                    )
+                    .on_hover_text(
+                        "Packs rows by IGV's rule over the reads IGV would have loaded, for \
+                         comparing the two side by side",
                     );
                 })
                 .response
@@ -757,6 +767,9 @@ impl Viewer {
             }
             ReadStackingMode::Compact => {
                 "Rebuilds the current view for density; reads may move while navigating."
+            }
+            ReadStackingMode::Igv => {
+                "Rows as IGV packs them for the same jump. Rows change when IGV would reload."
             }
         });
         ui.horizontal(|ui| {

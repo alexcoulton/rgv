@@ -5,6 +5,17 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Reads as IGV shows them, for comparing the two side by side.** A new alignment preset,
+  "IGV comparison", shows the reads IGV shows with its default preferences (duplicates and
+  vendor-failed reads hidden, secondary and supplementary shown, every read given a row) on
+  the rows IGV puts them on. The rows come from a new stacking mode, "As IGV packs", which
+  follows IGV's packing rule over the stretch IGV would have loaded for the same sequence of
+  jumps, and repacks when IGV would reload. Checked read by read against IGV 2.19.8's own
+  packer on fifteen views of two files, the largest 10,556 reads on 398 rows, with no read
+  on a different row. Two conditions: "Downsample reads" must be off in IGV (it otherwise
+  shows a random subset, different on every load), and IGV's visibility range is taken to be
+  its default 30 kb. `benchmarks/igv-comparison` holds the check.
+
 - **Zoom to data.** A toolbar button beside Home closes the view in on the data it shows:
   the reads and the records of every track that lie in the view, with a little room each
   side. The view never widens, so data running past both edges is left as it is, and the

@@ -952,6 +952,11 @@ pub enum ReadStackingMode {
     /// Repack every settled query for minimum height. Reads may move when the
     /// query membership changes.
     Compact,
+    /// Pack as IGV does, over the reads IGV would have loaded for the same view: row by row
+    /// from the left, each row taking the next read to start at or after the last one's end
+    /// plus two bases, the one reaching furthest right first. For comparing the two side by
+    /// side; rows change whenever IGV would reload.
+    Igv,
 }
 
 /// Which eligible reads receive rows in an alignment track. Coverage and every other summary are

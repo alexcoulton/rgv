@@ -1519,6 +1519,32 @@ pub fn scene_read_sampling(sampling: AlignmentReadSampling) -> ReadSampling {
     }
 }
 
+/// The widest view at which IGV loads reads, under its default preferences
+/// (`SAM.MAX_VISIBLE_RANGE`, 30 kb).
+pub const IGV_VISIBILITY_RANGE_BASES: u64 = 30_000;
+
+/// The stretch (0-based, half-open) IGV has loaded once it shows `view`, having had `previous`
+/// loaded before (`AlignmentDataManager.load`).
+///
+/// A view inside what is loaded loads nothing. Any other view loads itself widened about its
+/// centre: by twice its width each way, or by 15 kb each way from 7.5 kb of view, or by its own
+/// width each way from 15 kb.
+#[must_use]
+pub fn igv_loaded_interval(previous: Option<(u64, u64)>, view: (u64, u64)) -> (u64, u64) {
+    if let Some(loaded) = previous.filter(|(start, end)| *start <= view.0 && *end >= view.1) {
+        return loaded;
+    }
+    let width = view.1.saturating_sub(view.0);
+    let window = width.saturating_mul(4).min(IGV_VISIBILITY_RANGE_BASES);
+    let centre = view.0 + width / 2;
+    let expand = width.max(window / 2);
+    (
+        view.0.min(centre.saturating_sub(expand)),
+        view.1.max(centre.saturating_add(expand)),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
 pub fn alignment_scene_build_contract(
     config: &SessionAlignmentTrack,
     active_filters: &ActiveFilters,
@@ -1528,6 +1554,7 @@ pub fn alignment_scene_build_contract(
     viewport: Viewport,
     promoted_template: Option<u64>,
     reference_revision: Option<ReferenceRevision>,
+    previous_igv_interval: Option<(u64, u64)>,
 ) -> AlignmentSceneBuildContract {
     let filters = &config.filters;
     let detail = viewport.detail_level();
@@ -1609,6 +1636,15 @@ pub fn alignment_scene_build_contract(
         },
         layout: LayoutContract {
             stacking: filters.read_stacking_mode,
+            // What IGV would have loaded for this view, given what it had loaded before.
+            igv_interval: (filters.read_stacking_mode == rgv_core::ReadStackingMode::Igv).then(
+                || {
+                    let view = viewport.interval();
+                    let (start, end) =
+                        igv_loaded_interval(previous_igv_interval, (view.start(), view.end()));
+                    (start, end.min(contig_length))
+                },
+            ),
             grouping: filters.alignment_group_mode,
             group_order: filters.alignment_group_order,
             sorting: filters.alignment_sort_mode,
@@ -2164,6 +2200,39 @@ mod lifecycle_tests {
         assert_eq!(
             lifecycle.failure(),
             Some("the engine actor is disconnected")
+        );
+    }
+    #[test]
+    fn igv_loads_a_view_widened_about_its_centre_and_keeps_it_while_the_view_stays_inside() {
+        use super::igv_loaded_interval;
+        // AlignmentDataManager.load: 1 kb of view loads 2 kb each way from its centre.
+        assert_eq!(igv_loaded_interval(None, (10_000, 11_000)), (8_500, 12_500));
+        // From 7.5 kb of view the 30 kb visibility range caps it at 15 kb each way.
+        assert_eq!(
+            igv_loaded_interval(None, (100_000, 110_000)),
+            (90_000, 120_000)
+        );
+        // From 15 kb the view's own width each way.
+        assert_eq!(
+            igv_loaded_interval(None, (100_000, 120_000)),
+            (90_000, 130_000)
+        );
+        // Near the start of a contig the left edge stops at zero.
+        assert_eq!(igv_loaded_interval(None, (0, 1_000)), (0, 2_500));
+        // A pan or zoom inside what is loaded loads nothing new.
+        let loaded = Some((8_500, 12_500));
+        assert_eq!(
+            igv_loaded_interval(loaded, (11_400, 12_400)),
+            (8_500, 12_500)
+        );
+        assert_eq!(
+            igv_loaded_interval(loaded, (10_400, 10_500)),
+            (8_500, 12_500)
+        );
+        // One base past its edge loads afresh, about the new view.
+        assert_eq!(
+            igv_loaded_interval(loaded, (11_501, 12_501)),
+            (10_001, 14_001)
         );
     }
 }

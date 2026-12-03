@@ -165,6 +165,40 @@ impl Viewer {
         changed
     }
 
+    /// The rows of the reads of `track` in the active panel, as a table: read name, SAM flag,
+    /// first base (one-based), last base and row (from 0), one read to a line, in row then
+    /// position order. Every read with a row over all that is prepared, not only those in
+    /// view, since a row is decided by all of them. For checking the layout against another
+    /// program's.
+    pub(crate) fn read_rows_table(&self, track: rgv_core::TrackId) -> anyhow::Result<String> {
+        use anyhow::Context as _;
+        let panel = self.session.panels.active();
+        let scene = self
+            .presented_alignment_lane(panel.id, track)
+            .and_then(|presented| presented.lane.snapshot.as_ref())
+            .context("the track shows no reads yet")?;
+        let mut rows = Vec::new();
+        scene
+            .reads()
+            .for_each_row_assignment(scene.prepared_interval(), |record, row| {
+                rows.push((
+                    row,
+                    record.start(),
+                    record.end(),
+                    String::from_utf8_lossy(record.read_name()).into_owned(),
+                    record.flags().bits(),
+                ));
+            })
+            .context("the reads could not be listed")?;
+        rows.sort();
+        let mut table = String::from("name\tflag\tstart\tend\trow\n");
+        for (row, start, end, name, flag) in rows {
+            use std::fmt::Write as _;
+            let _ = writeln!(table, "{name}\t{flag}\t{}\t{end}\t{row}", start + 1);
+        }
+        Ok(table)
+    }
+
     /// Tightens the active panel's view to the data it shows and fits the reads to their
     /// area, and says what happened.
     pub(crate) fn fit_view_to_data(&mut self) -> String {

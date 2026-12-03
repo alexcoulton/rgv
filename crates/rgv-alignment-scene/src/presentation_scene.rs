@@ -543,6 +543,28 @@ impl AlignmentPresentationScene {
         Ok(())
     }
 
+    /// Visits every read of the filtered view that has a row, with that row. Reads the layout
+    /// gave no row (sampled out, or outside what an IGV-style packing covers) are skipped.
+    pub fn for_each_row_assignment(
+        &self,
+        interval: GenomicInterval,
+        mut visit: impl FnMut(rgv_model::AlignmentRecordView<'_>, u32),
+    ) -> Result<(), AlignmentExportError> {
+        if !self.prepared_interval.contains_interval(interval) {
+            return Err(AlignmentExportError::UnpreparedInterval(interval));
+        }
+        let selection = self.evidence.select(interval)?;
+        for (index, reference) in selection.records().iter().enumerate() {
+            let record = selection
+                .record_view(index)
+                .ok_or(AlignmentExportError::InvalidEvidenceRecord)?;
+            if let Some(hit) = self.atlas.record(reference.handle) {
+                visit(record, hit.record.row());
+            }
+        }
+        Ok(())
+    }
+
     /// Visits stable handle, read name, and flags without materializing sequence/quality/tag
     /// payload. Callers use this bounded view to prepare name/chain counts before one complete
     /// streaming record pass.

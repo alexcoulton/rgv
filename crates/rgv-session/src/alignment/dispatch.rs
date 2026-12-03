@@ -303,6 +303,9 @@ pub fn alignment_viewport_change_is_camera_only<H: PresentationHost>(
             viewport,
             host.promoted_read_template(track.config.id),
             session.compatible_alignment_reference_revision(&metadata.dictionary),
+            (existing_contract.contig == contig)
+                .then_some(existing_contract.layout.igv_interval)
+                .flatten(),
         );
         alignment_scene_contract_equivalent(existing_contract, &contract)
     })
@@ -578,6 +581,10 @@ fn dispatch_queued_alignment_query<H: PresentationHost>(host: &mut H, panel_id: 
             viewport,
             promoted_template,
             reference_revision,
+            existing_contract
+                .as_ref()
+                .filter(|existing| existing.contig == contig)
+                .and_then(|existing| existing.layout.igv_interval),
         );
         let reference_backed_alleles = contract.summaries.allele_detail
             != AlleleSummaryDetail::None
@@ -612,7 +619,21 @@ fn dispatch_queued_alignment_query<H: PresentationHost>(host: &mut H, panel_id: 
         } else {
             session.settings.read_browsing_buffer_percent
         };
-        let policy = alignment_scene_preparation_policy(buffer_percent, preparation_camera);
+        let mut policy = alignment_scene_preparation_policy(buffer_percent, preparation_camera);
+        if let Some((start, end)) = contract.layout.igv_interval {
+            // IGV's rows depend on every read it loaded, so all of that stretch is prepared,
+            // however far it reaches past the view.
+            let view = viewport.interval();
+            let width = view.len().max(1) as f64;
+            let reach = view
+                .start()
+                .saturating_sub(start)
+                .max(end.saturating_sub(view.end())) as f64
+                / width
+                + 0.05;
+            policy.behind_viewports = policy.behind_viewports.max(reach);
+            policy.ahead_viewports = policy.ahead_viewports.max(reach);
+        }
         let complete_read_limit = session.alignment_tracks[track_index]
             .config
             .effective_complete_read_limit();

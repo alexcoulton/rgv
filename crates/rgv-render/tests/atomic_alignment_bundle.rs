@@ -658,6 +658,7 @@ fn test_snapshot(ledger: &AllocationLedger) -> Arc<AlignmentSceneSnapshot> {
     };
     let layout = LayoutContract {
         stacking: ReadStackingMode::Compact,
+        igv_interval: None,
         grouping: AlignmentGroupMode::None,
         group_order: AlignmentOrderDirection::Natural,
         sorting: AlignmentSortMode::Start,

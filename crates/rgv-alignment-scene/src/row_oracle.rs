@@ -166,6 +166,8 @@ pub(crate) struct RowOracleOutput {
 #[derive(Clone, Debug)]
 struct Candidate<'a> {
     handle: AlignmentHandle,
+    /// Where the read lies in its file: the order IGV lists reads in.
+    source: Option<rgv_model::AlignmentSourcePosition>,
     start: u64,
     end: u64,
     contig: rgv_core::ContigId,
@@ -207,7 +209,12 @@ pub(crate) fn build_row_oracle(
     validate_capabilities(evidence, contract)?;
     let selection = evidence.select(interval)?;
     let retained = sampled_selection(&selection, contract.sampling)?;
-    let candidates = build_candidates(&selection, interval, contract, retained.as_deref())?;
+    let mut candidates = build_candidates(&selection, interval, contract, retained.as_deref())?;
+    let igv = contract.stacking == rgv_core::ReadStackingMode::Igv;
+    if let Some((start, end)) = contract.igv_interval.filter(|_| igv) {
+        // IGV packs the reads it loaded: those overlapping its loaded stretch.
+        candidates.retain(|candidate| candidate.start < end && candidate.end > start);
+    }
     let units = build_units(&candidates, contract.view_as_pairs, contract.linking);
     let marked = contract.marked_names.and_then(crate::name_set);
     let mut grouped = BTreeMap::<OracleGroupKey, Vec<usize>>::new();
@@ -250,7 +257,13 @@ pub(crate) fn build_row_oracle(
         AlignmentOrderDirection::Natural => grouped.into_iter().collect::<Vec<_>>(),
         AlignmentOrderDirection::Reverse => grouped.into_iter().rev().collect::<Vec<_>>(),
     };
-    let mut output = pack_groups(&candidates, &units, ordered_groups, contract.one_per_row)?;
+    let mut output = pack_groups(
+        &candidates,
+        &units,
+        ordered_groups,
+        contract.one_per_row,
+        igv,
+    )?;
     output.eligible_records = selection.records().len();
     Ok(output)
 }
@@ -567,6 +580,7 @@ fn build_candidates<'a>(
             };
             Ok(Candidate {
                 handle: reference.handle,
+                source: record.source_position(),
                 start: record.start(),
                 end: record.end(),
                 contig: record.contig(),
@@ -984,6 +998,7 @@ fn pack_groups(
     units: &[RowUnit],
     groups: Vec<(OracleGroupKey, Vec<usize>)>,
     one_per_row: bool,
+    igv: bool,
 ) -> Result<RowOracleOutput, RowOracleError> {
     let mut rows_by_unit = vec![0_u32; units.len()];
     let mut extents = Vec::<OracleRowExtent>::new();
@@ -992,6 +1007,36 @@ fn pack_groups(
     let mut retained_groups = Vec::with_capacity(groups.len());
     for (key, priority_order) in groups {
         let row_start = u32::try_from(extents.len()).map_err(|_| RowOracleError::IndexOverflow)?;
+        if igv {
+            // IGV's rows, in IGV's order: no lane is moved for a sort priority.
+            // Listed as the file lists them, which decides which of two identical reads
+            // IGV places first.
+            let rows = igv_rows(units, &priority_order, |unit| {
+                let read = units[unit].representative;
+                (candidates[read].source, read)
+            });
+            let count = rows.iter().map(|(_, row)| row + 1).max().unwrap_or(0) as usize;
+            let mut local_extents = vec![empty_extent(); count];
+            let mut first = vec![None; count];
+            for (unit, row) in rows {
+                rows_by_unit[unit] = row_start.saturating_add(row);
+                update_extent(&mut local_extents[row as usize], &units[unit])?;
+                first[row as usize].get_or_insert(candidates[units[unit].representative].handle);
+            }
+            for (row, best) in first.into_iter().enumerate() {
+                row_packing.push(u32::try_from(row).map_err(|_| RowOracleError::IndexOverflow)?);
+                row_best.push(best.expect("every IGV row holds a read"));
+            }
+            extents.extend(local_extents);
+            let row_end =
+                u32::try_from(extents.len()).map_err(|_| RowOracleError::IndexOverflow)?;
+            retained_groups.push(OracleGroup {
+                key,
+                row_start,
+                row_end,
+            });
+            continue;
+        }
         let mut coordinate_order = priority_order.clone();
         coordinate_order.sort_unstable_by_key(|unit| {
             (
@@ -1079,6 +1124,102 @@ fn pack_groups(
         row_packing,
         row_best,
     })
+}
+
+/// The bases IGV leaves between two reads on a row (`AlignmentPacker.MIN_ALIGNMENT_SPACING`).
+const IGV_ROW_SPACING_BASES: u64 = 2;
+
+/// A bucket of IGV's packer: `java.util.PriorityQueue` with IGV's comparator, which puts the
+/// read ending furthest right first. Reads that tie leave in the order Java's binary heap
+/// gives them, so the heap is Java's, step for step.
+#[derive(Default)]
+struct IgvBucket {
+    /// (end, unit).
+    heap: Vec<(u64, usize)>,
+}
+
+impl IgvBucket {
+    /// Java's `compare(a, b) < 0`: `a` leaves before `b`.
+    fn before(a: (u64, usize), b: (u64, usize)) -> bool {
+        a.0 > b.0
+    }
+
+    /// `PriorityQueue.offer`: sift up, stopping at a parent that does not come after.
+    fn offer(&mut self, entry: (u64, usize)) {
+        let mut slot = self.heap.len();
+        self.heap.push(entry);
+        while slot > 0 {
+            let parent = (slot - 1) / 2;
+            if !Self::before(entry, self.heap[parent]) {
+                break;
+            }
+            self.heap[slot] = self.heap[parent];
+            slot = parent;
+        }
+        self.heap[slot] = entry;
+    }
+
+    /// `PriorityQueue.poll`: the last entry is sifted down from the root.
+    fn poll(&mut self) -> Option<(u64, usize)> {
+        let result = *self.heap.first()?;
+        let moved = self.heap.pop().expect("a non-empty heap has a last entry");
+        let len = self.heap.len();
+        if len > 0 {
+            let mut slot = 0;
+            while slot < len / 2 {
+                let mut child = 2 * slot + 1;
+                let right = child + 1;
+                // The right child only when it comes strictly before the left.
+                if right < len && Self::before(self.heap[right], self.heap[child]) {
+                    child = right;
+                }
+                if !Self::before(self.heap[child], moved) {
+                    break;
+                }
+                self.heap[slot] = self.heap[child];
+                slot = child;
+            }
+            self.heap[slot] = moved;
+        }
+        Some(result)
+    }
+}
+
+/// IGV's row packing (`AlignmentPacker.packDense`) of `group`: the row of each unit, in the
+/// order rows are filled.
+///
+/// Reads go into buckets by start, in the order IGV lists them (the source's). Each row is
+/// then filled from the left: the next non-empty bucket at or after the row's reach gives up
+/// its first read, and the reach moves to that read's end plus two bases.
+fn igv_rows<K: Ord>(
+    units: &[RowUnit],
+    group: &[usize],
+    listing: impl Fn(usize) -> K,
+) -> Vec<(usize, u32)> {
+    let mut listed = group.to_vec();
+    listed.sort_by_key(|unit| listing(*unit));
+    let mut buckets = BTreeMap::<u64, IgvBucket>::new();
+    for unit in &listed {
+        buckets
+            .entry(units[*unit].start)
+            .or_default()
+            .offer((units[*unit].end, *unit));
+    }
+    let mut rows = Vec::with_capacity(listed.len());
+    let mut row = 0_u32;
+    while !buckets.is_empty() {
+        let mut reach = 0_u64;
+        while let Some((&start, bucket)) = buckets.range_mut(reach..).next() {
+            let (end, unit) = bucket.poll().expect("an empty bucket is removed");
+            if bucket.heap.is_empty() {
+                buckets.remove(&start);
+            }
+            rows.push((unit, row));
+            reach = end.saturating_add(IGV_ROW_SPACING_BASES);
+        }
+        row += 1;
+    }
+    rows
 }
 
 fn build_connectors(
@@ -1394,4 +1535,70 @@ pub enum RowOracleError {
     InvalidEvidenceRecord,
     #[error("row oracle index capacity was exceeded")]
     IndexOverflow,
+}
+
+#[cfg(test)]
+mod igv_packing_tests {
+    use super::{RowUnit, igv_rows};
+
+    fn unit(order: usize, start: u64, end: u64) -> RowUnit {
+        RowUnit {
+            representative: order,
+            members: vec![order],
+            start,
+            end,
+            paired: false,
+        }
+    }
+
+    /// The rows of `reads` (start, end; in the source's order) by IGV's packing.
+    fn igv_row_of(reads: &[(u64, u64)]) -> Vec<u32> {
+        let units = reads
+            .iter()
+            .enumerate()
+            .map(|(order, (start, end))| unit(order, *start, *end))
+            .collect::<Vec<_>>();
+        let group = (0..units.len()).collect::<Vec<_>>();
+        let mut rows = vec![u32::MAX; units.len()];
+        for (unit, row) in igv_rows(&units, &group, |unit| unit) {
+            rows[unit] = row;
+        }
+        rows
+    }
+
+    #[test]
+    fn igv_packing_fills_each_row_from_the_left_longest_first_two_bases_apart() {
+        // Traced by hand through AlignmentPacker.packDense.
+        //   A 0-100, B 0-150, C 50-120, D 152-200, E 102-160, F 160-210
+        // Row 0: of the two starting at 0, B reaches furthest; then the first start at or
+        //        after 152 is D. Row 1: A, then the first at or after 102 is E; F starts at
+        //        160, under E's end plus two. Row 2: C, then F.
+        assert_eq!(
+            igv_row_of(&[
+                (0, 100),
+                (0, 150),
+                (50, 120),
+                (152, 200),
+                (102, 160),
+                (160, 210)
+            ]),
+            [1, 0, 2, 0, 1, 2]
+        );
+        // A read one base short of the spacing waits for the next row; two bases on fits.
+        assert_eq!(igv_row_of(&[(0, 100), (101, 150)]), [0, 1]);
+        assert_eq!(igv_row_of(&[(0, 100), (102, 150)]), [0, 0]);
+    }
+
+    #[test]
+    fn igv_packing_breaks_ties_as_javas_priority_queue_does() {
+        // Three reads with one start and one end leave java.util.PriorityQueue first, third,
+        // second: polling moves the last entry to the root, and an equal child does not
+        // displace it.
+        assert_eq!(igv_row_of(&[(10, 60), (10, 60), (10, 60)]), [0, 2, 1]);
+        // Five: first, fifth, fourth, third, second.
+        assert_eq!(
+            igv_row_of(&[(10, 60), (10, 60), (10, 60), (10, 60), (10, 60)]),
+            [0, 4, 3, 2, 1]
+        );
+    }
 }

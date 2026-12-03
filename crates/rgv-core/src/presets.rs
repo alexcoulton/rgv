@@ -7,10 +7,14 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{AlignmentReadSampling, SessionFilters};
+use crate::{AlignmentReadSampling, ReadStackingMode, SessionFilters};
 
 /// The built-in presets, in menu order.
-pub const BUILT_IN_ALIGNMENT_PRESETS: [&str; 3] = ["Short reads", "RNA", "Long reads"];
+pub const BUILT_IN_ALIGNMENT_PRESETS: [&str; 4] =
+    ["Short reads", "RNA", "Long reads", IGV_COMPARISON_PRESET];
+
+/// The preset that shows the reads IGV shows, on the rows IGV puts them on.
+pub const IGV_COMPARISON_PRESET: &str = "IGV comparison";
 
 /// A preset a user saved. The settings are kept as the JSON a session stores them as, so a
 /// preset written by one version loads in a later one with that version's defaults for
@@ -48,6 +52,10 @@ impl AlignmentPreset {
 ///   introns) and are fixed at 50 to 100,000; every junction is counted, with no minimum flank.
 /// - **Long reads**: IGV's third-generation overrides. Reads are not downsampled, clips under
 ///   20 bases are not marked, and no insert-size bounds are inferred.
+/// - **IGV comparison**: the reads IGV shows with its default preferences and downsampling
+///   off (duplicates and vendor-failed reads hidden, secondary and supplementary shown, every
+///   read given a row), packed into rows as IGV packs them. For comparing the two side by
+///   side: turn "Downsample reads" off in IGV, or it shows a random subset.
 #[must_use]
 pub fn built_in_alignment_preset(name: &str) -> Option<SessionFilters> {
     let mut filters = SessionFilters::default();
@@ -65,6 +73,12 @@ pub fn built_in_alignment_preset(name: &str) -> Option<SessionFilters> {
             filters.auto_template_length_bounds = false;
             filters.read_sampling = AlignmentReadSampling::Complete;
             filters.minimum_clip_size = 20;
+        }
+        IGV_COMPARISON_PRESET => {
+            filters.read_stacking_mode = ReadStackingMode::Igv;
+            filters.read_sampling = AlignmentReadSampling::Complete;
+            filters.include_secondary = true;
+            filters.include_supplementary = true;
         }
         _ => return None,
     }
@@ -234,7 +248,13 @@ mod tests {
         assert!(save_alignment_preset(&mut user, AlignmentPreset::capture(" ", &filters)).is_err());
         assert_eq!(
             alignment_preset_names(&user),
-            ["Short reads", "RNA", "Long reads", "Tumour review"]
+            [
+                "Short reads",
+                "RNA",
+                "Long reads",
+                "IGV comparison",
+                "Tumour review"
+            ]
         );
         assert!(
             resolve_alignment_preset("Tumour review", &user)

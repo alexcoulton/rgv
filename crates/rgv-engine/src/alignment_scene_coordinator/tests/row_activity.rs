@@ -130,7 +130,7 @@ fn row_activity_authority_ignores_visible_rows_but_rejects_genomic_or_layout_cha
     let mut changed_layout = coordinator.contract().clone();
     changed_layout.layout.stacking = match changed_layout.layout.stacking {
         ReadStackingMode::Stable => ReadStackingMode::Compact,
-        ReadStackingMode::Compact => ReadStackingMode::Stable,
+        ReadStackingMode::Compact | ReadStackingMode::Igv => ReadStackingMode::Stable,
     };
     assert!(!alignment_row_activity_satisfies_contract(
         profile,
@@ -245,7 +245,7 @@ fn row_activity_rejects_disjoint_or_stale_snapshot_authority() {
         .layout
         .stacking = match original_layout.stacking {
         ReadStackingMode::Stable => ReadStackingMode::Compact,
-        ReadStackingMode::Compact => ReadStackingMode::Stable,
+        ReadStackingMode::Compact | ReadStackingMode::Igv => ReadStackingMode::Stable,
     };
     assert!(coordinator.frame().unwrap().row_activity.is_none());
     coordinator
