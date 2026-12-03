@@ -1679,15 +1679,20 @@ pub fn alignment_scene_build_contract(
         ReadSampling::Downsampled {
             window_bases,
             maximum_reads,
-        } if !filters.quick_consensus
-            && !filters.view_as_pairs
-            && matches!(filters.read_linking, rgv_core::ReadLinking::None)
-            && filters.alignment_group_mode == AlignmentGroupMode::None
-            && filters.alignment_sort_mode == rgv_core::AlignmentSortMode::Start
+        }
+        // Quick consensus counts bases over every read for itself; IGV packing shows every
+        // read; a filter on bases against the reference is judged from every read's bases.
+        if !filters.quick_consensus
             && filters.read_stacking_mode != rgv_core::ReadStackingMode::Igv
-            && !view_filter.reads_payload()
-            && !highlight_filter.reads_payload() =>
+            && !view_filter.reads_bases()
+            && !highlight_filter.reads_bases() =>
         {
+            // Tags the filters read are kept for every read, so the filters can be judged
+            // over reads whose payload was otherwise let go.
+            let mut kept_tags = view_filter.auxiliary_tags();
+            kept_tags.extend(highlight_filter.auxiliary_tags());
+            kept_tags.sort_unstable();
+            kept_tags.dedup();
             payload.with_scope(rgv_alignment_scene::PayloadScope::DrawnReads(Arc::new(
                 rgv_alignment_scene::DrawnReadsRule {
                     window_bases,
@@ -1695,6 +1700,10 @@ pub fn alignment_scene_build_contract(
                     sought_template,
                     view_filter: view_filter.clone(),
                     allele_tally,
+                    // As the layout decides it (`LayoutContract::joins_reads`).
+                    keep_templates_whole: filters.view_as_pairs
+                        || !matches!(filters.read_linking, rgv_core::ReadLinking::None),
+                    kept_tags: kept_tags.into(),
                 },
             )))
         }

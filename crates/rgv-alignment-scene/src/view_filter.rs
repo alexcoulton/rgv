@@ -136,16 +136,48 @@ impl AlignmentViewFilterContract {
             .any(AlignmentFilterPredicate::requires_reference)
     }
 
-    /// Whether a read passes, judged from its placement alone. Used where reads are decided as
-    /// they load, before any is held: `None` when some predicate reads bases or tags, which
-    /// cannot be judged that way.
+    /// Whether a read passes, judged as it is loaded and before any read is held: from its
+    /// placement, and from its tags through `tag`. `None` when some predicate reads the
+    /// read's bases against the reference, which cannot be judged that way.
     #[must_use]
-    pub fn passes_by_placement(&self, record: AlignmentRecordView<'_>) -> Option<bool> {
+    pub fn passes_at_load(
+        &self,
+        record: AlignmentRecordView<'_>,
+        tag: impl Fn([u8; 2]) -> Option<AuxValue>,
+    ) -> Option<bool> {
         let mut passes = true;
         for predicate in self.predicates.iter() {
-            passes &= placement_matches(record, predicate)?;
+            passes &= match predicate {
+                AlignmentFilterPredicate::Auxiliary {
+                    tag: name,
+                    comparison,
+                    value,
+                } => auxiliary_matches(tag(*name), *comparison, value.as_ref()),
+                predicate => placement_matches(record, predicate)?,
+            };
         }
         Some(passes)
+    }
+
+    /// The tags the predicates read.
+    #[must_use]
+    pub fn auxiliary_tags(&self) -> Vec<[u8; 2]> {
+        self.predicates
+            .iter()
+            .filter_map(|predicate| match predicate {
+                AlignmentFilterPredicate::Auxiliary { tag, .. } => Some(*tag),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Whether any predicate reads a read's bases. Such a filter is decided over every read
+    /// from its bases, so every read must hold them.
+    #[must_use]
+    pub fn reads_bases(&self) -> bool {
+        self.predicates
+            .iter()
+            .any(|predicate| matches!(predicate, AlignmentFilterPredicate::Substitution { .. }))
     }
 
     /// Whether any predicate reads a read's bases or tags. Such a filter is decided over every

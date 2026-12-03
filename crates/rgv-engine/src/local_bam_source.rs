@@ -42,6 +42,22 @@ pub enum LocalBamSourceControl {
     SetCancellationChunk(NonZeroUsize),
 }
 
+/// Whether record `index` of a decoded block passes the view's filter, judged as it loads.
+/// `None` when the filter cannot be judged that way.
+fn passes_view_filter(
+    filter: &rgv_alignment_scene::AlignmentViewFilterContract,
+    decoded: &AlignmentBatch,
+    index: usize,
+) -> Option<bool> {
+    filter.passes_at_load(decoded.record_view(index)?, |tag| {
+        decoded
+            .auxiliary_field(index, tag)
+            .ok()
+            .flatten()
+            .map(|field| field.value)
+    })
+}
+
 /// The per-base counts of one piece of work: those being taken, whether taking them failed,
 /// and the finished tiles awaiting the actor.
 #[derive(Default)]
@@ -885,9 +901,10 @@ impl PositionedAlignmentBackend {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         let (skip, resident) = match store {
-            // A load that takes per-base counts must see every read, so it skips nothing: a
-            // block already held would otherwise never pass the tally.
-            Some(store) if spec.payload().allele_tally().is_none() => {
+            // A load that counts or decides across its reads (per-base counts, whole pairs)
+            // must see every one of them, so it skips nothing: a block already held would
+            // otherwise never pass by.
+            Some(store) if !spec.payload().needs_one_pass() => {
                 self.receipts
                     .resumable(spec.target(), &options, spec.payload(), store)
             }
@@ -939,10 +956,7 @@ impl PositionedAlignmentBackend {
             .as_mut()
             .expect("a tally was just ensured")
             .add_block(decoded, |index| {
-                decoded
-                    .record_view(index)
-                    .and_then(|record| rule.view_filter.passes_by_placement(record))
-                    .unwrap_or(true)
+                passes_view_filter(&rule.view_filter, decoded, index).unwrap_or(true)
             });
         if let Err(error) = counted {
             state.running = None;
@@ -991,12 +1005,10 @@ impl PositionedAlignmentBackend {
                 let modified = decoded.has_auxiliary_tag(index, *b"MM")
                     || decoded.has_auxiliary_tag(index, *b"Mm");
                 // Sampling chooses among the reads the view's filter passes, so only those are
-                // ranked. A filter that cannot be judged from placement is never asked for
-                // with this scope; were it, every read would keep its payload.
-                let Some(passes) = decoded
-                    .record_view(index)
-                    .and_then(|record| rule.view_filter.passes_by_placement(record))
-                else {
+                // ranked. A filter that cannot be judged as reads load (one on bases against
+                // the reference) is never asked for with this scope; were it, every read would
+                // keep its payload.
+                let Some(passes) = passes_view_filter(&rule.view_filter, decoded, index) else {
                     return true;
                 };
                 thinner.keeps(name, start, handle, modified, passes)
@@ -1080,9 +1092,15 @@ impl PositionedAlignmentBackend {
                     payload_contract.scope()
                 {
                     let keeps = self.reads_keeping_payload(work, rule, &decoded, &core);
+                    // Every read keeps the loader's few tags and those the view's filters
+                    // read, so a filter can still be judged over reads that were let go.
+                    let mut light_tags = rgv_alignment_scene::LIGHT_TAGS_OF_READS_LET_GO.to_vec();
+                    light_tags.extend(rule.kept_tags.iter().copied());
+                    light_tags.sort_unstable();
+                    light_tags.dedup();
                     whole.keeping_with_light_tags(
                         |index| keeps.get(index).copied().unwrap_or(true),
-                        &rgv_alignment_scene::LIGHT_TAGS_OF_READS_LET_GO,
+                        &light_tags,
                     )
                 } else {
                     whole

@@ -89,6 +89,22 @@ pub struct DrawnReadsRule {
     /// Per-base counts the load takes from every read before letting its bases go, so that
     /// the counts need no read held afterwards.
     pub allele_tally: Option<AlleleTallySpec>,
+    /// Sampling keeps templates whole (reads are drawn as pairs, or linked): a read follows
+    /// the decision made for its template where that was first met. The loader follows the
+    /// same rule, so a drawn pair holds the payload of both mates.
+    pub keep_templates_whole: bool,
+    /// Tags every read keeps, drawn or not, beyond the loader's own few: those the view's
+    /// filters read, so that a filter can still be judged over every read. Sorted, no repeats.
+    pub kept_tags: Arc<[[u8; 2]]>,
+}
+
+impl DrawnReadsRule {
+    /// Whether a load under this rule must read its whole stretch in one pass, skipping no
+    /// block already held: it counts or decides across reads, which pieces cannot make up.
+    #[must_use]
+    pub const fn needs_one_pass(&self) -> bool {
+        self.allele_tally.is_some() || self.keep_templates_whole
+    }
 }
 
 /// The per-base counts a load takes as its reads go by: for which tiles, and by which rules.
@@ -198,6 +214,15 @@ impl PayloadContract {
             }
     }
 
+    /// Whether a load under this contract must read its whole stretch in one pass.
+    #[must_use]
+    pub fn needs_one_pass(&self) -> bool {
+        match &self.scope {
+            PayloadScope::DrawnReads(rule) => rule.needs_one_pass(),
+            PayloadScope::EveryRead => false,
+        }
+    }
+
     /// The per-base counts a load under this contract takes as its reads go by, if any.
     #[must_use]
     pub fn allele_tally(&self) -> Option<AlleleTallySpec> {
@@ -255,6 +280,15 @@ impl PayloadContract {
             hash.write(&rule.maximum_reads.get().to_le_bytes());
             hash.write(&rule.sought_template.unwrap_or(u64::MAX).to_le_bytes());
             hash.write(&rule.view_filter.fingerprint().get().to_le_bytes());
+            if rule.keep_templates_whole {
+                hash.write(&[0xfc]);
+            }
+            if !rule.kept_tags.is_empty() {
+                hash.write(&[0xfb]);
+                for tag in rule.kept_tags.iter() {
+                    hash.write(tag);
+                }
+            }
             if let Some(tally) = rule.allele_tally {
                 hash.write(&[0xfd]);
                 hash.write(&tally.tile_bases.get().to_le_bytes());

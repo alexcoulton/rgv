@@ -406,6 +406,8 @@ mod tests {
             sought_template: None,
             view_filter: crate::AlignmentViewFilterContract::default(),
             allele_tally: None,
+            keep_templates_whole: false,
+            kept_tags: Arc::from([]),
         };
         let drawn_reads =
             contract().with_scope(crate::PayloadScope::DrawnReads(Arc::new(rule(100))));

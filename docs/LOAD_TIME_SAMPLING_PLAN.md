@@ -351,6 +351,31 @@ zooming in at a deep place does not need every read's payload (stage 3); fetchin
 payload on demand (4.6), which view as pairs and "mark reads with this base" need at such
 places; the per-window count of reads left out; and stage 6.
 
+*The views that still loaded everything, 3 December 2026.* Read through one by one, most
+needed nothing from undrawn reads after all.
+
+- **Grouping and sorting.** Sampling runs before either and does not depend on them; group
+  and sort keys are read only from the reads that are drawn. Both now use the thinned load
+  unchanged.
+- **View as pairs and linked reads.** Sampling there keeps templates whole: a read follows
+  the decision made for its template where it was first met. The loader now follows the
+  same rule as it goes (`WholeTemplates`): a window is settled once the load has passed it,
+  so the decision for a later mate is known exactly when the mate arrives, and no read has
+  to be fetched afterwards. Such a load reads its whole stretch in one pass.
+- **A filter on a tag.** Judged as each read loads; the tags the filters read are kept for
+  every read, so the filter stage can still be judged over reads let go.
+- **Still every read in full:** quick consensus (it counts bases for itself, per geometry
+  tile, with no route to the store's tallies), a filter on mismatched bases (it needs the
+  reference at load), IGV packing, and Complete sampling.
+
+Checked on paired-end exome data at TP53 under ten layouts (plain, pairs, linked, four
+sorts, two groupings, grouping with pairs): the same reads on the same rows as the same
+build holding every read in full. A test of 80 generated cases holds the whole-template
+loader to the sampler's own answer.
+
+Fetching one read's payload on demand (4.6) turned out not to be needed for any of this and
+is not built.
+
 **Stage 5. Sample at load.** The sampler runs as reads stream; undrawn reads keep placement
 only. Declined reads wanted later are fetched by position.
 *Done when* GAPDH shows reads on the default budget, the drawn set is identical to today's on

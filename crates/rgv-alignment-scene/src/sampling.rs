@@ -81,6 +81,82 @@ pub struct DrawnReadsThinner {
     rule: crate::DrawnReadsRule,
     /// Per window, the keys of the lowest reads met so far, greatest on top.
     windows: HashMap<u64, std::collections::BinaryHeap<(u64, AlignmentHandle)>>,
+    /// Where templates are kept whole: the sampler's own decisions, followed as it makes them.
+    whole: WholeTemplates,
+}
+
+/// The sampler's whole-template rule, followed as a coordinate-ordered load goes by.
+///
+/// Sampling visits windows left to right. In each, templates already decided follow that
+/// decision and the kept ones take their places first; what is left goes to the templates
+/// first met there, lowest priority first. A window is settled once the load has passed it,
+/// so the decision for every template first met in it is then known exactly, and a later
+/// alignment of that template keeps or loses its payload with certainty. Inside the window
+/// still open the answer is not yet known, and a read keeps its payload if its template is
+/// among the lowest met there so far, which includes every one that will be kept.
+#[derive(Debug, Default)]
+struct WholeTemplates {
+    /// Settled decisions, by template priority.
+    decisions: HashMap<u64, bool>,
+    window: Option<u64>,
+    /// Alignments in the open window whose template was already kept.
+    inherited: u32,
+    /// Templates first met in the open window.
+    met: std::collections::HashSet<u64>,
+    /// The lowest of them so far, greatest on top.
+    lowest: std::collections::BinaryHeap<u64>,
+}
+
+impl WholeTemplates {
+    fn settle(&mut self, maximum: usize) {
+        let remaining = maximum.saturating_sub(self.inherited as usize);
+        let mut lowest = std::mem::take(&mut self.lowest).into_sorted_vec();
+        lowest.truncate(remaining);
+        for priority in self.met.drain() {
+            self.decisions
+                .insert(priority, lowest.binary_search(&priority).is_ok());
+        }
+        self.inherited = 0;
+    }
+
+    /// Whether sampling may draw a read of this template starting in `window`.
+    fn may_draw(&mut self, priority: u64, window: u64, maximum: usize) -> bool {
+        if self.window.is_some_and(|open| open < window) {
+            self.settle(maximum);
+        }
+        // A window before the open one would mean the load is not in coordinate order; the
+        // read is then judged with the open window, which only keeps more.
+        self.window = Some(self.window.map_or(window, |open| open.max(window)));
+        match self.decisions.get(&priority) {
+            Some(true) => {
+                self.inherited = self.inherited.saturating_add(1);
+                true
+            }
+            Some(false) => false,
+            None if !self.met.insert(priority) => {
+                // Another alignment of a template first met in this window.
+                self.lowest.len() < maximum
+                    || self
+                        .lowest
+                        .peek()
+                        .is_some_and(|greatest| priority <= *greatest)
+            }
+            None if self.lowest.len() < maximum => {
+                self.lowest.push(priority);
+                true
+            }
+            None if self
+                .lowest
+                .peek()
+                .is_some_and(|greatest| priority < *greatest) =>
+            {
+                self.lowest.pop();
+                self.lowest.push(priority);
+                true
+            }
+            None => false,
+        }
+    }
 }
 
 impl DrawnReadsThinner {
@@ -89,6 +165,7 @@ impl DrawnReadsThinner {
         Self {
             rule,
             windows: HashMap::new(),
+            whole: WholeTemplates::default(),
         }
     }
 
@@ -111,8 +188,20 @@ impl DrawnReadsThinner {
         if !passes_filter {
             return false;
         }
-        // Counted in its window whatever else keeps it, so the window's lowest stay the lowest.
         let limit = self.rule.maximum_reads.get() as usize;
+        let sought = self
+            .rule
+            .sought_template
+            .is_some_and(|sought| rgv_model::template_id(read_name).get() == sought);
+        if self.rule.keep_templates_whole {
+            let priority = sampling_priority(read_name);
+            if sought {
+                self.whole.decisions.insert(priority, true);
+            }
+            let window = start / u64::from(self.rule.window_bases.get());
+            return self.whole.may_draw(priority, window, limit) || carries_modifications;
+        }
+        // Counted in its window whatever else keeps it, so the window's lowest stay the lowest.
         let lowest = self
             .windows
             .entry(start / u64::from(self.rule.window_bases.get()))
@@ -128,12 +217,7 @@ impl DrawnReadsThinner {
         } else {
             false
         };
-        among_lowest
-            || carries_modifications
-            || self
-                .rule
-                .sought_template
-                .is_some_and(|sought| rgv_model::template_id(read_name).get() == sought)
+        among_lowest || carries_modifications || sought
     }
 
     /// Forgets windows wholly before `start`: a coordinate-ordered stream will not return.
@@ -295,6 +379,103 @@ mod thinner_tests {
         )
     }
 
+    /// Where templates are kept whole, the loader follows the sampler's decisions as it goes.
+    /// Letting go the reads it lets go must leave what sampling draws exactly as it would be
+    /// with every read held: pairs spread over windows, mates sharing a window, deep windows
+    /// whose places are taken by mates of pairs met earlier, and a read asked for by name.
+    #[test]
+    fn whole_template_thinning_never_changes_what_sampling_draws() {
+        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut below = |bound: u64| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (state >> 33) % bound
+        };
+        let (mut let_go, mut drawn_reads) = (0_usize, 0_usize);
+        for case in 0..80_u64 {
+            let maximum = 2 + below(6) as u32;
+            let sampling = ReadSampling::Downsampled {
+                window_bases: NonZeroU32::new(50).unwrap(),
+                maximum_reads: NonZeroU32::new(maximum).unwrap(),
+            };
+            // Alignments as (name, start), one to three per template, a few windows apart.
+            let mut reads = Vec::<(Vec<u8>, u64)>::new();
+            for template in 0..(20 + below(120)) {
+                let name = format!("case{case}-t{template}").into_bytes();
+                let start = below(400);
+                reads.push((name.clone(), start));
+                for _ in 0..below(3) {
+                    reads.push((name.clone(), start + below(130)));
+                }
+            }
+            reads.sort_by_key(|(_, start)| *start);
+            let sought =
+                (below(3) == 0).then(|| reads[below(reads.len() as u64) as usize].0.clone());
+            let rule = crate::DrawnReadsRule {
+                window_bases: NonZeroU32::new(50).unwrap(),
+                maximum_reads: NonZeroU32::new(maximum).unwrap(),
+                sought_template: sought
+                    .as_ref()
+                    .map(|name| rgv_model::template_id(name).get()),
+                view_filter: crate::AlignmentViewFilterContract::default(),
+                allele_tally: None,
+                keep_templates_whole: true,
+                kept_tags: std::sync::Arc::from([]),
+            };
+            let candidates = |holds: &dyn Fn(usize) -> bool| {
+                reads
+                    .iter()
+                    .enumerate()
+                    .map(|(index, (name, start))| SamplingCandidate {
+                        handle: handle(index as u64),
+                        start: *start,
+                        priority: sampling_priority(name),
+                        // As the layout marks them: a sought read is drawn, and a read whose
+                        // payload was let go is not.
+                        decided: if sought.as_ref() == Some(name) {
+                            Some(true)
+                        } else if !holds(index) {
+                            Some(false)
+                        } else {
+                            None
+                        },
+                    })
+                    .collect::<Vec<_>>()
+            };
+            let every_read_held =
+                retained_by_sampling(sampling, &candidates(&|_| true), &HashMap::new(), true);
+            let mut thinner = DrawnReadsThinner::new(rule);
+            let kept = reads
+                .iter()
+                .enumerate()
+                .map(|(index, (name, start))| {
+                    thinner.keeps(name, *start, handle(index as u64), false, true)
+                })
+                .collect::<Vec<_>>();
+            let thinned = retained_by_sampling(
+                sampling,
+                &candidates(&|index| kept[index]),
+                &HashMap::new(),
+                true,
+            );
+            assert_eq!(thinned, every_read_held, "case {case}");
+            for (index, drawn) in every_read_held.iter().enumerate() {
+                assert!(
+                    !drawn || kept[index],
+                    "case {case}: a drawn read was let go"
+                );
+            }
+            let_go += kept.iter().filter(|kept| !**kept).count();
+            drawn_reads += every_read_held.iter().filter(|drawn| **drawn).count();
+        }
+        // Vacuous unless reads were both drawn and let go.
+        assert!(
+            let_go > 1000 && drawn_reads > 1000,
+            "{let_go} {drawn_reads}"
+        );
+    }
+
     #[test]
     fn what_sampling_draws_always_kept_its_payload_however_the_window_was_loaded() {
         let rule = crate::DrawnReadsRule {
@@ -303,6 +484,8 @@ mod thinner_tests {
             sought_template: None,
             view_filter: crate::AlignmentViewFilterContract::default(),
             allele_tally: None,
+            keep_templates_whole: false,
+            kept_tags: std::sync::Arc::from([]),
         };
         let reads = (0..500_u64)
             .map(|index| {
@@ -359,6 +542,8 @@ mod thinner_tests {
             sought_template: Some(rgv_model::template_id(b"wanted").get()),
             view_filter: crate::AlignmentViewFilterContract::default(),
             allele_tally: None,
+            keep_templates_whole: false,
+            kept_tags: std::sync::Arc::from([]),
         };
         let mut thinner = DrawnReadsThinner::new(rule.clone());
         // The window's one place goes to the lowest key; later reads of higher key lose it.
