@@ -5,6 +5,12 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **A split read's pieces are numbered along the read.** In the Properties panel's diagram,
+  piece 1 is now the read's first bases (5′ to 3′) whichever record was clicked, so the
+  read row always counts up and only the genome row can be out of order. Each box names its
+  chromosome and strand where there is room, the read row says "5′ to 3′", the second
+  row is called "Genome order", and the table of pieces is numbered and listed the same way.
+
 - **A click on a piece of a split read goes to that piece.** In the Properties panel's
   diagram of a split read, a click on a piece now shows it with room around it and the read
   selected there; before, the view was cut to exactly the piece and nothing was selected.

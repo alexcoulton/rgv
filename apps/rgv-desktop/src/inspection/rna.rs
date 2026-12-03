@@ -713,15 +713,17 @@ pub(crate) fn supplementary_chain_inspector_document(
         InspectorSection::new("chain-diagram", "Chain overview", 0).with_fields(vec![
             InspectorField::new(
                 "chain-diagram",
-                "Read and alignment order",
+                "Read and genome order",
                 InspectorValue::SupplementaryChainDiagram(chain.clone()),
             ),
         ]),
     );
-    let rows = chain
-        .segments
+    // Pieces are numbered along the read, 5′ to 3′, and listed in that order.
+    let read_order = supplementary_chain_diagram(chain).read_order;
+    let rows = read_order
         .iter()
         .enumerate()
+        .filter_map(|(rank, index)| Some((rank, chain.segments.get(*index)?)))
         .map(|(index, segment)| {
             let strand = if segment.reverse { "−" } else { "+" };
             let breakpoint = if segment.reverse {
@@ -921,7 +923,16 @@ pub(crate) fn paint_supplementary_chain_diagram(
     chain: &SelectedSupplementaryChain,
 ) -> Option<usize> {
     let diagram = supplementary_chain_diagram(chain);
-    let desired = egui::vec2(ui.available_width().max(320.0), 112.0);
+    let desired = egui::vec2(ui.available_width().max(240.0), 112.0);
+    // A piece's number is its place along the read, 5′ to 3′: the read row always counts
+    // up, and only the genome row can be out of order.
+    let piece_number = |segment_index: usize| {
+        diagram
+            .read_order
+            .iter()
+            .position(|index| *index == segment_index)
+            .map_or(segment_index + 1, |rank| rank + 1)
+    };
     let (rect, _) = ui.allocate_exact_size(desired, egui::Sense::hover());
     let painter = ui.painter().clone();
     painter.rect_filled(
@@ -942,11 +953,7 @@ pub(crate) fn paint_supplementary_chain_diagram(
     );
     let rows = [
         ("Read order", lane.top() + 13.0, &diagram.read_order),
-        (
-            "Alignment order",
-            lane.top() + 61.0,
-            &diagram.alignment_order,
-        ),
+        ("Genome order", lane.top() + 61.0, &diagram.alignment_order),
     ];
     let mut clicked = None;
     for (row_number, (label, centre_y, order)) in rows.into_iter().enumerate() {
@@ -957,6 +964,15 @@ pub(crate) fn paint_supplementary_chain_diagram(
             egui::FontId::proportional(11.0),
             crate::theme::adapt(egui::Color32::from_gray(55)),
         );
+        if row_number == 0 {
+            painter.text(
+                egui::pos2(rect.left() + 8.0, centre_y + 13.0),
+                egui::Align2::LEFT_CENTER,
+                "5\u{2032} to 3\u{2032}",
+                egui::FontId::proportional(10.0),
+                crate::theme::adapt(egui::Color32::from_gray(110)),
+            );
+        }
         painter.line_segment(
             [
                 egui::pos2(lane.left(), centre_y),
@@ -1009,14 +1025,20 @@ pub(crate) fn paint_supplementary_chain_diagram(
                 egui::StrokeKind::Outside,
             );
             let strand = if source.reverse { '−' } else { '+' };
-            if block.width() >= 22.0 {
-                painter.text(
-                    block.center(),
-                    egui::Align2::CENTER_CENTER,
-                    format!("{}{strand}", segment_index + 1),
-                    egui::FontId::monospace(10.0),
-                    crate::theme::adapt(egui::Color32::WHITE),
-                );
+            // The fullest label that fits: number, chromosome and strand; then less.
+            let number = piece_number(segment_index);
+            let font = egui::FontId::proportional(10.5);
+            let white = crate::theme::adapt(egui::Color32::WHITE);
+            let fitting = [
+                format!("{number} \u{b7} {} {strand}", source.reference_name),
+                format!("{} {strand}", source.reference_name),
+                format!("{number}{strand}"),
+            ]
+            .into_iter()
+            .map(|text| painter.layout_no_wrap(text, font.clone(), white))
+            .find(|galley| galley.size().x + 6.0 <= block.width());
+            if let Some(galley) = fitting {
+                painter.galley(block.center() - galley.size() * 0.5, galley, white);
             }
             let response = ui
                 .interact(
@@ -1025,8 +1047,8 @@ pub(crate) fn paint_supplementary_chain_diagram(
                     egui::Sense::click(),
                 )
                 .on_hover_text(format!(
-                    "Segment {} · {}:{}-{} {strand} · read {}-{} of {} bases",
-                    segment_index + 1,
+                    "Piece {} · {}:{}-{} {strand} · read {}-{} of {} bases",
+                    number,
                     source.reference_name,
                     source.start + 1,
                     source.end,
@@ -1041,7 +1063,7 @@ pub(crate) fn paint_supplementary_chain_diagram(
                     segment_index == chain.active_segment,
                     format!(
                         "Supplementary alignment segment {} on {} bases {} through {} strand {strand}; read bases {} through {} of {}",
-                        segment_index + 1,
+                        number,
                         source.reference_name,
                         source.start + 1,
                         source.end,
@@ -1068,7 +1090,7 @@ pub(crate) fn paint_supplementary_chain_diagram(
         egui::pos2(lane.left(), rect.bottom() - 5.0),
         egui::Align2::LEFT_BOTTOM,
         format!(
-            "{} inferred read bases · blue + strand · purple − strand · orange active",
+            "{} read bases · blue forward · purple reverse",
             diagram.read_length
         ),
         egui::FontId::proportional(10.0),
