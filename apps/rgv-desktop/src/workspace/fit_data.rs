@@ -180,7 +180,7 @@ impl Viewer {
         let mut rows = Vec::new();
         scene
             .reads()
-            .for_each_row_assignment(scene.prepared_interval(), |record, row| {
+            .for_each_row_assignment(|record, row| {
                 rows.push((
                     row,
                     record.start(),

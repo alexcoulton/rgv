@@ -407,6 +407,13 @@ pub(crate) fn source_horizon(
 ) -> Result<GenomicInterval, AlignmentSceneCoordinatorConfigError> {
     let mut start = prepared.start();
     let mut end = prepared.end();
+    // IGV's rows depend on every read IGV loaded, so the reads and their rows cover all of that
+    // stretch. What is drawn in detail stays the prepared interval: the stretch is fixed while
+    // the view zooms in, and preparing its pages would grow without bound against the view.
+    if let Some((igv_start, igv_end)) = contract.layout.igv_interval {
+        start = start.min(igv_start);
+        end = end.max(igv_end.min(contract.contig_length));
+    }
     for tile_bases in [contract.geometry_tile_bases, contract.summary_tile_bases] {
         let tiles = CanonicalGenomicTile::covering(prepared, tile_bases, contract.contig_length)?;
         if let Some(first) = tiles.first() {
