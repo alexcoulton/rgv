@@ -5,6 +5,11 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **A downsampled view shows where reads were left out.** An orange strip runs along the top
+  of the read rows over every stretch where fewer reads are drawn than are there. Point at it
+  to see how many (for example "100 of 30,412 reads drawn"). Coverage above always counts
+  every read.
+
 - **The memory saving of downsampling now covers almost every view.** View as pairs, linked
   reads, every grouping, every sort, and filters on a tag no longer load every read in full.
   Pairs and linked reads stay whole: the loader follows the same pair-by-pair choice the

@@ -176,7 +176,7 @@ pub use row_atlas::{
     AlignmentRowActivityBin, AlignmentRowActivityCursor, AlignmentRowActivityProfile,
     AlignmentRowActivityUpdateStats, AlignmentRowAtlas, AlignmentRowAtlasConstructionWork,
     AlignmentRowAtlasError, AlignmentRowAtlasPins, AlignmentRowConnector, RowAtlasRecord,
-    RowAtlasRecordHit, RowExtent,
+    RowAtlasRecordHit, RowExtent, SamplingShortfall,
 };
 pub use row_oracle::{AlignmentRowGroup, AlignmentRowGroupKey, RowOracleError};
 pub use sampling::{DrawnReadsThinner, LIGHT_TAGS_OF_READS_LET_GO, ReadSampling};

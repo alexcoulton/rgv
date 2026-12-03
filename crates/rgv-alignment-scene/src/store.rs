@@ -1539,6 +1539,8 @@ impl EvidenceStore {
                 revision_number,
             )?
         };
+        // Counted here, on the worker, so that the display reads it for nothing.
+        atlas.note_sampling_shortfalls(evidence);
         let pins = atlas.pin()?;
         self.row_atlases.push(CachedRowAtlas {
             residency: AlignmentCacheResidencyClass::ActiveNearBuffer,

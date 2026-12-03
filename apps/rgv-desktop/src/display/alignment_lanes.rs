@@ -447,6 +447,11 @@ impl Viewer {
                     clip_bottom: bottom.min(scroll_clip_bottom),
                     content_top,
                     notice: read_notice,
+                    sampling_shortfalls: presented
+                        .filter(|presented| presented.lane.scene_contracts_current)
+                        .and_then(|presented| presented.lane.snapshot.as_ref())
+                        .map(|snapshot| snapshot.reads().atlas().sampling_shortfalls())
+                        .unwrap_or_else(|| Arc::from([])),
                 });
             }
             let read_frame_name = self.read_panel_frame_name(panel_id, track, presented);

@@ -42,6 +42,7 @@ pub(crate) mod read_notices;
 mod region_draw_overlay;
 pub(crate) mod reorder_feedback;
 pub(crate) mod sample_strip;
+mod sampling_marks;
 mod sashimi_overlays;
 mod shell_dialogs;
 mod show;

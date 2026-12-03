@@ -60,6 +60,8 @@ pub(crate) struct ReadPanelDisplayCache {
     /// What the panel says instead of, or over, its reads. A banner notice is painted by the UI
     /// over the GPU reads; any other is part of `scrollable`.
     pub(crate) notice: Option<ReadPanelNotice>,
+    /// The sampling windows of the drawn reads in which reads were left out.
+    pub(crate) sampling_shortfalls: Arc<[rgv_alignment_scene::SamplingShortfall]>,
 }
 
 /// What a read panel says instead of, or over, its reads.

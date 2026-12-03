@@ -30,6 +30,16 @@ use crate::{
     },
 };
 
+/// A sampling window in which fewer reads are drawn than were eligible: `start..end` on the
+/// atlas's contig, counting reads by where they start.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SamplingShortfall {
+    pub start: u64,
+    pub end: u64,
+    pub drawn: u32,
+    pub eligible: u32,
+}
+
 /// One immutable row assignment addressed by physical source identity.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RowAtlasRecord {
@@ -985,6 +995,8 @@ pub struct AlignmentRowAtlas {
     record_count: usize,
     /// Eligible reads considered for rows, including any declined by read sampling.
     eligible_record_count: usize,
+    /// The sampling windows in which reads were left out, once counted.
+    sampling_shortfalls: std::sync::OnceLock<Arc<[SamplingShortfall]>>,
     assignment_fingerprint: ContractFingerprint,
     metadata_allocation: AllocationLease,
 }
@@ -1463,6 +1475,7 @@ impl AlignmentRowAtlas {
             construction_work,
             record_count,
             eligible_record_count,
+            sampling_shortfalls: std::sync::OnceLock::new(),
             assignment_fingerprint,
             metadata_allocation,
         }))
@@ -1729,6 +1742,68 @@ impl AlignmentRowAtlas {
         } else {
             None
         }
+    }
+
+    /// Counts, window by window, where sampling drew fewer reads than were eligible. Done once
+    /// for an atlas, by whoever builds it, so that showing it costs nothing. `evidence` is the
+    /// root the atlas was built from. A count that cannot be made leaves none reported.
+    pub fn note_sampling_shortfalls(&self, evidence: &Arc<EvidenceRoot>) {
+        if self.sampling_shortfalls.get().is_some() {
+            return;
+        }
+        let counted = self.count_sampling_shortfalls(evidence).unwrap_or_default();
+        let _ = self.sampling_shortfalls.set(counted.into());
+    }
+
+    fn count_sampling_shortfalls(
+        &self,
+        evidence: &Arc<EvidenceRoot>,
+    ) -> Option<Vec<SamplingShortfall>> {
+        let crate::ReadSampling::Downsampled { window_bases, .. } = self.layout_contract.sampling
+        else {
+            return Some(Vec::new());
+        };
+        if self.downsampled_read_counts().is_none() {
+            return Some(Vec::new());
+        }
+        let window = u64::from(window_bases.get());
+        let mut drawn = HashMap::<u64, u32>::new();
+        for layer in self.layers.iter() {
+            for record in layer.records.iter() {
+                *drawn.entry(record.start / window).or_default() += 1;
+            }
+        }
+        let selection = evidence.select(self.interval).ok()?;
+        let mut eligible = HashMap::<u64, u32>::new();
+        for index in 0..selection.len() {
+            let start = selection.record_view(index)?.start();
+            *eligible.entry(start / window).or_default() += 1;
+        }
+        let mut shortfalls = eligible
+            .into_iter()
+            .filter_map(|(index, eligible)| {
+                let drawn = drawn.get(&index).copied().unwrap_or(0);
+                (drawn < eligible).then(|| SamplingShortfall {
+                    start: index.saturating_mul(window),
+                    end: index.saturating_add(1).saturating_mul(window),
+                    drawn,
+                    eligible,
+                })
+            })
+            .collect::<Vec<_>>();
+        shortfalls.sort_unstable_by_key(|shortfall| shortfall.start);
+        Some(shortfalls)
+    }
+
+    /// The sampling windows in which reads were left out, in order of position: reads are
+    /// counted by where they start. Empty until [`Self::note_sampling_shortfalls`] has run,
+    /// and where sampling left none out.
+    #[must_use]
+    pub fn sampling_shortfalls(&self) -> Arc<[SamplingShortfall]> {
+        self.sampling_shortfalls
+            .get()
+            .cloned()
+            .unwrap_or_else(|| Arc::from([]))
     }
 
     #[must_use]

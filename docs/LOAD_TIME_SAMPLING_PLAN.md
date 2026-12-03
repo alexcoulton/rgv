@@ -387,6 +387,12 @@ shown where the sample is thin against the real depth, as IGV marks its downsamp
 Today RGV gives one total for the whole view. *Done when* the count per window is exact on the
 test corpus and a deep place shows where reads were left out.
 
+*Done, 3 December 2026.* The row atlas counts, once and on the worker, each sampling window
+in which fewer reads hold rows than were eligible (`SamplingShortfall`). The read pane draws
+a strip over those stretches, neighbouring windows merged, with a card on hover. Seen in the
+app over the local pile; the hover card is covered by a test of its text, not by a pointer
+in the running app.
+
 Filters are applied after loading today. Counts must cover only the reads that pass, so the
 filter is evaluated as reads load too. This was not in the first draft of the plan.
 
