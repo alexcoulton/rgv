@@ -83,6 +83,22 @@ impl EvidenceChunk {
         &self.chunk
     }
 
+    /// The same records as `existing`, with `payload` in place of its own. The records and
+    /// their overlap index are shared and charged once, however many payloads are held for
+    /// them: a stretch read again under another payload rule costs only the new payload.
+    /// `payload` must be for the same chunk, with its records in the same order.
+    pub(crate) fn sharing_records_of(
+        existing: &Self,
+        payload: Option<Arc<PayloadSidecar>>,
+    ) -> Self {
+        Self {
+            chunk: existing.chunk.clone(),
+            core_allocation: existing.core_allocation.clone(),
+            overlap_allocation: existing.overlap_allocation.clone(),
+            payload,
+        }
+    }
+
     #[must_use]
     pub const fn core_allocation(&self) -> &AllocationLease {
         &self.core_allocation

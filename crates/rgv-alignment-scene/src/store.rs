@@ -564,6 +564,19 @@ impl EvidenceStore {
             };
             return Ok(chunk);
         }
+        // The same records are held under a payload neither serves nor is served by (another
+        // sampling rule, say). Keep the new payload beside the old, over one copy of the
+        // records: reading a deep stretch again must not hold its positions twice.
+        let chunk =
+            match matching.iter().copied().find(|index| {
+                self.chunks[*index].chunk.chunk().handles() == chunk.chunk().handles()
+            }) {
+                Some(index) => Arc::new(EvidenceChunk::sharing_records_of(
+                    &self.chunks[index].chunk,
+                    chunk.payload().cloned(),
+                )),
+                None => chunk,
+            };
         let interval = evidence_chunk_interval(&chunk);
         self.chunk_index
             .appended(chunk.chunk().id(), self.chunks.len());
