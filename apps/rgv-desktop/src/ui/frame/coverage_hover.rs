@@ -1,5 +1,6 @@
 //! Hover over the coverage lane: the column under the pointer is lit and ringed, and once the
-//! pointer rests a card gives the depth and the bases counted there.
+//! pointer rests a card gives the depth and the bases counted there. The Modifications lane
+//! beneath it answers the same way, its card giving the share of reads modified there.
 //!
 //! The highlight, its fades and the tooltip's delay are a hovered read's own
 //! ([`crate::ui::read_hover::HoverAnimator`]), so the coverage lane answers the pointer the
@@ -18,8 +19,24 @@ use crate::ui::read_hover::{CLICK_HINT, TooltipCard, TooltipLine};
 /// The narrowest a lit column is drawn: a base is thinner than this at most zooms.
 const MINIMUM_COLUMN_WIDTH: f32 = 3.0;
 
-/// A coverage column: the track and the base.
-pub(crate) type CoverageHoverTarget = (TrackId, u64);
+/// Which of an alignment track's summary lanes a column is in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum HoverLane {
+    Coverage,
+    Modifications,
+}
+
+impl HoverLane {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Coverage => "Coverage",
+            Self::Modifications => "Modifications",
+        }
+    }
+}
+
+/// A column of a summary lane: the track, the base and the lane.
+pub(crate) type CoverageHoverTarget = (TrackId, u64, HoverLane);
 
 fn line(text: String) -> TooltipLine {
     TooltipLine {
@@ -78,9 +95,9 @@ pub(crate) fn coverage_tooltip_lines(
 }
 
 impl Viewer {
-    /// The top and bottom, on screen, of an alignment track's coverage lane in the active
-    /// panel.
-    fn coverage_lane_span(&self, track_id: TrackId) -> Option<(f32, f32)> {
+    /// The top and bottom, on screen, of one of an alignment track's summary lanes in the
+    /// active panel.
+    fn coverage_lane_span(&self, track_id: TrackId, lane: HoverLane) -> Option<(f32, f32)> {
         let layout = &self.session.panels.active().pane_layout.annotation;
         layout.items.iter().find_map(|item| {
             if item.frame.key != TrackFrameKey::Alignment(track_id) {
@@ -89,8 +106,8 @@ impl Viewer {
             item.frame.subtracks.iter().find_map(|subtrack| {
                 let names_lane = subtrack
                     .alignment_subtrack
-                    .map_or(subtrack.label == "Coverage", |kind| {
-                        kind.label() == "Coverage"
+                    .map_or(subtrack.label == lane.label(), |kind| {
+                        kind.label() == lane.label()
                     });
                 if !names_lane || subtrack.collapsed {
                     return None;
@@ -106,9 +123,9 @@ impl Viewer {
     /// lane's height.
     fn coverage_column_rect(
         &self,
-        (track_id, position): CoverageHoverTarget,
+        (track_id, position, lane): CoverageHoverTarget,
     ) -> Option<egui::Rect> {
-        let (top, bottom) = self.coverage_lane_span(track_id)?;
+        let (top, bottom) = self.coverage_lane_span(track_id, lane)?;
         let panel = self.active_panel_rect();
         let viewport = self.session.panels.active().viewport;
         let left = panel.left() + viewport.pixel_at_genomic(position) as f32;
@@ -131,12 +148,18 @@ impl Viewer {
     /// The card for a coverage column, from the scene the lane is drawn from.
     fn coverage_tooltip_card(
         &self,
-        (track_id, position): CoverageHoverTarget,
+        (track_id, position, lane): CoverageHoverTarget,
     ) -> Option<TooltipCard> {
         let panel = self.session.panels.active();
         let scene = self
             .presented_alignment_lane(panel.id, track_id)
             .and_then(|presented| presented.lane.snapshot.as_ref())?;
+        if lane == HoverLane::Modifications {
+            // What the lane plots there, in the words a click's panel uses.
+            let (interval, summary) = scene.summaries().modification_summary_at(position)?;
+            let text = self.modification_lane_text(track_id, interval, summary, position)?;
+            return TooltipCard::new(&[line(text), line(CLICK_HINT.to_owned())]);
+        }
         let site = scene.pileup_site_at(position)?;
         let bin = site.evidence.bin;
         let alleles = site.evidence.allele_observations_available.then_some((
@@ -176,7 +199,14 @@ impl Viewer {
                         .panel_genome_projection(self.session.panels.active().id)
                         .is_none()
             })
-            .and_then(|_| self.pileup_position_at_cursor());
+            .and_then(|_| {
+                self.pileup_position_at_cursor()
+                    .map(|(track, position)| (track, position, HoverLane::Coverage))
+                    .or_else(|| {
+                        self.modification_position_at_cursor()
+                            .map(|(track, position)| (track, position, HoverLane::Modifications))
+                    })
+            });
         let mut animator = self.coverage_hover.borrow_mut();
         if self.dragging {
             animator.suspend();

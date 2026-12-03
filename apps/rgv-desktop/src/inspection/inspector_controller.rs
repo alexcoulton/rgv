@@ -1060,7 +1060,7 @@ impl Viewer {
 
     /// The Modifications lane's one-line summary of the bin under `position` at the active
     /// panel's zoom, as the lane plots it: the site itself when zoomed in, else the pooled bin.
-    fn modification_lane_text(
+    pub(crate) fn modification_lane_text(
         &self,
         track_id: TrackId,
         summary_interval: GenomicInterval,

@@ -5,6 +5,10 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **The Modifications lane answers the pointer.** A site under the pointer is lit and ringed
+  as a coverage column is, and once the pointer rests a card gives the place and the share
+  of reads modified there.
+
 - **A split screen's panel title no longer covers the overview bar.** The title's backing
   ran the width of the panel and a little too deep, hiding the top of the bar, the top of
   the box that marks the view, and the chromosome's length. It now sits only behind its own
