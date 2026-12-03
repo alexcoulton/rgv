@@ -219,6 +219,29 @@ held: that needs the loader-side driver, which belongs with stages 4 and 5.
 and the hover counts read the tallies. The existing computation stays as a check in tests.
 *Done when* the picture is pixel-identical on the snapshot tests.
 
+*Stage 3 design, 3 December 2026, after reading the build path.* Why it matters: per-base
+counts are built a whole summary tile at a time (32,768 bases), so zooming in at GAPDH asks
+for the bases of every read of the gene, and is refused on the default budget. Four things
+stand between a loader-side tally and a right answer, each with its answer here:
+
+| Obstacle | Answer |
+|---|---|
+| A block already held is skipped by the next load, so its reads never pass a tally | A load that tallies does not skip: it decodes every block of its stretch (held blocks are recognised and not stored twice) |
+| A tile is often loaded in pieces, and counting overlapping mates once does not add up across pieces | A load that tallies always covers whole tiles (the loaded stretch is already tile-aligned) and never only a missing edge |
+| The file lists equal-start reads in another order than memory does, and which mate counts in an overlap depends on that order | The tally holds back reads sharing a start and adds them in memory's order (start, end, file position) |
+| Settings that change the counts (base-quality floor, mate rule, filter) rebuild today without touching the file | The tally's settings are part of what the load promises, so a change asks for a new load. A stretch loaded with every read's payload still serves any setting from memory |
+
+How it is carried: the rule for drawn-reads payload gains the tally's settings and tile
+width. The loader keeps one `AlleleTally` per tile, feeds every eligible read that passes
+the view's filter before thinning it, and on completion hands the finished tiles to the
+store, which files them where the summary stage already looks (`exact_allele_summary`'s
+cache). If such a tile has been evicted and the reads no longer hold bases, the stretch is
+loaded again rather than failing.
+
+*Done when* tiles tallied at load equal tiles computed from memory on the test corpus,
+including overlapping mates across block boundaries, and zooming in at GAPDH shows per-base
+coverage on the default budget.
+
 **Stage 4. Payload per read.** The store accepts a chunk in which some reads have payload and
 some do not, and every consumer that asks for payload handles its absence.
 *Done when* a chunk with mixed payload round-trips and every consumer in section 8 has a test
@@ -272,9 +295,12 @@ connected. Two things were seen and need a proper measurement:
   before this work does the same, at either budget, and even when it refuses the reads, so
   it is not the drawn reads. Going to an empty place peaks under 1 GB. Nothing in the cache
   budget counts this memory. Cause not yet found.
-- **The heap still peaks around 1 GB** while the pile loads, because a block's payload is
-  decoded whole before it is thinned. Thinning as records are decoded is the next step for
-  this plan's own goal.
+- **The heap seemed to peak around 1 GB** while the pile loaded. This was first put down to
+  a block's payload being decoded whole before it is thinned. That is wrong: the loader
+  already works one physical block (a few hundred reads) at a time, so the unthinned
+  payload in hand is small. The reading itself was taken on a swapping machine and
+  includes freed memory not yet returned; it needs taking again before anything is built
+  on it.
 
 `measure.py` did not work on this file (the view stayed on "checking" while it polled);
 why is not known.
