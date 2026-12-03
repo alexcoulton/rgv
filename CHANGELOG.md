@@ -5,6 +5,13 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **The Settings window scrolls.** It was taller than a small window and its lower settings
+  could not be reached; it now opens no taller than the window and scrolls.
+- **A crash leaves a record.** If RGV stops on an internal error, what went wrong, where, and
+  the stack are written to `last-crash.txt` beside the settings (on macOS,
+  `~/Library/Application Support/RGV`), since an app opened from the Dock has nowhere to
+  print it.
+
 - **A view with more reads than the cache holds still shows coverage.** At a very deep
   place (about a million reads on a highly expressed gene, for one) the reads are refused,
   and the coverage lane used to be left empty with them. It now draws from the coverage

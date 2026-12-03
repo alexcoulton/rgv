@@ -210,6 +210,43 @@ fn install_served_sources() {
     let _ = SERVED_CLIENT.set(client);
 }
 
+/// The file a panic is written to before the process ends: `last-crash.txt` beside the
+/// settings. A panic's own message goes to standard error, which an app opened from the
+/// Finder or the Dock has nowhere to show.
+fn crash_log_path() -> Option<std::path::PathBuf> {
+    Some(
+        launch::default_landmark_user_directory()?
+            .parent()?
+            .join("last-crash.txt"),
+    )
+}
+
+/// Records every panic (what, where, and the stack) in the crash log, then lets the usual
+/// handling run.
+fn install_crash_log() {
+    let Some(path) = crash_log_path() else {
+        return;
+    };
+    let usual = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic| {
+        use std::io::Write as _;
+        let thread = std::thread::current();
+        let report = format!(
+            "RGV {} · thread {}\n{panic}\n\n{}\n",
+            env!("CARGO_PKG_VERSION"),
+            thread.name().unwrap_or("unnamed"),
+            std::backtrace::Backtrace::force_capture()
+        );
+        if let Some(directory) = path.parent() {
+            let _ = std::fs::create_dir_all(directory);
+        }
+        if let Ok(mut file) = std::fs::File::create(&path) {
+            let _ = file.write_all(report.as_bytes());
+        }
+        usual(panic);
+    }));
+}
+
 pub fn run() -> Result<()> {
     let process_started = Instant::now();
     tracing_subscriber::fmt()
@@ -218,6 +255,7 @@ pub fn run() -> Result<()> {
                 .unwrap_or_else(|_| "rgv=info".into()),
         )
         .init();
+    install_crash_log();
     install_served_sources();
 
     let mut options = LaunchOptions::parse();

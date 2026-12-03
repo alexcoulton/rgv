@@ -255,9 +255,14 @@ pub(crate) fn show_system_dialogs(
     }
     if draft.settings_open {
         let context = ui.ctx().clone();
+        // Taller than a small window can show: it scrolls, and never outgrows the window.
+        let tallest = (context.content_rect().height() - 120.0).max(240.0);
         egui::Window::new("Settings")
-                    .default_pos([300.0, 100.0])
+                    .default_pos([300.0, 60.0])
                     .default_width(460.0)
+                    .default_height(tallest)
+                    .max_height(tallest)
+                    .vscroll(true)
                     .open(&mut draft.settings_open)
                     .show(&context, |ui| {
                         ui.heading("Accessibility");
