@@ -156,6 +156,25 @@ Each stage ends with the full suite passing and is useful or harmless on its own
 long-read locus): peak memory, time to first reads, time to settle. Recorded in this file.
 *Done when* the numbers are reproducible within a few percent.
 
+*Stage 1 result, 3 December 2026.* Optimised build at `3dc19ae`, Apple M4, three runs each,
+with `benchmarks/load-sampling/measure.py` (it starts RGV at an empty place, goes to the view,
+and times until the count of reads held stops changing, sampling resident memory throughout).
+
+| View | Cache | Outcome | Time (s) | Peak resident (MiB) |
+|---|---|---|---|---|
+| TP53, `chr17:7668000-7688000` (RNA-seq) | 512 | 17,579 reads held | 0.37, 0.40, 0.42 | 147, 192, 209 |
+| GAPDH, `chr12:6534000-6539000` (RNA-seq) | 2,048 | 970,154 reads held | 3.04, 3.18, 3.19 | 1,012, 1,088, 1,128 |
+| GAPDH, same view | 512 | refused | 1.05, 1.07, 1.07 | 541, 631, 632 |
+| Long reads, `chr20:100000-150000` (mean 15.6 kb) | 512 | 1,278 reads held | 0.95, 1.03, 2.51 | 437, 531, 652 |
+
+Times agree within a few percent, except the first long-read run. Resident memory is noisier:
+the process had 63 to 260 MiB resident before the view was asked for, depending on how much
+start-up work had finished, so peaks are comparable to within about 100 MiB, not a few percent.
+Three things the numbers show: holding GAPDH's reads costs about 1 GiB of real memory, more
+than twice the 410 MiB the reads alone were reported to need; a refusal there takes about a
+second and still fills 540 to 630 MiB on the way; and 1,278 long reads cost as much as several
+hundred thousand short ones.
+
 **Stage 2. Tally alleles and modifications at load, in shadow.** Compute them while
 streaming, alongside the existing computation, and compare. Nothing shown changes.
 *Done when* the two agree on every position of the test corpus and at the three measured
