@@ -307,7 +307,6 @@ pub fn alignment_viewport_change_is_camera_only<H: PresentationHost>(
             (existing_contract.contig == contig)
                 .then_some(existing_contract.layout.igv_interval)
                 .flatten(),
-            projection.allele_detail_refused,
         );
         alignment_scene_contract_equivalent(existing_contract, &contract)
     })
@@ -589,9 +588,6 @@ fn dispatch_queued_alignment_query<H: PresentationHost>(host: &mut H, panel_id: 
                 .as_ref()
                 .filter(|existing| existing.contig == contig)
                 .and_then(|existing| existing.layout.igv_interval),
-            session.alignment_tracks[track_index]
-                .projection(panel_id)
-                .and_then(|projection| projection.allele_detail_refused),
         );
         let reference_backed_alleles = contract.summaries.allele_detail
             != AlleleSummaryDetail::None

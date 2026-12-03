@@ -3929,7 +3929,6 @@ fn scene_contract_equivalence_includes_view_and_highlight_filter_authority() {
         None,
         None,
         None,
-        None,
     );
     assert!(alignment_scene_contract_equivalent(&baseline, &baseline));
 

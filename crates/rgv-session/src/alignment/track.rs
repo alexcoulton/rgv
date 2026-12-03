@@ -989,15 +989,6 @@ pub struct AlignmentPanelProjection {
     pub scene_owner: Option<SourceOwnerId>,
     pub scene_contig: Option<ContigId>,
     pub scene_contract: Option<AlignmentSceneBuildContract>,
-    /// The view (0-based, half-open) whose per-base detail was refused for want of cache.
-    /// While the view stays about there, the scene is asked for without that detail, so the
-    /// reads already shown stay shown; see [`allele_detail_suppressed`].
-    pub allele_detail_refused: Option<(u64, u64)>,
-    /// A refusal has just been answered by asking for the same view without per-base detail,
-    /// and that request has not come to rest. The engine may refuse it too, and reports its
-    /// frames before the refusal; until one or the other settles the request, an idle worker
-    /// is not a failure.
-    pub lighter_request_pending: bool,
     pub scene_policy: Option<AlignmentScenePreparationPolicy>,
     /// Sole liveness authority for the latest unified-scene target. No query-local state can
     /// settle or publish this record.
@@ -1038,7 +1029,6 @@ impl AlignmentPanelProjection {
 
     pub fn settle_failed(&mut self, message: impl Into<String>) {
         let message = message.into();
-        self.lighter_request_pending = false;
         // The window shows this only on hover: keep it in the log too.
         tracing::warn!(%message, "reads could not be loaded");
         self.navigation.transition(
@@ -1052,7 +1042,6 @@ impl AlignmentPanelProjection {
     }
 
     pub fn settle_unavailable(&mut self, message: String) {
-        self.lighter_request_pending = false;
         self.navigation.transition(
             AlignmentNavigationPhase::Unavailable,
             Arc::<str>::from(message.clone()),
@@ -1532,21 +1521,6 @@ pub fn scene_read_sampling(sampling: AlignmentReadSampling) -> ReadSampling {
     }
 }
 
-/// Whether per-base detail stays off for `view`, having been refused for the view `refused`.
-///
-/// It stays off while the view overlaps the refused one and is more than half as wide: a
-/// view that narrow holds fewer reads and is worth asking for again, and one elsewhere is
-/// another matter altogether. Asking again at every small pan would load a deep place over
-/// and over only to be refused each time.
-#[must_use]
-pub fn allele_detail_suppressed(refused: Option<(u64, u64)>, view: (u64, u64)) -> bool {
-    refused.is_some_and(|(start, end)| {
-        view.0 < end
-            && view.1 > start
-            && view.1.saturating_sub(view.0).saturating_mul(2) > end.saturating_sub(start)
-    })
-}
-
 /// The widest view at which IGV loads reads, under its default preferences
 /// (`SAM.MAX_VISIBLE_RANGE`, 30 kb).
 pub const IGV_VISIBILITY_RANGE_BASES: u64 = 30_000;
@@ -1584,7 +1558,6 @@ pub fn alignment_scene_build_contract(
     sought_template: Option<u64>,
     reference_revision: Option<ReferenceRevision>,
     previous_igv_interval: Option<(u64, u64)>,
-    allele_detail_refused: Option<(u64, u64)>,
 ) -> AlignmentSceneBuildContract {
     let filters = &config.filters;
     let detail = viewport.detail_level();
@@ -1592,9 +1565,7 @@ pub fn alignment_scene_build_contract(
     // exact depth reference-independent, but do not publish an allele presentation contract that
     // could cause every observed base to be labelled as an alternate when no reference authority
     // is available.
-    let view = viewport.interval();
     let allele_detail = if reference_revision.is_some()
-        && !allele_detail_suppressed(allele_detail_refused, (view.start(), view.end()))
         && viewport.bases_per_pixel() <= MAXIMUM_ALLELE_COVERAGE_BASES_PER_PIXEL
         && viewport.interval().len() <= MAXIMUM_COVERAGE_BINS as u64
     {
@@ -2299,15 +2270,7 @@ mod lifecycle_tests {
     }
     #[test]
     fn igv_loads_a_view_widened_about_its_centre_and_keeps_it_while_the_view_stays_inside() {
-        use super::{allele_detail_suppressed, igv_loaded_interval};
-        // Per-base detail refused for a view stays off about there, and is asked for again
-        // at under half the width or somewhere else.
-        let refused = Some((1_000, 2_000));
-        assert!(allele_detail_suppressed(refused, (1_000, 2_000)));
-        assert!(allele_detail_suppressed(refused, (1_200, 1_900)));
-        assert!(!allele_detail_suppressed(refused, (1_400, 1_800)));
-        assert!(!allele_detail_suppressed(refused, (5_000, 6_000)));
-        assert!(!allele_detail_suppressed(None, (1_000, 2_000)));
+        use super::igv_loaded_interval;
         // AlignmentDataManager.load: 1 kb of view loads 2 kb each way from its centre.
         assert_eq!(igv_loaded_interval(None, (10_000, 11_000)), (8_500, 12_500));
         // From 7.5 kb of view the 30 kb visibility range caps it at 15 kb each way.

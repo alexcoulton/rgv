@@ -5,6 +5,10 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- Removed: when reads were refused for want of cache, RGV used to ask again without per-base
+  detail. That no longer saves anything, since per-base detail is counted while loading, so
+  a refusal is now simply reported, with the same ways out (zoom in, raise the cache).
+
 - **A downsampled view shows where reads were left out.** An orange strip runs along the top
   of the read rows over every stretch where fewer reads are drawn than are there. Point at it
   to see how many (for example "100 of 30,412 reads drawn"). Coverage above always counts

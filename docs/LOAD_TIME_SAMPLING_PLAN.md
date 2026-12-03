@@ -404,6 +404,22 @@ filter is evaluated as reads load too. This was not in the first draft of the pl
 flag that quietens the idle-worker check while it is in flight (commit `3dc19ae`) come out.
 The notice and its buttons stay, for Complete mode.
 
+*Stage 6 done, 3 December 2026.* The retry without per-base detail, the remembered refused
+view and the flag that quietened the idle-worker check are removed. Per-base detail no longer
+costs memory in a sampled view, and in the views that still hold every read it never did, so
+the retry had nothing left to give. A real refusal was provoked (the million-read pile on a
+128 MiB budget, zoomed in): it settles on the notice with its buttons, coverage stays, and
+no liveness failure is raised.
+
+*Stage 7 not built, 3 December 2026.* It was conditional on need. After the cuts above the
+read store at GAPDH (970,154 reads) is 223 MiB against a cap of 410 on the default budget,
+so the default now holds about 1.8 million spliced reads in one loaded stretch, and each
+further 512 MiB of budget about 2.2 million more. Dropping placement would cost finding a
+read by name, filters on position and re-sampling after a filter change at such places. If
+a place of several million reads becomes ordinary, the first thing to take is the 46 MiB of
+read names of undrawn reads (kept only for sampling priority and find-by-name), before the
+positions themselves.
+
 **Stage 7, only if needed. Drop placement for undrawn reads at extreme depth.** Above a
 threshold of reads per stretch, undrawn reads are counted and not kept at all. Find-by-name
 and placement filters then re-read the file there.
