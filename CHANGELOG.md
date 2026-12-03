@@ -5,6 +5,12 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **A view with more reads than the cache holds still shows coverage.** At a very deep
+  place (about a million reads on a highly expressed gene, for one) the reads are refused,
+  and the coverage lane used to be left empty with them. It now draws from the coverage
+  pyramid at any zoom when that happens, and the notice says in plain words how much the
+  reads need, how much the cache allows, and to zoom in or raise the cache budget.
+
 - **Reads as IGV shows them, for comparing the two side by side.** A new alignment preset,
   "IGV comparison", shows the reads IGV shows with its default preferences (duplicates and
   vendor-failed reads hidden, secondary and supplementary shown, every read given a row) on

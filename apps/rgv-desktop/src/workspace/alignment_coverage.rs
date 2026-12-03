@@ -221,6 +221,16 @@ impl Viewer {
             .flatten()
     }
 
+    /// Whether the reads of this panel's view were refused: there are more of them than the
+    /// cache holds, so the lane has no read evidence to count depth from.
+    fn alignment_reads_refused(&self, panel_id: PanelId, track_index: usize) -> bool {
+        self.session
+            .alignment_tracks
+            .get(track_index)
+            .and_then(|track| track.projection(panel_id))
+            .is_some_and(|projection| projection.unavailable.is_some())
+    }
+
     /// The panel's viewport in the track's own contig space, at the live panel width.
     fn alignment_coverage_viewport(
         &self,
@@ -314,7 +324,11 @@ impl Viewer {
                 let viewport = lane_on_screen
                     .then(|| self.alignment_coverage_viewport(panel_id, track_index))
                     .flatten()
-                    .filter(|viewport| alignment_coverage_pyramid_zoom(viewport.bases_per_pixel()));
+                    // Where the reads were refused the pyramid is asked for at any zoom.
+                    .filter(|viewport| {
+                        alignment_coverage_pyramid_zoom(viewport.bases_per_pixel())
+                            || self.alignment_reads_refused(panel_id, track_index)
+                    });
                 let owner = alignment_coverage_owner(panel_id);
                 let Some(viewport) = viewport else {
                     // Nothing is asked of the pyramid here: forget the owner's request and
@@ -349,6 +363,7 @@ impl Viewer {
                     .get(&(panel_id, track_id))
                     .copied()
                     .unwrap_or(0);
+                let reads_refused = self.alignment_reads_refused(panel_id, track_index);
                 let track = &mut self.session.alignment_tracks[track_index];
                 let coverage = &mut track.projection_mut(panel_id).coverage;
                 let mut request = alignment_coverage_request(
@@ -375,6 +390,7 @@ impl Viewer {
                     select_alignment_coverage_mode(
                         request.bases_per_pixel,
                         exact_ready,
+                        reads_refused,
                         request.generation,
                         summary.as_ref(),
                     ),
@@ -518,6 +534,7 @@ impl Viewer {
                 if !select_alignment_coverage_mode(
                     viewport.bases_per_pixel(),
                     exact_ready,
+                    self.alignment_reads_refused(panel.id, track_index),
                     request.generation,
                     Some(&summary),
                 )

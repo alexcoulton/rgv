@@ -614,9 +614,7 @@ pub fn poll_alignment_events<H: PresentationHost>(host: &mut H) {
                 }
 
                 if disposition == AlignmentSceneResourcePressureDisposition::Infeasible {
-                    let message = format!(
-                        "Alignment scene requires more cache capacity than the configured limit: {pressure}"
-                    );
+                    let message = reads_refused_message(&pressure.to_string());
                     let projection = session.alignment_tracks[track_index].projection_mut(panel_id);
                     projection.scene_pressure_retry = None;
                     projection.settle_unavailable(message.clone());
@@ -1156,4 +1154,50 @@ pub fn poll_alignment_events<H: PresentationHost>(host: &mut H) {
         host.prepare_alignment_scene_frame();
     }
     host.request_redraw();
+}
+
+/// What the reads lane says when the reads of a view need more memory than the cache allows.
+/// `pressure` is the ledger's refusal, which names the bytes asked for and the limit.
+fn reads_refused_message(pressure: &str) -> String {
+    let bytes_after = |label: &str| {
+        let rest = &pressure[pressure.find(label)? + label.len()..];
+        rest.trim_start()
+            .split(|character: char| !character.is_ascii_digit())
+            .next()?
+            .parse::<u64>()
+            .ok()
+    };
+    let mebibytes = |bytes: u64| bytes.div_ceil(1 << 20);
+    match (bytes_after("requested"), bytes_after("limit")) {
+        (Some(needed), Some(limit)) => format!(
+            "Too many reads to show here: they need {} MiB and the cache allows {} MiB. \
+             Coverage is shown without them. Zoom in, or raise the cache budget in Settings.",
+            mebibytes(needed),
+            mebibytes(limit)
+        ),
+        _ => format!(
+            "Too many reads to show here for the cache budget ({pressure}). Coverage is shown \
+             without them. Zoom in, or raise the cache budget in Settings."
+        ),
+    }
+}
+
+#[cfg(test)]
+mod reads_refused_message_tests {
+    use super::reads_refused_message;
+
+    #[test]
+    fn the_refusal_gives_the_sizes_in_mebibytes_and_what_to_do() {
+        let message = reads_refused_message(
+            "allocation budget exceeded: requested 429562586, charged 429562586, reserved 0, \
+             limit 429491122",
+        );
+        assert!(message.starts_with(
+            "Too many reads to show here: they need 410 MiB and the cache allows 410 MiB."
+        ));
+        assert!(message.ends_with("Zoom in, or raise the cache budget in Settings."));
+        // A refusal worded another way is still explained, with its own words kept.
+        let other = reads_refused_message("transient scratch refused");
+        assert!(other.contains("transient scratch refused") && other.contains("Zoom in"));
+    }
 }

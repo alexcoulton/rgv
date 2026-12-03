@@ -175,15 +175,21 @@ pub fn alignment_coverage_pyramid_zoom(bases_per_pixel: f64) -> bool {
 /// describes data the panel no longer asks for. A publication of the current generation built
 /// for an earlier camera is drawn; it counts as complete only if it shows the whole current
 /// view at the level the current zoom asks for.
+///
+/// `reads_refused`: the reads of this view were refused (more of them than the cache holds).
+/// The pyramid then stands in at any zoom, coarse as its bins are there: depth in wide bins
+/// says more than an empty lane.
 pub fn select_alignment_coverage_mode(
     bases_per_pixel: f64,
     exact_read_depth_ready: bool,
+    reads_refused: bool,
     current_generation: u64,
     publication: Option<&CoveragePublicationSummary>,
 ) -> AlignmentCoverageMode {
     let detail = DetailLevel::for_bases_per_pixel(bases_per_pixel);
     let overview = detail == DetailLevel::Overview;
-    if !alignment_coverage_pyramid_zoom(bases_per_pixel) || (!overview && exact_read_depth_ready) {
+    let pyramid_stands_in = alignment_coverage_pyramid_zoom(bases_per_pixel) || reads_refused;
+    if !pyramid_stands_in || (!overview && exact_read_depth_ready) {
         return AlignmentCoverageMode::ReadEvidence;
     }
     let usable = publication.filter(|publication| {
@@ -567,7 +573,7 @@ mod tests {
         ];
         for (bases_per_pixel, ready, publication, expected) in cases {
             assert_eq!(
-                select_alignment_coverage_mode(bases_per_pixel, ready, 4, publication),
+                select_alignment_coverage_mode(bases_per_pixel, ready, false, 4, publication),
                 expected,
                 "{bases_per_pixel} bp/px, ready {ready}"
             );
@@ -578,15 +584,15 @@ mod tests {
     fn publications_of_another_generation_are_ignored() {
         let stale = publication(3);
         assert_eq!(
-            select_alignment_coverage_mode(5_000.0, false, 4, Some(&stale)),
+            select_alignment_coverage_mode(5_000.0, false, false, 4, Some(&stale)),
             AlignmentCoverageMode::IndexDensity
         );
         assert_eq!(
-            select_alignment_coverage_mode(100.0, false, 4, Some(&stale)),
+            select_alignment_coverage_mode(100.0, false, false, 4, Some(&stale)),
             AlignmentCoverageMode::Pending
         );
         assert_eq!(
-            select_alignment_coverage_mode(5_000.0, false, 3, Some(&stale)),
+            select_alignment_coverage_mode(5_000.0, false, false, 3, Some(&stale)),
             AlignmentCoverageMode::PyramidExact
         );
     }
@@ -606,7 +612,7 @@ mod tests {
                 ..publication(1)
             },
         ] {
-            let mode = select_alignment_coverage_mode(2_000.0, false, 1, Some(&summary));
+            let mode = select_alignment_coverage_mode(2_000.0, false, false, 1, Some(&summary));
             assert_eq!(mode, AlignmentCoverageMode::PyramidCoarse);
             assert!(mode.is_pending());
             let (label, _) =
@@ -625,7 +631,7 @@ mod tests {
             },
         ] {
             assert_eq!(
-                select_alignment_coverage_mode(2_000.0, false, 1, Some(&summary)),
+                select_alignment_coverage_mode(2_000.0, false, false, 1, Some(&summary)),
                 AlignmentCoverageMode::IndexDensity
             );
         }
