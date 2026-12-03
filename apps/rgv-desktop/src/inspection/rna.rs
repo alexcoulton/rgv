@@ -968,7 +968,7 @@ pub(crate) fn paint_supplementary_chain_diagram(
             painter.text(
                 egui::pos2(rect.left() + 8.0, centre_y + 13.0),
                 egui::Align2::LEFT_CENTER,
-                "5\u{2032} to 3\u{2032}",
+                "5' to 3'",
                 egui::FontId::proportional(10.0),
                 crate::theme::adapt(egui::Color32::from_gray(110)),
             );
