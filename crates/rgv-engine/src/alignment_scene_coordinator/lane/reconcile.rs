@@ -155,6 +155,7 @@ impl AlignmentSceneSourceLane {
             return Ok(None);
         }
         let roots_cover = self.source_roots_cover(actor, &desired);
+
         if self.staged_scene_builds {
             self.request_scene_build(owner, presentation, &desired, roots_cover);
             return Ok(None);

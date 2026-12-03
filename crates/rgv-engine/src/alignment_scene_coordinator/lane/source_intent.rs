@@ -39,7 +39,11 @@ impl AlignmentSceneSourceLane {
         // admission is evaluated only against the exact visible camera. If independently cached
         // coverage leaves only an edge missing, repeat the bounded horizon so the decoder can
         // still count the whole camera rather than making a decision from a partial interval.
-        let acquisition_target = if missing.contains_interval(admission_target) {
+        // A load that takes per-base counts as it goes must cover whole summary tiles, which
+        // the horizon does and a missing edge of it need not.
+        let acquisition_target = if missing.contains_interval(admission_target)
+            && self.contract.payload.allele_tally().is_none()
+        {
             missing
         } else {
             desired.source_horizon
@@ -81,6 +85,12 @@ impl AlignmentSceneSourceLane {
             desired.direction != CameraDirection::Left,
         ) else {
             return Ok(None);
+        };
+        // As for a foreground load: one that takes per-base counts covers whole tiles.
+        let missing = if self.contract.payload.allele_tally().is_some() {
+            desired.source_horizon
+        } else {
+            missing
         };
         if self.speculation_refusal == Some(missing) {
             return Ok(None);

@@ -245,6 +245,11 @@ impl EvidenceCacheLocation {
     }
 }
 
+/// `payload` asked of every read.
+fn every_read(payload: &PayloadContract) -> PayloadContract {
+    payload.clone().with_scope(crate::PayloadScope::EveryRead)
+}
+
 impl EvidenceStore {
     /// Gives the store its source's read-group table (sample and library per read group).
     #[must_use]
@@ -312,6 +317,44 @@ impl EvidenceStore {
     /// physical chunks alone never imply coverage.
     #[must_use]
     pub fn cached_covers(&self, target: GenomicInterval, payload: &PayloadContract) -> bool {
+        if self.allele_tallies_missing(target, payload) {
+            // The reads may be held, but not the counts their load took, and those cannot be
+            // taken again from reads whose bases were let go. Only reads held in full will do.
+            return self.cached_covers_reads(target, &every_read(payload));
+        }
+        self.cached_covers_reads(target, payload)
+    }
+
+    /// Whether `payload` asks for per-base counts taken at load and the summary cache lacks
+    /// one for a tile `target` covers whole.
+    fn allele_tallies_missing(&self, target: GenomicInterval, payload: &PayloadContract) -> bool {
+        let Some(spec) = payload.allele_tally() else {
+            return false;
+        };
+        let Ok(tiles) = CanonicalGenomicTile::covering(target, spec.tile_bases, spec.contig_length)
+        else {
+            return false;
+        };
+        tiles.into_iter().any(|tile| {
+            tile.interval(spec.contig_length)
+                .is_ok_and(|interval| target.contains_interval(interval))
+                && {
+                    let key = ExactAlleleSummaryKey::new(
+                        self.source_revision,
+                        self.record_contract,
+                        spec.contract,
+                        tile,
+                    );
+                    // A few tiles at most, so a scan; the index needs the store mutably.
+                    !self
+                        .allele_summaries
+                        .iter()
+                        .any(|cached| cached.key == key && cached.view_filter == spec.view_filter)
+                }
+        })
+    }
+
+    fn cached_covers_reads(&self, target: GenomicInterval, payload: &PayloadContract) -> bool {
         if self.current.as_ref().is_some_and(|current| {
             current.root.payload().satisfies(payload)
                 && current.root.eligible_coverage().covers(target)
@@ -354,6 +397,20 @@ impl EvidenceStore {
     /// acquisition certificates participate; salvaged chunks cannot manufacture coverage.
     #[must_use]
     pub fn cached_missing_interval(
+        &self,
+        target: GenomicInterval,
+        payload: &PayloadContract,
+        prefer_right: bool,
+    ) -> Option<GenomicInterval> {
+        if self.allele_tallies_missing(target, payload) {
+            // As in `cached_covers`: without the counts, the whole stretch is to load again
+            // unless its reads are held in full.
+            return (!self.cached_covers_reads(target, &every_read(payload))).then_some(target);
+        }
+        self.cached_missing_reads(target, payload, prefer_right)
+    }
+
+    fn cached_missing_reads(
         &self,
         target: GenomicInterval,
         payload: &PayloadContract,

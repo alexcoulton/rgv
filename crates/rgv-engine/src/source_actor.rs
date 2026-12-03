@@ -293,6 +293,15 @@ pub trait CanonicalAlignmentSourceBackend {
 
     fn retarget(&mut self, work: &SourceWork) -> Result<(), Self::Error>;
 
+    /// Per-base counts the work that has just completed took as its reads went by, when its
+    /// payload contract asked for them. The actor files them in the store before it admits the
+    /// work's reads. The default takes none, which is right only for a backend never given a
+    /// contract that asks for them: the store treats a stretch whose counts are missing as
+    /// not loaded.
+    fn take_allele_tallies(&mut self) -> Vec<rgv_alignment_scene::TalliedAlleleTile> {
+        Vec::new()
+    }
+
     /// Like [`Self::begin_work`], for a backend that can skip source units whose records
     /// `store` still holds. Returns the resident chunks the stream will not decode again: they
     /// are part of this transaction exactly as if it had decoded them, and the actor adds them
@@ -661,6 +670,9 @@ where
                 }
             }
             CanonicalDecodeCheckpoint::Complete(coverage) => {
+                // Before the reads are admitted: a scene built from them must find the counts.
+                self.store
+                    .admit_allele_tallies(self.backend.take_allele_tallies())?;
                 let acquisition = Arc::new(EvidenceAcquisition::new(
                     coverage,
                     self.transaction_chunks.drain(..),

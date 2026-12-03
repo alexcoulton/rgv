@@ -242,6 +242,27 @@ loaded again rather than failing.
 including overlapping mates across block boundaries, and zooming in at GAPDH shows per-base
 coverage on the default budget.
 
+*Stage 3 result, 3 December 2026.* Built as designed above. Where a sampled view shows
+per-base detail, the load takes the counts as its reads go by and the bases of undrawn reads
+are then let go.
+
+- Counts taken at load equal counts from reads held in memory: a test over 60 generated
+  cases, and in the app at 300 positions of a million-read pile (after zooming, panning and
+  returning) and at 400 positions of real paired-end exome data at TP53. No position differed.
+- The million-read pile, zoomed in to 300 bases, shows per-base coverage on the default 512
+  MiB budget. Before, that view was refused.
+- Found on the way: the desktop accepted a published scene only if its payload contract was
+  exactly the one asked for, while the engine reuses reads held with more. After zooming in
+  and out again the reads never appeared. The desktop now judges it as the engine does.
+- Found on the way: a load that restarts kept its thinner from the abandoned pass, which
+  counts each read it is offered. It now starts afresh.
+
+Not done in this stage: quick consensus and modification counts still read reads held in
+memory (quick consensus asks for every read's payload; reads carrying modification tags are
+never thinned). Crossing into per-base detail loads the stretch again, since counts cannot
+be taken from reads already let go; taking them at every load of a narrow stretch (4.5)
+would avoid that.
+
 **Stage 4. Payload per read.** The store accepts a chunk in which some reads have payload and
 some do not, and every consumer that asks for payload handles its absence.
 *Done when* a chunk with mixed payload round-trips and every consumer in section 8 has a test

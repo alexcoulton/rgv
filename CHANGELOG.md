@@ -5,6 +5,13 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Zooming in at a very deep place now works on the default cache budget.** Per-base coverage
+  (the coloured mismatch bars) needs the bases of every read, which is what used to be refused
+  as "too many reads" when zooming in. The counts are now taken as the reads are loaded, after
+  which only the reads that are drawn keep their bases. The counts are identical to before.
+- Fixed: after zooming in to per-base detail and out again, the reads could stay on
+  "Preparing complete reads" and never appear.
+
 - **Deep places take much less memory.** Two internal lists that each cost 56 bytes for every
   loaded read are gone: which reads pass the filters is now one bit a read, and a read's
   identity is read from what is already stored. At a place with a million reads this is about

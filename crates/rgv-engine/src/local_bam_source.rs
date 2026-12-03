@@ -42,6 +42,15 @@ pub enum LocalBamSourceControl {
     SetCancellationChunk(NonZeroUsize),
 }
 
+/// The per-base counts of one piece of work: those being taken, whether taking them failed,
+/// and the finished tiles awaiting the actor.
+#[derive(Default)]
+struct AlleleTallyState {
+    running: Option<rgv_alignment_scene::LoadAlleleTally>,
+    failed: Option<rgv_alignment_scene::ExactAlleleSummaryError>,
+    finished: Vec<rgv_alignment_scene::TalliedAlleleTile>,
+}
+
 /// Production adapter from a resumable positioned decoder to canonical immutable evidence.
 ///
 /// This backend serves every production alignment source: local BAM through `HTSlib`, and
@@ -64,6 +73,9 @@ pub struct PositionedAlignmentBackend {
     /// Which reads of the work in hand keep their payload, when the work asks for payload
     /// for the drawn reads only: the work's id and its thinner, carried from block to block.
     thinner: std::sync::Mutex<Option<(u64, rgv_alignment_scene::DrawnReadsThinner)>>,
+    /// Per-base counts being taken for the work in hand, when its payload contract asks for
+    /// them, and the finished tiles of the work that last completed.
+    allele_tally: std::sync::Mutex<AlleleTallyState>,
 }
 
 /// Former name of [`PositionedAlignmentBackend`], from when it served local BAM only.
@@ -766,6 +778,7 @@ impl PositionedAlignmentBackend {
             options,
             receipts: ReceiptBook::new(RECEIPT_BYTE_LIMIT),
             thinner: std::sync::Mutex::new(None),
+            allele_tally: std::sync::Mutex::new(AlleleTallyState::default()),
         })
     }
 
@@ -861,11 +874,24 @@ impl PositionedAlignmentBackend {
         }
         let spec = work.intent().spec();
         let options = self.options_for(spec.payload())?;
+        *self
+            .allele_tally
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = AlleleTallyState::default();
+        // A stream that starts again offers its reads again. The thinner counts each read it
+        // is offered, so one carried over from the abandoned pass would count them twice.
+        *self
+            .thinner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         let (skip, resident) = match store {
-            Some(store) => self
-                .receipts
-                .resumable(spec.target(), &options, spec.payload(), store),
-            None => (Vec::new(), Vec::new()),
+            // A load that takes per-base counts must see every read, so it skips nothing: a
+            // block already held would otherwise never pass the tally.
+            Some(store) if spec.payload().allele_tally().is_none() => {
+                self.receipts
+                    .resumable(spec.target(), &options, spec.payload(), store)
+            }
+            _ => (Vec::new(), Vec::new()),
         };
         self.decoder.begin_resuming(
             spec.target(),
@@ -878,6 +904,50 @@ impl PositionedAlignmentBackend {
             },
         )?;
         Ok(resident)
+    }
+
+    /// Adds a decoded block to the per-base counts of the work in hand, when its payload
+    /// contract asks for them. Every retained read that passes the view's filter is counted,
+    /// with its bases, before any is let go. A count that fails is abandoned for the whole
+    /// work, which then fails when it completes.
+    fn tally_alleles(&self, work: &SourceWork, decoded: &Arc<AlignmentBatch>) {
+        let spec = work.intent().spec();
+        let rgv_alignment_scene::PayloadScope::DrawnReads(rule) = spec.payload().scope() else {
+            return;
+        };
+        let Some(tally_spec) = rule.allele_tally else {
+            return;
+        };
+        let mut state = self
+            .allele_tally
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if state.failed.is_some() {
+            return;
+        }
+        if state.running.is_none() {
+            match rgv_alignment_scene::LoadAlleleTally::new(tally_spec, spec.target()) {
+                Ok(tally) => state.running = Some(tally),
+                Err(error) => {
+                    state.failed = Some(error);
+                    return;
+                }
+            }
+        }
+        let counted = state
+            .running
+            .as_mut()
+            .expect("a tally was just ensured")
+            .add_block(decoded, |index| {
+                decoded
+                    .record_view(index)
+                    .and_then(|record| rule.view_filter.passes_by_placement(record))
+                    .unwrap_or(true)
+            });
+        if let Err(error) = counted {
+            state.running = None;
+            state.failed = Some(error);
+        }
     }
 
     /// Per read of a decoded block, whether it keeps its payload under `rule`. The decision is
@@ -951,6 +1021,8 @@ impl PositionedAlignmentBackend {
                 .push_with_source_position(&record.record, record.source_position)
                 .map_err(AlignmentError::BatchOverflow)?;
         }
+        let decoded = Arc::new(decoded);
+        self.tally_alleles(work, &decoded);
 
         // The decoded batch is bounded decoder scratch. Before creating any retained scene
         // allocation, reserve conservative maxima for core, payload, and overlap storage. Core
@@ -1203,6 +1275,30 @@ impl CanonicalAlignmentSourceBackend for PositionedAlignmentBackend {
                 let coverage = self.coverage(work, completion.interval, completion.stats)?;
                 match status {
                     IndividualReadStatus::Complete => {
+                        let mut state = self
+                            .allele_tally
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        if let Some(error) = state.failed.take() {
+                            return Err(error.into());
+                        }
+                        // A stretch with no reads still has its tiles: all zeros. Without
+                        // them the store would take the stretch for not yet loaded.
+                        let spec = work.intent().spec();
+                        let tally = match (state.running.take(), spec.payload().allele_tally()) {
+                            (Some(tally), _) => Some(tally),
+                            (None, Some(tally_spec)) => {
+                                Some(rgv_alignment_scene::LoadAlleleTally::new(
+                                    tally_spec,
+                                    spec.target(),
+                                )?)
+                            }
+                            (None, None) => None,
+                        };
+                        if let Some(tally) = tally {
+                            state.finished = tally.finish()?;
+                        }
+                        drop(state);
                         Ok(CanonicalDecodeCheckpoint::Complete(coverage))
                     }
                     IndividualReadStatus::TooDense { .. } => {
@@ -1222,6 +1318,16 @@ impl CanonicalAlignmentSourceBackend for PositionedAlignmentBackend {
 
     fn retarget(&mut self, work: &SourceWork) -> Result<(), Self::Error> {
         self.begin_or_retarget(work, None).map(drop)
+    }
+
+    fn take_allele_tallies(&mut self) -> Vec<rgv_alignment_scene::TalliedAlleleTile> {
+        std::mem::take(
+            &mut self
+                .allele_tally
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .finished,
+        )
     }
 
     fn cancel(&mut self, _work: &SourceWork) {
@@ -1269,6 +1375,10 @@ fn count_to_u64(value: usize) -> Result<u64, LocalBamCanonicalBackendError> {
 
 #[derive(Debug, Error)]
 pub enum LocalBamCanonicalBackendError {
+    /// The per-base counts a load was asked to take as its reads went by could not be taken.
+    /// The load fails as a whole: its reads no longer hold the bases to count from.
+    #[error("per-base counts could not be taken while loading: {0}")]
+    AlleleTally(#[from] rgv_alignment_scene::ExactAlleleSummaryError),
     #[error("the alignment source has no validated immutable revision")]
     MissingSourceRevision,
     #[error("source work belongs to a different alignment source revision")]

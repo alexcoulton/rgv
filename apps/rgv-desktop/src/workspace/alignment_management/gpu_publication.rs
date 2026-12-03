@@ -180,7 +180,10 @@ pub(crate) fn alignment_scene_snapshot_satisfies_contract(
     let summaries = snapshot.summaries();
     evidence.source_revision() == contract.source_revision
         && evidence.record_contract() == contract.record_contract
-        && evidence.payload() == &contract.payload
+        // As the engine judges it (`scene_roots_satisfy_contract`): reads held with more than
+        // was asked for serve the request. Requiring the same contract here refused scenes the
+        // engine had rightly reused, and the reads then never appeared.
+        && evidence.payload().satisfies(&contract.payload)
         && atlas.source_revision() == contract.source_revision
         && atlas.record_contract() == contract.record_contract
         && atlas.layout_contract() == contract.layout

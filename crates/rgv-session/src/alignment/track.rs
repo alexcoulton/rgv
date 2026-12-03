@@ -1654,12 +1654,32 @@ pub fn alignment_scene_build_contract(
     // of reads that are not drawn, only the reads that may be drawn need hold their payload.
     // The rest hold their placement, from which depth, pairs and junctions are counted. That
     // is what lets a place with a million reads be loaded at all.
+    //
+    // Per-base counts are decided from every read's bases. Where they are shown, the load
+    // takes them as the reads go by, before letting the bases of undrawn reads go.
+    let allele_tally = (allele_detail != AlleleSummaryDetail::None).then(|| {
+        rgv_alignment_scene::AlleleTallySpec {
+            tile_bases: NonZeroU64::new(DESKTOP_ALIGNMENT_SCENE_TILE_BASES)
+                .expect("the scene tile width is non-zero"),
+            contig_length,
+            contract: rgv_alignment_scene::AlleleSummaryContract::new(
+                filters.overlapping_mate_policy,
+                filters.minimum_base_quality,
+                allele_detail,
+            ),
+            // What a root derived by this filter reports; a view without one is not derived.
+            view_filter: if view_filter.is_empty() {
+                rgv_alignment_scene::ContractFingerprint::new(0)
+            } else {
+                view_filter.fingerprint()
+            },
+        }
+    });
     let payload = match scene_read_sampling(filters.read_sampling) {
         ReadSampling::Downsampled {
             window_bases,
             maximum_reads,
-        } if allele_detail == AlleleSummaryDetail::None
-            && !filters.quick_consensus
+        } if !filters.quick_consensus
             && !filters.view_as_pairs
             && matches!(filters.read_linking, rgv_core::ReadLinking::None)
             && filters.alignment_group_mode == AlignmentGroupMode::None
@@ -1674,7 +1694,7 @@ pub fn alignment_scene_build_contract(
                     maximum_reads,
                     sought_template,
                     view_filter: view_filter.clone(),
-                    allele_tally: None,
+                    allele_tally,
                 },
             )))
         }
