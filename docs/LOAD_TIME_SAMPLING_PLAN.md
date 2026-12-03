@@ -180,6 +180,15 @@ streaming, alongside the existing computation, and compare. Nothing shown change
 *Done when* the two agree on every position of the test corpus and at the three measured
 places, including pairs whose mates overlap.
 
+*Stage 2 result, 3 December 2026.* Both counts turned out to be nearer to this than the plan
+assumed. The per-base (allele) count was already a loop over reads in listed order, with the
+mate overlap handled as the reads go by (`AlignmentMateOverlapCollapser`), and the
+modification count was already built one read at a time (`ModificationSummaryBuilder`). The
+allele loop is now `AlleleTally` (`allele_summary.rs`): `add` one read, `finish` for the bins.
+The existing builder uses it, so the two cannot differ, and the suite passes unchanged (2,634).
+What is not yet done is feeding either tally from the loader instead of from reads already
+held: that needs the loader-side driver, which belongs with stages 4 and 5.
+
 **Stage 3. Use the load-time tallies.** Allele and modification summaries, quick consensus
 and the hover counts read the tallies. The existing computation stays as a check in tests.
 *Done when* the picture is pixel-identical on the snapshot tests.

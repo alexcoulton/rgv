@@ -166,8 +166,7 @@ impl ExactAlleleSummaryTile {
             maximum_bytes.saturating_add(selection.len().saturating_mul(64)),
             reservation_kind,
         )?;
-        let mut alleles = PileupBuilder::new(interval, bins, contract.minimum_base_quality());
-        let mut collapser = AlignmentMateOverlapCollapser::new(contract.overlapping_mate_policy());
+        let mut tally = AlleleTally::new(interval, bins, contract, walk);
 
         for index in 0..selection.len() {
             let record = selection
@@ -176,157 +175,9 @@ impl ExactAlleleSummaryTile {
             let sequence = selection
                 .sequence(index)
                 .ok_or(ExactAlleleSummaryError::MissingSequenceCapability)?;
-            let (bases, qualities) = match sequence {
-                SequenceView::Present { bases, qualities } => (bases, qualities.unwrap_or(&[])),
-                SequenceView::Missing => (&[][..], &[][..]),
-                SequenceView::NotLoaded => {
-                    return Err(ExactAlleleSummaryError::MissingSequenceCapability);
-                }
-            };
-            // A read stored without qualities (`*` in SAM, 0xFF in BAM) is not an error: each of
-            // its bases passes the quality threshold and counts at the standard weight, as a
-            // base with a missing quality does and as IGV counts it. Failing here made a whole
-            // region unloadable because of one such read.
-            let qualities = if qualities.len() == bases.len() {
-                qualities
-            } else {
-                &[]
-            };
-            let flags = record.flags();
-            let reverse = flags.is_reverse();
-            let bisulfite_reverse = bisulfite_strand_is_reverse(flags);
-            // The mask follows the earlier mate's own CIGAR and base-quality eligibility, exactly
-            // as the direct rgv-hts pileup query does: a deletion, `N` skip or rejected base in
-            // the earlier mate must not hide the later mate's evidence.
-            let minimum_base_quality = contract.minimum_base_quality();
-            let overlap_mask = collapser.mask_for_alignment(
-                AlignmentMateAlignment {
-                    read_name: record.read_name(),
-                    contig: record.contig(),
-                    start: record.start(),
-                    end: record.end(),
-                    flags,
-                    mate_contig: record.mate_contig(),
-                    mate_start: record.mate_start(),
-                },
-                record.cigar().iter().copied(),
-                |read_position| {
-                    base_observation_is_counted(
-                        bases.len(),
-                        qualities,
-                        read_position,
-                        minimum_base_quality,
-                    )
-                },
-            );
-            let overlap_mask = overlap_mask.as_ref();
-            let mut reference_position = record.start();
-            let mut read_position = 0_usize;
-            let mut collapsed = 0_u64;
-            for operation in record.cigar() {
-                // An insertion at the tile's end is still owned by the tile's last base, so
-                // only an operation starting beyond the end proves the rest is irrelevant.
-                if walk == CigarWalk::EnterAtTile && reference_position > interval.end() {
-                    break;
-                }
-                match operation.kind {
-                    CigarOpKind::Match
-                    | CigarOpKind::SequenceMatch
-                    | CigarOpKind::SequenceMismatch => {
-                        let end = reference_position.saturating_add(u64::from(operation.len));
-                        // Only the bases inside the tile can be counted here; a long read
-                        // crossing many tiles must not be re-read base by base for each.
-                        let offsets = match walk {
-                            CigarWalk::Whole => 0..operation.len as usize,
-                            CigarWalk::EnterAtTile => {
-                                let first = interval.start().saturating_sub(reference_position);
-                                let last =
-                                    interval.end().min(end).saturating_sub(reference_position);
-                                usize::try_from(first).unwrap_or(usize::MAX)
-                                    ..usize::try_from(last).unwrap_or(usize::MAX)
-                            }
-                        };
-                        for offset in offsets {
-                            let position = reference_position.saturating_add(offset as u64);
-                            if !interval.contains(position)
-                                || overlap_mask.is_some_and(|mask| mask.masks_base(position))
-                            {
-                                continue;
-                            }
-                            let sequence_index = read_position.saturating_add(offset);
-                            let Some((base, quality)) =
-                                aligned_observation(bases, qualities, sequence_index)
-                            else {
-                                continue;
-                            };
-                            alleles.add_base_with_bisulfite_strand(
-                                position,
-                                base,
-                                quality,
-                                reverse,
-                                bisulfite_reverse,
-                            );
-                        }
-                        let clipped_start = reference_position.max(interval.start());
-                        let clipped_end = end.min(interval.end());
-                        if clipped_start < clipped_end {
-                            collapsed = collapsed.saturating_add(overlap_mask.map_or(0, |mask| {
-                                mask.add_unmasked_depth_range(clipped_start, clipped_end, |_, _| {})
-                            }));
-                        }
-                        read_position = read_position.saturating_add(operation.len as usize);
-                        reference_position = end;
-                    }
-                    CigarOpKind::Deletion => {
-                        let end = reference_position.saturating_add(u64::from(operation.len));
-                        let clipped_start = reference_position.max(interval.start());
-                        let clipped_end = end.min(interval.end());
-                        if clipped_start < clipped_end {
-                            if let Some(mask) = overlap_mask {
-                                collapsed =
-                                    collapsed.saturating_add(mask.add_unmasked_deletion_range(
-                                        clipped_start,
-                                        clipped_end,
-                                        |start, end| alleles.add_deletion(start, end, reverse),
-                                    ));
-                            } else {
-                                alleles.add_deletion(clipped_start, clipped_end, reverse);
-                            }
-                        }
-                        reference_position = end;
-                    }
-                    CigarOpKind::ReferenceSkip => {
-                        reference_position =
-                            reference_position.saturating_add(u64::from(operation.len));
-                    }
-                    CigarOpKind::Insertion => {
-                        // Pileup insertion evidence is globally owned by the preceding reference
-                        // base (position zero owns a leading insertion at zero). Test ownership
-                        // against that canonical anchor, not the right-hand CIGAR cursor. Calling
-                        // `add_insertion` from both adjacent tiles would otherwise either omit the
-                        // event from the left tile or duplicate it through the builder's local
-                        // boundary fallback.
-                        let insertion_anchor = reference_position.saturating_sub(1);
-                        if interval.contains(insertion_anchor)
-                            && !overlap_mask
-                                .is_some_and(|mask| mask.masks_indel(reference_position))
-                        {
-                            alleles.add_insertion(reference_position, reverse);
-                        }
-                        read_position = read_position.saturating_add(operation.len as usize);
-                    }
-                    CigarOpKind::SoftClip => {
-                        read_position = read_position.saturating_add(operation.len as usize);
-                    }
-                    CigarOpKind::HardClip | CigarOpKind::Padding => {}
-                }
-            }
-            collapser.note_collapsed(collapsed);
+            tally.add(record, sequence)?;
         }
-        if !collapser.complete() {
-            return Err(ExactAlleleSummaryError::MateOverlapCapacityExceeded);
-        }
-        let sites = alleles.finish_alleles();
+        let (sites, collapsed_mate_bases) = tally.finish()?;
         let retained_bytes = size_of::<Self>()
             .saturating_add(sites.capacity().saturating_mul(size_of::<PileupBin>()));
         let allocation = reservation.register(retained_bytes, publication_revision)?;
@@ -339,7 +190,7 @@ impl ExactAlleleSummaryTile {
             interval_start: interval.start(),
             sites,
             eligible_records: selection.len(),
-            collapsed_mate_bases: collapser.collapsed_mate_bases(),
+            collapsed_mate_bases,
             allocation,
         }))
     }
@@ -424,6 +275,207 @@ pub enum ExactAlleleSummaryError {
     TileTooWide(u64),
     #[error("exact count-once alleles exceeded the bounded mate-overlap working set")]
     MateOverlapCapacityExceeded,
+}
+
+/// The per-base counts of one tile, built one read at a time.
+///
+/// Reads are added in the order the source lists them, which is what lets the overlap of two
+/// mates be counted once as the reads go by: the later mate is masked by what the earlier one
+/// showed. Nothing here needs a read again once it has been added, so the reads can be counted
+/// as they are loaded and need not all be held at once.
+pub(crate) struct AlleleTally {
+    interval: rgv_core::GenomicInterval,
+    walk: CigarWalk,
+    minimum_base_quality: u8,
+    alleles: PileupBuilder,
+    collapser: AlignmentMateOverlapCollapser,
+}
+
+impl AlleleTally {
+    pub(crate) fn new(
+        interval: rgv_core::GenomicInterval,
+        bins: usize,
+        contract: AlleleSummaryContract,
+        walk: CigarWalk,
+    ) -> Self {
+        Self {
+            interval,
+            walk,
+            minimum_base_quality: contract.minimum_base_quality(),
+            alleles: PileupBuilder::new(interval, bins, contract.minimum_base_quality()),
+            collapser: AlignmentMateOverlapCollapser::new(contract.overlapping_mate_policy()),
+        }
+    }
+
+    /// Counts one read. `sequence` is the read's bases and qualities as the evidence holds
+    /// them; a read whose sequence was not loaded cannot be counted and is an error.
+    #[allow(clippy::too_many_lines)]
+    pub(crate) fn add(
+        &mut self,
+        record: rgv_model::AlignmentRecordView<'_>,
+        sequence: SequenceView<'_>,
+    ) -> Result<(), ExactAlleleSummaryError> {
+        let Self {
+            interval,
+            walk,
+            minimum_base_quality,
+            alleles,
+            collapser,
+        } = self;
+        let (interval, walk) = (*interval, *walk);
+        let (bases, qualities) = match sequence {
+            SequenceView::Present { bases, qualities } => (bases, qualities.unwrap_or(&[])),
+            SequenceView::Missing => (&[][..], &[][..]),
+            SequenceView::NotLoaded => {
+                return Err(ExactAlleleSummaryError::MissingSequenceCapability);
+            }
+        };
+        // A read stored without qualities (`*` in SAM, 0xFF in BAM) is not an error: each of
+        // its bases passes the quality threshold and counts at the standard weight, as a
+        // base with a missing quality does and as IGV counts it. Failing here made a whole
+        // region unloadable because of one such read.
+        let qualities = if qualities.len() == bases.len() {
+            qualities
+        } else {
+            &[]
+        };
+        let flags = record.flags();
+        let reverse = flags.is_reverse();
+        let bisulfite_reverse = bisulfite_strand_is_reverse(flags);
+        // The mask follows the earlier mate's own CIGAR and base-quality eligibility, exactly
+        // as the direct rgv-hts pileup query does: a deletion, `N` skip or rejected base in
+        // the earlier mate must not hide the later mate's evidence.
+        let minimum_base_quality = *minimum_base_quality;
+        let overlap_mask = collapser.mask_for_alignment(
+            AlignmentMateAlignment {
+                read_name: record.read_name(),
+                contig: record.contig(),
+                start: record.start(),
+                end: record.end(),
+                flags,
+                mate_contig: record.mate_contig(),
+                mate_start: record.mate_start(),
+            },
+            record.cigar().iter().copied(),
+            |read_position| {
+                base_observation_is_counted(
+                    bases.len(),
+                    qualities,
+                    read_position,
+                    minimum_base_quality,
+                )
+            },
+        );
+        let overlap_mask = overlap_mask.as_ref();
+        let mut reference_position = record.start();
+        let mut read_position = 0_usize;
+        let mut collapsed = 0_u64;
+        for operation in record.cigar() {
+            // An insertion at the tile's end is still owned by the tile's last base, so
+            // only an operation starting beyond the end proves the rest is irrelevant.
+            if walk == CigarWalk::EnterAtTile && reference_position > interval.end() {
+                break;
+            }
+            match operation.kind {
+                CigarOpKind::Match | CigarOpKind::SequenceMatch | CigarOpKind::SequenceMismatch => {
+                    let end = reference_position.saturating_add(u64::from(operation.len));
+                    // Only the bases inside the tile can be counted here; a long read
+                    // crossing many tiles must not be re-read base by base for each.
+                    let offsets = match walk {
+                        CigarWalk::Whole => 0..operation.len as usize,
+                        CigarWalk::EnterAtTile => {
+                            let first = interval.start().saturating_sub(reference_position);
+                            let last = interval.end().min(end).saturating_sub(reference_position);
+                            usize::try_from(first).unwrap_or(usize::MAX)
+                                ..usize::try_from(last).unwrap_or(usize::MAX)
+                        }
+                    };
+                    for offset in offsets {
+                        let position = reference_position.saturating_add(offset as u64);
+                        if !interval.contains(position)
+                            || overlap_mask.is_some_and(|mask| mask.masks_base(position))
+                        {
+                            continue;
+                        }
+                        let sequence_index = read_position.saturating_add(offset);
+                        let Some((base, quality)) =
+                            aligned_observation(bases, qualities, sequence_index)
+                        else {
+                            continue;
+                        };
+                        alleles.add_base_with_bisulfite_strand(
+                            position,
+                            base,
+                            quality,
+                            reverse,
+                            bisulfite_reverse,
+                        );
+                    }
+                    let clipped_start = reference_position.max(interval.start());
+                    let clipped_end = end.min(interval.end());
+                    if clipped_start < clipped_end {
+                        collapsed = collapsed.saturating_add(overlap_mask.map_or(0, |mask| {
+                            mask.add_unmasked_depth_range(clipped_start, clipped_end, |_, _| {})
+                        }));
+                    }
+                    read_position = read_position.saturating_add(operation.len as usize);
+                    reference_position = end;
+                }
+                CigarOpKind::Deletion => {
+                    let end = reference_position.saturating_add(u64::from(operation.len));
+                    let clipped_start = reference_position.max(interval.start());
+                    let clipped_end = end.min(interval.end());
+                    if clipped_start < clipped_end {
+                        if let Some(mask) = overlap_mask {
+                            collapsed = collapsed.saturating_add(mask.add_unmasked_deletion_range(
+                                clipped_start,
+                                clipped_end,
+                                |start, end| alleles.add_deletion(start, end, reverse),
+                            ));
+                        } else {
+                            alleles.add_deletion(clipped_start, clipped_end, reverse);
+                        }
+                    }
+                    reference_position = end;
+                }
+                CigarOpKind::ReferenceSkip => {
+                    reference_position =
+                        reference_position.saturating_add(u64::from(operation.len));
+                }
+                CigarOpKind::Insertion => {
+                    // Pileup insertion evidence is globally owned by the preceding reference
+                    // base (position zero owns a leading insertion at zero). Test ownership
+                    // against that canonical anchor, not the right-hand CIGAR cursor. Calling
+                    // `add_insertion` from both adjacent tiles would otherwise either omit the
+                    // event from the left tile or duplicate it through the builder's local
+                    // boundary fallback.
+                    let insertion_anchor = reference_position.saturating_sub(1);
+                    if interval.contains(insertion_anchor)
+                        && !overlap_mask.is_some_and(|mask| mask.masks_indel(reference_position))
+                    {
+                        alleles.add_insertion(reference_position, reverse);
+                    }
+                    read_position = read_position.saturating_add(operation.len as usize);
+                }
+                CigarOpKind::SoftClip => {
+                    read_position = read_position.saturating_add(operation.len as usize);
+                }
+                CigarOpKind::HardClip | CigarOpKind::Padding => {}
+            }
+        }
+        collapser.note_collapsed(collapsed);
+        Ok(())
+    }
+
+    /// The counts, one bin per base of the tile, and how many bases were left out as the
+    /// second sight of a mate overlap.
+    pub(crate) fn finish(self) -> Result<(Vec<PileupBin>, u64), ExactAlleleSummaryError> {
+        if !self.collapser.complete() {
+            return Err(ExactAlleleSummaryError::MateOverlapCapacityExceeded);
+        }
+        let collapsed = self.collapser.collapsed_mate_bases();
+        Ok((self.alleles.finish_alleles(), collapsed))
+    }
 }
 
 #[cfg(test)]
