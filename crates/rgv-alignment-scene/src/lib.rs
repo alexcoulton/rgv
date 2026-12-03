@@ -57,7 +57,7 @@ pub use consensus::{ConsensusSites, QuickConsensus, alternate_fraction_passes};
 pub use contract::{
     AdmissionPolicy, AlignmentPageFamily, AlignmentReadLabelMode, AlignmentStyleContract,
     AlleleSummaryContract, AlleleSummaryDetail, CapabilityRequirement, DepthSummaryContract,
-    FilterSummaryContract, GeometryLod, JunctionSummaryContract, LayoutContract,
+    DrawnReadsRule, FilterSummaryContract, GeometryLod, JunctionSummaryContract, LayoutContract,
     MAXIMUM_HIDDEN_MODIFICATION_CODES, ModificationSummaryContract, PairSummaryContract,
     PayloadContract, PayloadScope, PresentationContract, RecordContract, SummaryContract,
 };
@@ -175,7 +175,7 @@ pub use row_atlas::{
     RowAtlasRecordHit, RowExtent,
 };
 pub use row_oracle::{AlignmentRowGroup, AlignmentRowGroupKey, RowOracleError};
-pub use sampling::ReadSampling;
+pub use sampling::{DrawnReadsThinner, ReadSampling};
 pub use scene_camera::{AlignmentSceneCamera, AlignmentSceneCameraError, AlignmentSceneRowDemand};
 pub use scene_snapshot::{
     AlignmentSceneAlleleSite, AlignmentScenePileupSite, AlignmentSceneSnapshot,

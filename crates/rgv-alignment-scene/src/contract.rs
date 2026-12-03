@@ -69,9 +69,26 @@ pub enum PayloadScope {
     /// Every read of the block holds what the contract names.
     #[default]
     EveryRead,
-    /// Only the reads that are drawn hold it; the rest hold their placement alone. A block
-    /// that holds it for every read serves this too.
-    DrawnReads,
+    /// Only the reads that may be drawn hold it; the rest hold their placement and a few
+    /// light tags. A block that holds it for every read serves this too.
+    DrawnReads(DrawnReadsRule),
+}
+
+/// Which reads keep their payload under [`PayloadScope::DrawnReads`]: those that sampling by
+/// this window and limit could draw, a read sought by name, and any read carrying
+/// base-modification tags (so that modification counts never meet a read let go).
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct DrawnReadsRule {
+    pub window_bases: std::num::NonZeroU32,
+    pub maximum_reads: std::num::NonZeroU32,
+    pub sought_template: Option<u64>,
+}
+
+impl PayloadScope {
+    #[must_use]
+    pub const fn is_drawn_reads(self) -> bool {
+        matches!(self, Self::DrawnReads(_))
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -147,7 +164,7 @@ impl PayloadContract {
             && (required.decode_reference.is_none()
                 || required.decode_reference == self.decode_reference)
             // What is held for every read serves a need for the drawn ones, never the reverse.
-            && (required.scope == PayloadScope::DrawnReads || self.scope == PayloadScope::EveryRead)
+            && (self.scope == PayloadScope::EveryRead || self.scope == required.scope)
     }
 
     #[must_use]
@@ -192,8 +209,11 @@ impl PayloadContract {
             hash.write(&reference.fingerprint().low().to_le_bytes());
         }
         // Written only for the narrower scope, so every existing fingerprint is unchanged.
-        if self.scope == PayloadScope::DrawnReads {
+        if let PayloadScope::DrawnReads(rule) = self.scope {
             hash.write(&[0xfe]);
+            hash.write(&rule.window_bases.get().to_le_bytes());
+            hash.write(&rule.maximum_reads.get().to_le_bytes());
+            hash.write(&rule.sought_template.unwrap_or(u64::MAX).to_le_bytes());
         }
         hash.finish()
     }

@@ -60,6 +60,79 @@ pub(crate) fn sampling_priority(read_name: &[u8]) -> u64 {
     value ^ (value >> 31)
 }
 
+/// Decides, as reads come off a file, which keep their payload under
+/// [`crate::PayloadScope::DrawnReads`].
+///
+/// A read keeps it if, when met, it is among the `maximum_reads` reads of lowest priority met
+/// so far in its window. That is more than sampling will draw, and always includes what it
+/// draws: a read among the lowest of the whole window is among the lowest of any part of it,
+/// so it was among the lowest met so far whenever it came by, in whatever order and in however
+/// many pieces the window was loaded. A deep window keeps a few hundred payloads this way, not
+/// its tens of thousands.
+///
+/// A read sought by name keeps its payload, and so does any read carrying base-modification
+/// tags, so that modification counts never meet a read let go.
+#[derive(Debug)]
+pub struct DrawnReadsThinner {
+    rule: crate::DrawnReadsRule,
+    /// Per window, the keys of the lowest reads met so far, greatest on top.
+    windows: HashMap<u64, std::collections::BinaryHeap<(u64, AlignmentHandle)>>,
+}
+
+impl DrawnReadsThinner {
+    #[must_use]
+    pub fn new(rule: crate::DrawnReadsRule) -> Self {
+        Self {
+            rule,
+            windows: HashMap::new(),
+        }
+    }
+
+    #[must_use]
+    pub const fn rule(&self) -> crate::DrawnReadsRule {
+        self.rule
+    }
+
+    /// Whether the read keeps its payload. Each read is offered once, in the order met.
+    pub fn keeps(
+        &mut self,
+        read_name: &[u8],
+        start: u64,
+        handle: AlignmentHandle,
+        carries_modifications: bool,
+    ) -> bool {
+        // Counted in its window whatever else keeps it, so the window's lowest stay the lowest.
+        let limit = self.rule.maximum_reads.get() as usize;
+        let lowest = self
+            .windows
+            .entry(start / u64::from(self.rule.window_bases.get()))
+            .or_default();
+        let key = (sampling_priority(read_name), handle);
+        let among_lowest = if lowest.len() < limit {
+            lowest.push(key);
+            true
+        } else if lowest.peek().is_some_and(|greatest| key < *greatest) {
+            lowest.pop();
+            lowest.push(key);
+            true
+        } else {
+            false
+        };
+        among_lowest
+            || carries_modifications
+            || self
+                .rule
+                .sought_template
+                .is_some_and(|sought| rgv_model::template_id(read_name).get() == sought)
+    }
+
+    /// Forgets windows wholly before `start`: a coordinate-ordered stream will not return.
+    pub fn forget_before(&mut self, start: u64) {
+        let window = start / u64::from(self.rule.window_bases.get());
+        self.windows.retain(|known, _| *known >= window);
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct SamplingCandidate {
     pub handle: AlignmentHandle,
@@ -161,6 +234,96 @@ pub(crate) fn sampling_window_starts(
             let start = window.checked_mul(width)?;
             Some(start..start.saturating_add(width))
         }
+    }
+}
+
+#[cfg(test)]
+mod thinner_tests {
+    use std::num::NonZeroU32;
+
+    use super::*;
+
+    fn handle(index: u64) -> AlignmentHandle {
+        AlignmentHandle::new(
+            crate::AlignmentSourceRevision::new(
+                crate::SourceFingerprint::new(crate::RevisionFingerprint::new(1, 2)),
+                crate::RevisionFingerprint::new(3, 4),
+            ),
+            rgv_model::AlignmentSourcePosition::bam_virtual_offset(index),
+        )
+    }
+
+    #[test]
+    fn what_sampling_draws_always_kept_its_payload_however_the_window_was_loaded() {
+        let rule = crate::DrawnReadsRule {
+            window_bases: NonZeroU32::new(50).unwrap(),
+            maximum_reads: NonZeroU32::new(10).unwrap(),
+            sought_template: None,
+        };
+        let reads = (0..500_u64)
+            .map(|index| {
+                (
+                    format!("read-{index}").into_bytes(),
+                    100 + index % 40,
+                    handle(index),
+                )
+            })
+            .collect::<Vec<_>>();
+        // What sampling draws: the ten of lowest key in the one window.
+        let mut keys = reads
+            .iter()
+            .map(|(name, _, handle)| (sampling_priority(name), *handle))
+            .collect::<Vec<_>>();
+        keys.sort_unstable();
+        let drawn = keys[..10]
+            .iter()
+            .map(|(_, handle)| *handle)
+            .collect::<Vec<_>>();
+        // Met forwards, backwards, and in two pieces by different loaders.
+        let orders: [Vec<usize>; 3] = [
+            (0..500).collect(),
+            (0..500).rev().collect(),
+            (250..500).chain(0..250).collect(),
+        ];
+        for (case, order) in orders.iter().enumerate() {
+            let mut thinner = DrawnReadsThinner::new(rule);
+            let mut kept = Vec::new();
+            for (step, index) in order.iter().enumerate() {
+                if case == 2 && step == 250 {
+                    // A second loader, which met none of the first's reads.
+                    thinner = DrawnReadsThinner::new(rule);
+                }
+                let (name, start, handle) = &reads[*index];
+                if thinner.keeps(name, *start, *handle, false) {
+                    kept.push(*handle);
+                }
+            }
+            assert!(
+                drawn.iter().all(|handle| kept.contains(handle)),
+                "case {case}"
+            );
+            // And far fewer than the window holds.
+            assert!(kept.len() < 120, "case {case} kept {}", kept.len());
+        }
+    }
+
+    #[test]
+    fn a_sought_read_and_a_read_with_modifications_keep_their_payload() {
+        let rule = crate::DrawnReadsRule {
+            window_bases: NonZeroU32::new(50).unwrap(),
+            maximum_reads: NonZeroU32::new(1).unwrap(),
+            sought_template: Some(rgv_model::template_id(b"wanted").get()),
+        };
+        let mut thinner = DrawnReadsThinner::new(rule);
+        // The window's one place goes to the lowest key; later reads of higher key lose it.
+        let mut names = (0..50)
+            .map(|index| format!("r{index}").into_bytes())
+            .collect::<Vec<_>>();
+        names.sort_by_key(|name| sampling_priority(name));
+        assert!(thinner.keeps(&names[0], 10, handle(0), false));
+        assert!(!thinner.keeps(&names[40], 11, handle(1), false));
+        assert!(thinner.keeps(&names[41], 12, handle(2), true));
+        assert!(thinner.keeps(b"wanted", 13, handle(3), false));
     }
 }
 

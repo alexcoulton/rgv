@@ -40,7 +40,7 @@ impl PayloadSidecar {
         }
         // A contract for the drawn reads is met by what was decoded for the reads whose
         // payload is held; one for every read is met only if none was let go.
-        let drawn_only = contract.scope() == crate::PayloadScope::DrawnReads;
+        let drawn_only = contract.scope().is_drawn_reads();
         let (decoded_sequence, decoded_qualities, decoded_every_tag, decoded_tags) =
             payload.decoded_capability();
         let has_sequence = if drawn_only {
@@ -400,7 +400,12 @@ mod tests {
                 .unwrap()
         };
         let every_read = contract();
-        let drawn_reads = contract().with_scope(crate::PayloadScope::DrawnReads);
+        let rule = |maximum_reads| crate::DrawnReadsRule {
+            window_bases: std::num::NonZeroU32::new(50).unwrap(),
+            maximum_reads: std::num::NonZeroU32::new(maximum_reads).unwrap(),
+            sought_template: None,
+        };
+        let drawn_reads = contract().with_scope(crate::PayloadScope::DrawnReads(rule(100)));
 
         // It cannot stand for every read of the block.
         assert!(
@@ -423,6 +428,9 @@ mod tests {
         assert!(every_read.satisfies(&drawn_reads));
         assert!(!drawn_reads.satisfies(&every_read));
         assert!(drawn_reads.satisfies(&drawn_reads));
+        // Thinned for one sampling rule, it does not serve another.
+        let other = contract().with_scope(crate::PayloadScope::DrawnReads(rule(200)));
+        assert!(!drawn_reads.satisfies(&other) && every_read.satisfies(&other));
         assert_ne!(every_read.fingerprint(), drawn_reads.fingerprint());
     }
 }

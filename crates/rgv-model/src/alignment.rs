@@ -726,6 +726,9 @@ pub struct AlignmentPayloadBatch {
     /// Per record, whether its payload was let go by [`Self::keeping`]. Empty when every
     /// record's payload is held, which is every batch decoded from a source.
     let_go: Vec<bool>,
+    /// The tags still held for a record that was let go (sorted). They are few and small, and
+    /// are what counts over every read need: a spliced read's strand, for one.
+    light_tags: Arc<[[u8; 2]]>,
 }
 
 impl Default for AlignmentPayloadBatch {
@@ -744,6 +747,7 @@ impl Default for AlignmentPayloadBatch {
             auxiliary_offsets: vec![0],
             auxiliary_data: Vec::new(),
             let_go: Vec::new(),
+            light_tags: Arc::from([]),
         }
     }
 }
@@ -1961,6 +1965,31 @@ impl AlignmentPayloadBatch {
     /// error, never an answer of "no such tag": what was let go is not known to be absent.
     #[must_use]
     pub fn keeping(&self, keep: impl Fn(usize) -> bool) -> Self {
+        self.keeping_with_light_tags(keep, &[])
+    }
+
+    /// [`Self::keeping`], with the tags in `light_tags` still held for the records let go.
+    /// Those tags answer truthfully for such a record (present or absent); any other tag
+    /// remains an error for it.
+    #[must_use]
+    pub fn keeping_with_light_tags(
+        &self,
+        keep: impl Fn(usize) -> bool,
+        light_tags: &[[u8; 2]],
+    ) -> Self {
+        // A tag is light only if it was decoded, and, for records let go before, only if it
+        // was light then too: otherwise it is not known for every record.
+        let mut light = light_tags
+            .iter()
+            .copied()
+            .filter(|tag| {
+                (self.all_auxiliary_tags_retained
+                    || self.retained_auxiliary_tags.binary_search(tag).is_ok())
+                    && (self.let_go.is_empty() || self.light_tags.binary_search(tag).is_ok())
+            })
+            .collect::<Vec<_>>();
+        light.sort_unstable();
+        light.dedup();
         let records = self.len();
         let mut kept = Self {
             sequence_capability_retained: self.sequence_capability_retained,
@@ -1976,6 +2005,7 @@ impl AlignmentPayloadBatch {
             auxiliary_offsets: Vec::with_capacity(records + 1),
             auxiliary_data: Vec::new(),
             let_go: Vec::with_capacity(records),
+            light_tags: Arc::from(light.clone()),
         };
         kept.sequence_offsets.push(0);
         kept.quality_offsets.push(0);
@@ -2012,6 +2042,23 @@ impl AlignmentPayloadBatch {
                 kept.sequence_states.push(PackedSequenceState::NotLoaded);
                 kept.sequence_offsets.push(kept.sequences.len() as u32);
                 kept.quality_offsets.push(kept.qualities.len() as u32);
+                // Of its tags, only the light ones are carried over.
+                if !light.is_empty()
+                    && let Some(data) =
+                        arena_slice(&self.auxiliary_offsets, &self.auxiliary_data, index)
+                {
+                    let mut cursor = 0;
+                    while cursor < data.len() {
+                        let field_start = cursor;
+                        let Ok(Some((tag, _, _))) = next_auxiliary(data, &mut cursor) else {
+                            break;
+                        };
+                        if light.binary_search(&tag).is_ok() {
+                            kept.auxiliary_data
+                                .extend_from_slice(&data[field_start..cursor]);
+                        }
+                    }
+                }
                 kept.auxiliary_offsets
                     .push(kept.auxiliary_data.len() as u32);
             }
@@ -2019,6 +2066,7 @@ impl AlignmentPayloadBatch {
         }
         if kept.let_go.iter().all(|let_go| !let_go) {
             kept.let_go = Vec::new();
+            kept.light_tags = Arc::from([]);
         }
         kept.sequences.shrink_to_fit();
         kept.qualities.shrink_to_fit();
@@ -2158,6 +2206,7 @@ impl AlignmentPayloadBatch {
     ) -> Result<Option<AuxField>, PackedRecordError> {
         let data = self
             .auxiliary_bytes(index)
+            .or_else(|| self.light_auxiliary_bytes(index, tag))
             .ok_or(PackedRecordError::InvalidIndex(index))?;
         let mut cursor = 0;
         while let Some((field_tag, kind, value)) = next_auxiliary(data, &mut cursor)? {
@@ -2200,7 +2249,8 @@ impl AlignmentPayloadBatch {
                     // Let go: nothing may be left behind, and nothing may be read from it.
                     return self.sequence_states[index] == PackedSequenceState::NotLoaded
                         && self.sequence_offsets[index] == self.sequence_offsets[index + 1]
-                        && self.auxiliary_offsets[index] == self.auxiliary_offsets[index + 1];
+                        && (!self.light_tags.is_empty()
+                            || self.auxiliary_offsets[index] == self.auxiliary_offsets[index + 1]);
                 }
                 let Some(data) = self.auxiliary_bytes(index) else {
                     return false;
@@ -2251,6 +2301,21 @@ impl AlignmentPayloadBatch {
                     .saturating_mul(std::mem::size_of::<[u8; 2]>()),
             )
             .saturating_add(self.let_go.capacity())
+    }
+
+    /// The tags held for a record that was let go, when `tag` is one of the light tags: the
+    /// only tags such a record can answer for.
+    fn light_auxiliary_bytes(&self, index: usize, tag: [u8; 2]) -> Option<&[u8]> {
+        if self.holds_payload_of(index) || self.light_tags.binary_search(&tag).is_err() {
+            return None;
+        }
+        arena_slice(&self.auxiliary_offsets, &self.auxiliary_data, index)
+    }
+
+    /// The tags a record that was let go still answers for.
+    #[must_use]
+    pub fn light_tags(&self) -> &[[u8; 2]] {
+        &self.light_tags
     }
 
     /// `None` for a record whose payload was let go, so that no accessor answers for it.
@@ -2789,6 +2854,17 @@ mod tests {
         assert!(!kept.has_complete_quality_capability());
         assert!(!kept.has_all_auxiliary_tag_capability());
         assert!(kept.estimated_bytes() < full.estimated_bytes());
+        // A light tag still answers for a record let go, present or absent; no other tag does.
+        let light = full.keeping_with_light_tags(|index| index == 1, &[*b"NM", *b"XS"]);
+        assert!(light.validate());
+        assert_eq!(
+            light.auxiliary_field(0, *b"NM").unwrap(),
+            full.auxiliary_field(0, *b"NM").unwrap()
+        );
+        assert_eq!(light.auxiliary_field(0, *b"XS").unwrap(), None);
+        assert!(light.auxiliary_field(0, *b"RG").is_err());
+        assert_eq!(light.sequence(0), Some(SequenceView::NotLoaded));
+        assert!(light.estimated_bytes() < full.estimated_bytes());
         // Keeping everything lets nothing go; keeping again never brings a payload back.
         let all = full.keeping(|_| true);
         assert!(!all.has_let_go() && all.has_all_auxiliary_tag_capability());
