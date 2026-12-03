@@ -149,6 +149,7 @@ pub struct EvidenceRootBuilder {
     coverage: CertifiedCoverageSet,
     metadata_reservation: AllocationReservation,
     read_groups: Arc<crate::ReadGroupLabels>,
+    tallied_alleles: TalliedAlleles,
 }
 
 impl EvidenceRootBuilder {
@@ -181,7 +182,15 @@ impl EvidenceRootBuilder {
             coverage: CertifiedCoverageSet::new(source_revision, record_contract),
             metadata_reservation,
             read_groups: Arc::default(),
+            tallied_alleles: Arc::from([]),
         })
+    }
+
+    /// Per-base count tiles the root carries; see [`EvidenceRoot::tallied_allele_tile`].
+    #[must_use]
+    pub(crate) fn with_tallied_alleles(mut self, tallied_alleles: TalliedAlleles) -> Self {
+        self.tallied_alleles = tallied_alleles;
+        self
     }
 
     /// The source's read-group table, for keys that read a sample or library off a record.
@@ -283,6 +292,7 @@ impl EvidenceRootBuilder {
             allowed: None,
             metadata_allocation,
             read_groups: self.read_groups,
+            tallied_alleles: self.tallied_alleles,
         }))
     }
 }
@@ -305,7 +315,15 @@ pub struct EvidenceRoot {
     metadata_allocation: AllocationLease,
     /// The sample and library of each read group of the source, from its header.
     read_groups: Arc<crate::ReadGroupLabels>,
+    /// Per-base counts the store held for this root's stretch when it was built, each with the
+    /// view-filter fingerprint it was counted under. Where reads were loaded without the
+    /// bases of undrawn reads these are the only source of such counts, so the root carries
+    /// them to whoever builds from it.
+    tallied_alleles: TalliedAlleles,
 }
+
+/// Per-base count tiles with the view-filter fingerprint each was counted under.
+pub(crate) type TalliedAlleles = Arc<[(ContractFingerprint, Arc<crate::ExactAlleleSummaryTile>)]>;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct EvidenceViewFilter {
@@ -424,6 +442,28 @@ impl EvidenceRoot {
         self.chunks.iter().fold(0_usize, |total, chunk| {
             total.saturating_add(chunk.chunk.handles().len())
         })
+    }
+
+    /// The per-base counts of `tile` under `contract` and this root's view filter, where the
+    /// store held them when the root was built.
+    #[must_use]
+    pub fn tallied_allele_tile(
+        &self,
+        tile: crate::CanonicalGenomicTile,
+        contract: crate::AlleleSummaryContract,
+    ) -> Option<&Arc<crate::ExactAlleleSummaryTile>> {
+        let key = crate::ExactAlleleSummaryKey::new(
+            self.source_revision,
+            self.record_contract,
+            contract,
+            tile,
+        );
+        self.tallied_alleles
+            .iter()
+            .find(|(view_filter, summary)| {
+                *view_filter == self.view_filter.fingerprint && summary.key() == key
+            })
+            .map(|(_, summary)| summary)
     }
 
     /// Whether the record passes this derived view's filter (every record does where the view
@@ -730,6 +770,7 @@ impl EvidenceRoot {
             allowed: Some(Arc::new(allowed)),
             metadata_allocation: allocation,
             read_groups: Arc::clone(&self.read_groups),
+            tallied_alleles: Arc::clone(&self.tallied_alleles),
         }))
     }
 
@@ -768,6 +809,7 @@ impl EvidenceRoot {
             allowed: None,
             metadata_allocation: allocation,
             read_groups: Arc::clone(&self.read_groups),
+            tallied_alleles: Arc::clone(&self.tallied_alleles),
         }))
     }
 }

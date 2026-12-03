@@ -104,15 +104,20 @@ impl ConsensusSites {
         reservation_kind: ReservationKind,
         publication_revision: u64,
     ) -> Result<Self, ExactAlleleSummaryError> {
-        let summary = ExactAlleleSummaryTile::build(
-            evidence,
-            tile,
-            contig_length,
-            rule.alleles,
-            ledger,
-            reservation_kind,
-            publication_revision,
-        )?;
+        // Counts taken as the reads were loaded, where the root carries them: the reads may
+        // no longer hold the bases to count from.
+        let summary = match evidence.tallied_allele_tile(tile, rule.alleles) {
+            Some(summary) => Arc::clone(summary),
+            None => ExactAlleleSummaryTile::build(
+                evidence,
+                tile,
+                contig_length,
+                rule.alleles,
+                ledger,
+                reservation_kind,
+                publication_revision,
+            )?,
+        };
         Ok(Self::from_sites(
             tile.interval(contig_length)?,
             |position| summary.site_at(position),

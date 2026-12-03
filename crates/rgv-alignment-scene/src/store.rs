@@ -656,6 +656,7 @@ impl EvidenceStore {
         let expected_chunks = selected.iter().fold(0_usize, |total, cached| {
             total.saturating_add(cached.chunks().len())
         });
+        let allele_tally = payload.allele_tally();
         let revision_number = self.take_revision()?;
         let revision = EvidenceRevision::new(RevisionFingerprint::new(0, revision_number));
         let mut builder = EvidenceRootBuilder::new(
@@ -668,7 +669,39 @@ impl EvidenceStore {
             &self.ledger,
             reservation_kind,
         )?
-        .with_read_groups(Arc::clone(&self.read_groups));
+        .with_read_groups(Arc::clone(&self.read_groups))
+        // Where the reads are held without the bases of undrawn reads, whoever builds from the
+        // root has no other source of per-base counts than those their load took, so the
+        // root carries them. Only then, and only those: a root holding a tile keeps it charged
+        // past its eviction from this cache.
+        .with_tallied_alleles(allele_tally.map_or_else(
+            || Arc::from([]),
+            |spec| {
+                self.allele_summaries
+                    .iter()
+                    .filter(|cached| {
+                        cached.view_filter == spec.view_filter
+                            && cached.key
+                                == ExactAlleleSummaryKey::new(
+                                    self.source_revision,
+                                    self.record_contract,
+                                    spec.contract,
+                                    cached.summary.tile(),
+                                )
+                            && cached
+                                .summary
+                                .tile()
+                                .interval(spec.contig_length)
+                                .is_ok_and(|interval| {
+                                    interval.contig() == target.contig()
+                                        && interval.start() < target.end()
+                                        && interval.end() > target.start()
+                                })
+                    })
+                    .map(|cached| (cached.view_filter, Arc::clone(&cached.summary)))
+                    .collect()
+            },
+        ));
         for acquisition in selected {
             builder.insert_acquisition(&acquisition)?;
         }

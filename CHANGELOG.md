@@ -13,8 +13,9 @@ versions follow Semantic Versioning.
 - **The memory saving of downsampling now covers almost every view.** View as pairs, linked
   reads, every grouping, every sort, and filters on a tag no longer load every read in full.
   Pairs and linked reads stay whole: the loader follows the same pair-by-pair choice the
-  display makes, so both mates of a drawn pair are kept. What still loads everything: quick
-  consensus, a filter on mismatched bases, IGV comparison mode, and downsampling turned off.
+  display makes, so both mates of a drawn pair are kept. Quick consensus uses the per-base
+  counts taken while loading. What still loads everything: a filter on mismatched bases, IGV
+  comparison mode, and downsampling turned off.
 
 - **Zooming in at a very deep place now works on the default cache budget.** Per-base coverage
   (the coloured mismatch bars) needs the bases of every read, which is what used to be refused

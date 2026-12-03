@@ -1680,10 +1680,10 @@ pub fn alignment_scene_build_contract(
             window_bases,
             maximum_reads,
         }
-        // Quick consensus counts bases over every read for itself; IGV packing shows every
-        // read; a filter on bases against the reference is judged from every read's bases.
-        if !filters.quick_consensus
-            && filters.read_stacking_mode != rgv_core::ReadStackingMode::Igv
+        // IGV packing shows every read; a filter on bases against the reference is judged from
+        // every read's bases. Quick consensus reads the per-base counts taken at load, which
+        // it is only ever applied with.
+        if filters.read_stacking_mode != rgv_core::ReadStackingMode::Igv
             && !view_filter.reads_bases()
             && !highlight_filter.reads_bases() =>
         {

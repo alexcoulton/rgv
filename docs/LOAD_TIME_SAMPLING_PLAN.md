@@ -364,9 +364,13 @@ needed nothing from undrawn reads after all.
   to be fetched afterwards. Such a load reads its whole stretch in one pass.
 - **A filter on a tag.** Judged as each read loads; the tags the filters read are kept for
   every read, so the filter stage can still be judged over reads let go.
-- **Still every read in full:** quick consensus (it counts bases for itself, per geometry
-  tile, with no route to the store's tallies), a filter on mismatched bases (it needs the
-  reference at load), IGV packing, and Complete sampling.
+- **Quick consensus.** It counted bases for itself from reads in memory. It is only ever
+  applied with per-base detail, under the same counting rules, so it now reads the tile
+  the load tallied: an evidence root built under a tallying contract carries those tiles.
+  (A first version had every root carry every cached tile, which kept them charged past
+  eviction; the store's accounting property test caught it.)
+- **Still every read in full:** a filter on mismatched bases (it needs the reference at
+  load), IGV packing, and Complete sampling.
 
 Checked on paired-end exome data at TP53 under ten layouts (plain, pairs, linked, four
 sorts, two groupings, grouping with pairs): the same reads on the same rows as the same
