@@ -38,26 +38,51 @@ impl PayloadSidecar {
                 return Err(PayloadSidecarError::SourcePositionMismatch { record: index });
             }
         }
-        if contract.sequence() == CapabilityRequirement::Required
-            && !payload.has_complete_sequence_capability()
-        {
+        // A contract for the drawn reads is met by what was decoded for the reads whose
+        // payload is held; one for every read is met only if none was let go.
+        let drawn_only = contract.scope() == crate::PayloadScope::DrawnReads;
+        let (decoded_sequence, decoded_qualities, decoded_every_tag, decoded_tags) =
+            payload.decoded_capability();
+        let has_sequence = if drawn_only {
+            decoded_sequence
+        } else {
+            payload.has_complete_sequence_capability()
+        };
+        let has_qualities = if drawn_only {
+            decoded_sequence && decoded_qualities
+        } else {
+            payload.has_complete_quality_capability()
+        };
+        let has_every_tag = if drawn_only {
+            decoded_every_tag
+        } else {
+            payload.has_all_auxiliary_tag_capability()
+        };
+        let has_tag = |tag: [u8; 2]| {
+            if drawn_only {
+                decoded_every_tag || decoded_tags.binary_search(&tag).is_ok()
+            } else {
+                payload.has_auxiliary_tag_capability(tag)
+            }
+        };
+        if contract.sequence() == CapabilityRequirement::Required && !has_sequence {
             return Err(PayloadSidecarError::MissingSequenceCapability);
         }
-        if contract.qualities() == CapabilityRequirement::Required
-            && !payload.has_complete_quality_capability()
-        {
+        if contract.qualities() == CapabilityRequirement::Required && !has_qualities {
             return Err(PayloadSidecarError::MissingQualityCapability);
         }
-        if contract.all_auxiliary_tags() && !payload.has_all_auxiliary_tag_capability() {
+        if contract.all_auxiliary_tags() && !has_every_tag {
             return Err(PayloadSidecarError::MissingAllAuxiliaryCapability);
         }
         if !contract.all_auxiliary_tags()
-            && contract
-                .auxiliary_tags()
-                .iter()
-                .any(|tag| !payload.has_auxiliary_tag_capability(*tag))
+            && contract.auxiliary_tags().iter().any(|tag| !has_tag(*tag))
         {
             return Err(PayloadSidecarError::MissingAuxiliaryTagCapability);
+        }
+        if !drawn_only && payload.has_let_go() {
+            // Nothing was required, but a block that let payloads go still cannot stand for
+            // every read.
+            return Err(PayloadSidecarError::MissingSequenceCapability);
         }
         let allocation_snapshot = allocation.snapshot()?;
         if allocation_snapshot.class != AllocationClass::PayloadSidecar {
@@ -104,6 +129,13 @@ impl PayloadSidecar {
     #[must_use]
     pub fn sequence(&self, index: usize) -> Option<SequenceView<'_>> {
         self.payload.sequence(index)
+    }
+
+    /// Whether the payload of record `index` is held. Always true under a contract for every
+    /// read; under one for the drawn reads, true for those and false for the rest.
+    #[must_use]
+    pub fn holds_payload_of(&self, index: usize) -> bool {
+        self.payload.holds_payload_of(index)
     }
 
     pub fn auxiliary_field(
@@ -293,5 +325,104 @@ mod tests {
         assert_eq!(ledger.snapshot().unwrap().charged, bytes);
         drop(sidecar);
         assert_eq!(ledger.snapshot().unwrap().charged, 0);
+    }
+    #[test]
+    fn a_block_holding_payload_for_some_reads_serves_only_a_contract_for_the_drawn_reads() {
+        let record = |name: &[u8], start: u64| AlignmentRecord {
+            contig: ContigId::new(0),
+            start,
+            end: start + 4,
+            flags: AlignmentFlags::from_bits(0),
+            mapping_quality: Some(60),
+            mate_contig: None,
+            mate_start: None,
+            template_length: 0,
+            read_name: name.to_vec(),
+            cigar: vec![CigarOp {
+                kind: CigarOpKind::Match,
+                len: 4,
+            }],
+            sequence: SequenceData::Present {
+                bases: b"ACGT".to_vec(),
+                qualities: Some(vec![30; 4]),
+            },
+            auxiliary_fields: vec![AuxField {
+                tag: *b"RG",
+                value: AuxValue::String("group-a".to_owned()),
+            }],
+        };
+        let mut decoded = AlignmentBatch::default();
+        for (index, name) in [b"drawn".as_slice(), b"not-drawn".as_slice()]
+            .into_iter()
+            .enumerate()
+        {
+            decoded
+                .push_with_source_position(
+                    &record(name, 10 + index as u64),
+                    AlignmentSourcePosition::bam_virtual_offset((7 << 16) | (10 + index as u64)),
+                )
+                .unwrap();
+        }
+        let whole =
+            AlignmentPayloadBatch::from_batch(&decoded, true, true, Some(&[*b"RG"])).unwrap();
+        let thinned = Arc::new(whole.keeping(|index| index == 0));
+        let coverage = CompleteCoverage::new(
+            revision(),
+            ContractFingerprint::new(9),
+            GenomicInterval::new(ContigId::new(0), 0, 100).unwrap(),
+            FilteredRecordProvenance {
+                records_seen: 2,
+                eligible_records: 2,
+                ..FilteredRecordProvenance::default()
+            },
+        )
+        .unwrap();
+        let core = CanonicalRecordChunk::new(
+            revision(),
+            SourceChunkId::BamBlock {
+                compressed_offset: 7,
+            },
+            Arc::new(decoded.copy_core().unwrap()),
+            coverage.record_contract(),
+        )
+        .unwrap();
+        let ledger = AllocationLedger::new(1 << 20, 0);
+        let allocate = || {
+            let bytes = thinned.estimated_bytes();
+            ledger
+                .reserve(
+                    AllocationClass::PayloadSidecar,
+                    bytes,
+                    ReservationKind::Normal,
+                )
+                .unwrap()
+                .register(bytes, 1)
+                .unwrap()
+        };
+        let every_read = contract();
+        let drawn_reads = contract().with_scope(crate::PayloadScope::DrawnReads);
+
+        // It cannot stand for every read of the block.
+        assert!(
+            PayloadSidecar::new(&core, every_read.clone(), Arc::clone(&thinned), allocate())
+                .is_err()
+        );
+        // For the drawn reads it can: the drawn read is whole, the other answers nothing.
+        let sidecar =
+            PayloadSidecar::new(&core, drawn_reads.clone(), Arc::clone(&thinned), allocate())
+                .unwrap();
+        assert!(sidecar.holds_payload_of(0) && !sidecar.holds_payload_of(1));
+        assert!(matches!(
+            sidecar.sequence(0),
+            Some(SequenceView::Present { .. })
+        ));
+        assert_eq!(sidecar.sequence(1), Some(SequenceView::NotLoaded));
+        assert!(sidecar.auxiliary_field(1, *b"RG").is_err());
+
+        // Held for every read serves a need for the drawn ones; never the reverse.
+        assert!(every_read.satisfies(&drawn_reads));
+        assert!(!drawn_reads.satisfies(&every_read));
+        assert!(drawn_reads.satisfies(&drawn_reads));
+        assert_ne!(every_read.fingerprint(), drawn_reads.fingerprint());
     }
 }

@@ -198,6 +198,18 @@ some do not, and every consumer that asks for payload handles its absence.
 *Done when* a chunk with mixed payload round-trips and every consumer in section 8 has a test
 for the undrawn case.
 
+*Stage 4 progress, 3 December 2026.* Two of its parts are in, neither used yet:
+
+- A payload batch can keep the payload of only some of its records
+  (`AlignmentPayloadBatch::keeping`, `e4c1558`). A record let go reads as not loaded, and
+  asking for its tags is an error, never "no such tag".
+- A payload contract has a scope, every read or drawn reads only (`PayloadScope`). A block
+  holding payload for some reads is accepted under the second and refused under the first;
+  held-for-every-read serves a need for the drawn ones, never the reverse.
+
+Still to do in this stage: an evidence root built under the drawn-reads scope, and each
+consumer in section 8 handling a read whose payload is not held.
+
 **Stage 5. Sample at load.** The sampler runs as reads stream; undrawn reads keep placement
 only. Declined reads wanted later are fetched by position.
 *Done when* GAPDH shows reads on the default budget, the drawn set is identical to today's on

@@ -63,6 +63,17 @@ impl RecordContract {
     }
 }
 
+/// Which reads a payload contract speaks for.
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+pub enum PayloadScope {
+    /// Every read of the block holds what the contract names.
+    #[default]
+    EveryRead,
+    /// Only the reads that are drawn hold it; the rest hold their placement alone. A block
+    /// that holds it for every read serves this too.
+    DrawnReads,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PayloadContract {
     sequence: CapabilityRequirement,
@@ -70,6 +81,7 @@ pub struct PayloadContract {
     all_auxiliary_tags: bool,
     auxiliary_tags: Arc<[[u8; 2]]>,
     decode_reference: Option<ReferenceRevision>,
+    scope: PayloadScope,
 }
 
 impl PayloadContract {
@@ -87,6 +99,7 @@ impl PayloadContract {
             all_auxiliary_tags: false,
             auxiliary_tags: tags.into_iter().collect::<Vec<_>>().into(),
             decode_reference,
+            scope: PayloadScope::EveryRead,
         }
     }
 
@@ -105,7 +118,20 @@ impl PayloadContract {
             all_auxiliary_tags: true,
             auxiliary_tags: Arc::from([]),
             decode_reference,
+            scope: PayloadScope::EveryRead,
         }
+    }
+
+    /// The same contract speaking for `scope`.
+    #[must_use]
+    pub fn with_scope(mut self, scope: PayloadScope) -> Self {
+        self.scope = scope;
+        self
+    }
+
+    #[must_use]
+    pub const fn scope(&self) -> PayloadScope {
+        self.scope
     }
 
     #[must_use]
@@ -120,6 +146,8 @@ impl PayloadContract {
                     .all(|tag| self.auxiliary_tags.binary_search(tag).is_ok()))
             && (required.decode_reference.is_none()
                 || required.decode_reference == self.decode_reference)
+            // What is held for every read serves a need for the drawn ones, never the reverse.
+            && (required.scope == PayloadScope::DrawnReads || self.scope == PayloadScope::EveryRead)
     }
 
     #[must_use]
@@ -162,6 +190,10 @@ impl PayloadContract {
         if let Some(reference) = self.decode_reference {
             hash.write(&reference.fingerprint().high().to_le_bytes());
             hash.write(&reference.fingerprint().low().to_le_bytes());
+        }
+        // Written only for the narrower scope, so every existing fingerprint is unchanged.
+        if self.scope == PayloadScope::DrawnReads {
+            hash.write(&[0xfe]);
         }
         hash.finish()
     }

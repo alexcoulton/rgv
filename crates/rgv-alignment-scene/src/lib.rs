@@ -59,7 +59,7 @@ pub use contract::{
     AlleleSummaryContract, AlleleSummaryDetail, CapabilityRequirement, DepthSummaryContract,
     FilterSummaryContract, GeometryLod, JunctionSummaryContract, LayoutContract,
     MAXIMUM_HIDDEN_MODIFICATION_CODES, ModificationSummaryContract, PairSummaryContract,
-    PayloadContract, PresentationContract, RecordContract, SummaryContract,
+    PayloadContract, PayloadScope, PresentationContract, RecordContract, SummaryContract,
 };
 pub use coverage::{
     CertifiedCoverageSet, CompleteCoverage, CoverageError, FilteredRecordProvenance,
