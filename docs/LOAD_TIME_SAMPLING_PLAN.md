@@ -203,6 +203,15 @@ only. Declined reads wanted later are fetched by position.
 *Done when* GAPDH shows reads on the default budget, the drawn set is identical to today's on
 the test corpus, and memory at GAPDH is under 250 MiB.
 
+Also in this stage: **how many reads were left out, window by window.** The sampler knows, for
+each of its windows, how many reads it declined. That count is kept with the loaded stretch and
+shown where the sample is thin against the real depth, as IGV marks its downsampled intervals.
+Today RGV gives one total for the whole view. *Done when* the count per window is exact on the
+test corpus and a deep place shows where reads were left out.
+
+Filters are applied after loading today. Counts must cover only the reads that pass, so the
+filter is evaluated as reads load too. This was not in the first draft of the plan.
+
 **Stage 6. Remove what this makes unnecessary.** The retry without per-base detail and the
 flag that quietens the idle-worker check while it is in flight (commit `3dc19ae`) come out.
 The notice and its buttons stay, for Complete mode.
