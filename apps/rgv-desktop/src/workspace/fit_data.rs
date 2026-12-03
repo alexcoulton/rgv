@@ -3,6 +3,9 @@
 //! The data is what the panel has loaded for its view: the reads of every read track and the
 //! records of every other track that lie in it. The view never widens: a gene that runs far
 //! beyond both edges already fills it, and is left where it is.
+//!
+//! The reads are fitted up and down as well: their rows take the height that fills the reads
+//! area, taller for a few reads and thinner for many, within what a row may be.
 
 use rgv_engine::TrackSnapshotData;
 
@@ -10,6 +13,19 @@ use crate::Viewer;
 
 /// Room left on each side of the data, as a share of its span.
 const MARGIN: f64 = 0.04;
+
+/// The tallest a fitted read row is: a handful of reads do not become slabs.
+const TALLEST_FITTED_ROW: f32 = 28.0;
+
+/// Room kept clear under the last fitted row.
+const ROWS_MARGIN: f32 = 12.0;
+
+/// The read density at which `rows` rows fill `height` points. A row is seven points at a
+/// density of one.
+pub(crate) fn fitted_density(height: f32, rows: usize) -> f32 {
+    let row = ((height - ROWS_MARGIN).max(1.0) / rows.max(1) as f32).min(TALLEST_FITTED_ROW);
+    (row / 7.0).clamp(crate::MIN_VERTICAL_DENSITY, crate::MAX_VERTICAL_DENSITY)
+}
 
 /// The view that shows `data` (0-based, half-open) with a margin, inside `view`. `None` when
 /// that is the view already, to within a base or a hundredth of it.
@@ -108,15 +124,65 @@ impl Viewer {
         extent
     }
 
-    /// Tightens the active panel's view to the data it shows, and says what happened.
+    /// Gives every read track of the active panel the row height at which its reads fill its
+    /// area, from the top. Returns whether any changed.
+    fn fit_reads_to_their_area(&mut self) -> bool {
+        let panel = self.session.panels.active();
+        let id = panel.id;
+        let fits = panel
+            .scroll_display_cache
+            .as_ref()
+            .map(|cache| {
+                cache
+                    .read_panels
+                    .iter()
+                    .filter_map(|reads| {
+                        let rows = reads.total_rows.filter(|rows| *rows > 0)?;
+                        let area = panel.live_read_panel_rect(reads.track_id)?;
+                        Some((reads.track_id, fitted_density(area.height(), rows)))
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        let mut changed = false;
+        for (track, density) in fits {
+            changed |= self.set_read_panel_density(id, track, density);
+            if let Some(scroll) = self
+                .session
+                .panels
+                .get_mut(id)
+                .and_then(|panel| panel.read_panel_scrolls.get_mut(&track))
+            {
+                // From the first row: a fitted stack has nothing above the view.
+                scroll.scroll_points = scroll.content_origin_points;
+                scroll.latent_scroll_fraction = None;
+                scroll.stable_row_anchor = None;
+            }
+        }
+        if changed {
+            self.mark_display_dirty("reads fitted to their area");
+        }
+        changed
+    }
+
+    /// Tightens the active panel's view to the data it shows and fits the reads to their
+    /// area, and says what happened.
     pub(crate) fn fit_view_to_data(&mut self) -> String {
+        let rows_fitted = self.fit_reads_to_their_area();
         let panel = self.session.panels.active();
         let view = panel.viewport.interval();
+        let unchanged = |nothing: &str| {
+            if rows_fitted {
+                "Fitted the reads to their area".to_owned()
+            } else {
+                nothing.to_owned()
+            }
+        };
         let Some(data) = self.data_extent_in_view() else {
-            return "Nothing in view to zoom to".to_owned();
+            return unchanged("Nothing in view to zoom to");
         };
         let Some((start, end)) = fitted_view((view.start(), view.end()), data) else {
-            return "The data already fills the view".to_owned();
+            return unchanged("The data already fills the view");
         };
         let locus = format!("{}:{}-{}", panel.contig_name, start + 1, end);
         let id = panel.id;
@@ -129,7 +195,17 @@ impl Viewer {
 
 #[cfg(test)]
 mod tests {
-    use super::fitted_view;
+    use super::{fitted_density, fitted_view};
+
+    #[test]
+    fn rows_fill_their_area_within_what_a_row_may_be() {
+        // Forty rows in 292 points: seven points each, a density of one.
+        assert!((fitted_density(292.0, 40) - 1.0).abs() < 1e-4);
+        // A few reads grow, but not into slabs.
+        assert!((fitted_density(600.0, 8) - 4.0).abs() < 1e-4);
+        // More rows than can be told apart: as thin as a row goes.
+        assert!((fitted_density(300.0, 5_000) - crate::MIN_VERTICAL_DENSITY).abs() < 1e-4);
+    }
 
     #[test]
     fn the_view_tightens_to_its_data_and_never_widens() {

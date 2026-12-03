@@ -8,7 +8,9 @@ versions follow Semantic Versioning.
 - **Zoom to data.** A toolbar button beside Home closes the view in on the data it shows:
   the reads and the records of every track that lie in the view, with a little room each
   side. The view never widens, so data running past both edges is left as it is, and the
-  status line says when there is nothing to zoom to.
+  status line says when there is nothing to zoom to. The reads are fitted up and down too:
+  their rows take the height that fills the reads area, taller for a few reads (up to a
+  limit) and thinner for many.
 
 - **Right-click menus are plain rows again.** The menus on reads, features and variants drew
   every item as a filled button of its own width, which made them tall and heavy. Items are
