@@ -957,6 +957,26 @@ impl Viewer {
             }
             // A click on one of the ways out a "too many reads" notice offers, on the active
             // panel's primary read track.
+            // Seeks a read by name in the active panel's primary read track, as going to a mate
+            // or finding a read does: the read is selected once it is loaded, and is drawn
+            // however deep its place.
+            AutomationOptionScope::Workspace if key == "seek_read" => {
+                let name = value
+                    .as_str()
+                    .filter(|name| !name.is_empty())
+                    .ok_or_else(|| anyhow::anyhow!("{key} is a read name"))?;
+                let track_id = self.primary_alignment_track_id();
+                let panel = self.session.panels.active_mut();
+                let panel_id = panel.id;
+                panel.pending_read_selection =
+                    crate::workspace::panels::PendingReadSelection::by_name(
+                        track_id,
+                        name.as_bytes().to_vec(),
+                    );
+                panel.note_sought_read();
+                self.request_alignment_scene_camera_update(panel_id, track_id);
+                self.window.request_redraw();
+            }
             AutomationOptionScope::Workspace if key == "read_notice_action" => {
                 use crate::ui::frame::read_notices::{ReadNoticeAction, read_notice_actions};
                 let wanted = value.as_str().unwrap_or_default();

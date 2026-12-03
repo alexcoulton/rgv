@@ -328,7 +328,9 @@ pub enum AutomationCommand {
         /// "track_id" | "alignment_track_id": N}`: opens that dialog), `split_read_piece` (a piece's number, from 1: goes to that piece of the
         /// selected split read, as a click on it in the Properties panel does), `write_read_rows` (a file path: writes the name, flag, span and row of
         /// every read of the primary read track in the active panel, as a tab-separated
-        /// table), `read_notice_action` (`"zoom"`, `"raise_cache"`, `"sample"` or
+        /// table), `seek_read` (a read name: seeks that read in the active panel's
+        /// primary read track, as going to a mate or finding a read by name does; it is
+        /// selected once loaded and is always drawn), `read_notice_action` (`"zoom"`, `"raise_cache"`, `"sample"` or
         /// `"retry"`: takes that way out of a "too many reads" notice on the active panel's
         /// primary read track, as its button does), `zoom_to_data` (any value: tightens the active panel's view to the
         /// data it shows, as the toolbar's button does), `click_tracks` (`{"x", "y"}` in window points:
