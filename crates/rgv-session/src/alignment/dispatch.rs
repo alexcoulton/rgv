@@ -302,6 +302,7 @@ pub fn alignment_viewport_change_is_camera_only<H: PresentationHost>(
             contig_length,
             viewport,
             host.promoted_read_template(track.config.id),
+            host.sought_read_template(panel_id, track.config.id),
             session.compatible_alignment_reference_revision(&metadata.dictionary),
             (existing_contract.contig == contig)
                 .then_some(existing_contract.layout.igv_interval)
@@ -570,6 +571,7 @@ fn dispatch_queued_alignment_query<H: PresentationHost>(host: &mut H, panel_id: 
             }
         }
         let promoted_template = host.promoted_read_template(track_id);
+        let sought_template = host.sought_read_template(panel_id, track_id);
         let session = host.session_mut();
         let reference_revision =
             session.compatible_alignment_reference_revision(&metadata.dictionary);
@@ -581,6 +583,7 @@ fn dispatch_queued_alignment_query<H: PresentationHost>(host: &mut H, panel_id: 
             contig_length,
             viewport,
             promoted_template,
+            sought_template,
             reference_revision,
             existing_contract
                 .as_ref()

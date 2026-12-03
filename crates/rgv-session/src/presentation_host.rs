@@ -36,6 +36,12 @@ pub trait PresentationHost {
         None
     }
 
+    /// The stable template hash of the read `panel_id` was sent to find in `track_id`: a mate
+    /// gone to, a read found by name, a piece of a split read. Sampling always draws it.
+    fn sought_read_template(&self, _panel_id: PanelId, _track_id: TrackId) -> Option<u64> {
+        None
+    }
+
     // ----- GPU publication ------------------------------------------------------------------
 
     /// Captures every visible alignment lane against the current cameras and prepares its

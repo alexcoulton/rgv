@@ -444,6 +444,10 @@ pub struct LayoutContract {
     /// Stable template hash explicitly promoted to the top of its group. Promotion is a layout
     /// decision; hover and ordinary selection remain camera overlays and never rekey rows.
     pub promoted_template: Option<u64>,
+    /// Stable template hash of a read the user asked for by name (a mate gone to, a read found,
+    /// a piece of a split read). Sampling always gives it a row: a read asked for is drawn,
+    /// however deep the place it lies in.
+    pub sought_template: Option<u64>,
     /// Which eligible reads receive rows; never affects evidence or exact summaries.
     pub sampling: crate::ReadSampling,
     /// The set of marked read names a grouping by marked reads uses, by the fingerprint
@@ -507,6 +511,11 @@ impl LayoutContract {
                 .to_le_bytes(),
         );
         hash.write(&self.promoted_template.unwrap_or(u64::MAX).to_le_bytes());
+        // Written only when set, so every layout without a sought read keeps its fingerprint.
+        if let Some(sought) = self.sought_template {
+            hash.write(&[0xfd]);
+            hash.write(&sought.to_le_bytes());
+        }
         // No linking adds nothing, preserving every fingerprint issued before the option.
         match self.linking {
             rgv_core::ReadLinking::None => {}

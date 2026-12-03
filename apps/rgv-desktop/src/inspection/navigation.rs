@@ -145,6 +145,7 @@ impl Viewer {
             .get_mut(id)
             .context("new mate panel is unavailable")?;
         panel.pending_read_selection = Some(pending_selection);
+        panel.note_sought_read();
         panel.selected_alignment_track = Some(track_id);
         replace_panel_track_selection(
             panel,
@@ -175,6 +176,7 @@ impl Viewer {
             .get_mut(panel_id)
             .context("the mate destination panel is unavailable")?;
         panel.pending_read_selection = Some(pending_selection);
+        panel.note_sought_read();
         panel.pending_alignment_reveal = None;
         panel.selected_alignment_track = Some(track_id);
         panel.selected_alignment_hit = None;
@@ -256,6 +258,7 @@ impl Viewer {
             .get_mut(id)
             .context("new supplementary panel is unavailable")?;
         panel.pending_read_selection = PendingReadSelection::by_name(track_id, read_name);
+        panel.note_sought_read();
         panel.selected_alignment_track = Some(track_id);
         replace_panel_track_selection(
             panel,
@@ -306,6 +309,7 @@ impl Viewer {
                 .context("new supplementary panel is unavailable")?;
             panel.pending_read_selection =
                 PendingReadSelection::by_name(track_id, chain.read_name.clone());
+            panel.note_sought_read();
             panel.selected_alignment_track = Some(track_id);
             replace_panel_track_selection(
                 panel,

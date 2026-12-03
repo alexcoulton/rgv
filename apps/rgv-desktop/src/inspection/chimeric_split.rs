@@ -167,6 +167,7 @@ impl Viewer {
             selection.target_start = Some(segment.start);
             selection.reveal_when_resolved = true;
             view.pending_read_selection = Some(selection);
+            view.note_sought_read();
             view.pending_alignment_reveal = None;
             view.selected_alignment_hit = None;
             view.selected_alignment_track = Some(track);
@@ -231,6 +232,7 @@ impl Viewer {
             .get_mut(id)
             .context("the destination panel is unavailable")?;
         view.pending_read_selection = Some(selection);
+        view.note_sought_read();
         view.pending_alignment_reveal = None;
         view.selected_alignment_hit = None;
         view.selected_alignment_track = Some(track);

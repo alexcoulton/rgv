@@ -502,6 +502,7 @@ pub(crate) fn test_scene_from_records(
     let evidence = evidence_builder.build(2).unwrap();
     let layout = LayoutContract {
         stacking: ReadStackingMode::Compact,
+        sought_template: None,
         igv_interval: None,
         grouping: AlignmentGroupMode::None,
         group_order: AlignmentOrderDirection::Natural,

@@ -5,6 +5,11 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **A read you ask for is always drawn.** Going to a read's mate, finding a read by name, or
+  opening a piece of a split read at a place with more reads than are shown used to leave the
+  read out of the sample as often as not, so the view arrived with nothing selected. The read
+  asked for now always takes one of its window's places.
+
 - **"Too many reads" comes with ways out.** The notice in the reads area now has buttons:
   **Zoom in** (to at most half the width, so the view holds fewer reads) and **Raise cache to
   N MiB** (at least double, and applied at once). The two limits that can stop reads being

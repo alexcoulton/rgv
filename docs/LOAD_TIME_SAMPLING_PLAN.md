@@ -133,6 +133,32 @@ A filter change re-runs the sampler, which can pick a read it declined before. T
 placement but no payload. Its payload is fetched from the file by its recorded position. The
 same route serves any feature that needs the full detail of an undrawn read.
 
+### 4.7 Which reads are drawn: decided 3 December 2026
+
+Sampling at load has to give the same answer for a read however the view was reached, because
+the answer now decides whether the read's payload is kept. Today's rule has two parts: the
+100 lowest name hashes in each 50-base window, and a pair's mates following whichever was
+decided first. The second part depends on which mate was met first, so on where loading began.
+
+Agreed:
+
+1. **Each read is decided in its own window.** A pair can have one mate drawn and the other
+   not, only where a window holds more than 100 reads.
+2. **In "view as pairs", every pair drawn is whole.** The other mate's payload is fetched from
+   the file when it was not kept (4.6).
+3. **A read asked for by name is always drawn**: a mate gone to, a read found by name, a piece
+   of a split read. Built on today's sampler already (`sought_template` in the layout
+   contract): the read takes one of its window's places. Before this, a read sought in a deep
+   place could be left out of the sample and so not appear.
+
+Rule 1 is not yet in force: today's sampler still carries a mate's decision. It changes when
+sampling moves to load, so that the picture changes once.
+
+One refinement found while building: the drawn set need not equal the kept set. The loader can
+keep the payload of a little more than the sampler will draw, and any drawn read whose payload
+was not kept is fetched (4.6). That makes the loader's choice a prediction with a safety net,
+not a second authority that must agree with the layout exactly.
+
 ## 5. What changes for someone using RGV
 
 | Situation | Today | After |

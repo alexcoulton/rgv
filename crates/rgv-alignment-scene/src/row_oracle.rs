@@ -208,7 +208,7 @@ pub(crate) fn build_row_oracle(
 ) -> Result<RowOracleOutput, RowOracleError> {
     validate_capabilities(evidence, contract)?;
     let selection = evidence.select(interval)?;
-    let retained = sampled_selection(&selection, contract.sampling)?;
+    let retained = sampled_selection(&selection, contract.sampling, contract.sought_template)?;
     let mut candidates = build_candidates(&selection, interval, contract, retained.as_deref())?;
     let igv = contract.stacking == rgv_core::ReadStackingMode::Igv;
     if let Some((start, end)) = contract.igv_interval.filter(|_| igv) {
@@ -609,6 +609,7 @@ fn build_candidates<'a>(
 fn sampled_selection(
     selection: &EvidenceSelection,
     sampling: ReadSampling,
+    sought_template: Option<u64>,
 ) -> Result<Option<Vec<bool>>, RowOracleError> {
     if !sampling.is_downsampled() {
         return Ok(None);
@@ -625,7 +626,10 @@ fn sampled_selection(
                 handle: reference.handle,
                 start: record.start(),
                 priority: sampling_priority(record.read_name()),
-                decided: None,
+                // A read asked for by name is drawn whatever its window holds.
+                decided: sought_template
+                    .is_some_and(|sought| template_id(record.read_name()).get() == sought)
+                    .then_some(true),
             })
         })
         .collect::<Result<Vec<_>, RowOracleError>>()?;

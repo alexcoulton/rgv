@@ -244,6 +244,7 @@ impl Viewer {
             .get_mut(panel_id)
             .context("the destination panel is unavailable")?;
         panel.pending_read_selection = Some(selection);
+        panel.note_sought_read();
         panel.pending_alignment_reveal = None;
         panel.selected_alignment_track = Some(track);
         panel.selected_alignment_hit = None;

@@ -450,6 +450,11 @@ pub(crate) struct ViewPanelController {
     pub(crate) retained_evidence: Option<RetainedEvidenceSnapshot>,
     /// Durable semantic identity used to resolve a read after cross-locus navigation.
     pub(crate) pending_read_selection: Option<PendingReadSelection>,
+    /// The read this panel was sent to find by name (a mate gone to, a read found, a piece of
+    /// a split read): its track and stable template hash. Sampling always draws it, so that
+    /// what was asked for is there however deep the place. It stands until another read is
+    /// sought; on another chromosome it matches nothing.
+    pub(crate) sought_read: Option<(TrackId, u64)>,
     /// Stable-handle reveal request for the unified scene path. Query-local record indexes never
     /// cross this boundary.
     pub(crate) pending_alignment_reveal: Option<(TrackId, rgv_alignment_scene::AlignmentHandle)>,
@@ -657,6 +662,7 @@ impl Panel for ViewPanelController {
             selected_chain: None,
             retained_evidence: None,
             pending_read_selection: None,
+            sought_read: None,
             pending_alignment_reveal: None,
             hovered_alignment_hit: None,
             selected_alignment_hit: None,
@@ -782,6 +788,16 @@ impl ViewPanelController {
     ///
     /// Scene display caches are allowed to lag this layout during navigation and window reflow,
     /// so their clip rectangles must never define scrollbar paint or interaction geometry.
+    /// Records the read just set to be found by name as the one sampling must draw.
+    pub(crate) fn note_sought_read(&mut self) {
+        if let Some(pending) = &self.pending_read_selection {
+            self.sought_read = Some((
+                pending.track_id,
+                rgv_model::template_id(&pending.read_name).get(),
+            ));
+        }
+    }
+
     pub(crate) fn live_read_panel_rect(&self, track_id: TrackId) -> Option<egui::Rect> {
         read_panel_allocation_rect(&self.pane_layout, track_id)
     }

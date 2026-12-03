@@ -1512,9 +1512,18 @@ impl AlignmentRowAtlas {
             let view = selection
                 .record_view(index)
                 .ok_or(AlignmentRowAtlasError::InvalidEvidenceRecord)?;
+            let sought = self
+                .layout_contract
+                .sought_template
+                .is_some_and(|sought| rgv_model::template_id(view.read_name()).get() == sought);
             // A read overlapping the incumbent interval which holds no row was already declined
-            // by sampling. That decision is final for this row-coordinate space.
-            if sampled && view.start() < self.interval.end() && view.end() > self.interval.start() {
+            // by sampling. That decision is final for this row-coordinate space, except for a
+            // read asked for by name, which is always drawn.
+            if sampled
+                && !sought
+                && view.start() < self.interval.end()
+                && view.end() > self.interval.start()
+            {
                 continue;
             }
             let priority = if sampled {
@@ -1535,7 +1544,7 @@ impl AlignmentRowAtlas {
                 start: view.start(),
                 end: view.end(),
                 priority,
-                decided: None,
+                decided: sought.then_some(true),
             });
         }
         self.resolve_incumbent_mate_decisions(evidence, extension, &incumbent_mates, target, work)
@@ -2364,6 +2373,7 @@ mod tests {
     fn contract(stacking: ReadStackingMode) -> LayoutContract {
         LayoutContract {
             stacking,
+            sought_template: None,
             igv_interval: None,
             grouping: AlignmentGroupMode::None,
             group_order: AlignmentOrderDirection::Natural,
@@ -3437,6 +3447,63 @@ mod tests {
         .unwrap();
         assert_eq!(complete.record_count, 13);
         assert_eq!(complete.downsampled_read_counts(), None);
+    }
+
+    #[test]
+    fn a_read_asked_for_by_name_is_drawn_however_deep_its_window() {
+        let ledger = AllocationLedger::new(8 << 20, 0);
+        let names = (0..12)
+            .map(|index| format!("deep-{index}").into_bytes())
+            .collect::<Vec<_>>();
+        let records = names
+            .iter()
+            .enumerate()
+            .map(|(index, name)| (name.as_slice(), 100 + index as u64, 180, index as u64 + 1))
+            .collect::<Vec<_>>();
+        let chunk = evidence_chunk(&ledger, &records);
+        let interval = GenomicInterval::new(ContigId::new(0), 0, 400).unwrap();
+        let evidence = evidence_root(&ledger, chunk, interval, 10);
+        let drawn = |layout: LayoutContract, revision_value| {
+            let atlas = AlignmentRowAtlas::build(
+                revision(revision_value),
+                &evidence,
+                interval,
+                layout,
+                &ledger,
+                ReservationKind::Normal,
+                revision_value,
+            )
+            .unwrap();
+            let selection = evidence.select(interval).unwrap();
+            (0..selection.len())
+                .filter(|index| atlas.record(selection.records()[*index].handle).is_some())
+                .map(|index| selection.record_view(index).unwrap().read_name().to_vec())
+                .collect::<Vec<_>>()
+        };
+        // Three of the twelve reads in the window are drawn; find one that is not.
+        let sampled = drawn(downsampled(50, 3), 20);
+        assert_eq!(sampled.len(), 3);
+        let left_out = names
+            .iter()
+            .find(|name| !sampled.contains(name))
+            .expect("nine reads are left out");
+        // Asked for by name, it is drawn, and it takes one of the window's three places.
+        let sought = drawn(
+            LayoutContract {
+                sought_template: Some(rgv_model::template_id(left_out).get()),
+                ..downsampled(50, 3)
+            },
+            21,
+        );
+        assert!(sought.contains(left_out));
+        assert_eq!(sought.len(), 3);
+        // Nothing else about the sample is decided by it: the other two are from the first.
+        assert!(
+            sought
+                .iter()
+                .filter(|name| *name != left_out)
+                .all(|name| sampled.contains(name))
+        );
     }
 
     #[test]

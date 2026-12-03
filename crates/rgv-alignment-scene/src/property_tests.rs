@@ -498,6 +498,7 @@ impl World {
 fn layout(stacking: ReadStackingMode, sampling: ReadSampling) -> LayoutContract {
     LayoutContract {
         stacking,
+        sought_template: None,
         igv_interval: None,
         grouping: AlignmentGroupMode::None,
         group_order: AlignmentOrderDirection::Natural,
@@ -1896,6 +1897,7 @@ fn random_ordered_layout(rng: &mut XorShift, world: &World) -> LayoutContract {
             ReadStackingMode::Stable
         },
         igv_interval: None,
+        sought_template: None,
         grouping,
         group_order: direction(rng),
         sorting,

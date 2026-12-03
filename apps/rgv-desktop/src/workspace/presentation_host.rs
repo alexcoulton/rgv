@@ -31,6 +31,15 @@ impl PresentationHost for Viewer {
             .map(|(_, hash)| hash)
     }
 
+    fn sought_read_template(&self, panel_id: PanelId, track_id: TrackId) -> Option<u64> {
+        self.session
+            .panels
+            .get(panel_id)?
+            .sought_read
+            .filter(|(track, _)| *track == track_id)
+            .map(|(_, template)| template)
+    }
+
     fn prepare_alignment_scene_frame(&mut self) {
         Self::prepare_alignment_scene_frame(self);
     }

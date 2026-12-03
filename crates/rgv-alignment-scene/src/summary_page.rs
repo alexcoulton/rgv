@@ -1205,6 +1205,7 @@ mod tests {
         let interval = summaries.prepared_interval();
         let layout = LayoutContract {
             stacking: ReadStackingMode::Compact,
+            sought_template: None,
             igv_interval: None,
             grouping: AlignmentGroupMode::None,
             group_order: AlignmentOrderDirection::Natural,
@@ -1709,6 +1710,7 @@ mod tests {
     ) -> Arc<AlignmentRowAtlas> {
         let layout = LayoutContract {
             stacking: ReadStackingMode::Compact,
+            sought_template: None,
             igv_interval: None,
             grouping: AlignmentGroupMode::None,
             group_order: AlignmentOrderDirection::Natural,
@@ -2464,6 +2466,7 @@ mod tests {
         let interval = summaries.prepared_interval();
         let layout = LayoutContract {
             stacking: ReadStackingMode::Compact,
+            sought_template: None,
             igv_interval: None,
             grouping: AlignmentGroupMode::None,
             group_order: AlignmentOrderDirection::Natural,
@@ -2947,6 +2950,7 @@ mod tests {
         let interval = summaries.prepared_interval();
         let layout = LayoutContract {
             stacking: ReadStackingMode::Compact,
+            sought_template: None,
             igv_interval: None,
             grouping: AlignmentGroupMode::None,
             group_order: AlignmentOrderDirection::Natural,
@@ -3058,6 +3062,7 @@ mod tests {
         let interval = summaries.prepared_interval();
         let layout = LayoutContract {
             stacking: ReadStackingMode::Compact,
+            sought_template: None,
             igv_interval: None,
             grouping: AlignmentGroupMode::None,
             group_order: AlignmentOrderDirection::Natural,
