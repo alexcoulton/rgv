@@ -955,6 +955,43 @@ impl Viewer {
                 std::fs::write(path, table)
                     .map_err(|error| anyhow::anyhow!("could not write {path}: {error}"))?;
             }
+            // A click on one of the ways out a "too many reads" notice offers, on the active
+            // panel's primary read track.
+            AutomationOptionScope::Workspace if key == "read_notice_action" => {
+                use crate::ui::frame::read_notices::{ReadNoticeAction, read_notice_actions};
+                let wanted = value.as_str().unwrap_or_default();
+                let track_id = self.primary_alignment_track_id();
+                let panel = self.session.panels.active();
+                let panel_id = panel.id;
+                let offered = panel
+                    .scroll_display_cache
+                    .as_ref()
+                    .and_then(|cache| {
+                        cache
+                            .read_panels
+                            .iter()
+                            .find(|reads| reads.track_id == track_id)
+                    })
+                    .and_then(|reads| reads.notice.as_ref())
+                    .map(|notice| {
+                        read_notice_actions(notice, self.session.settings.cache_budget_mib)
+                    })
+                    .unwrap_or_default();
+                let action = offered
+                    .into_iter()
+                    .find(|action| {
+                        matches!(
+                            (wanted, action),
+                            ("zoom", ReadNoticeAction::ZoomToFit(_))
+                                | ("raise_cache", ReadNoticeAction::RaiseCache(_))
+                                | ("sample", ReadNoticeAction::ShowASample)
+                                | ("retry", ReadNoticeAction::Retry)
+                        )
+                    })
+                    .ok_or_else(|| anyhow::anyhow!("the read panel offers no {wanted:?} now"))?;
+                self.apply_read_notice_action(panel_id, track_id, action)?;
+                self.window.request_redraw();
+            }
             AutomationOptionScope::Workspace if key == "zoom_to_data" => {
                 self.session.data_status = self.fit_view_to_data();
                 self.window.request_redraw();

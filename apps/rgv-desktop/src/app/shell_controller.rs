@@ -350,6 +350,8 @@ impl Viewer {
     /// later progress message cannot overwrite it.
     pub(crate) fn report_error(&mut self, message: impl Into<String>) {
         let message = message.into();
+        // Also to the log, which is where a failure is looked for after the fact.
+        tracing::warn!(%message, "reported to the user as an error");
         self.session
             .notifications
             .push_reported(NotificationSeverity::Error, None, &message);

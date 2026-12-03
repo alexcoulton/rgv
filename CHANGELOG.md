@@ -5,6 +5,17 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **"Too many reads" comes with ways out.** The notice in the reads area now has buttons:
+  **Zoom in** (to at most half the width, so the view holds fewer reads) and **Raise cache to
+  N MiB** (at least double, and applied at once). The two limits that can stop reads being
+  shown, the cache and a track's limit on showing every read, are said the same way; the
+  second offers **Show a sample**, which switches the track to downsampled reads. A refusal
+  is never shown as a loading failure with a Retry that would only be refused again.
+- **Reads already on screen stay when their per-base detail cannot be had.** Zooming in past
+  two bases a pixel asks for per-base counts as well, which at a very deep place can be more
+  than the cache allows. That used to blank the reads. The view is now asked for again
+  without that detail, and the status bar says so.
+
 - **No crash when the annotation tracks reach below a short track area.** Drawing the
   "Read data" header assumed the annotation pane ended inside the visible track area; when it
   did not (a small or shrinking window with tall annotation lanes), RGV stopped.

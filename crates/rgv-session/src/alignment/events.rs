@@ -141,6 +141,9 @@ pub fn poll_alignment_events<H: PresentationHost>(host: &mut H) {
     let mut source_opened = false;
     let mut rebuild_display = false;
     let mut prepare_frame = false;
+    // Views to ask for again once the events are drained (a refusal answered by asking for
+    // less).
+    let mut ask_again = Vec::<(rgv_core::PanelId, rgv_core::TrackId)>::new();
     let mut reference_panels_to_request = BTreeSet::new();
     let mut highlight_panels_to_synchronize = BTreeSet::new();
     let mut ownerless_progress_frames = Vec::new();
@@ -316,6 +319,10 @@ pub fn poll_alignment_events<H: PresentationHost>(host: &mut H) {
                 projection.scene_telemetry = telemetry;
                 let current_target = projection.navigation.desired_camera() == Some(frame.camera);
                 if current_target {
+                    // A frame that settles the view also ends the wait for a lighter request.
+                    if frame.visible_complete() {
+                        projection.lighter_request_pending = false;
+                    }
                     projection.unavailable = None;
                     projection.index_only_overview = false;
                     projection.navigation.observe_frame_products(&frame);
@@ -438,7 +445,7 @@ pub fn poll_alignment_events<H: PresentationHost>(host: &mut H) {
                             ..
                         } => {
                             session.data_status = format!(
-                                "{eligible_records} eligible alignments exceed the Complete read limit of {complete_read_limit}"
+                                "Too many reads to show here: {eligible_records}, and this track shows every read only up to {complete_read_limit}"
                             );
                         }
                     }
@@ -519,7 +526,7 @@ pub fn poll_alignment_events<H: PresentationHost>(host: &mut H) {
                 }
                 if Some(track_id) == primary_id && panel_id == active_panel_id {
                     session.data_status = format!(
-                        "{eligible_records} eligible alignments exceed the Complete read limit of {complete_read_limit}"
+                        "Too many reads to show here: {eligible_records}, and this track shows every read only up to {complete_read_limit}"
                     );
                 }
                 rebuild_display = true;
@@ -614,11 +621,38 @@ pub fn poll_alignment_events<H: PresentationHost>(host: &mut H) {
                 }
 
                 if disposition == AlignmentSceneResourcePressureDisposition::Infeasible {
+                    // A view asked for with per-base detail is asked for again without it
+                    // once this refusal has settled: the reads may well fit as they are, and
+                    // those already shown then stay shown. The refused request is settled
+                    // first, as any refusal is, so nothing is left waiting on it.
+                    let view = session.panels.panel(panel_id).state().viewport.interval();
+                    let view = (view.start(), view.end());
+                    let projection = session.alignment_tracks[track_index].projection_mut(panel_id);
+                    let detailed = projection.scene_contract.as_ref().is_some_and(|contract| {
+                        contract.summaries.allele_detail
+                            != rgv_alignment_scene::AlleleSummaryDetail::None
+                    });
+                    let lighter = detailed
+                        && !crate::alignment::track::allele_detail_suppressed(
+                            projection.allele_detail_refused,
+                            view,
+                        );
+                    if lighter {
+                        projection.allele_detail_refused = Some(view);
+                        ask_again.push((panel_id, track_id));
+                    }
                     let message = reads_refused_message(&pressure.to_string());
                     let projection = session.alignment_tracks[track_index].projection_mut(panel_id);
                     projection.scene_pressure_retry = None;
                     projection.settle_unavailable(message.clone());
-                    if Some(track_id) == primary_id && panel_id == active_panel_id {
+                    projection.lighter_request_pending = lighter;
+                    if lighter {
+                        if Some(track_id) == primary_id && panel_id == active_panel_id {
+                            session.data_status = "Per-base detail is not shown here: there \
+                                                   are too many reads for the cache budget"
+                                .to_owned();
+                        }
+                    } else if Some(track_id) == primary_id && panel_id == active_panel_id {
                         host.report_warning(message);
                     }
                     rebuild_display = true;
@@ -978,6 +1012,11 @@ pub fn poll_alignment_events<H: PresentationHost>(host: &mut H) {
         }
     }
 
+    // Asked for again before the idle-worker check below: the new request supersedes the
+    // refused one, whose progress frames would otherwise read as a worker gone idle.
+    for (panel_id, track_id) in ask_again {
+        crate::alignment::dispatch::request_alignment_scene_camera_update(host, panel_id, track_id);
+    }
     // Error and progress events can already coexist in one drained mailbox batch. Defer the
     // ownerless-worker invariant until every event has had a chance to settle the request;
     // otherwise an earlier progress frame can replace the real terminal error with a
@@ -997,6 +1036,10 @@ pub fn poll_alignment_events<H: PresentationHost>(host: &mut H) {
             .navigation
             .worker_frame_is_admissible(request_token, camera)
         {
+            continue;
+        }
+        if projection.lighter_request_pending {
+            // Its refusal, if it is refused, follows these frames.
             continue;
         }
         if projection
@@ -1156,6 +1199,20 @@ pub fn poll_alignment_events<H: PresentationHost>(host: &mut H) {
     host.request_redraw();
 }
 
+const REFUSAL_OPENING: &str = "Too many reads to show here: they need ";
+const REFUSAL_MIDDLE: &str = " MiB and the cache allows ";
+
+/// The sizes a refusal notice names, in MiB: what the reads need and what the cache allows.
+/// `None` for any other notice. The notice is kept as text on the panel, so the window reads
+/// the sizes back from it to offer a cache budget that fits or a narrower view.
+#[must_use]
+pub fn reads_refusal_sizes(notice: &str) -> Option<(u64, u64)> {
+    let rest = notice.strip_prefix(REFUSAL_OPENING)?;
+    let (needed, rest) = rest.split_once(REFUSAL_MIDDLE)?;
+    let (limit, _) = rest.split_once(" MiB")?;
+    Some((needed.parse().ok()?, limit.parse().ok()?))
+}
+
 /// What the reads lane says when the reads of a view need more memory than the cache allows.
 /// `pressure` is the ledger's refusal, which names the bytes asked for and the limit.
 fn reads_refused_message(pressure: &str) -> String {
@@ -1170,8 +1227,8 @@ fn reads_refused_message(pressure: &str) -> String {
     let mebibytes = |bytes: u64| bytes.div_ceil(1 << 20);
     match (bytes_after("requested"), bytes_after("limit")) {
         (Some(needed), Some(limit)) => format!(
-            "Too many reads to show here: they need {} MiB and the cache allows {} MiB. \
-             Coverage is shown without them. Zoom in, or raise the cache budget in Settings.",
+            "{REFUSAL_OPENING}{}{REFUSAL_MIDDLE}{} MiB. Coverage is shown without them. Zoom \
+             in, or raise the cache budget in Settings.",
             mebibytes(needed),
             mebibytes(limit)
         ),
@@ -1184,7 +1241,7 @@ fn reads_refused_message(pressure: &str) -> String {
 
 #[cfg(test)]
 mod reads_refused_message_tests {
-    use super::reads_refused_message;
+    use super::{reads_refusal_sizes, reads_refused_message};
 
     #[test]
     fn the_refusal_gives_the_sizes_in_mebibytes_and_what_to_do() {
@@ -1196,6 +1253,9 @@ mod reads_refused_message_tests {
             "Too many reads to show here: they need 410 MiB and the cache allows 410 MiB."
         ));
         assert!(message.ends_with("Zoom in, or raise the cache budget in Settings."));
+        // The window reads the sizes back to offer a budget that fits.
+        assert_eq!(reads_refusal_sizes(&message), Some((410, 410)));
+        assert_eq!(reads_refusal_sizes("Couldn't load reads here"), None);
         // A refusal worded another way is still explained, with its own words kept.
         let other = reads_refused_message("transient scratch refused");
         assert!(other.contains("transient scratch refused") && other.contains("Zoom in"));

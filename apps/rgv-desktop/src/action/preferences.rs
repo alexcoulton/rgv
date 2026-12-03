@@ -29,6 +29,12 @@ impl Viewer {
         let cache_budget_changed = before.cache_budget_mib != next.cache_budget_mib;
         if cache_budget_changed {
             self.apply_live_cache_budget(next.cache_budget_mib);
+            // What was refused under the old budget may fit the new one.
+            for track in &mut self.session.alignment_tracks {
+                for projection in track.projections.values_mut() {
+                    projection.allele_detail_refused = None;
+                }
+            }
         }
         if cache_budget_changed
             || before.read_browsing_buffer_percent != next.read_browsing_buffer_percent

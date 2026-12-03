@@ -27,6 +27,17 @@ pub(crate) fn fitted_density(height: f32, rows: usize) -> f32 {
     (row / 7.0).clamp(crate::MIN_VERTICAL_DENSITY, crate::MAX_VERTICAL_DENSITY)
 }
 
+/// `view` (0-based, half-open) narrowed about its centre to `fraction` of its width, and to no
+/// fewer than forty bases.
+pub(crate) fn narrowed_view(view: (u64, u64), fraction: f64) -> (u64, u64) {
+    let width = view.1.saturating_sub(view.0);
+    let narrowed = ((width as f64 * fraction.clamp(0.0, 1.0)).round() as u64)
+        .max(40)
+        .min(width.max(1));
+    let start = view.0 + (width - narrowed.min(width)) / 2;
+    (start, start + narrowed)
+}
+
 /// The view that shows `data` (0-based, half-open) with a margin, inside `view`. `None` when
 /// that is the view already, to within a base or a hundredth of it.
 pub(crate) fn fitted_view(view: (u64, u64), data: (u64, u64)) -> Option<(u64, u64)> {
@@ -199,6 +210,53 @@ impl Viewer {
         Ok(table)
     }
 
+    /// Takes a way out offered on a "too many reads" notice.
+    pub(crate) fn apply_read_notice_action(
+        &mut self,
+        panel_id: rgv_core::PanelId,
+        track_id: rgv_core::TrackId,
+        action: crate::ui::frame::read_notices::ReadNoticeAction,
+    ) -> anyhow::Result<()> {
+        use crate::ui::frame::read_notices::ReadNoticeAction;
+        use anyhow::Context as _;
+        match action {
+            ReadNoticeAction::Retry => {
+                self.request_alignment_scene_camera_update(panel_id, track_id);
+            }
+            ReadNoticeAction::RaiseCache(mib) => {
+                let mut preferences = crate::action::Preferences::of(&self.session.settings);
+                preferences.cache_budget_mib = mib;
+                self.apply_action(crate::action::Action::SetPreferences(preferences))?;
+                self.session.data_status = format!("Cache budget raised to {mib} MiB");
+            }
+            ReadNoticeAction::ZoomToFit(fraction) => {
+                let panel = self
+                    .session
+                    .panels
+                    .get(panel_id)
+                    .context("the panel has closed")?;
+                let view = panel.viewport.interval();
+                let (start, end) = narrowed_view((view.start(), view.end()), fraction);
+                let locus = format!("{}:{}-{}", panel.contig_name, start + 1, end);
+                self.navigate_to_locus(panel_id, &locus)?;
+                self.session.data_status = format!("Zoomed in to {locus}");
+            }
+            ReadNoticeAction::ShowASample => {
+                let mut settings = self
+                    .session
+                    .alignment_settings(track_id)
+                    .context("the alignment track was not found")?;
+                settings.filters.read_sampling =
+                    rgv_core::AlignmentReadSampling::downsampled_default();
+                self.set_alignment_settings(vec![(track_id, settings)])?;
+                self.session.data_status =
+                    "Showing a sample of the reads; coverage still counts every read".to_owned();
+            }
+        }
+        self.mark_display_dirty("read notice action");
+        Ok(())
+    }
+
     /// Tightens the active panel's view to the data it shows and fits the reads to their
     /// area, and says what happened.
     pub(crate) fn fit_view_to_data(&mut self) -> String {
@@ -229,7 +287,15 @@ impl Viewer {
 
 #[cfg(test)]
 mod tests {
-    use super::{fitted_density, fitted_view};
+    use super::{fitted_density, fitted_view, narrowed_view};
+
+    #[test]
+    fn a_view_narrows_about_its_centre() {
+        assert_eq!(narrowed_view((1_000, 2_000), 0.5), (1_250, 1_750));
+        // Never to fewer than forty bases, nor wider than it was.
+        assert_eq!(narrowed_view((1_000, 2_000), 0.001), (1_480, 1_520));
+        assert_eq!(narrowed_view((1_000, 1_020), 0.5), (1_000, 1_020));
+    }
 
     #[test]
     fn rows_fill_their_area_within_what_a_row_may_be() {

@@ -471,6 +471,11 @@ impl Viewer {
             self.request_alignment_scene_camera_update(panel_id, track_id);
             self.mark_display_dirty("read panel retry requested");
         }
+        if let Some((panel_id, track_id, action)) = st.read_notice_action.take()
+            && let Err(error) = self.apply_read_notice_action(panel_id, track_id, action)
+        {
+            self.report_error(error.to_string());
+        }
         if let Some(part) = st.feature_sequence_action.take() {
             self.copy_selected_feature_sequence(part);
         }

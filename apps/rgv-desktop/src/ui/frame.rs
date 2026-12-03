@@ -38,7 +38,7 @@ mod cursor_guide;
 mod menus;
 mod prepare;
 mod read_hover_overlay;
-mod read_notices;
+pub(crate) mod read_notices;
 mod region_draw_overlay;
 pub(crate) mod reorder_feedback;
 pub(crate) mod sample_strip;
@@ -371,6 +371,7 @@ impl Viewer {
             variant_context_action: None,
             sashimi_clear_filters: None,
             read_notice_retry: None,
+            read_notice_action: None,
             genome_enter_chromosome: None,
             gene_lists: self.gene_lists_ui.clone(),
             sample_strip_sort: None,

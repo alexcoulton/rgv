@@ -575,23 +575,64 @@ fn read_panel_notice(
             kind: ReadPanelNoticeKind::Failure { retry: false },
             summary: "Couldn't open the read source".to_owned(),
             detail: Some(message.clone()),
+            refusal: None,
         });
     }
     if let Some(projection) = projection
         && let Some(message) = projection.unavailable.as_deref()
     {
         let phase = projection.navigation.phase();
+        // A refusal is a refusal however the navigation came to rest: it is never presented
+        // as a loading failure with a Retry that would only be refused again.
+        let refused = rgv_session::alignment::events::reads_refusal_sizes(message).is_some();
         return Some(match phase {
-            AlignmentNavigationPhase::Unavailable => ReadPanelNotice {
-                kind: ReadPanelNoticeKind::Unavailable,
-                summary: message.to_owned(),
-                detail: Some(message.to_owned()),
-            },
+            phase
+                if phase == AlignmentNavigationPhase::Unavailable
+                    || (refused && phase.is_terminal()) =>
+            {
+                let refusal = rgv_session::alignment::events::reads_refusal_sizes(message).map(
+                    |(needed_mib, limit_mib)| crate::workspace::panels::ReadsRefusal::Memory {
+                        needed_mib,
+                        limit_mib,
+                    },
+                );
+                ReadPanelNotice {
+                    kind: ReadPanelNoticeKind::Unavailable,
+                    // The banner's buttons say what to do; the text says what is wrong. The
+                    // size asked for is where the build gave up, so when it is no more than
+                    // the limit it is not a measure of what the reads need.
+                    summary: match refusal {
+                        Some(crate::workspace::panels::ReadsRefusal::Memory {
+                            needed_mib,
+                            limit_mib,
+                        }) if needed_mib > limit_mib + limit_mib / 20 => format!(
+                            "Too many reads to show here: they need at least {needed_mib} MiB \
+                             and the cache allows {limit_mib} MiB."
+                        ),
+                        Some(crate::workspace::panels::ReadsRefusal::Memory {
+                            limit_mib, ..
+                        }) => format!(
+                            "Too many reads to show here: more than the {limit_mib} MiB the \
+                             cache allows them."
+                        ),
+                        _ => message.to_owned(),
+                    },
+                    detail: Some(if refusal.is_some() {
+                        "Coverage is shown without them. Zoom in, or raise the cache budget \
+                         (Settings), to see the reads."
+                            .to_owned()
+                    } else {
+                        message.to_owned()
+                    }),
+                    refusal,
+                }
+            }
             // The view is being requested again; the failure stands until that settles.
             phase if !phase.is_terminal() => ReadPanelNotice {
                 kind: ReadPanelNoticeKind::Failure { retry: false },
                 summary: "Couldn't load reads here · retrying…".to_owned(),
                 detail: Some(message.to_owned()),
+                refusal: None,
             },
             _ => ReadPanelNotice {
                 kind: ReadPanelNoticeKind::Failure {
@@ -599,6 +640,7 @@ fn read_panel_notice(
                 },
                 summary: "Couldn't load reads here".to_owned(),
                 detail: Some(message.to_owned()),
+                refusal: None,
             },
         });
     }
@@ -620,9 +662,27 @@ fn read_panel_notice(
                     complete_read_limit,
                     eligible_records,
                     ..
-                } => Some(ReadPanelNotice::status(format!(
-                    "{eligible_records} eligible alignments exceed the Complete read limit of {complete_read_limit}"
-                ))),
+                } => {
+                    // The same situation as the cache being too small, said the same way and
+                    // with the same ways out.
+                    let summary = format!(
+                        "Too many reads to show here: {eligible_records}, and this track shows \
+                         every read only up to {complete_read_limit}."
+                    );
+                    Some(ReadPanelNotice {
+                        kind: ReadPanelNoticeKind::Unavailable,
+                        detail: Some(format!(
+                            "{summary} Coverage is shown without them. Zoom in, show a sample \
+                             of the reads, or raise the track's complete-read limit in its \
+                             settings."
+                        )),
+                        summary,
+                        refusal: Some(crate::workspace::panels::ReadsRefusal::Count {
+                            eligible: eligible_records,
+                            limit: complete_read_limit as u64,
+                        }),
+                    })
+                }
             }
         }
         // Returned above as a failure.

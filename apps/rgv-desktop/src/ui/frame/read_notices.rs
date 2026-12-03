@@ -8,7 +8,7 @@ use crate::ui::frame::ShellFrame;
 use crate::workspace::panels::{ReadPanelNotice, ReadPanelNoticeKind};
 
 /// Widest a banner grows; a wider panel centres it.
-const BANNER_MAX_WIDTH: f32 = 560.0;
+const BANNER_MAX_WIDTH: f32 = 900.0;
 const BANNER_HEIGHT: f32 = 30.0;
 /// Space kept between the banner and the edges of the panel's rows.
 const BANNER_MARGIN: f32 = 8.0;
@@ -66,13 +66,99 @@ fn banner_colors(kind: ReadPanelNoticeKind) -> (egui::Color32, egui::Color32, eg
     }
 }
 
+/// A way out of a notice, offered as a button on its banner.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum ReadNoticeAction {
+    /// Ask for the view's reads again.
+    Retry,
+    /// Raise the cache budget to this many MiB, which the refused reads fit in.
+    RaiseCache(usize),
+    /// Narrow the view about its centre to this share of its width, which should fit.
+    ZoomToFit(f64),
+    /// Show a sample of the reads instead of every one.
+    ShowASample,
+}
+
+impl ReadNoticeAction {
+    fn label(self) -> String {
+        match self {
+            Self::Retry => "Retry".to_owned(),
+            Self::RaiseCache(mib) => format!("Raise cache to {mib} MiB"),
+            Self::ZoomToFit(_) => "Zoom in".to_owned(),
+            Self::ShowASample => "Show a sample".to_owned(),
+        }
+    }
+
+    fn hover(self) -> &'static str {
+        match self {
+            Self::Retry => "Load the reads of this view again",
+            Self::RaiseCache(_) => {
+                "Lets RGV hold more reads in memory, here and everywhere. The setting is the \
+                 cache budget in Settings."
+            }
+            Self::ZoomToFit(_) => {
+                "Narrows the view about its centre, to at most half its width, so it holds \
+                 fewer reads. If there are still too many, the button is offered again."
+            }
+            Self::ShowASample => {
+                "Switches this track to downsampled reads: a stable subset in deep places, \
+                 with coverage still counting every read."
+            }
+        }
+    }
+}
+
+/// The ways out a notice offers, most direct first.
+pub(crate) fn read_notice_actions(
+    notice: &ReadPanelNotice,
+    cache_budget_mib: usize,
+) -> Vec<ReadNoticeAction> {
+    let mut actions = Vec::new();
+    if matches!(notice.kind, ReadPanelNoticeKind::Failure { retry: true }) {
+        actions.push(ReadNoticeAction::Retry);
+    }
+    if let Some(refusal) = notice.refusal {
+        // What a refusal says the reads need is only where the build gave up, so each way
+        // out goes at least a fixed step: half the width, or twice the budget.
+        actions.push(ReadNoticeAction::ZoomToFit(
+            refusal.fitting_fraction().min(0.5),
+        ));
+        match refusal {
+            crate::workspace::panels::ReadsRefusal::Memory { .. } => {
+                let doubled = cache_budget_mib.saturating_mul(2);
+                if let Some(budget) = refusal
+                    .fitting_budget_mib()
+                    .map(|budget| budget.max(doubled).min(rgv_core::MAXIMUM_CACHE_BUDGET_MIB))
+                    .filter(|budget| *budget > cache_budget_mib)
+                {
+                    actions.push(ReadNoticeAction::RaiseCache(budget));
+                }
+            }
+            crate::workspace::panels::ReadsRefusal::Count { .. } => {
+                actions.push(ReadNoticeAction::ShowASample);
+            }
+        }
+    }
+    actions
+}
+
 /// Lays out one banner filling `ui`'s width: an icon, the summary elided to the room left, and
 /// Retry when the notice offers it. Returns whether Retry was clicked.
+#[cfg(test)]
 pub(crate) fn show_read_notice_banner(ui: &mut egui::Ui, notice: &ReadPanelNotice) -> bool {
+    let actions = read_notice_actions(notice, usize::MAX);
+    show_read_notice_banner_with(ui, notice, &actions) == Some(ReadNoticeAction::Retry)
+}
+
+/// The banner with `actions` as buttons at its right. Returns the one clicked.
+pub(crate) fn show_read_notice_banner_with(
+    ui: &mut egui::Ui,
+    notice: &ReadPanelNotice,
+    actions: &[ReadNoticeAction],
+) -> Option<ReadNoticeAction> {
     let (fill, border, text) = banner_colors(notice.kind);
     let tooltip = read_notice_tooltip(notice);
-    let retry = matches!(notice.kind, ReadPanelNoticeKind::Failure { retry: true });
-    let mut clicked = false;
+    let mut clicked = None;
     let width = ui.available_width();
     egui::Frame::new()
         .fill(fill)
@@ -89,11 +175,15 @@ pub(crate) fn show_read_notice_banner(ui: &mut egui::Ui, notice: &ReadPanelNotic
                 };
                 ui.label(egui::RichText::new(icon).color(text));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if retry {
-                        clicked = ui
-                            .small_button("Retry")
-                            .on_hover_text("Load the reads of this view again")
-                            .clicked();
+                    // Laid out from the right, so the first offered ends up leftmost.
+                    for action in actions.iter().rev() {
+                        if ui
+                            .small_button(action.label())
+                            .on_hover_text(action.hover())
+                            .clicked()
+                        {
+                            clicked = Some(*action);
+                        }
                     }
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                         ui.add(
@@ -212,7 +302,8 @@ impl Viewer {
                 let Some(banner) = read_notice_banner_rect(rows) else {
                     continue;
                 };
-                let retry = egui::Area::new(egui::Id::new((
+                let actions = read_notice_actions(notice, self.session.settings.cache_budget_mib);
+                let clicked = egui::Area::new(egui::Id::new((
                     "read-notice-banner",
                     panel.id.get(),
                     read_panel.track_id.get(),
@@ -223,11 +314,17 @@ impl Viewer {
                 .show(ui.ctx(), |ui| {
                     ui.set_width(banner.width());
                     ui.set_max_width(banner.width());
-                    show_read_notice_banner(ui, notice)
+                    show_read_notice_banner_with(ui, notice, &actions)
                 })
                 .inner;
-                if retry {
-                    st.read_notice_retry = Some((panel.id, read_panel.track_id));
+                match clicked {
+                    Some(ReadNoticeAction::Retry) => {
+                        st.read_notice_retry = Some((panel.id, read_panel.track_id));
+                    }
+                    Some(action) => {
+                        st.read_notice_action = Some((panel.id, read_panel.track_id, action));
+                    }
+                    None => {}
                 }
             }
         }
@@ -247,6 +344,7 @@ mod tests {
                  repeats an existing physical source position"
                     .to_owned(),
             ),
+            refusal: None,
         }
     }
 
@@ -297,6 +395,7 @@ mod tests {
             kind: ReadPanelNoticeKind::Unavailable,
             summary: "chrM is not available in this alignment".to_owned(),
             detail: Some("chrM is not available in this alignment".to_owned()),
+            refusal: None,
         };
         assert_eq!(
             read_notice_tooltip(&unavailable),

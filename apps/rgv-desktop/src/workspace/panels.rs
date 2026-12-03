@@ -71,6 +71,47 @@ pub(crate) struct ReadPanelNotice {
     /// The full explanation (for a failure, the error chain), shown on hover. Failures are
     /// also reported to the notification log.
     pub(crate) detail: Option<String>,
+    /// Set when the notice says there are too many reads to show: by how much, so the banner
+    /// can offer ways out.
+    pub(crate) refusal: Option<ReadsRefusal>,
+}
+
+/// Why a view's reads are not shown, when it is that there are too many of them.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ReadsRefusal {
+    /// Holding them needs more memory than the cache allows, in MiB.
+    Memory { needed_mib: u64, limit_mib: u64 },
+    /// With every read shown, there are more than the track's limit.
+    Count { eligible: u64, limit: u64 },
+}
+
+impl ReadsRefusal {
+    /// How much of the view's width would fit, with a margin: the reads are taken to be
+    /// spread evenly, which is rough at the edges of exons, so the next view is asked for
+    /// afresh and narrowed again if it must be.
+    pub(crate) fn fitting_fraction(self) -> f64 {
+        let (have, need) = match self {
+            Self::Memory {
+                needed_mib,
+                limit_mib,
+            } => (limit_mib, needed_mib),
+            Self::Count { eligible, limit } => (limit, eligible),
+        };
+        (have as f64 / need.max(1) as f64 * 0.8).clamp(0.01, 0.9)
+    }
+
+    /// The cache budget, in MiB, at which a memory refusal would clear: the reads may use
+    /// four fifths of the budget, and a third is left over (what a build needs moves a little
+    /// with the budget it is planned against); in steps of 64. `None` when no
+    /// budget RGV accepts is enough, or the refusal is not about memory.
+    pub(crate) fn fitting_budget_mib(self) -> Option<usize> {
+        let Self::Memory { needed_mib, .. } = self else {
+            return None;
+        };
+        let budget = (needed_mib as f64 / 0.8 * 1.35).ceil() as usize;
+        let budget = budget.div_ceil(64) * 64;
+        (budget <= rgv_core::MAXIMUM_CACHE_BUDGET_MIB).then_some(budget)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -95,6 +136,7 @@ impl ReadPanelNotice {
             kind: ReadPanelNoticeKind::Status,
             summary: summary.into(),
             detail: None,
+            refusal: None,
         }
     }
 }
