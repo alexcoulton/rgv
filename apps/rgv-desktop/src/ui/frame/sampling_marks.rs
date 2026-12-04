@@ -1,5 +1,6 @@
-//! Where a downsampled view left reads out: a thin strip along the top of the read rows,
-//! marked over every sampling window in which fewer reads are drawn than were there. Hovering a
+//! Where a downsampled view left reads out: a thin strip just above the read rows, in the
+//! band under the panel's header, marked over every sampling window in which fewer reads are
+//! drawn than were there. It sits above the rows, never on them: the first row is data. Hovering a
 //! mark says how many. Coverage above is always counted from every read; this says where the
 //! reads below are a sample of it.
 
@@ -13,7 +14,10 @@ use crate::{
 
 /// Height of the strip, in points.
 const STRIP_HEIGHT: f32 = 3.0;
-/// How far below the strip the pointer still counts as on it.
+/// The gap between the strip and the first read row.
+const GAP_ABOVE_ROWS: f32 = 2.0;
+/// How far above the strip the pointer still counts as on it. It does not reach down into
+/// the rows, where the pointer is over a read and the read's own card is shown.
 const HOVER_REACH: f32 = 6.0;
 
 /// The shortfalls a view of `start..end` shows, merged where they touch: neighbouring windows
@@ -88,8 +92,10 @@ impl Viewer {
             let column = self.panel_rect(panel.id);
             let view = panel.viewport.interval();
             for read_panel in &cache.read_panels {
-                let top = read_panel.content_top.max(read_panel.clip_top);
-                if top + STRIP_HEIGHT > read_panel.clip_bottom {
+                // The rows are drawn from here down, wherever they are scrolled to.
+                let rows_top = read_panel.content_top.max(read_panel.clip_top);
+                let top = rows_top - GAP_ABOVE_ROWS - STRIP_HEIGHT;
+                if rows_top > read_panel.clip_bottom {
                     continue;
                 }
                 let painter = ui.painter().with_clip_rect(column.intersect(genomic));
@@ -111,7 +117,10 @@ impl Viewer {
                         continue;
                     }
                     painter.rect_filled(mark, 0.0, color);
-                    let reach = mark.expand2(egui::vec2(0.0, HOVER_REACH));
+                    let reach = egui::Rect::from_min_max(
+                        egui::pos2(mark.left(), mark.top() - HOVER_REACH),
+                        egui::pos2(mark.right(), rows_top),
+                    );
                     if let Some(pointer) = pointer.filter(|pointer| reach.contains(*pointer))
                         && let Some(card) = TooltipCard::new(&shortfall_lines(&shortfall))
                     {
