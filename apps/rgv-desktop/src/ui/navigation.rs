@@ -174,8 +174,11 @@ pub struct OverviewInteraction {
     /// right along the genome).
     pub ruler_pan_points: Option<f64>,
     /// The ruler was dragged up or down this frame: the factor to scale the span by (below one
-    /// zooms in) and the point across the panel, in points, that stays where it is.
+    /// zooms in) and where the pointer is across the panel, in points, which is where the zoom
+    /// holds still. It is applied after this frame's pan.
     pub ruler_zoom: Option<(f64, f64)>,
+    /// A drag on the ruler began this frame: where across the panel, in points, it took hold.
+    pub ruler_drag_started: Option<f64>,
 }
 
 fn elided_text(painter: &egui::Painter, value: &str, font: &FontId, maximum_width: f32) -> String {
@@ -814,6 +817,7 @@ pub fn paint_named_genome_context(
     let mut ruler_clicked_position = None;
     let mut ruler_pan_points = None;
     let mut ruler_zoom = None;
+    let mut ruler_drag_started = None;
     {
         let zone = Rect::from_min_max(
             pos2(ruler_left, rows.ruler.top()),
@@ -835,44 +839,27 @@ pub fn paint_named_genome_context(
                     egui::Sense::click_and_drag(),
                 )
                 .on_hover_cursor(egui::CursorIcon::Grab);
-            // A drag goes one way for as long as it lasts: across pans, up or down zooms about
-            // the base that was taken hold of. Which is settled by the way it first moves, so a
-            // pan does not zoom by a wobble, and a zoom does not slide.
-            let axis_id = egui::Id::new(("ruler-drag-axis", id_salt));
-            if response.drag_started() || response.drag_stopped() {
-                ui.ctx()
-                    .data_mut(|data| data.remove::<RulerDragAxis>(axis_id));
+            // One drag does both, as on the overview bar: across pans, and down or up zooms in
+            // or out. The base under the pointer stays under it throughout.
+            if response.drag_started() {
+                ruler_drag_started = ui
+                    .ctx()
+                    .input(|input| input.pointer.press_origin())
+                    .map(|origin| f64::from(origin.x - ruler_left));
             }
             if response.dragged() {
-                let axis = ui
-                    .ctx()
-                    .data(|data| data.get_temp::<RulerDragAxis>(axis_id))
-                    .or_else(|| {
-                        let axis = ruler_drag_axis(response.total_drag_delta()?)?;
-                        ui.ctx().data_mut(|data| data.insert_temp(axis_id, axis));
-                        Some(axis)
-                    });
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
                 let delta = response.drag_delta();
-                match axis {
-                    Some(RulerDragAxis::Pan) => {
-                        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-                        if delta.x != 0.0 {
-                            ruler_pan_points = Some(-f64::from(delta.x));
-                        }
-                    }
-                    Some(RulerDragAxis::Zoom) => {
-                        ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
-                        if delta.y != 0.0
-                            && let Some(origin) =
-                                ui.ctx().input(|input| input.pointer.press_origin())
-                        {
-                            ruler_zoom = Some((
-                                ruler_zoom_factor(delta.y),
-                                f64::from(origin.x - ruler_left),
-                            ));
-                        }
-                    }
-                    None => ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing),
+                if delta.x != 0.0 {
+                    ruler_pan_points = Some(-f64::from(delta.x));
+                }
+                if delta.y != 0.0
+                    && let Some(pointer) = response.interact_pointer_pos()
+                {
+                    ruler_zoom = Some((
+                        ruler_zoom_factor(delta.y),
+                        f64::from(pointer.x - ruler_left),
+                    ));
                 }
             }
             if response.clicked()
@@ -985,27 +972,8 @@ pub fn paint_named_genome_context(
         chromosome_requested,
         ruler_pan_points,
         ruler_zoom,
+        ruler_drag_started,
     }
-}
-
-/// Which way a drag on the ruler goes.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum RulerDragAxis {
-    Pan,
-    Zoom,
-}
-
-/// The way a ruler drag goes, once it has moved far enough to tell; `None` until then.
-pub(crate) fn ruler_drag_axis(moved: egui::Vec2) -> Option<RulerDragAxis> {
-    const SETTLED_AFTER: f32 = 4.0;
-    if moved.x.abs().max(moved.y.abs()) < SETTLED_AFTER {
-        return None;
-    }
-    Some(if moved.y.abs() > moved.x.abs() {
-        RulerDragAxis::Zoom
-    } else {
-        RulerDragAxis::Pan
-    })
 }
 
 /// The factor the span is scaled by for `points` of drag: down zooms in, up zooms out, at the
@@ -1016,24 +984,7 @@ pub(crate) fn ruler_zoom_factor(points: f32) -> f64 {
 
 #[cfg(test)]
 mod ruler_drag_tests {
-    use super::{RulerDragAxis, ruler_drag_axis, ruler_zoom_factor};
-
-    #[test]
-    fn a_drag_is_a_pan_or_a_zoom_by_the_way_it_first_moves() {
-        assert_eq!(ruler_drag_axis(egui::vec2(2.0, 3.0)), None);
-        assert_eq!(
-            ruler_drag_axis(egui::vec2(6.0, 2.0)),
-            Some(RulerDragAxis::Pan)
-        );
-        assert_eq!(
-            ruler_drag_axis(egui::vec2(-1.0, -5.0)),
-            Some(RulerDragAxis::Zoom)
-        );
-        assert_eq!(
-            ruler_drag_axis(egui::vec2(1.0, 5.0)),
-            Some(RulerDragAxis::Zoom)
-        );
-    }
+    use super::ruler_zoom_factor;
 
     #[test]
     fn down_zooms_in_and_up_undoes_it() {

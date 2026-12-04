@@ -452,8 +452,8 @@ members. If parent columns are unavailable, RGV states that it is retaining VCF 
   axis, so positions align exactly between the two rows. Coordinate ruler labels always use
   one-based display positions.
 - A panel's coordinate ruler is a control too: a click centres the view on that base, a drag
-  across pans, and a drag down or up zooms in or out about the base that was taken hold of, for
-  closing in on a short stretch precisely. A drag pans or zooms, not both, by how it first moves.
+  across pans, and a drag down or up zooms in or out about the base under the pointer, for
+  closing in on a short stretch precisely. One drag can pan and zoom together.
 - The chromosome overview supports Ableton-style direct navigation: drag left/right to pan, drag
   down/up to zoom in/out around the press position, click to recenter, and double-click to show the
   complete contig. Indexed BAM sources contribute a stable, logarithmic whole-contig occupancy

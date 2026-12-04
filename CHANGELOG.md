@@ -6,9 +6,10 @@ versions follow Semantic Versioning.
 ## Unreleased
 
 - **Drag up or down on a panel's ruler to zoom.** Take hold of the ruler at a base and drag
-  down to zoom in or up to zoom out; that base stays under the place it was taken hold of, so
-  a stretch can be closed in on precisely. Dragging across still pans. A drag goes one way
-  for as long as it lasts, settled by how it first moves.
+  down to zoom in or up to zoom out; that base stays under the pointer, so
+  a stretch can be closed in on precisely. Dragging across still pans, and one drag can do
+  both at once, as on the overview bar. The pointer is held for the length of the drag, so
+  it is not stopped by the top of the screen.
 - Fixed: the hover ring of a feature that runs off the edge of its panel no longer carries on
   across the panel beside it, which may be showing another chromosome.
 - **The ruler's hover line runs down through every track.** With the pointer on a panel's

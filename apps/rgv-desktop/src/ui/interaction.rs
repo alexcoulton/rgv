@@ -740,7 +740,10 @@ impl Viewer {
         self.record_manual_navigation_intent(panel_id, "gesture_viewport_change");
         let hold_commit_until_end = self.dragging
             || self.horizontal_overview_drag.is_some()
-            || self.overview_capture == Some(OverviewCapture::Horizontal);
+            || matches!(
+                self.overview_capture,
+                Some(OverviewCapture::Horizontal | OverviewCapture::Ruler)
+            );
         self.begin_viewport_navigation(panel_id, true, hold_commit_until_end);
     }
 
@@ -791,38 +794,41 @@ impl Viewer {
             }
             return;
         }
-        // The ruler is being dragged: the view pans with the pointer, as a drag on the
-        // tracks pans it.
-        if let Some(points) = interaction.ruler_pan_points {
-            if let Ok(viewport) = self
-                .session
-                .panels
-                .active()
-                .viewport
-                .pan_pixels(points, self.session.panels.active().contig_length)
-            {
-                self.set_panel_viewport(
-                    self.session.panels.active().id,
-                    viewport,
-                    crate::action::ViewportCommit::Gesture,
-                );
-            }
+        // The ruler is being dragged: across, the view pans with the pointer as a drag on the
+        // tracks pans it; down or up, it zooms about the base under the pointer. One drag may
+        // do both, the pan first so the zoom holds the base the pointer has just carried.
+        // From its first frame the drag holds the pointer, so it can go on past the top of the
+        // screen; its motion then arrives as held motion, and the pointer's own is ignored.
+        if let Some(anchor) = interaction.ruler_drag_started {
+            self.ruler_drag_anchor = Some(anchor);
+            self.begin_overview_capture(OverviewCapture::Ruler);
+        }
+        if self.overview_capture == Some(OverviewCapture::Ruler) {
             return;
         }
-        // The ruler is being dragged up or down: the view zooms about the base taken hold of.
-        if let Some((factor, anchor)) = interaction.ruler_zoom {
+        if interaction.ruler_pan_points.is_some() || interaction.ruler_zoom.is_some() {
             let panel = self.session.panels.active();
-            if let Ok(viewport) = panel.viewport.zoom_at(
-                anchor.clamp(0.0, panel.viewport.pixel_width()),
-                factor,
-                panel.contig_length,
-            ) {
-                self.set_panel_viewport(
-                    self.session.panels.active().id,
-                    viewport,
-                    crate::action::ViewportCommit::Gesture,
-                );
+            let contig_length = panel.contig_length;
+            let mut viewport = panel.viewport;
+            if let Some(points) = interaction.ruler_pan_points
+                && let Ok(panned) = viewport.pan_pixels(points, contig_length)
+            {
+                viewport = panned;
             }
+            if let Some((factor, anchor)) = interaction.ruler_zoom
+                && let Ok(zoomed) = viewport.zoom_at(
+                    anchor.clamp(0.0, viewport.pixel_width()),
+                    factor,
+                    contig_length,
+                )
+            {
+                viewport = zoomed;
+            }
+            self.set_panel_viewport(
+                self.session.panels.active().id,
+                viewport,
+                crate::action::ViewportCommit::Gesture,
+            );
             return;
         }
         if interaction.pointer_down && self.overview_capture.is_none() {
@@ -1411,6 +1417,25 @@ impl Viewer {
             OverviewCapture::VerticalDensity => {
                 self.apply_vertical_density_delta(delta_x as f32, delta_y as f32);
             }
+            OverviewCapture::Ruler => {
+                let Some(anchor) = self.ruler_drag_anchor else {
+                    return;
+                };
+                let panel = self.session.panels.active();
+                let (viewport, anchor) = ruler_drag_step(
+                    panel.viewport,
+                    anchor,
+                    delta_x,
+                    delta_y,
+                    panel.contig_length,
+                );
+                self.ruler_drag_anchor = Some(anchor);
+                self.set_panel_viewport(
+                    self.session.panels.active().id,
+                    viewport,
+                    crate::action::ViewportCommit::Gesture,
+                );
+            }
         }
     }
 
@@ -1574,6 +1599,13 @@ impl Viewer {
             }
             OverviewCapture::VerticalDensity => {
                 self.mark_display_dirty("vertical density capture finished");
+            }
+            OverviewCapture::Ruler => {
+                self.ruler_drag_anchor = None;
+                if moved {
+                    self.commit_navigation_gesture();
+                    self.finish_navigation_gesture(self.session.panels.active().id);
+                }
             }
         }
         self.window.request_redraw();
@@ -2207,6 +2239,38 @@ mod tests {
     }
 }
 
+/// One step of a drag on the ruler: `delta_x` points across carry the genome with the pointer,
+/// and `delta_y` points down or up zoom in or out about the base taken hold of, which stands
+/// `anchor` points across the panel. Returns the view and where that base now stands.
+pub(crate) fn ruler_drag_step(
+    viewport: Viewport,
+    anchor: f64,
+    delta_x: f64,
+    delta_y: f64,
+    contig_length: u64,
+) -> (Viewport, f64) {
+    let mut next = viewport;
+    let mut anchor = anchor;
+    if delta_x != 0.0
+        && let Ok(panned) = next.pan_pixels(-delta_x, contig_length)
+    {
+        // At an end of the chromosome the view stops, and so does the base.
+        anchor += (next.exact_start() - panned.exact_start()) / next.bases_per_pixel();
+        next = panned;
+    }
+    anchor = anchor.clamp(0.0, next.pixel_width());
+    if delta_y != 0.0
+        && let Ok(zoomed) = next.zoom_at(
+            anchor,
+            crate::ui::navigation::ruler_zoom_factor(delta_y as f32),
+            contig_length,
+        )
+    {
+        next = zoomed;
+    }
+    (next, anchor)
+}
+
 /// Where the top of the view sits, in points below the first row, after rows change from
 /// `previous_row_height` to `row_height` with the row `middle` points down the view held still.
 pub(crate) fn middle_anchored_scroll(
@@ -2231,6 +2295,26 @@ mod read_height_tests {
         assert_eq!(50.0 * 14.0 - scroll, 250.0);
         // And back again.
         assert_eq!(middle_anchored_scroll(scroll, 250.0, 14.0, 7.0), 100.0);
+    }
+
+    #[test]
+    fn a_ruler_drag_keeps_hold_of_its_base() {
+        let viewport = rgv_core::Viewport::new(
+            rgv_core::GenomicInterval::new(rgv_core::ContigId::new(0), 100_000, 102_000)
+                .expect("interval"),
+            1_000.0,
+        )
+        .expect("viewport");
+        let base = viewport.genomic_at_pixel(400.0);
+        // Down zooms in about the base; across carries it with the pointer.
+        let (zoomed, anchor) = super::ruler_drag_step(viewport, 400.0, 0.0, 50.0, 10_000_000);
+        assert!(zoomed.span() < viewport.span());
+        assert_eq!(anchor, 400.0);
+        assert!((zoomed.genomic_at_pixel(anchor) - base).abs() < 1.0e-6);
+        let (both, anchor) = super::ruler_drag_step(zoomed, anchor, 30.0, -80.0, 10_000_000);
+        assert!(both.span() > zoomed.span());
+        assert!((anchor - 430.0).abs() < 1.0e-6);
+        assert!((both.genomic_at_pixel(anchor) - base).abs() < 1.0e-6);
     }
 
     #[test]

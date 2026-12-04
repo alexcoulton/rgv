@@ -523,6 +523,9 @@ struct VerticalOverviewDrag {
 enum OverviewCapture {
     Horizontal,
     VerticalDensity,
+    /// A drag on a panel's ruler: the pointer is held so the drag is not stopped by the edge
+    /// of the screen, which the ruler sits close to.
+    Ruler,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1698,6 +1701,8 @@ struct Viewer {
     resizing_read_pane: Option<f32>,
     active_stack_scrollbar_gesture: Option<(PanelId, ui::TrackPane)>,
     horizontal_overview_drag: Option<HorizontalOverviewDrag>,
+    /// Where across its panel, in points, the base a ruler drag took hold of now stands.
+    ruler_drag_anchor: Option<f64>,
     vertical_overview_drag: Option<VerticalOverviewDrag>,
     overview_capture: Option<OverviewCapture>,
     captured_motion: (f64, f64),

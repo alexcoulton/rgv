@@ -1173,6 +1173,7 @@ impl Viewer {
             resizing_read_pane: None,
             active_stack_scrollbar_gesture: None,
             horizontal_overview_drag: None,
+            ruler_drag_anchor: None,
             vertical_overview_drag: None,
             overview_capture: None,
             captured_motion: (0.0, 0.0),
