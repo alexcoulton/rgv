@@ -1240,6 +1240,90 @@ impl Viewer {
         ));
     }
 
+    /// Marks the junction a panel was opened on from a splicing comparison: a band down the
+    /// whole stack over the intron, an edge on each splice site in view, and a label saying
+    /// which junction it is and what the clicked sample counted there.
+    fn add_followed_junction_overlay(
+        &self,
+        panel_id: PanelId,
+        top: f32,
+        height: f32,
+        display: &mut DisplayList,
+    ) {
+        const BAND: Rgba = Rgba::new(0.96, 0.62, 0.04, 0.10);
+        const EDGE: Rgba = Rgba::new(0.85, 0.47, 0.02, 0.9);
+        const LABEL_HEIGHT: f32 = 16.0;
+        let panel = self.session.panels.panel(panel_id);
+        let Some(followed) = panel.followed_junction.as_ref() else {
+            return;
+        };
+        let viewport = panel.viewport.interval();
+        let rect = self.panel_rect(panel_id);
+        let Some((x, right)) = crate::workspace::lists::interval_overlay_horizontal_span(
+            followed.start,
+            followed.end,
+            viewport,
+            panel.viewport.bases_per_pixel(),
+            rect.left(),
+        ) else {
+            return;
+        };
+        let mut rectangle = |x: f32, y: f32, width: f32, height: f32, color: Rgba| {
+            display.rectangles.push(RectPrimitive {
+                x,
+                y,
+                width,
+                height,
+                color,
+                object_id: 0,
+                shape: Default::default(),
+            });
+        };
+        rectangle(x, top, (right - x).max(1.0), height, BAND);
+        // An edge stands on a splice site, so only on one that is in view.
+        if followed.start >= viewport.start() {
+            rectangle(x, top, 1.5, height, EDGE);
+        }
+        if followed.end <= viewport.end() {
+            rectangle(right - 1.5, top, 1.5, height, EDGE);
+        }
+        let text = format!(
+            "{}:{}\u{2013}{} \u{b7} {} reads in {}",
+            panel.contig_name,
+            followed.start + 1,
+            followed.end,
+            followed.reads,
+            followed.sample
+        );
+        // The label sits at the top of the annotation rows, below the section's heading.
+        let label_top = {
+            let pane = panel.pane_layout.annotation.pane_rect;
+            if pane.is_positive() {
+                pane.top().max(top)
+            } else {
+                top
+            }
+        };
+        let width = (text.chars().count() as f32 * 6.4 + 14.0).min(rect.width());
+        let centre =
+            f32::midpoint(x, right).clamp(rect.left() + width * 0.5, rect.right() - width * 0.5);
+        rectangle(
+            centre - width * 0.5,
+            label_top,
+            width,
+            LABEL_HEIGHT,
+            Rgba::new(0.85, 0.47, 0.02, 1.0),
+        );
+        display.texts.push(rgv_layout::TextPrimitive {
+            x: centre,
+            y: label_top + LABEL_HEIGHT * 0.5,
+            text,
+            font_size: 11.0,
+            color: Rgba::new(1.0, 1.0, 1.0, 1.0),
+            proportional: true,
+        });
+    }
+
     /// The regions in view in a panel, each with the screen span it covers.
     pub(crate) fn region_spans(
         &self,
@@ -1285,6 +1369,7 @@ impl Viewer {
     pub(crate) fn add_region_overlays(&self, panel_id: PanelId, display: &mut DisplayList) {
         let top = self.canvas_geometry().viewport.top();
         let height = self.canvas_geometry().viewport.height();
+        self.add_followed_junction_overlay(panel_id, top, height, display);
         for (region, x, right) in self.region_spans(panel_id) {
             let selected = self.selected_region == Some(region.id);
             let channel = |index: usize| f32::from(region.color[index]) / 255.0;

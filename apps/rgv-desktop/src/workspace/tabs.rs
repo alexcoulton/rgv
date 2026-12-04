@@ -234,6 +234,17 @@ impl Viewer {
                 ),
                 Err(error) => automation_failure(AutomationErrorCode::InvalidState, error),
             },
+            Operation::SplicingJunction {
+                track_id,
+                start,
+                end,
+            } => match self.open_counted_junction(track_id, start, end) {
+                Ok(()) => {
+                    let id = self.session.tabs.current_id().get();
+                    done(self, format!("Opened the junction in tab {id}"))
+                }
+                Err(error) => automation_failure(AutomationErrorCode::InvalidState, error),
+            },
             Operation::Reopen => {
                 if self.reopen_closed_tab() {
                     let id = self.session.tabs.current_id().get();

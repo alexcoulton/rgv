@@ -1145,6 +1145,19 @@ pub enum AutomationTabOperation {
     /// coverage and junction counts with introns squeezed. Fails with `invalid_state` when no
     /// gene is there or no alignment track is showing.
     Splicing,
+    /// From the splicing comparison on screen, open one of its junctions in a tab of tracks,
+    /// as a click on that junction's arc in one sample's row does: the junction is left
+    /// marked there, that sample is brought to the top and the tab is named after the
+    /// junction. Fails with `invalid_state` when the tab on screen is not a comparison, the
+    /// track has no row in it, or that row counted no such junction (yet).
+    SplicingJunction {
+        /// Positive ID of the alignment track whose row is clicked.
+        track_id: TrackId,
+        /// Zero-based start of the intron.
+        start: u64,
+        /// Zero-based exclusive end of the intron.
+        end: u64,
+    },
     /// Name a tab. An empty name gives the tab back its locus for a name.
     Rename {
         /// Positive ID of the tab to name.
@@ -1165,6 +1178,18 @@ impl AutomationTabOperation {
     fn validate(&self) -> Result<(), String> {
         match self {
             Self::New | Self::Reopen | Self::Splicing => Ok(()),
+            Self::SplicingJunction {
+                track_id,
+                start,
+                end,
+            } => {
+                validate_track_id(*track_id)?;
+                if start < end {
+                    Ok(())
+                } else {
+                    Err("start must be before end".to_owned())
+                }
+            }
             Self::Select { tab_id } | Self::Close { tab_id } | Self::Move { tab_id, .. } => {
                 if *tab_id == 0 {
                     Err("tab_id must be positive".to_owned())

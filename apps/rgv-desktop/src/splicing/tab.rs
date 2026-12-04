@@ -43,6 +43,9 @@ pub(crate) enum SplicingRequest {
     OpenJunction {
         start: u64,
         end: u64,
+        /// The row whose arc was clicked, and the reads it counted there.
+        row: usize,
+        reads: u32,
     },
     Retry,
 }
@@ -343,8 +346,13 @@ impl Viewer {
                     }
                 }
             }
-            SplicingRequest::OpenJunction { start, end } => {
-                if let Err(error) = self.open_junction_in_tracks_tab(start, end) {
+            SplicingRequest::OpenJunction {
+                start,
+                end,
+                row,
+                reads,
+            } => {
+                if let Err(error) = self.open_junction_in_tracks_tab(start, end, row, reads) {
                     self.report_error(error.to_string());
                 }
             }
@@ -354,8 +362,16 @@ impl Viewer {
     }
 
     /// Opens a tab of tracks beside the comparison, on the junction with a margin either side,
-    /// hiding what the tab the comparison was opened from hid.
-    fn open_junction_in_tracks_tab(&mut self, start: u64, end: u64) -> Result<()> {
+    /// hiding what the tab the comparison was opened from hid. The junction is left marked
+    /// there, the sample whose arc was clicked is brought to the top, and the tab is named
+    /// after the junction.
+    fn open_junction_in_tracks_tab(
+        &mut self,
+        start: u64,
+        end: u64,
+        row: usize,
+        reads: u32,
+    ) -> Result<()> {
         let view = self
             .session
             .tabs
@@ -381,7 +397,163 @@ impl Viewer {
             .open_tracks(&mut self.session.panels, origin);
         self.after_tab_change(change, "junction opened in a tab of tracks");
         let panel_id = self.session.panels.active().id;
+        if let Some(track_id) = view.tracks.get(row).copied() {
+            let sample = self
+                .session
+                .alignment_tracks
+                .iter()
+                .find(|track| track.config.id == track_id)
+                .map_or_else(
+                    || "this sample".to_owned(),
+                    |track| track.config.name.clone(),
+                );
+            self.session.panels.active_mut().followed_junction =
+                Some(crate::workspace::panels::FollowedJunction {
+                    start,
+                    end,
+                    track_id,
+                    sample,
+                    reads,
+                    brought_to_top: false,
+                });
+        }
+        let index = self.session.tabs.current_index();
+        self.rename_tab(index, Some(junction_tab_name(&view, start, end)));
         self.navigate_to_locus(panel_id, &locus)
+    }
+
+    /// Opens a junction of the comparison on screen as a click on its arc in `track_id`'s row
+    /// does, with the reads that row counted there.
+    pub(crate) fn open_counted_junction(
+        &mut self,
+        track_id: TrackId,
+        start: u64,
+        end: u64,
+    ) -> Result<()> {
+        let frame = self
+            .prepare_splicing_frame()
+            .context("the tab on screen is not a splicing comparison")?;
+        let row = frame
+            .view
+            .tracks
+            .iter()
+            .position(|id| *id == track_id)
+            .context("that track has no row in the comparison")?;
+        let reads = match frame.rows.get(row).map(|row| &row.state) {
+            Some(CountsState::Ready(counts)) => counts
+                .junctions
+                .iter()
+                .find(|junction| junction.start == start && junction.end == end)
+                .map(|junction| junction.depth)
+                .context("that row counted no such junction")?,
+            _ => anyhow::bail!("that row's counts have not arrived"),
+        };
+        self.open_junction_in_tracks_tab(start, end, row, reads)
+    }
+
+    /// Brings the rows of a followed junction's sample to the top of the annotation and read
+    /// sections, once, when the tab's layout first holds them.
+    pub(crate) fn bring_followed_sample_to_top(&mut self) {
+        let panel = self.session.panels.active();
+        let Some(followed) = panel
+            .followed_junction
+            .as_ref()
+            .filter(|followed| !followed.brought_to_top)
+        else {
+            return;
+        };
+        if !panel.navigation_presentation.is_interactive() {
+            return;
+        }
+        let track_id = followed.track_id;
+        // How far a pane must scroll for the sample's row to stand at its top.
+        let offset = |pane: &crate::ui::PaneLayoutSnapshot, scroll: f32| {
+            pane.items
+                .iter()
+                .find(|item| {
+                    matches!(item.id, PresentationNodeId::Track { track_id: id, .. } if id == track_id)
+                })
+                .map(|item| (scroll + item.row_rect.top() - pane.pane_rect.top()).max(0.0))
+        };
+        let annotation = offset(
+            &panel.pane_layout.annotation,
+            panel.pane_layout.annotation.scroll_points,
+        );
+        let reads = offset(
+            &panel.pane_layout.reads,
+            panel.pane_layout.reads.stack_scroll_points,
+        );
+        if annotation.is_none() && reads.is_none() {
+            // Not laid out yet; the next frame asks again.
+            return;
+        }
+        if let Some(annotation) = annotation {
+            self.session.panels.annotation_scroll_points = annotation.min(
+                crate::workspace::panels::maximum_annotation_scroll_points(&self.session.panels),
+            );
+        }
+        let panel = self.session.panels.active_mut();
+        if let Some(reads) = reads {
+            let maximum = (panel.pane_layout.reads.content_bottom
+                - panel.pane_layout.reads.pane_rect.bottom())
+            .max(0.0);
+            panel.read_stack_scroll_points = reads.min(maximum);
+        }
+        if let Some(followed) = panel.followed_junction.as_mut() {
+            followed.brought_to_top = true;
+        }
+        self.rebuild_all_panel_displays();
+        self.mark_display_dirty("followed junction's sample brought to the top");
+        self.window.request_redraw();
+    }
+
+    /// Stops marking the followed junction of the panel in use. Returns whether one was marked.
+    pub(crate) fn dismiss_followed_junction(&mut self) -> bool {
+        if self
+            .session
+            .panels
+            .active_mut()
+            .followed_junction
+            .take()
+            .is_none()
+        {
+            return false;
+        }
+        self.prepare_alignment_scene_frame();
+        self.mark_display_dirty("followed junction dismissed");
+        true
+    }
+}
+
+/// What a tab opened on a junction is called: the gene and the exons the junction joins,
+/// numbered along the transcript, or where it starts when it joins no two known exons.
+pub(crate) fn junction_tab_name(view: &SplicingView, start: u64, end: u64) -> String {
+    let exons = super::axis::merged_exons((view.start, view.end), &view.exons);
+    let forward = view.forward != Some(false);
+    let number = |index: usize| {
+        if forward {
+            index + 1
+        } else {
+            exons.len() - index
+        }
+    };
+    let left = exons.iter().position(|exon| exon.1 == start);
+    let right = exons.iter().position(|exon| exon.0 == end);
+    match (left, right) {
+        (Some(left), Some(right)) => {
+            let (from, to) = if forward {
+                (number(left), number(right))
+            } else {
+                (number(right), number(left))
+            };
+            format!("{} \u{b7} exons {from} to {to}", view.gene)
+        }
+        _ => format!(
+            "{} \u{b7} junction {}:{}",
+            view.gene,
+            view.contig,
+            start + 1
+        ),
     }
 }
 
@@ -696,6 +868,8 @@ pub(crate) fn show_splicing_tab(
                                     request = Some(SplicingRequest::OpenJunction {
                                         start: arc.start,
                                         end: arc.end,
+                                        row: arc.row,
+                                        reads: arc.depth,
                                     });
                                 }
                                 junction_card(ui, pointer, plot, frame, arc.start, arc.end);

@@ -425,6 +425,22 @@ pub(crate) fn template_read_end(flags: rgv_hts::AlignmentFlags) -> Option<Templa
     }
 }
 
+/// A junction clicked in a splicing comparison and opened in a tab of tracks: what marks it
+/// there, so the thing clicked can be found again among the lanes and reads.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct FollowedJunction {
+    /// The intron: half-open, zero-based.
+    pub(crate) start: u64,
+    pub(crate) end: u64,
+    /// The sample whose arc was clicked, and its reads across the junction.
+    pub(crate) track_id: TrackId,
+    pub(crate) sample: String,
+    pub(crate) reads: u32,
+    /// Whether the sample's rows have been brought to the top of their sections yet. That
+    /// waits for the tab's first layout.
+    pub(crate) brought_to_top: bool,
+}
+
 /// Runtime state owned by one genomic view panel.
 ///
 /// Identity, camera, history, query generation, retained data, interaction
@@ -445,6 +461,9 @@ pub(crate) struct ViewPanelController {
     pub(crate) selected_modification_position: Option<u64>,
     pub(crate) selected_junction: Option<(u64, u64)>,
     pub(crate) selected_junction_component: Option<JunctionArcComponent>,
+    /// The junction this panel was opened on from a splicing comparison, kept marked until
+    /// it is dismissed.
+    pub(crate) followed_junction: Option<FollowedJunction>,
     /// Sashimi splice-site filter: only junctions of this track using this site are drawn.
     pub(crate) sashimi_site_filter: Option<(TrackId, rgv_model::SpliceSite)>,
     /// Sashimi transcript filter: only junctions matching the transcript's introns are drawn.
@@ -662,6 +681,7 @@ impl Panel for ViewPanelController {
             selected_modification_position: self.selected_modification_position,
             selected_junction: self.selected_junction,
             selected_junction_component: self.selected_junction_component,
+            followed_junction: self.followed_junction.clone(),
             sashimi_site_filter: self.sashimi_site_filter,
             sashimi_intron_filter: self.sashimi_intron_filter.clone(),
             pending_read_selection: self.pending_read_selection.clone(),
@@ -686,6 +706,7 @@ impl Panel for ViewPanelController {
             selected_modification_position: None,
             selected_junction: None,
             selected_junction_component: None,
+            followed_junction: None,
             sashimi_site_filter: None,
             sashimi_intron_filter: None,
             selected_chain: None,

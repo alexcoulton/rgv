@@ -173,6 +173,9 @@ a panel of a tab that is not on screen cannot be addressed until that tab is sho
 saved in projects. `operation: "splicing"` opens a splicing comparison (every alignment track
 showing, over the selected gene or the gene at the middle of the view) as a tab; its entry in
 `tabs` carries `splicing_gene`, and the workspace reports as settled once its counts are in.
+With a comparison on screen, `operation: "splicing_junction"` with a `track_id`, `start` and
+`end` (zero-based, half-open intron) opens that junction in a tab of tracks as a click on its
+arc in that track's row does: marked, with that sample at the top, and the tab named after it.
 Row visibility (`presentation_node_visible`, `presentation_group_visible`,
 `presentation_composite_visible`) belongs to the tab on screen; every other presentation
 setting is shared by all tabs.
