@@ -115,7 +115,12 @@ impl ApplicationHandler for Application {
                     && is_exit_shortcut(&event.logical_key, viewer.modifiers) =>
             {
                 Viewer::mark_native_input_handled(&mut recording_observation);
-                if viewer.request_exit_from_shortcut() {
+                // With several tabs the shortcut closes the one on screen, as it does in every
+                // tabbed application; with one, it closes the window as before.
+                if viewer.session.tabs.len() > 1 {
+                    let current = viewer.session.tabs.current_index();
+                    viewer.close_tab(current);
+                } else if viewer.request_exit_from_shortcut() {
                     viewer.finish_native_input_observation(recording_observation.take());
                     viewer.abort_interaction_recording_before_exit();
                     viewer.save_recording_manual_diagnostic_trace_before_exit();

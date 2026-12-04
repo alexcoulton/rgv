@@ -451,6 +451,19 @@ members. If parent columns are unavailable, RGV states that it is retaining VCF 
   density bins, visible-span handle, and pointer navigation use the same full-contig horizontal
   axis, so positions align exactly between the two rows. Coordinate ruler labels always use
   one-based display positions.
+- **Tabs** hold several views of the same loaded tracks in one window. Each tab has its own
+  panels, loci, history, read scroll, read height and selection; files, track order and track
+  settings are shared. **+ Tab** in the toolbar, **View > New Tab** or Cmd/Ctrl-T opens a tab
+  as a copy of the view on screen, and a tab strip appears under the menu once there are two.
+  Click a tab to show it, double-click to name it (an empty name gives it back its locus),
+  drag to reorder, × or middle-click to close, right-click for Move, Close other tabs and
+  Reopen closed tab. Cmd/Ctrl-W closes the tab on screen and closes the window when it is the
+  only one; Shift-Cmd/Ctrl-T reopens the tab closed last (up to ten are remembered);
+  Ctrl-Tab and Ctrl-Shift-Tab step through tabs; Cmd/Ctrl-1 to 9 pick one. Use panels to see
+  loci side by side and tabs to keep separate views. A tab that is not on screen keeps no
+  reads loaded on its account, so returning to one at a very deep locus can take a few
+  seconds. Tabs are not saved in projects yet, and replacing the genome closes the tabs that
+  are not on screen.
 - A panel's coordinate ruler is a control too: a click centres the view on that base, a drag
   across pans, and a drag down or up zooms in or out about the base under the pointer, for
   closing in on a short stretch precisely. One drag can pan and zoom together.

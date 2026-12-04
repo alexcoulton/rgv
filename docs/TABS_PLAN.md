@@ -1,6 +1,6 @@
 # Tabs plan
 
-Status: **stage 1 built** (4 December 2026); stages 2 to 5 to come. Written 4 December 2026.
+Status: **stages 1 and 2 built** (4 December 2026); stages 3 to 5 to come. Written 4 December 2026.
 
 ## 1. Goal
 
@@ -239,3 +239,27 @@ until stage 2), a selected read surviving a round trip, tabs on the external RNA
 | Store memory at GAPDH, 512 MiB budget | | | |
 | Time to return to an evicted tab | | | |
 | Graphics memory | | | |
+
+### Stage 2 (4 December 2026)
+
+Built: the tab strip between the menu and the toolbar, shown from two tabs up; **+ Tab** in
+the toolbar while there is one tab and **+** at the end of the strip after; click to show,
+double-click to rename in place, drag to reorder, × and middle-click to close, a right-click
+menu (Rename, Move left, Move right, Close, Close other tabs, Reopen closed tab); View menu
+entries; Cmd/Ctrl-T, Shift-Cmd/Ctrl-T, Cmd/Ctrl-W, Ctrl-Tab, Ctrl-Shift-Tab, Cmd/Ctrl-1 to 9.
+A tab with several panels is titled by its focused locus and "+N".
+
+Cmd/Ctrl-W used to close the window. It now closes the tab on screen when there are several
+and still closes the window when there is one.
+
+Not built in this stage:
+
+- **"Open in new tab"** beside each "open in new panel" (a mate, a chain segment, a breakend,
+  a region of interest). Still to do.
+- **Undo steps tagged with their tab.** Still to do.
+
+Checked in the running app: the strip's appearance and layout with three tabs, a long name
+cut short, the tracks moving down to make room, and the selected tab following a switch made
+through the control service. Not checked: every pointer and keyboard action on the strip
+(click, double-click, drag, middle-click, right-click menu, shortcuts). These need a real
+pointer and keyboard.

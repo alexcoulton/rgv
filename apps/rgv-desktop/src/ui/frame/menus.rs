@@ -24,6 +24,37 @@ impl Viewer {
 
     pub(super) fn view_menu_ui(ui: &mut egui::Ui, st: &mut ShellFrame) {
         let command_key = st.commands.command_key;
+        if ui
+            .add(egui::Button::new("New Tab").shortcut_text(format!("{command_key}T")))
+            .clicked()
+        {
+            st.tab_strip.request = Some(crate::ui::frame::tab_strip::TabRequest::New);
+            ui.close();
+        }
+        if ui
+            .add_enabled(
+                st.tab_strip.tabs.len() > 1,
+                egui::Button::new("Close Tab").shortcut_text(format!("{command_key}W")),
+            )
+            .clicked()
+        {
+            if let Some(index) = st.tab_strip.tabs.iter().position(|tab| tab.current) {
+                st.tab_strip.request = Some(crate::ui::frame::tab_strip::TabRequest::Close(index));
+            }
+            ui.close();
+        }
+        if ui
+            .add_enabled(
+                st.tab_strip.can_reopen,
+                egui::Button::new("Reopen Closed Tab")
+                    .shortcut_text(format!("Shift+{command_key}T")),
+            )
+            .clicked()
+        {
+            st.tab_strip.request = Some(crate::ui::frame::tab_strip::TabRequest::Reopen);
+            ui.close();
+        }
+        ui.separator();
         ui.checkbox(&mut st.commands.diagnostics_open, "Diagnostics");
         ui.checkbox(&mut st.lists.metadata_open, "Sample metadata");
         ui.checkbox(&mut st.properties_expanded, "Properties panel");

@@ -224,6 +224,19 @@ impl Viewer {
                         st.nav.navigate_requested = true;
                     }
                     Self::panel_selector_ui(ui, st);
+                    // With one tab there is no strip to carry the +, so it lives here.
+                    if st.tab_strip.tabs.len() < 2 {
+                        let new_tab = ui
+                            .add(egui::Button::new("+ Tab").frame_when_inactive(false))
+                            .on_hover_text("New tab: another view of the same tracks");
+                        new_tab.widget_info(|| {
+                            egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "New tab")
+                        });
+                        if new_tab.clicked() {
+                            st.tab_strip.request =
+                                Some(crate::ui::frame::tab_strip::TabRequest::New);
+                        }
+                    }
                     self.locus_history_and_zoom_ui(ui, st);
                     ui.separator();
                     ui.label(

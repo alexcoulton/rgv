@@ -471,6 +471,9 @@ impl Viewer {
             self.request_alignment_scene_camera_update(panel_id, track_id);
             self.mark_display_dirty("read panel retry requested");
         }
+        if let Some(request) = st.tab_strip.request.take() {
+            self.apply_tab_request(request);
+        }
         if let Some(inspection) = st.sampling_inspect.take() {
             self.sampling_inspection = inspection;
             self.mark_display_dirty("downsampled strip details");

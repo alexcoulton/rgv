@@ -47,6 +47,7 @@ mod sashimi_overlays;
 mod shell_dialogs;
 mod show;
 mod state;
+pub(crate) mod tab_strip;
 mod toolbar;
 mod track_settings_window;
 
@@ -374,6 +375,11 @@ impl Viewer {
             read_notice_retry: None,
             read_notice_action: None,
             sampling_inspect: None,
+            tab_strip: tab_strip::TabStripDraft {
+                tabs: self.tab_infos(),
+                can_reopen: self.session.tabs.can_reopen(),
+                request: None,
+            },
             genome_enter_chromosome: None,
             gene_lists: self.gene_lists_ui.clone(),
             sample_strip_sort: None,

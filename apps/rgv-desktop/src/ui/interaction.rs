@@ -631,6 +631,18 @@ impl Viewer {
                     });
                 }
                 (true, "l") => self.pending_command = Some(UiCommand::FocusLocus),
+                (true, "t") => {
+                    if self.modifiers.shift_key() {
+                        self.reopen_closed_tab();
+                    } else {
+                        self.new_tab();
+                    }
+                }
+                (true, digit @ ("1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9")) => {
+                    if let Ok(number) = digit.parse::<usize>() {
+                        self.select_tab(number - 1);
+                    }
+                }
                 // IGV's region keys: the view as a region; with Shift, its centre base.
                 (true, "r") => self.add_view_region(self.modifiers.shift_key()),
                 (true, "z") => {
@@ -653,6 +665,9 @@ impl Viewer {
                 (false, "[") => self.select_loaded_track_evidence(false),
                 _ => {}
             },
+            Key::Named(NamedKey::Tab) if self.modifiers.control_key() => {
+                self.step_tab(!self.modifiers.shift_key());
+            }
             Key::Named(NamedKey::ArrowLeft) => self.keyboard_pan(-0.1),
             Key::Named(NamedKey::ArrowRight) => self.keyboard_pan(0.1),
             Key::Named(NamedKey::ArrowUp) => self.keyboard_scroll_reads(-80.0),

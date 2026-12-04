@@ -181,7 +181,12 @@ pub struct OverviewInteraction {
     pub ruler_drag_started: Option<f64>,
 }
 
-fn elided_text(painter: &egui::Painter, value: &str, font: &FontId, maximum_width: f32) -> String {
+pub(crate) fn elided_text(
+    painter: &egui::Painter,
+    value: &str,
+    font: &FontId,
+    maximum_width: f32,
+) -> String {
     if painter
         .layout_no_wrap(
             value.to_owned(),

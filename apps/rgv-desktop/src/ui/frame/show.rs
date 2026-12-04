@@ -11,6 +11,7 @@ impl Viewer {
     /// Runs every shell widget for this frame.
     pub(super) fn show_shell_ui(&self, ui: &mut egui::Ui, st: &mut ShellFrame) {
         self.show_application_menu(ui, st);
+        Self::show_tab_strip(ui, st);
         Self::show_status_bar(ui, st);
         self.show_navigation_toolbar(ui, st);
         Self::show_annotation_search_results(ui, st);

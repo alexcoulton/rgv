@@ -495,4 +495,6 @@ pub(super) struct ShellFrame {
     /// those details are to be put away (`Some(None)`). Applied after the frame.
     pub(super) sampling_inspect:
         Option<Option<crate::ui::frame::sampling_marks::SamplingInspection>>,
+    /// The window's tabs as shown this frame, and what was asked of them.
+    pub(super) tab_strip: crate::ui::frame::tab_strip::TabStripDraft,
 }
