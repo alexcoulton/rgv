@@ -1186,8 +1186,8 @@ impl Viewer {
             .iter()
             .map(|panel| panel.id)
             .collect::<Vec<_>>();
-        for panel_id in panel_ids {
-            if !self.rebuild_panel_from_scroll_cache(panel_id) {
+        for panel_id in &panel_ids {
+            if !self.rebuild_panel_from_scroll_cache(*panel_id) {
                 return false;
             }
         }
@@ -1197,6 +1197,21 @@ impl Viewer {
                 .map(|layout| (layout.canvas.left(), layout.canvas.right()))
         });
         self.prepare_rectangle_renderer();
+        // Coverage and Sashimi lanes are drawn from the alignment scene, each under a camera
+        // captured from the lane layout. The layout has just moved, so every such camera is
+        // captured again; without this the lanes stay where they were while their rows and
+        // labels scroll away from them.
+        let track_ids = self
+            .session
+            .alignment_tracks
+            .iter()
+            .map(|track| track.config.id)
+            .collect::<Vec<_>>();
+        for panel_id in panel_ids {
+            for track_id in &track_ids {
+                self.request_alignment_scene_camera_update(panel_id, *track_id);
+            }
+        }
         true
     }
 

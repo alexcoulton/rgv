@@ -5,6 +5,10 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- Scrolling the annotation section with its scrollbar or the wheel now moves the coverage and
+  Sashimi lanes with their rows. With enough alignment tracks for the section to scroll, the
+  row names moved and the lanes stayed where they were, drawn over other tracks' rows, until
+  something else redrew the window.
 - Splicing comparison: the junction under the pointer is shown as the inline Sashimi lane
   shows it (that junction a little heavier in every row, the other arcs faded) in place of a
   black line over it, and a junction is also picked up from its count and from a little off a
