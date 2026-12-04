@@ -749,6 +749,8 @@ struct PreparedSummaryDraw {
     junction_count_mode: SashimiCountMode,
     junction_label_mode: SashimiLabelMode,
     show_junction_labels: bool,
+    /// The junction selected in this lane, whose label is kept before any other's.
+    selected_junction: Option<(u64, u64)>,
     uniform_offset: u32,
     scissor: AlignmentGpuScissor,
     background_range: Range<u32>,
@@ -2332,6 +2334,10 @@ impl AlignmentSummaryGpuRenderer {
                 junction_count_mode: request.junction_count_mode,
                 junction_label_mode: request.junction_label_mode,
                 show_junction_labels: request.show_junction_labels,
+                selected_junction: request
+                    .overlays
+                    .selected_junction
+                    .map(|junction| (junction.start, junction.end)),
                 uniform_offset: u32::try_from(offset)
                     .map_err(|_| AlignmentSummaryGpuPrepareError::DynamicUniformAddressSpace)?,
                 scissor: request.scissor,
@@ -3392,6 +3398,10 @@ impl AlignmentSummaryGpuRenderer {
                 junction_count_mode: request.junction_count_mode,
                 junction_label_mode: request.junction_label_mode,
                 show_junction_labels: request.show_junction_labels,
+                selected_junction: request
+                    .overlays
+                    .selected_junction
+                    .map(|junction| (junction.start, junction.end)),
                 uniform_offset,
                 scissor: request.scissor,
                 background_range: request.background_range.clone(),
@@ -4120,7 +4130,8 @@ impl AlignmentSummaryGpuRenderer {
     /// rebuilds/uploads persistent geometry.
     ///
     /// Each drawn junction offers one label at its arc's apex (on the part of the arc that is on
-    /// screen). Where labels would overlap, the junction with more reads keeps its label.
+    /// screen). Where labels would overlap, the junction with more reads keeps its label,
+    /// except that a selected junction keeps its own before any other.
     #[must_use]
     pub fn junction_labels(
         &self,
@@ -4219,7 +4230,13 @@ impl AlignmentSummaryGpuRenderer {
                         text,
                         chip: label_box,
                     },
-                    u64::from(evidence.depth),
+                    // The selected junction is the one being asked about: its label is
+                    // placed first, however few its reads.
+                    if draw.selected_junction == Some((evidence.start, evidence.end)) {
+                        u64::MAX
+                    } else {
+                        u64::from(evidence.depth)
+                    },
                 ));
             }
         }

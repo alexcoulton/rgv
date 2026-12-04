@@ -5,6 +5,9 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- A selected junction's count is always written on its arc in the Sashimi lane. Where two
+  counts would overlap, the junction with more reads used to keep its count, so a weak
+  junction that was selected could go unlabelled beside a strong one.
 - A junction opened from a splicing comparison is selected in the tab of tracks it opens,
   so what was clicked can be found there: its arc is picked out in the Sashimi lane of the
   sample whose arc was clicked, exactly as a click on it there would, and a click anywhere
