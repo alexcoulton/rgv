@@ -66,6 +66,7 @@ fn controller(id: TrackId, name: &str) -> AlignmentTrackController {
         projections: HashMap::from([(PanelId::new(1), AlignmentPanelProjection::default())]),
         scene_budget_bytes: NonZeroUsize::new(1 << 20).unwrap(),
         scene_budget_retry: None,
+        lanes_awaiting_removal: Vec::new(),
     }
 }
 

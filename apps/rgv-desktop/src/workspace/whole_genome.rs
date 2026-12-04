@@ -126,7 +126,13 @@ impl Viewer {
                     egui::pos2(column.left(), lane.top + offset + 14.0),
                     egui::pos2(column.right(), lane.bottom + offset - 2.0),
                 )
-                .intersect(item.clip_rect);
+                // The row's clip is taken for its height only: across, it spans the gutter and
+                // the first panel's width, which cut the estimate short of the panel's right
+                // edge by the gutter's width (the last chromosomes drew nothing).
+                .intersect(egui::Rect::from_x_y_ranges(
+                    column.x_range(),
+                    item.clip_rect.y_range(),
+                ));
                 if lane_rect.height() < 4.0 {
                     continue;
                 }

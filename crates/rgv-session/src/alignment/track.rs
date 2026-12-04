@@ -1189,6 +1189,10 @@ pub struct AlignmentTrackController {
     /// coordinator-local retry. This is deliberately separate from `scene_budget_bytes`, which
     /// records submission and cannot prove worker completion.
     pub scene_budget_retry: Option<AlignmentSceneBudgetRetry>,
+    /// Scene lanes of panels that are gone (closed, or in a tab that left the screen) which
+    /// the engine has not yet been told to remove, because its queue was full. Until a lane
+    /// is removed it keeps its reads held against the cache budget.
+    pub lanes_awaiting_removal: Vec<rgv_engine::SourceOwnerId>,
 }
 
 pub struct AlignmentSettingsDraft {
@@ -1221,6 +1225,35 @@ impl AlignmentTrackController {
 
     pub fn projection(&self, panel_id: PanelId) -> Option<&AlignmentPanelProjection> {
         self.projections.get(&panel_id)
+    }
+
+    /// Lets go of everything held for a panel that is no longer on screen: its projection and
+    /// the engine's lane for it. Without the second, the lane keeps the panel's reads held
+    /// against the cache budget for as long as the track is open.
+    pub fn release_panel(&mut self, panel_id: PanelId) {
+        if let Some(projection) = self.projections.remove(&panel_id) {
+            projection.advance_scene_generation();
+            self.lanes_awaiting_removal.extend(projection.scene_owner);
+        }
+        self.remove_awaiting_lanes();
+    }
+
+    /// Asks the engine to remove the lanes of panels that are gone. One it cannot take now
+    /// (its queue is full) is asked again at the next dispatch.
+    pub fn remove_awaiting_lanes(&mut self) {
+        if self.lanes_awaiting_removal.is_empty() {
+            return;
+        }
+        let Some(engine) = self.scene_engine.as_ref() else {
+            self.lanes_awaiting_removal.clear();
+            return;
+        };
+        self.lanes_awaiting_removal.retain(|owner| {
+            matches!(
+                engine.try_remove_lane(*owner),
+                Err(rgv_engine::EngineQueueError::Full)
+            )
+        });
     }
 
     pub fn projection_mut(&mut self, panel_id: PanelId) -> &mut AlignmentPanelProjection {
@@ -2186,6 +2219,7 @@ pub fn spawn_alignment_track_controller(
         projections: alignment_panel_projections(panel_ids),
         scene_budget_bytes: cache_bytes,
         scene_budget_retry: None,
+        lanes_awaiting_removal: Vec::new(),
     })
 }
 

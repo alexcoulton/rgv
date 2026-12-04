@@ -174,13 +174,14 @@ impl Viewer {
     }
 
     /// What every alignment track holds for a panel that is no longer on screen: its
-    /// projection, and its coverage request, publication and retained lane. The reads
-    /// themselves stay cached until the budget wants the room.
+    /// projection, the engine's scene lane for it, and its coverage request, publication and
+    /// retained lane. The reads themselves stay cached until the budget wants the room.
     pub(crate) fn release_panel_off_screen(&mut self, panel_id: PanelId) {
+        // The panel's committed scenes: left in place they keep its reads held against the
+        // cache budget, whatever the engine has let go of.
+        self.alignment_panel_scene_stores.remove(&panel_id);
         for track in &mut self.session.alignment_tracks {
-            if let Some(projection) = track.projections.remove(&panel_id) {
-                projection.advance_scene_generation();
-            }
+            track.release_panel(panel_id);
             if let Some(engine) = &track.coverage_engine {
                 engine.release(
                     crate::workspace::alignment_coverage::alignment_coverage_owner(panel_id),

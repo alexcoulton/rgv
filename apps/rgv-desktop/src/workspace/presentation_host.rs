@@ -50,10 +50,14 @@ impl PresentationHost for Viewer {
         track_id: TrackId,
     ) -> Result<(), String> {
         match self.alignment_panel_scene_stores.get_mut(&panel_id) {
-            Some(store) => store
-                .clear_lane(track_id)
-                .map(|_| ())
-                .map_err(|error| error.to_string()),
+            Some(store) => match store.clear_lane(track_id) {
+                // A panel new to the workspace (added, or of a tab just shown) has no lane for
+                // the track yet: there is nothing to clear, and nothing to report.
+                Ok(_) | Err(rgv_alignment_scene::AlignmentPanelSceneError::UnknownTrack(_)) => {
+                    Ok(())
+                }
+                Err(error) => Err(error.to_string()),
+            },
             None => Ok(()),
         }
     }

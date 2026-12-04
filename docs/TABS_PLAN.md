@@ -343,3 +343,24 @@ showing both; the same after saving, restarting from the project and switching.
 Known limit: Undo of an arrangement edit restores the whole arrangement as it was, hidden
 rows included. Undoing such an edit made in another tab therefore brings that tab's hidden
 rows to the tab on screen. This goes with tagging undo steps with their tab, still to do.
+
+### Correction to stage 3's memory finding (4 December 2026)
+
+The stage 3 measurement toured six tabs on one pile, where every tab shares the same read
+tiles, and concluded that a tab off screen claims nothing. That was wrong for tabs at
+different loci. Two things kept an off-screen panel's reads pinned: the engine's scene lane
+for the panel was never removed (only the session's record of it), and the window kept the
+panel's committed scene store. Neither was new with tabs (a closed panel leaked the same
+way), but tabs made it bite: four tabs (two wide views at GAPDH, VHL, a locus on chr5) pinned
+551 MiB of a 511 MiB budget and the chr5 view was refused.
+
+Both are now released when a panel leaves the screen. The same four tabs after the fix:
+
+| Tab shown | Read store charged | Pinned |
+|---|---|---|
+| GAPDH, 34 kb wide | 490 MiB | 486 MiB |
+| VHL | 254 MiB | 26 MiB |
+| chr5:73.50 Mb | 110 MiB | 38 MiB |
+
+Pinned memory now follows the tab on screen, and the chr5 view loads with its reads, genes
+and junctions.

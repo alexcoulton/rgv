@@ -682,6 +682,7 @@ fn dispatch_queued_alignment_query<H: PresentationHost>(host: &mut H, panel_id: 
         let mut lane_inserted = false;
         let mut contract_replaced = false;
         let mut policy_replaced = false;
+        session.alignment_tracks[track_index].remove_awaiting_lanes();
         let Some(engine) = session.alignment_tracks[track_index].scene_engine.as_ref() else {
             let track = &mut session.alignment_tracks[track_index];
             track.lifecycle = AlignmentTrackLifecycle::Failed(

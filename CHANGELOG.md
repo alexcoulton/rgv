@@ -5,6 +5,15 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- Fixed: **a panel that had gone kept its reads held against the cache budget.** Closing a
+  panel, or leaving a tab, let go of the panel but not of the engine's lane for it nor of its
+  drawn scenes, so its reads stayed pinned for as long as the track was open. With several
+  tabs at different deep loci this refused reads elsewhere ("Too many reads to show here")
+  with only "Raise cache" on offer. Both are now released when the panel leaves the screen.
+- Fixed: the whole-genome view's alignment estimate stopped short of the right edge (the last
+  chromosomes drew nothing). It was clipped by a rectangle one gutter's width too narrow.
+- Fixed: a spurious "Could not reset alignment scene lane" error when a new panel or tab
+  changed chromosome.
 - **Tabs.** A window can hold several views of the same loaded tracks, each with its own
   panels, loci, history, scroll, read height and selection. **+ Tab** in the toolbar (or
   View > New Tab, Cmd/Ctrl-T) opens one as a copy of the view on screen, and a strip of tabs
