@@ -399,23 +399,57 @@ impl Viewer {
         self.set_read_panel_scroll(panel_id, track_id, current + points);
     }
 
-    /// Draws the active panel's reads at `density`, leaving the scroll position alone: each
-    /// read panel remembers the row at its top, and the display puts that row back at the top
-    /// at the new height. Moving the scroll here as well would apply the change twice.
+    /// Draws the active panel's reads at `density`, holding the row at the middle of each
+    /// read panel where it is, so rows come and go equally above and below it. At the top of
+    /// the reads there is nothing above to bring in, and the top row stays put instead.
     pub(crate) fn set_active_panel_read_density(&mut self, density: f32) {
         let density = density.clamp(crate::MIN_VERTICAL_DENSITY, crate::MAX_VERTICAL_DENSITY);
         let panel_id = self.session.panels.active().id;
-        let panels: Vec<TrackId> = self
+        let panels: Vec<(TrackId, f32)> = self
             .session
             .panels
             .active()
             .live_read_panel_allocations()
-            .map(|(track_id, _)| track_id)
+            .map(|(track_id, rect)| (track_id, rect.height()))
             .collect();
-        for track_id in panels {
+        let primary = self.primary_alignment_track_id();
+        for (track_id, panel_height) in panels {
             let previous = self.alignment_density_for_panel_track(panel_id, track_id);
             if (density - previous).abs() <= 1.0e-4 {
                 continue;
+            }
+            // The camera is written here in the terms the display reads it back in: the row at
+            // the top, at the new row height. The display then has nothing left to reproject,
+            // so the move is applied once.
+            let row_height =
+                |density: f32| (7.0 * density).clamp(2.5, crate::MAX_ALIGNMENT_ROW_HEIGHT);
+            let state = self
+                .session
+                .panels
+                .panel(panel_id)
+                .read_panel_scroll_state(track_id);
+            if let Some(anchor) = state.stable_row_anchor {
+                let middle = ((panel_height - crate::ui::TRACK_HEADER_HEIGHT) * 0.5).max(0.0);
+                let effective = middle_anchored_scroll(
+                    state.effective_scroll_points(),
+                    middle,
+                    row_height(previous),
+                    row_height(density),
+                );
+                let scroll = state.content_origin_points + effective;
+                let panel = self.session.panels.panel_mut(panel_id);
+                let state = panel.read_panel_scrolls.entry(track_id).or_default();
+                state.scroll_points = scroll;
+                state.latent_scroll_fraction = None;
+                state.stable_row_anchor = crate::ui::gestures::capture_stable_row_camera(
+                    effective,
+                    row_height(density),
+                    anchor.coordinate_space,
+                );
+                if track_id == primary {
+                    panel.vertical_scroll_points = scroll;
+                    panel.latent_vertical_scroll_fraction = None;
+                }
             }
             self.set_read_panel_density(panel_id, track_id, density);
             self.mark_display_dirty("toolbar changed read-panel density");
@@ -2154,5 +2188,37 @@ mod tests {
             viewer_layer,
             layer_under_pointer,
         ));
+    }
+}
+
+/// Where the top of the view sits, in points below the first row, after rows change from
+/// `previous_row_height` to `row_height` with the row `middle` points down the view held still.
+pub(crate) fn middle_anchored_scroll(
+    effective_scroll: f32,
+    middle: f32,
+    previous_row_height: f32,
+    row_height: f32,
+) -> f32 {
+    let ratio = row_height / previous_row_height.max(f32::EPSILON);
+    ((effective_scroll.max(0.0) + middle) * ratio - middle).max(0.0)
+}
+
+#[cfg(test)]
+mod read_height_tests {
+    use super::middle_anchored_scroll;
+
+    #[test]
+    fn the_middle_row_stays_where_it_is() {
+        // Row 50 of 7-point rows sits 250 points down a view scrolled to 100.
+        let scroll = middle_anchored_scroll(100.0, 250.0, 7.0, 14.0);
+        assert_eq!(scroll, 450.0);
+        assert_eq!(50.0 * 14.0 - scroll, 250.0);
+        // And back again.
+        assert_eq!(middle_anchored_scroll(scroll, 250.0, 14.0, 7.0), 100.0);
+    }
+
+    #[test]
+    fn nothing_is_drawn_above_the_first_row() {
+        assert_eq!(middle_anchored_scroll(0.0, 250.0, 14.0, 7.0), 0.0);
     }
 }
