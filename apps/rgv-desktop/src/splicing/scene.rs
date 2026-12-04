@@ -266,6 +266,8 @@ pub(crate) const GENE_ROW_HEIGHT: f32 = 118.0;
 pub(crate) const MINIMUM_ROW_HEIGHT: f32 = 120.0;
 /// Tallest a row is drawn: a few samples do not stretch to fill a tall window.
 pub(crate) const MAXIMUM_ROW_HEIGHT: f32 = 260.0;
+/// How far below the top of the gene model's row its line runs.
+pub(crate) const MODEL_LINE: f32 = 46.0;
 /// Width a squeezed intron is drawn at.
 pub(crate) const SQUEEZE_WIDTH: f32 = 72.0;
 
@@ -628,7 +630,7 @@ pub(crate) fn build_scene(
         mono: false,
         bold: false,
     });
-    let model_y = top + 46.0;
+    let model_y = top + MODEL_LINE;
     shapes.push(Shape::Line {
         from: [plot_left, model_y],
         to: [plot_left + axis.width(), model_y],

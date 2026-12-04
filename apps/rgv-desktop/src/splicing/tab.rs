@@ -8,8 +8,8 @@
 use super::{
     counts::{CountsKey, CountsRequest, CountsState},
     scene::{
-        Anchor, GeneModel, Palette, Rgb, Row, RowData, SAMPLE_COLORS, SceneOptions, SceneTarget,
-        Shape, SplicingScene, build_scene, grouped,
+        Anchor, GeneModel, MODEL_LINE, Palette, Rgb, Row, RowData, SAMPLE_COLORS, SceneOptions,
+        SceneTarget, Shape, SplicingScene, build_scene, grouped,
     },
 };
 use crate::Viewer;
@@ -703,6 +703,36 @@ pub(crate) fn show_splicing_tab(
                                 depth_card(ui, pointer, plot, frame, span_start, span_end, piece);
                             }
                             SceneTarget::Model { piece, exon_number } => {
+                                // The ring the Genes track draws round the part under the
+                                // pointer, coming in over a moment.
+                                let strength = ui.ctx().animate_bool_with_time(
+                                    egui::Id::new(("splicing-model-hover", piece.start)),
+                                    true,
+                                    0.12,
+                                );
+                                let ring = crate::ui::read_hover::palette_color32(
+                                    crate::theme::active().palette().color(
+                                        rgv_render::palette::PaletteToken::INTERACTION_HOVERED,
+                                    ),
+                                );
+                                let centre = rect.top() + scene.model[0] + MODEL_LINE;
+                                let half = if piece.exon { 15.0 } else { 9.0 };
+                                let part = egui::Rect::from_min_max(
+                                    egui::pos2(
+                                        rect.left() + scene.plot_left + piece.left - 2.0,
+                                        centre - half,
+                                    ),
+                                    egui::pos2(
+                                        rect.left() + scene.plot_left + piece.right + 2.0,
+                                        centre + half,
+                                    ),
+                                );
+                                painter.rect_stroke(
+                                    part,
+                                    3.0,
+                                    egui::Stroke::new(2.0, ring.gamma_multiply(strength)),
+                                    egui::StrokeKind::Outside,
+                                );
                                 model_card(ui, pointer, plot, frame, piece, exon_number);
                             }
                         }

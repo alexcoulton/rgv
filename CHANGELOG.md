@@ -10,7 +10,8 @@ versions follow Semantic Versioning.
   black line over it, and a junction is also picked up from its count and from a little off a
   thin arc. More of the tab answers the pointer: along a sample's row, a line down every row
   and the depth there in every sample; on the gene model, the exon (with its number and
-  length) or intron (with its true length) under it.
+  length) or intron (with its true length) under it, ringed as the Genes track rings the
+  part under the pointer.
 - **Splicing comparison, a new kind of tab** (View > Compare Splicing in New Tab). Every
   alignment track that is showing, over the selected gene or the gene at the middle of the
   view: one row per track with coverage and junction arcs and their read counts, the gene's
