@@ -195,6 +195,20 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_row_is_met_by_height_wherever_its_panel_is() {
+        // The second lane, 100 to 200 points down, in a layout 500 points wide.
+        let layout = layout();
+        let lane = &layout.items[1];
+        // A feature in a second panel, well to the right of the row's own rectangle.
+        let feature = Rect::from_min_max(pos2(900.0, 120.0), pos2(1_100.0, 140.0));
+        assert!(!feature.intersects(lane.row_rect));
+        assert!(lane.spans_height_of(feature));
+        assert!(!lane.spans_height_of(feature.translate(egui::vec2(0.0, 100.0))));
+        assert!(PaneItemLayout::at_height(lane.row_rect, 150.0));
+        assert!(!PaneItemLayout::at_height(lane.row_rect, 200.0));
+    }
+
     /// Three lanes of 100 points each from the top of the pane.
     fn layout() -> PaneLayoutSnapshot {
         let mut layout = PaneLayoutSnapshot::empty(TrackPane::Annotation);

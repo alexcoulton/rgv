@@ -91,9 +91,17 @@ pub struct TrackFrame {
 pub struct PaneItemLayout {
     pub id: PresentationNodeId,
     pub frame: TrackFrame,
+    /// The row on screen. **Only its height is a screen extent.** Across, every rectangle
+    /// here runs from zero for one panel's width: the layout is shared by the panels of a
+    /// workspace and knows nothing of where each panel's column is. Compare it with screen
+    /// geometry through [`Self::spans_height_of`] and [`Self::at_height`], and take the
+    /// horizontal extent from the panel's column.
     pub row_rect: Rect,
+    /// The row's header strip; see `row_rect` for what its horizontal extent means.
     pub header_rect: Rect,
+    /// The row's content below its header; see `row_rect`.
     pub content_rect: Option<Rect>,
+    /// The row as clipped by its pane; see `row_rect`.
     pub clip_rect: Rect,
     pub desired_content_visible: bool,
     pub effective_content_visible: bool,
@@ -249,6 +257,16 @@ impl TrackFrameKey {
 }
 
 impl PaneItemLayout {
+    /// Whether a rectangle on screen lies on this row, by height alone.
+    pub fn spans_height_of(&self, rect: Rect) -> bool {
+        rect.bottom() > self.row_rect.top() && rect.top() < self.row_rect.bottom()
+    }
+
+    /// Whether a height on screen falls in `part`, one of this row's rectangles.
+    pub fn at_height(part: Rect, y: f32) -> bool {
+        part.top() <= y && y < part.bottom()
+    }
+
     pub fn to_lane(&self) -> rgv_session::lane_layout::LaneLayout {
         rgv_session::lane_layout::LaneLayout {
             owner: self.frame.key.lane_owner(),

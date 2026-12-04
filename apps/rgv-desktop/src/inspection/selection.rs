@@ -696,7 +696,9 @@ impl Viewer {
             egui::pos2(right, bottom - scroll),
         );
         // A target scrolled or panned out of its row has nothing to ring.
-        rect.intersects(item.row_rect).then_some(rect)
+        // By height: across, a row's rectangle is not the panel's (see `PaneItemLayout`),
+        // and a variant in a second panel never met it.
+        item.spans_height_of(rect).then_some(rect)
     }
 
     pub(crate) fn gwas_at_cursor(&self) -> Option<GwasSelection> {

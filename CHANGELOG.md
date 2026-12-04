@@ -7,7 +7,9 @@ versions follow Semantic Versioning.
 
 - Fixed: hovering a gene or other feature in the second or a later panel drew no highlight
   ring, though its tooltip appeared. The ring was tested against a rectangle that only spans
-  the first panel.
+  the first panel. The same mistake kept the ring off a hovered or selected variant in a later
+  panel, and misfiled pointer events there in interaction recordings; both are fixed, and the
+  row type now says what its rectangles mean and offers the comparison that is safe.
 - Fixed: **a panel that had gone kept its reads held against the cache budget.** Closing a
   panel, or leaving a tab, let go of the panel but not of the engine's lane for it nor of its
   drawn scenes, so its reads stayed pinned for as long as the track was open. With several

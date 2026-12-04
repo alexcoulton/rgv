@@ -1022,18 +1022,30 @@ impl Viewer {
             else {
                 continue;
             };
+            // A row's rectangles give its height only; across, the panel's column is asked.
+            let Some(column) = self.panel_column_rect(panel_id) else {
+                continue;
+            };
+            let in_column = column.left() <= point.x && point.x < column.right();
+            let across =
+                |part: egui::Rect| egui::Rect::from_x_y_ranges(column.x_range(), part.y_range());
             for layout in [&panel.pane_layout.reads, &panel.pane_layout.annotation] {
                 for item in &layout.items {
-                    if item.header_rect.contains(point) {
+                    if in_column && crate::ui::PaneItemLayout::at_height(item.header_rect, point.y)
+                    {
                         return (
                             Some(StressTarget::PaneHeader {
                                 panel_id,
                                 target: item.id,
                             }),
-                            Some(item.header_rect),
+                            Some(across(item.header_rect)),
                         );
                     }
-                    if item.content_rect.is_some_and(|rect| rect.contains(point)) {
+                    if in_column
+                        && item
+                            .content_rect
+                            .is_some_and(|rect| crate::ui::PaneItemLayout::at_height(rect, point.y))
+                    {
                         let target = match item.id {
                             PresentationNodeId::Track {
                                 channel: TrackChannel::Reads,
@@ -1041,7 +1053,7 @@ impl Viewer {
                             } => StressTarget::ReadCanvas { panel_id, track_id },
                             target => StressTarget::PaneContent { panel_id, target },
                         };
-                        return (Some(target), item.content_rect);
+                        return (Some(target), item.content_rect.map(across));
                     }
                     if panel_layout.scrollbar.contains(point)
                         && item.row_rect.top() <= point.y

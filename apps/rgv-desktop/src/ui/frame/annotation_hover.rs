@@ -316,13 +316,6 @@ fn locus(contig: &str, start: u64, end: u64) -> String {
     plain_locus(contig, start, end)
 }
 
-/// Whether `rect` lies on the row `row_rect` is the extent of. Only the row's height is
-/// asked: across, a row's rectangle is the first panel's width from the window's left, so a
-/// feature in a second panel never met it and its ring was never drawn.
-fn within_row(rect: egui::Rect, row_rect: egui::Rect) -> bool {
-    rect.bottom() > row_rect.top() && rect.top() < row_rect.bottom()
-}
-
 /// The part of the lanes that lies in one panel's column.
 fn within_column(genomic: egui::Rect, column: egui::Rect) -> egui::Rect {
     genomic.intersect(egui::Rect::from_x_y_ranges(
@@ -419,8 +412,8 @@ impl Viewer {
                 .iter()
                 .find(|item| item.frame.key == TrackFrameKey::Auxiliary(track_id))
         };
-        let single = |rect: egui::Rect, row_rect: egui::Rect| {
-            within_row(rect, row_rect).then(|| TargetOutlines {
+        let single = |rect: egui::Rect, item: &crate::ui::PaneItemLayout| {
+            item.spans_height_of(rect).then(|| TargetOutlines {
                 rings: vec![HoverOutline::Rect(rect)],
                 parent: None,
             })
@@ -438,7 +431,7 @@ impl Viewer {
                             top + rgv_layout::COPY_NUMBER_FREQUENCY_BAND_HEIGHT - 1.0,
                         ),
                     ),
-                    item.row_rect,
+                    item,
                 )
             })(
             )),
@@ -490,7 +483,7 @@ impl Viewer {
                         egui::pos2(start - 1.0, top),
                         egui::pos2(end.max(start + 3.0) + 1.0, top + row_height),
                     ),
-                    item.row_rect,
+                    item,
                 )
             })()),
             AnnotationHoverTarget::FeatureDensity { track_id, position } => Some((|| {
@@ -508,7 +501,7 @@ impl Viewer {
                         egui::pos2(column.x + left - view_start, column.y - scroll),
                         egui::vec2(column.width, column.height),
                     ),
-                    item.row_rect,
+                    item,
                 )
             })()),
             _ => None,
@@ -588,7 +581,7 @@ impl Viewer {
             }
         };
         let rect = visible(rect);
-        if !within_row(rect, item.row_rect) {
+        if !item.spans_height_of(rect) {
             return None;
         }
         let whole = match arc {
@@ -1204,21 +1197,6 @@ mod tests {
         // Hanging down, the apex is at the bottom.
         let down = HoverOutline::Arc { rect, down: true }.outline_at(0.0);
         assert!(down[ARC_OUTLINE_STEPS / 2][1] > down[0][1]);
-    }
-
-    #[test]
-    fn a_feature_in_a_second_panel_is_on_its_row() {
-        // The row's rectangle spans the first panel only; the feature is in the second.
-        let row = egui::Rect::from_min_max(egui::pos2(0.0, 300.0), egui::pos2(640.0, 340.0));
-        let feature =
-            egui::Rect::from_min_max(egui::pos2(900.0, 310.0), egui::pos2(1_100.0, 330.0));
-        assert!(!feature.intersects(row));
-        assert!(super::within_row(feature, row));
-        // Scrolled off the row, it is not.
-        assert!(!super::within_row(
-            feature.translate(egui::vec2(0.0, 60.0)),
-            row
-        ));
     }
 
     #[test]
