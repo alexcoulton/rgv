@@ -726,6 +726,12 @@ pub(crate) enum InspectorActionId {
     ToggleGeneTranscripts,
     /// Copies the strand-aware reference sequence of a part of the selected feature.
     CopyFeatureSequence(rgv_layout::FeatureSequencePart),
+    /// Keep the track Downsampled, drawing this many reads in each window.
+    SetReadsPerWindow(u32),
+    /// Set the track's read display to Complete.
+    SetReadDisplayComplete,
+    /// Open the track's settings at its read display.
+    OpenReadDisplaySettings,
     ClearSelection,
 }
 

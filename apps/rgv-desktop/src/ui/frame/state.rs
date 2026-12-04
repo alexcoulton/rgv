@@ -489,4 +489,8 @@ pub(super) struct ShellFrame {
         TrackId,
         crate::ui::frame::read_notices::ReadNoticeAction,
     )>,
+    /// A Downsampled strip was clicked (`Some(Some(..))`: show its details in Properties), or
+    /// those details are to be put away (`Some(None)`). Applied after the frame.
+    pub(super) sampling_inspect:
+        Option<Option<crate::ui::frame::sampling_marks::SamplingInspection>>,
 }

@@ -1017,7 +1017,53 @@ impl Viewer {
                 self.apply_read_notice_action(panel_id, track_id, action)?;
                 self.window.request_redraw();
             }
-            // The track's read display, as the strip's menu sets it: "complete", "downsampled",
+            // A click on the Downsampled strip at a 1-based position: its details in Properties.
+            AutomationOptionScope::Workspace if key == "inspect_downsampled" => {
+                let position =
+                    value
+                        .as_u64()
+                        .filter(|position| *position > 0)
+                        .ok_or_else(|| {
+                            anyhow::anyhow!("inspect_downsampled needs a 1-based position")
+                        })?
+                        - 1;
+                let panel = self.session.panels.active();
+                let panel_id = panel.id;
+                let view = panel.viewport.interval();
+                let clicked = panel
+                    .scroll_display_cache
+                    .as_ref()
+                    .and_then(|cache| {
+                        cache
+                            .read_panels
+                            .iter()
+                            .find(|reads| reads.track_id == alignment_track)
+                    })
+                    .and_then(|reads| {
+                        crate::ui::frame::sampling_marks::merged_shortfalls(
+                            &reads.sampling_shortfalls,
+                            view.start(),
+                            view.end(),
+                        )
+                        .into_iter()
+                        .find(|shortfall| shortfall.start <= position && position < shortfall.end)
+                    })
+                    .ok_or_else(|| anyhow::anyhow!("no reads are left out at that position"))?;
+                self.sampling_inspection =
+                    Some(crate::ui::frame::sampling_marks::SamplingInspection {
+                        panel_id,
+                        track_id: alignment_track,
+                        start: clicked.start,
+                        end: clicked.end,
+                    });
+                self.session.panels.active_mut().clear_selection();
+                self.egui_context.data_mut(|data| {
+                    data.insert_temp(egui::Id::new("properties-panel-expanded"), true);
+                });
+                self.mark_display_dirty("downsampled strip details");
+                self.window.request_redraw();
+            }
+            // The track's read display, as the strip's details set it: "complete", "downsampled",
             // or a number of reads to draw in each window.
             AutomationOptionScope::Workspace if key == "read_display" => {
                 use crate::ui::frame::read_notices::ReadNoticeAction;

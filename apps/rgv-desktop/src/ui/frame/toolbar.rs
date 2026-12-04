@@ -673,6 +673,39 @@ impl Viewer {
                                     inspector_actions.show_all_transcripts_requested;
                             }
                             st.lists.review_open |= inspector_actions.review_open;
+                            if inspector_actions.sampling_closed {
+                                st.sampling_inspect = Some(None);
+                            }
+                            if let (Some(action), Some(inspection)) =
+                                (inspector_actions.sampling_action, self.sampling_inspection)
+                            {
+                                use crate::inspection::document::InspectorActionId;
+                                use crate::ui::frame::read_notices::ReadNoticeAction;
+                                let change = match action {
+                                    InspectorActionId::SetReadsPerWindow(reads) => {
+                                        Some(ReadNoticeAction::ReadsPerWindow(reads))
+                                    }
+                                    InspectorActionId::SetReadDisplayComplete => {
+                                        Some(ReadNoticeAction::ShowEveryRead)
+                                    }
+                                    _ => None,
+                                };
+                                match change {
+                                    Some(change) => {
+                                        st.read_notice_action = Some((
+                                            inspection.panel_id,
+                                            inspection.track_id,
+                                            change,
+                                        ));
+                                    }
+                                    None => {
+                                        st.tracks.track_settings_panel =
+                                            Some(crate::ui::tracks::TrackFrameKey::Alignment(
+                                                inspection.track_id,
+                                            ));
+                                    }
+                                }
+                            }
                             st.inspect.variant_sample_search =
                                 inspector_actions.variant_sample_search;
                         });

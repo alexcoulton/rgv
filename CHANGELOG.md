@@ -5,9 +5,11 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
-- **Click the orange "Downsampled" strip for options.** Choose how many reads each window
-  draws (50 to 1,000), switch the track to Complete where the loaded reads are within its
-  limit (and see why not where they are not), or open the track's read display settings.
+- **Click the orange "Downsampled" strip to see its details in Properties.** The strip grows
+  under the pointer; a click shows how many reads are drawn there of how many, and offers
+  how many reads each window draws (50 to 1,000), Complete where the loaded reads are within
+  the track's limit (with the reason where they are not), and the track's read display
+  settings.
 - One pair of words for the two read displays everywhere: **Downsampled** and **Complete**.
   The notice's "Show a sample" button is now "Downsample", and the notice for a track set to
   Complete says so, with thousands separators: "Too many reads to show here: 995,176. This

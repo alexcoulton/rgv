@@ -1576,6 +1576,9 @@ struct Viewer {
     alignment_preset_suggested: std::collections::HashSet<TrackId>,
     /// Reads marked alongside the selected one, by name, per alignment track.
     marked_reads: app::marked_reads::MarkedReads,
+    /// The stretch of a Downsampled strip clicked for its details, which Properties shows
+    /// while nothing else is selected.
+    sampling_inspection: Option<ui::frame::sampling_marks::SamplingInspection>,
     /// Work waiting for a view to hold every read; see [`workspace::every_read`].
     every_read: workspace::every_read::EveryReadRequests,
     index_build_tasks: Vec<crate::app::tasks::IndexBuildTask>,

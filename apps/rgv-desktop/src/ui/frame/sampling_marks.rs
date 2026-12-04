@@ -6,13 +6,31 @@
 
 use rgv_alignment_scene::SamplingShortfall;
 
-use super::{
-    read_hover_overlay::paint_tooltip_card, read_notices::ReadNoticeAction, state::ShellFrame,
-};
+use super::{read_hover_overlay::paint_tooltip_card, state::ShellFrame};
 use crate::{
     Viewer,
+    inspection::document::{
+        InspectorAction, InspectorActionId, InspectorDocument, InspectorField, InspectorNotice,
+        InspectorSection, InspectorStat, InspectorTone, InspectorValue,
+    },
     ui::read_hover::{TooltipCard, TooltipLine},
 };
+use rgv_core::{PanelId, TrackId};
+
+/// A stretch of a Downsampled strip clicked for its details.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct SamplingInspection {
+    pub(crate) panel_id: PanelId,
+    pub(crate) track_id: TrackId,
+    /// The stretch clicked, as `start..end` on the panel's contig.
+    pub(crate) start: u64,
+    pub(crate) end: u64,
+}
+
+/// Height the strip grows to under the pointer.
+const HOVERED_STRIP_HEIGHT: f32 = 6.0;
+/// How long the strip takes to grow and shrink.
+const HOVER_SECONDS: f32 = 0.12;
 
 /// The denser and sparser samples the strip's menu offers, in reads per window.
 const READS_PER_WINDOW_CHOICES: [u32; 5] = [50, 100, 200, 500, 1_000];
@@ -81,7 +99,7 @@ pub(crate) fn shortfall_lines(shortfall: &SamplingShortfall) -> Vec<TooltipLine>
             grouped(shortfall.end)
         )),
         line("Coverage counts every read.".to_owned()),
-        line("Click for options.".to_owned()),
+        line("Click for details".to_owned()),
     ]
 }
 
@@ -141,12 +159,10 @@ impl Viewer {
                     if !mark.is_positive() {
                         continue;
                     }
-                    painter.rect_filled(mark, 0.0, color);
                     let reach = egui::Rect::from_min_max(
                         egui::pos2(mark.left(), mark.top() - HOVER_REACH),
                         egui::pos2(mark.right(), rows_top),
                     );
-                    // A click on the mark opens what can be done about it.
                     let response = ui.interact(
                         reach.intersect(genomic),
                         egui::Id::new((
@@ -157,23 +173,45 @@ impl Viewer {
                         )),
                         egui::Sense::click(),
                     );
-                    let menu_open = egui::Popup::is_id_open(
-                        ui.ctx(),
-                        egui::Popup::default_response_id(&response),
-                    );
-                    egui::Popup::menu(&response).show(|ui| {
-                        if let Some(action) = self.sampling_menu(
-                            ui,
-                            st,
-                            read_panel.track_id,
-                            read_panel.sampled_from_reads,
-                        ) {
-                            st.read_notice_action = Some((panel.id, read_panel.track_id, action));
-                            ui.close();
-                        }
+                    let hovered = response.hovered() && !self.dragging;
+                    let inspected = self.sampling_inspection.is_some_and(|inspection| {
+                        inspection.panel_id == panel.id
+                            && inspection.track_id == read_panel.track_id
+                            && inspection.start < shortfall.end
+                            && inspection.end > shortfall.start
                     });
-                    if !menu_open
-                        && let Some(pointer) = pointer.filter(|pointer| reach.contains(*pointer))
+                    // Under the pointer the strip grows upward and brightens, as other things
+                    // that can be clicked do. The one whose details are shown stays grown.
+                    let grown = ui.ctx().animate_bool_with_time(
+                        response.id.with("hover"),
+                        hovered || inspected,
+                        if self.session.settings.reduced_motion {
+                            0.0
+                        } else {
+                            HOVER_SECONDS
+                        },
+                    );
+                    let height = egui::lerp(STRIP_HEIGHT..=HOVERED_STRIP_HEIGHT, grown);
+                    let drawn = egui::Rect::from_min_max(
+                        egui::pos2(mark.left(), mark.bottom() - height),
+                        mark.max,
+                    );
+                    painter.rect_filled(drawn, 0.0, color.gamma_multiply(0.75 + 0.25 * grown));
+                    if hovered {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                    if response.clicked() {
+                        st.sampling_inspect = Some(Some(SamplingInspection {
+                            panel_id: panel.id,
+                            track_id: read_panel.track_id,
+                            start: shortfall.start,
+                            end: shortfall.end,
+                        }));
+                        // Properties shows these details while nothing else is selected.
+                        st.inspect.clear_selection = true;
+                        st.properties_expanded = true;
+                    }
+                    if let Some(pointer) = pointer.filter(|_| hovered)
                         && let Some(card) = TooltipCard::new(&shortfall_lines(&shortfall))
                     {
                         paint_tooltip_card(ui.ctx(), pointer, &card, color);
@@ -184,68 +222,156 @@ impl Viewer {
     }
 }
 
+/// What Properties shows for a clicked stretch of the strip: how many reads are drawn there
+/// of how many, the rule that chose them, and the ways to change it.
+///
+/// `shortfalls` are the panel's current ones, so the numbers follow a change of rule.
+pub(crate) fn sampling_inspector_document(
+    inspection: SamplingInspection,
+    track_name: &str,
+    shortfalls: &[SamplingShortfall],
+    sampling: rgv_core::AlignmentReadSampling,
+    loaded_reads: Option<usize>,
+    complete_read_limit: usize,
+) -> InspectorDocument {
+    let text = |id: &str, label: &str, value: String| {
+        InspectorField::new(id, label, InspectorValue::Text(value))
+    };
+    let mut document = InspectorDocument::new(
+        format!(
+            "downsampled:{}:{}:{}",
+            inspection.track_id.get(),
+            inspection.start,
+            inspection.end
+        ),
+        "Downsampled reads",
+    );
+    document.header.kind = Some("Read display".to_owned());
+    document.header.subtitle = Some(track_name.to_owned());
+    let (drawn, eligible) = merged_shortfalls(shortfalls, inspection.start, inspection.end)
+        .iter()
+        .fold((0_u64, 0_u64), |(drawn, eligible), shortfall| {
+            (
+                drawn + u64::from(shortfall.drawn),
+                eligible + u64::from(shortfall.eligible),
+            )
+        });
+    let mut fields = Vec::new();
+    if eligible > 0 {
+        document.stats = vec![
+            InspectorStat::new("Drawn", grouped(drawn)),
+            InspectorStat::new("Of", grouped(eligible)).with_unit("reads"),
+        ];
+        fields.push(text(
+            "drawn",
+            "Reads drawn",
+            format!("{} of {}", grouped(drawn), grouped(eligible)),
+        ));
+    } else {
+        fields.push(text(
+            "drawn",
+            "Reads drawn",
+            "every read here, under the current rule".to_owned(),
+        ));
+    }
+    fields.push(text(
+        "where",
+        "Reads starting at",
+        format!(
+            "{}-{}",
+            grouped(inspection.start + 1),
+            grouped(inspection.end)
+        ),
+    ));
+    let rgv_core::AlignmentReadSampling::Downsampled {
+        window_bases,
+        maximum_reads,
+    } = sampling
+    else {
+        fields.push(text(
+            "rule",
+            "Read display",
+            "Complete: every read".to_owned(),
+        ));
+        document.sections = vec![InspectorSection::new("sampling", "Here", 0).with_fields(fields)];
+        document.actions = vec![InspectorAction::new(
+            InspectorActionId::OpenReadDisplaySettings,
+            "Read display settings",
+        )];
+        return document;
+    };
+    fields.push(text(
+        "rule",
+        "Read display",
+        format!(
+            "Downsampled: up to {} reads per {window_bases} bp",
+            grouped(u64::from(maximum_reads))
+        ),
+    ));
+    fields.push(text("coverage", "Coverage", "counts every read".to_owned()));
+    document.sections = vec![InspectorSection::new("sampling", "Here", 0).with_fields(fields)];
+    document.actions = READS_PER_WINDOW_CHOICES
+        .into_iter()
+        .filter(|reads| *reads != maximum_reads)
+        .map(|reads| {
+            InspectorAction::new(
+                InspectorActionId::SetReadsPerWindow(reads),
+                format!("{} per {window_bases} bp", grouped(u64::from(reads))),
+            )
+            .with_hover_text(
+                "Keeps the track Downsampled, drawing up to this many reads in each window.",
+            )
+        })
+        .collect();
+    let complete = InspectorAction::new(InspectorActionId::SetReadDisplayComplete, "Complete")
+        .with_hover_text("Sets this track's read display to Complete: every read.");
+    document
+        .actions
+        .push(match complete_choice(loaded_reads, complete_read_limit) {
+            Ok(()) => complete,
+            Err(reason) => {
+                document.notices.push(InspectorNotice {
+                    id: "complete-unavailable".to_owned(),
+                    tone: InspectorTone::Informative,
+                    message: format!("Complete is not offered here. {reason}"),
+                });
+                complete.disabled(reason)
+            }
+        });
+    document.actions.push(InspectorAction::new(
+        InspectorActionId::OpenReadDisplaySettings,
+        "Read display settings",
+    ));
+    document
+}
+
 impl Viewer {
-    /// The strip's menu: how many reads each window draws, every read where that is possible,
-    /// and the way to the track's settings. Returns the choice made.
-    fn sampling_menu(
-        &self,
-        ui: &mut egui::Ui,
-        st: &mut ShellFrame,
-        track_id: rgv_core::TrackId,
-        loaded_reads: Option<usize>,
-    ) -> Option<ReadNoticeAction> {
+    /// The Properties document for the clicked stretch of a Downsampled strip, from the panel's
+    /// current counts and the track's current read display.
+    pub(crate) fn sampling_inspector_document(&self) -> Option<InspectorDocument> {
+        let inspection = self.sampling_inspection?;
         let track = self
             .session
             .alignment_tracks
             .iter()
-            .find(|track| track.config.id == track_id)?;
-        let (window_bases, maximum_reads) = match track.config.filters.read_sampling {
-            rgv_core::AlignmentReadSampling::Downsampled {
-                window_bases,
-                maximum_reads,
-            } => (window_bases, maximum_reads),
-            rgv_core::AlignmentReadSampling::Complete => return None,
-        };
-        let mut chosen = None;
-        ui.label(egui::RichText::new("Downsampled").strong());
-        ui.small(format!("Reads drawn per {window_bases} bp"));
-        for reads in READS_PER_WINDOW_CHOICES {
-            if ui
-                .radio(reads == maximum_reads, grouped(u64::from(reads)))
-                .clicked()
-                && reads != maximum_reads
-            {
-                chosen = Some(ReadNoticeAction::ReadsPerWindow(reads));
-            }
-        }
-        if !READS_PER_WINDOW_CHOICES.contains(&maximum_reads) {
-            // A number set in the settings, which is none of the choices above.
-            let _ = ui.radio(true, grouped(u64::from(maximum_reads)));
-        }
-        ui.separator();
-        match complete_choice(loaded_reads, track.config.maximum_alignments.max(1)) {
-            Ok(()) => {
-                if ui
-                    .button("Complete: show every read")
-                    .on_hover_text("Sets this track's read display to Complete.")
-                    .clicked()
-                {
-                    chosen = Some(ReadNoticeAction::ShowEveryRead);
-                }
-            }
-            Err(reason) => {
-                ui.add_enabled(false, egui::Button::new("Complete: show every read"))
-                    .on_disabled_hover_text(&reason);
-                ui.small(reason);
-            }
-        }
-        ui.separator();
-        if ui.button("Read display settings").clicked() {
-            st.tracks.track_settings_panel =
-                Some(crate::ui::tracks::TrackFrameKey::Alignment(track_id));
-            ui.close();
-        }
-        chosen
+            .find(|track| track.config.id == inspection.track_id)?;
+        let read_panel = self
+            .session
+            .panels
+            .get(inspection.panel_id)?
+            .scroll_display_cache
+            .as_ref()?
+            .read_panels
+            .iter()
+            .find(|read_panel| read_panel.track_id == inspection.track_id)?;
+        Some(sampling_inspector_document(
+            inspection,
+            &track.config.name,
+            &read_panel.sampling_shortfalls,
+            track.config.filters.read_sampling,
+            read_panel.sampled_from_reads,
+            track.config.maximum_alignments.max(1),
+        ))
     }
 }
 
@@ -295,6 +421,65 @@ mod tests {
         let reason = complete_choice(Some(995_176), 50_000).unwrap_err();
         assert!(reason.starts_with("995,176 reads are loaded here."));
         assert!(reason.contains("up to 50,000"));
+    }
+
+    #[test]
+    fn properties_give_the_counts_the_rule_and_the_ways_to_change_it() {
+        let inspection = SamplingInspection {
+            panel_id: PanelId::new(1),
+            track_id: TrackId::new(1),
+            start: 100,
+            end: 200,
+        };
+        let sampling = rgv_core::AlignmentReadSampling::Downsampled {
+            window_bases: 50,
+            maximum_reads: 100,
+        };
+        let shortfalls = [shortfall(100, 100, 300), shortfall(150, 100, 250)];
+        let document = sampling_inspector_document(
+            inspection,
+            "sample.bam",
+            &shortfalls,
+            sampling,
+            Some(995_176),
+            50_000,
+        );
+        assert_eq!(document.stats[0].value, "200");
+        assert_eq!(document.stats[1].value, "550");
+        // Every other density, then Complete (not possible here, and saying why), then the
+        // way to the settings.
+        let labels = document
+            .actions
+            .iter()
+            .map(|action| (action.label.as_str(), action.enabled))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            labels,
+            [
+                ("50 per 50 bp", true),
+                ("200 per 50 bp", true),
+                ("500 per 50 bp", true),
+                ("1,000 per 50 bp", true),
+                ("Complete", false),
+                ("Read display settings", true),
+            ]
+        );
+        assert!(
+            document.notices[0]
+                .message
+                .contains("995,176 reads are loaded here")
+        );
+        // Within the limit, Complete is offered and nothing is said against it.
+        let small = sampling_inspector_document(
+            inspection,
+            "sample.bam",
+            &shortfalls,
+            sampling,
+            Some(4_000),
+            50_000,
+        );
+        assert!(small.actions.iter().all(|action| action.enabled));
+        assert!(small.notices.is_empty());
     }
 
     #[test]

@@ -49,6 +49,10 @@ pub(crate) struct InspectorUiActions {
     pub(crate) copy_feature_sequence: Option<rgv_layout::FeatureSequencePart>,
     pub(crate) review_open: bool,
     pub(crate) variant_sample_search: String,
+    /// What was chosen in the details of a Downsampled strip.
+    pub(crate) sampling_action: Option<InspectorActionId>,
+    /// Those details are no longer wanted: something else is selected, or they were closed.
+    pub(crate) sampling_closed: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -1119,7 +1123,25 @@ pub(crate) fn show_properties(
         || copy_number_inspector.is_some()
         || mutation_inspector.is_some()
         || interaction_inspector.is_some();
-    if !has_inspector {
+    let mut sampling_action = None;
+    // The details of a clicked Downsampled strip are shown while nothing else is selected;
+    // selecting something puts them away.
+    let mut sampling_closed = has_inspector && viewer.sampling_inspection.is_some();
+    let sampling_document = (!has_inspector)
+        .then(|| viewer.sampling_inspector_document())
+        .flatten();
+    if let Some(document) = &sampling_document {
+        let response = show_inspector_document(ui, document, None);
+        for action in response.actions {
+            match action {
+                InspectorActionId::ClearSelection => sampling_closed = true,
+                action @ (InspectorActionId::SetReadsPerWindow(_)
+                | InspectorActionId::SetReadDisplayComplete
+                | InspectorActionId::OpenReadDisplaySettings) => sampling_action = Some(action),
+                _ => {}
+            }
+        }
+    } else if !has_inspector {
         ui.vertical_centered(|ui| {
             ui.add_space(20.0);
             ui.weak("Select a read, pileup, junction, or feature to inspect it here.");
@@ -1286,7 +1308,10 @@ pub(crate) fn show_properties(
                 | InspectorActionId::InspectVariantPileup(_, _)
                 | InspectorActionId::InspectVariantModifications(_, _)
                 | InspectorActionId::ExportVariantGenotypes
-                | InspectorActionId::ExportVariantEvidence => {}
+                | InspectorActionId::ExportVariantEvidence
+                | InspectorActionId::SetReadsPerWindow(_)
+                | InspectorActionId::SetReadDisplayComplete
+                | InspectorActionId::OpenReadDisplaySettings => {}
             }
         }
     }
@@ -1406,6 +1431,8 @@ pub(crate) fn show_properties(
         copy_feature_sequence,
         review_open,
         variant_sample_search,
+        sampling_action,
+        sampling_closed,
     }
 }
 

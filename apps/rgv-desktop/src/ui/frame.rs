@@ -42,7 +42,7 @@ pub(crate) mod read_notices;
 mod region_draw_overlay;
 pub(crate) mod reorder_feedback;
 pub(crate) mod sample_strip;
-mod sampling_marks;
+pub(crate) mod sampling_marks;
 mod sashimi_overlays;
 mod shell_dialogs;
 mod show;
@@ -373,6 +373,7 @@ impl Viewer {
             sashimi_clear_filters: None,
             read_notice_retry: None,
             read_notice_action: None,
+            sampling_inspect: None,
             genome_enter_chromosome: None,
             gene_lists: self.gene_lists_ui.clone(),
             sample_strip_sort: None,
