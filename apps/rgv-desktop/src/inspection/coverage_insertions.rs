@@ -3,7 +3,6 @@
 //! most common. The coverage lane marks the same boundaries (see
 //! `rgv_render::coverage_insertion_marks`).
 
-use rgv_model::{CigarOp, CigarOpKind};
 use std::collections::HashMap;
 
 /// Inserted sequences listed in the inspector, most common first.
@@ -11,45 +10,8 @@ pub(crate) const MAXIMUM_LISTED_INSERTION_SEQUENCES: usize = 3;
 /// Longer inserted sequences are shortened in the inspector.
 const MAXIMUM_SHOWN_INSERTION_BASES: usize = 24;
 
-/// The bases a read inserts on the boundary after `anchor`, if any. `bases` may be empty when
-/// the read has no stored sequence; the insertion is then reported by length only.
-pub(crate) fn inserted_bases_after(
-    start: u64,
-    cigar: &[CigarOp],
-    bases: &[u8],
-    anchor: u64,
-) -> Option<Vec<u8>> {
-    let boundary = anchor.checked_add(1)?;
-    let mut reference = start;
-    let mut read = 0_usize;
-    for operation in cigar {
-        let length = operation.len as usize;
-        match operation.kind {
-            CigarOpKind::Match | CigarOpKind::SequenceMatch | CigarOpKind::SequenceMismatch => {
-                reference = reference.saturating_add(u64::from(operation.len));
-                read = read.saturating_add(length);
-            }
-            CigarOpKind::Deletion | CigarOpKind::ReferenceSkip => {
-                reference = reference.saturating_add(u64::from(operation.len));
-            }
-            CigarOpKind::Insertion => {
-                if reference == boundary {
-                    let inserted = bases
-                        .get(read..read.saturating_add(length))
-                        .map_or_else(|| vec![b'N'; length], <[u8]>::to_vec);
-                    return Some(inserted.to_ascii_uppercase());
-                }
-                read = read.saturating_add(length);
-            }
-            CigarOpKind::SoftClip => read = read.saturating_add(length),
-            CigarOpKind::HardClip | CigarOpKind::Padding => {}
-        }
-        if reference > boundary {
-            break;
-        }
-    }
-    None
-}
+// One definition, shared with the count taken as reads load.
+pub(crate) use rgv_alignment_scene::inserted_bases_after;
 
 /// Counts identical inserted sequences, most common first (ties in sequence order).
 pub(crate) fn tally_inserted_sequences(
@@ -122,6 +84,7 @@ pub(crate) fn inserted_sequences_text(tally: &[(Vec<u8>, u32)]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rgv_model::{CigarOp, CigarOpKind};
 
     fn cigar(operations: &[(CigarOpKind, u32)]) -> Vec<CigarOp> {
         operations

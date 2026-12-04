@@ -448,6 +448,24 @@ From the survey; each needs a decision recorded and a test at stage 4.
 | Marked-read resolution | names of all reads | unchanged |
 | Grouping, sorting, colouring, linking | drawn reads only | unchanged |
 
+*Worked through, 4 December 2026.* This list was not gone through item by item when
+thinning went in, and two things on it broke. Both are fixed.
+
+| Feature | What happened | Now |
+|---|---|---|
+| Automation read export, alignment search | Asked for whole records of every read and were told "unavailable" under a thinned load | The command has the panel hold every read (`every_read_wanted`), waits for the view to rest, runs, and lets go. Same 3,581 records as the build before on the local pile |
+| "Mark reads with this base here" | The same route | The same switch, with the marking carried out once every read is held. Seen to colour the same reads as the build before |
+| Inserted sequences in the coverage hover and inspector | Read the bases of every read over a position; a read let go answered with `N`s, silently | Counted as reads load, with the per-base tally (`InsertedSequences` on the tile), from one definition shared with the in-memory count. A test of 40 generated cases holds the two equal |
+| Deletion and soft-clip counts in the hover | Read the alignment description only | Unaffected: that is kept for every read |
+| Find by name, marked-read resolution, file export | Placement only | Unaffected |
+| Modification legend | Reads carrying modification tags are never let go | Unaffected |
+
+Fetching one read's payload on demand (4.6) was not what these needed: they read every
+read, so they ask for every read. At a place too deep to hold them all, they report that
+the reads are not available, as they did before this plan.
+
+Not checked in the running app: the inserted-sequence list itself (covered by the test).
+
 ## 9. Risks and open questions
 
 1. **Mixed payload in one chunk** changes an invariant of the store (a chunk satisfies its

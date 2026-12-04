@@ -105,6 +105,14 @@ pub(crate) enum AutomationWait {
         previous_selection: Option<(String, u64)>,
         deadline: Instant,
     },
+    /// A command that reads every read's bases or tags, waiting for the view to hold them: the
+    /// view held those of its drawn reads only. `retry` is run once the view is at rest.
+    EveryRead {
+        command_index: usize,
+        panel_id: PanelId,
+        deadline: Instant,
+        retry: Box<AutomationCommand>,
+    },
     /// A `find_reads` command waiting for its file search.
     ReadSearch {
         command_index: usize,
@@ -395,6 +403,7 @@ impl AutomationRunner {
                     | AutomationWait::AuxiliaryTrack { command_index, .. }
                     | AutomationWait::ExactBaseSelection { command_index, .. }
                     | AutomationWait::ReadSearch { command_index, .. }
+                    | AutomationWait::EveryRead { command_index, .. }
                     | AutomationWait::TrackReply { command_index, .. } => *command_index,
                 })
             })
@@ -461,6 +470,7 @@ impl AutomationRunner {
             | AutomationWait::AuxiliaryTrack { command_index, .. }
             | AutomationWait::ExactBaseSelection { command_index, .. }
             | AutomationWait::ReadSearch { command_index, .. }
+            | AutomationWait::EveryRead { command_index, .. }
             | AutomationWait::TrackReply { command_index, .. } => *command_index,
         }) && waiting_index != command_index
         {

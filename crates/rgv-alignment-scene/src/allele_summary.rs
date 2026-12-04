@@ -51,7 +51,72 @@ pub struct ExactAlleleSummaryTile {
     sites: Vec<PileupBin>,
     eligible_records: usize,
     collapsed_mate_bases: u64,
+    /// The inserted sequences counted as the tile's reads were loaded. `None` for a tile
+    /// counted from reads held in memory, which can be asked themselves.
+    inserted: Option<InsertedSequences>,
     allocation: AllocationLease,
+}
+
+/// Per position, the sequences reads insert on the boundary after it and how many reads insert
+/// each, most common first (ties in sequence order).
+pub type InsertedSequences = std::collections::BTreeMap<u64, Vec<(Vec<u8>, u32)>>;
+
+/// The bases a read inserts on the boundary after `anchor`, if any, in upper case. `bases` may
+/// be empty when the read has no stored sequence; the insertion is then given by length only,
+/// as that many `N`.
+#[must_use]
+pub fn inserted_bases_after(
+    start: u64,
+    cigar: &[rgv_model::CigarOp],
+    bases: &[u8],
+    anchor: u64,
+) -> Option<Vec<u8>> {
+    let mut found = None;
+    for_each_insertion(start, cigar, bases, |at, inserted| {
+        if at == anchor && found.is_none() {
+            found = Some(inserted);
+        }
+    });
+    found
+}
+
+/// Visits each insertion of a read as (the position it follows, its bases): the first at each
+/// boundary, which is the one a lookup by position reports.
+fn for_each_insertion(
+    start: u64,
+    cigar: &[rgv_model::CigarOp],
+    bases: &[u8],
+    mut visit: impl FnMut(u64, Vec<u8>),
+) {
+    let mut reference = start;
+    let mut read = 0_usize;
+    let mut last = None;
+    for operation in cigar {
+        let length = operation.len as usize;
+        match operation.kind {
+            CigarOpKind::Match | CigarOpKind::SequenceMatch | CigarOpKind::SequenceMismatch => {
+                reference = reference.saturating_add(u64::from(operation.len));
+                read = read.saturating_add(length);
+            }
+            CigarOpKind::Deletion | CigarOpKind::ReferenceSkip => {
+                reference = reference.saturating_add(u64::from(operation.len));
+            }
+            CigarOpKind::Insertion => {
+                if let Some(anchor) = reference.checked_sub(1)
+                    && last != Some(anchor)
+                {
+                    last = Some(anchor);
+                    let inserted = bases
+                        .get(read..read.saturating_add(length))
+                        .map_or_else(|| vec![b'N'; length], <[u8]>::to_vec);
+                    visit(anchor, inserted.to_ascii_uppercase());
+                }
+                read = read.saturating_add(length);
+            }
+            CigarOpKind::SoftClip => read = read.saturating_add(length),
+            CigarOpKind::HardClip | CigarOpKind::Padding => {}
+        }
+    }
 }
 
 /// The finished per-base counts of one tile, taken as its reads were loaded. The store files it
@@ -65,6 +130,7 @@ pub struct TalliedAlleleTile {
     sites: Vec<PileupBin>,
     eligible_records: usize,
     collapsed_mate_bases: u64,
+    inserted: InsertedSequences,
 }
 
 impl TalliedAlleleTile {
@@ -104,13 +170,19 @@ struct PendingRead {
 /// sharing its start has arrived, and the group is then counted in memory's order.
 pub struct LoadAlleleTally {
     spec: crate::AlleleTallySpec,
-    tiles: Vec<(
-        CanonicalGenomicTile,
-        rgv_core::GenomicInterval,
-        AlleleTally,
-        usize,
-    )>,
+    tiles: Vec<LoadTile>,
     pending: Vec<PendingRead>,
+}
+
+/// One tile being counted as reads load.
+struct LoadTile {
+    tile: CanonicalGenomicTile,
+    interval: rgv_core::GenomicInterval,
+    tally: AlleleTally,
+    records: usize,
+    /// Per position of the tile, the sequences inserted after it. The reads that would be
+    /// asked for them later may no longer hold their bases.
+    inserted: std::collections::HashMap<u64, std::collections::HashMap<Vec<u8>, u32>>,
 }
 
 impl LoadAlleleTally {
@@ -128,12 +200,13 @@ impl LoadAlleleTally {
             }
             let bins = usize::try_from(interval.len())
                 .map_err(|_| ExactAlleleSummaryError::TileTooWide(interval.len()))?;
-            tiles.push((
+            tiles.push(LoadTile {
                 tile,
                 interval,
-                AlleleTally::new(interval, bins, spec.contract, CigarWalk::EnterAtTile),
-                0,
-            ));
+                tally: AlleleTally::new(interval, bins, spec.contract, CigarWalk::EnterAtTile),
+                records: 0,
+                inserted: std::collections::HashMap::new(),
+            });
         }
         Ok(Self {
             spec,
@@ -191,10 +264,27 @@ impl LoadAlleleTally {
                 .block
                 .sequence(read.index)
                 .ok_or(ExactAlleleSummaryError::MissingSequenceCapability)?;
-            for (_, interval, tally, records) in &mut self.tiles {
-                if read.start < interval.end() && read.end > interval.start() {
-                    tally.add(record, sequence)?;
-                    *records += 1;
+            let bases = match sequence {
+                SequenceView::Present { bases, .. } => bases,
+                SequenceView::Missing | SequenceView::NotLoaded => &[][..],
+            };
+            for tile in &mut self.tiles {
+                if read.start < tile.interval.end() && read.end > tile.interval.start() {
+                    tile.tally.add(record, sequence)?;
+                    tile.records += 1;
+                    // Filed with the tile holding the position the insertion follows, and
+                    // only where the read covers that position: a lookup asks the reads
+                    // over a position what they insert after it.
+                    for_each_insertion(read.start, record.cigar(), bases, |anchor, inserted| {
+                        if anchor >= read.start && tile.interval.contains(anchor) {
+                            *tile
+                                .inserted
+                                .entry(anchor)
+                                .or_default()
+                                .entry(inserted)
+                                .or_default() += 1;
+                        }
+                    });
                 }
             }
         }
@@ -206,16 +296,28 @@ impl LoadAlleleTally {
         self.count_pending_before(u64::MAX)?;
         self.tiles
             .into_iter()
-            .map(|(tile, interval, tally, eligible_records)| {
-                let (sites, collapsed_mate_bases) = tally.finish()?;
+            .map(|tile| {
+                let (sites, collapsed_mate_bases) = tile.tally.finish()?;
+                let inserted = tile
+                    .inserted
+                    .into_iter()
+                    .map(|(anchor, counts)| {
+                        let mut counts = counts.into_iter().collect::<Vec<_>>();
+                        counts.sort_unstable_by(|left, right| {
+                            right.1.cmp(&left.1).then_with(|| left.0.cmp(&right.0))
+                        });
+                        (anchor, counts)
+                    })
+                    .collect();
                 Ok(TalliedAlleleTile {
-                    tile,
+                    tile: tile.tile,
                     contract: self.spec.contract,
                     view_filter: self.spec.view_filter,
-                    interval_start: interval.start(),
+                    interval_start: tile.interval.start(),
                     sites,
-                    eligible_records,
+                    eligible_records: tile.records,
                     collapsed_mate_bases,
+                    inserted,
                 })
             })
             .collect()
@@ -359,6 +461,7 @@ impl ExactAlleleSummaryTile {
             sites,
             eligible_records: selection.len(),
             collapsed_mate_bases,
+            inserted: None,
             allocation,
         }))
     }
@@ -373,12 +476,23 @@ impl ExactAlleleSummaryTile {
         reservation_kind: ReservationKind,
         publication_revision: u64,
     ) -> Result<Arc<Self>, ExactAlleleSummaryError> {
-        let retained_bytes = size_of::<Self>().saturating_add(
-            tallied
-                .sites
-                .capacity()
-                .saturating_mul(size_of::<PileupBin>()),
-        );
+        let inserted_bytes = tallied
+            .inserted
+            .values()
+            .flatten()
+            .fold(0_usize, |total, entry| {
+                total
+                    .saturating_add(entry.0.capacity())
+                    .saturating_add(size_of::<(Vec<u8>, u32)>())
+            });
+        let retained_bytes = size_of::<Self>()
+            .saturating_add(
+                tallied
+                    .sites
+                    .capacity()
+                    .saturating_mul(size_of::<PileupBin>()),
+            )
+            .saturating_add(inserted_bytes);
         let allocation = ledger
             .reserve(
                 AllocationClass::ExactSummary,
@@ -396,6 +510,7 @@ impl ExactAlleleSummaryTile {
             sites: tallied.sites,
             eligible_records: tallied.eligible_records,
             collapsed_mate_bases: tallied.collapsed_mate_bases,
+            inserted: Some(tallied.inserted),
             allocation,
         }))
     }
@@ -434,6 +549,16 @@ impl ExactAlleleSummaryTile {
     pub fn site_at(&self, position: u64) -> Option<PileupBin> {
         let index = usize::try_from(position.checked_sub(self.interval_start)?).ok()?;
         self.sites.get(index).copied()
+    }
+
+    /// The sequences reads insert after `anchor` and how many reads insert each, most common
+    /// first, where this tile counted them as its reads were loaded (empty where no read
+    /// inserts there). `None` for a tile counted from reads held in memory.
+    #[must_use]
+    pub fn tallied_inserted_sequences_at(&self, anchor: u64) -> Option<&[(Vec<u8>, u32)]> {
+        self.inserted
+            .as_ref()
+            .map(|inserted| inserted.get(&anchor).map_or(&[][..], Vec::as_slice))
     }
 
     #[must_use]
@@ -1332,5 +1457,142 @@ mod tests {
                 "case {case}"
             );
         }
+    }
+    /// The inserted sequences counted as reads load are what the reads over each position
+    /// would answer if asked: the same sequences, the same counts, most common first.
+    #[test]
+    fn inserted_sequences_counted_at_load_are_what_the_reads_over_a_position_insert() {
+        let mut inserting = 0_usize;
+        for case in 0..40_u64 {
+            let mut random = Lcg(case + 101);
+            let mut reads = Vec::new();
+            for read in 0..(20 + random.below(40)) {
+                // Matches broken by insertions and deletions at a few shared places, so that
+                // several reads insert the same thing after the same base.
+                let start = 10 + random.below(6) * 5;
+                let mut cigar = Vec::new();
+                let mut bases = Vec::new();
+                let mut reference = start;
+                for _ in 0..(1 + random.below(4)) {
+                    let matched = 5 * (1 + random.below(3));
+                    cigar.push(CigarOp {
+                        kind: CigarOpKind::Match,
+                        len: matched as u32,
+                    });
+                    bases.extend(std::iter::repeat_n(b'A', matched as usize));
+                    reference += matched;
+                    match random.below(4) {
+                        0 => {
+                            let inserted =
+                                [&b"c"[..], b"GT", b"gt", b"TTT"][random.below(4) as usize];
+                            cigar.push(CigarOp {
+                                kind: CigarOpKind::Insertion,
+                                len: inserted.len() as u32,
+                            });
+                            bases.extend_from_slice(inserted);
+                        }
+                        1 => {
+                            cigar.push(CigarOp {
+                                kind: CigarOpKind::Deletion,
+                                len: 5,
+                            });
+                            reference += 5;
+                        }
+                        _ => {}
+                    }
+                }
+                // A read does not end on an insertion or a deletion.
+                cigar.push(CigarOp {
+                    kind: CigarOpKind::Match,
+                    len: 5,
+                });
+                bases.extend_from_slice(b"AAAAA");
+                reference += 5;
+                let qualities = vec![30; bases.len()];
+                let mut record = record(
+                    format!("r{read}").as_bytes(),
+                    start,
+                    &bases,
+                    &qualities,
+                    0,
+                    None,
+                );
+                record.end = reference.min(100);
+                record.cigar = cigar;
+                if reference <= 100 {
+                    reads.push(record);
+                }
+            }
+            reads.sort_by_key(|read| read.start);
+            let contract = AlleleSummaryContract::new(
+                OverlappingMatePolicy::CountBoth,
+                0,
+                AlleleSummaryDetail::Counts,
+            );
+            let mut tally = LoadAlleleTally::new(
+                crate::AlleleTallySpec {
+                    tile_bases: NonZeroU64::new(100).unwrap(),
+                    contig_length: 100,
+                    contract,
+                    view_filter: ContractFingerprint::new(0),
+                },
+                GenomicInterval::new(ContigId::new(0), 0, 100).unwrap(),
+            )
+            .unwrap();
+            for (ordinal, block) in reads.chunks(3).enumerate() {
+                let mut decoded = AlignmentBatch::default();
+                for (index, read) in block.iter().enumerate() {
+                    decoded
+                        .push_with_source_position(
+                            read,
+                            AlignmentSourcePosition::bam_virtual_offset(
+                                (9 << 16) | u64::try_from(ordinal * 3 + index + 1).unwrap(),
+                            ),
+                        )
+                        .unwrap();
+                }
+                tally.add_block(&Arc::new(decoded), |_| true).unwrap();
+            }
+            let ledger = AllocationLedger::new(8 << 20, 0);
+            let tile = ExactAlleleSummaryTile::from_tally(
+                tally.finish().unwrap().into_iter().next().unwrap(),
+                source_revision(),
+                EvidenceRevision::new(RevisionFingerprint::new(5, 6)),
+                ContractFingerprint::new(7),
+                &ledger,
+                ReservationKind::Normal,
+                4,
+            )
+            .unwrap();
+            for anchor in 0..100_u64 {
+                // What the reads over the position answer, counted as the inspector counts.
+                let mut counts = std::collections::HashMap::<Vec<u8>, u32>::new();
+                for read in reads
+                    .iter()
+                    .filter(|read| read.start <= anchor && anchor < read.end)
+                {
+                    let SequenceData::Present { bases, .. } = &read.sequence else {
+                        unreachable!()
+                    };
+                    if let Some(inserted) =
+                        inserted_bases_after(read.start, &read.cigar, bases, anchor)
+                    {
+                        *counts.entry(inserted).or_default() += 1;
+                    }
+                }
+                let mut expected = counts.into_iter().collect::<Vec<_>>();
+                expected.sort_unstable_by(|left, right| {
+                    right.1.cmp(&left.1).then_with(|| left.0.cmp(&right.0))
+                });
+                inserting += expected.len();
+                assert_eq!(
+                    tile.tallied_inserted_sequences_at(anchor).unwrap(),
+                    expected.as_slice(),
+                    "case {case} anchor {anchor}"
+                );
+            }
+        }
+        // Vacuous unless reads inserted something.
+        assert!(inserting > 100, "{inserting}");
     }
 }

@@ -52,6 +52,11 @@ pub(crate) fn inserted_sequences_at(
     scene: &AlignmentSceneSnapshot,
     anchor: u64,
 ) -> Vec<(Vec<u8>, u32)> {
+    // Where the per-base counts were taken as the reads loaded, so were these: the reads over
+    // the position may no longer all hold their bases.
+    if let Some(tallied) = scene.summaries().tallied_inserted_sequences_at(anchor) {
+        return tallied.to_vec();
+    }
     let mut inserted = Vec::new();
     for_each_read_over(scene, anchor, anchor + 1, |start, _, cigar, bases| {
         inserted.extend(inserted_bases_after(start, cigar, bases, anchor));

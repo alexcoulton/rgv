@@ -58,8 +58,9 @@ impl Viewer {
     /// Whether the observable workspace data has settled. Receiving a local-control
     /// request dirties the status bar before its first command runs, so observation
     /// snapshots must not treat that control-only repaint as unsettled genomic data.
-    pub(super) fn automation_data_is_settled(&self) -> bool {
+    pub(crate) fn automation_data_is_settled(&self) -> bool {
         if !self.export_tasks.is_empty()
+            || self.every_read.pending_mark.is_some()
             || self.pending_native_window_capture.is_some()
             || self.pending_resolution_query_refresh.is_some()
             || !self.session_save_tasks.is_empty()
@@ -301,6 +302,39 @@ impl Viewer {
         }
         let waiting = runner.waiting.clone();
         match waiting {
+            Some(AutomationWait::EveryRead {
+                command_index,
+                panel_id,
+                deadline,
+                retry,
+            }) => {
+                let settled = self.automation_is_settled();
+                if settled || now >= deadline {
+                    // Run again whether or not every read arrived: where they were refused the
+                    // command says so itself, as it does for any view without its reads.
+                    if let Some(runner) = self.automation.as_mut() {
+                        runner.waiting = None;
+                    }
+                    self.every_read.automation_retry = true;
+                    let execution = self.execute_automation_command(command_index, *retry, now);
+                    self.every_read.automation_retry = false;
+                    self.hold_every_read(panel_id, false);
+                    match execution {
+                        AutomationExecution::Complete { message, data } => {
+                            self.finish_automation_command(command_index, Ok((message, data)));
+                        }
+                        AutomationExecution::Wait(wait) => {
+                            if let Some(runner) = self.automation.as_mut() {
+                                runner.waiting = Some(wait);
+                            }
+                        }
+                        AutomationExecution::Failed { code, message } => {
+                            self.finish_automation_command(command_index, Err((code, message)));
+                        }
+                    }
+                }
+                return;
+            }
             Some(AutomationWait::Settled {
                 command_index,
                 deadline,
@@ -652,6 +686,7 @@ impl Viewer {
                 | AutomationWait::AuxiliaryTrack { command_index, .. }
                 | AutomationWait::ExactBaseSelection { command_index, .. }
                 | AutomationWait::ReadSearch { command_index, .. }
+                | AutomationWait::EveryRead { command_index, .. }
                 | AutomationWait::TrackReply { command_index, .. } => *command_index,
             });
             tracing::warn!(
@@ -766,6 +801,7 @@ impl Viewer {
             | AutomationWait::AuxiliaryTrack { command_index, .. }
             | AutomationWait::ExactBaseSelection { command_index, .. }
             | AutomationWait::ReadSearch { command_index, .. }
+            | AutomationWait::EveryRead { command_index, .. }
             | AutomationWait::TrackReply { command_index, .. } => *command_index,
         });
         if let Some(command_index) = active {

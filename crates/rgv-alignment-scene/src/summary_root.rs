@@ -551,6 +551,26 @@ impl ExactSummaryRoot {
     /// Returns the exact canonical-tile evidence for `position` without constructing a mutable
     /// viewport query. A missing result inside the prepared interval means allele detail was not
     /// requested for this scene or the position has no allele tile.
+    /// The sequences reads insert after `anchor`, most common first, where the per-base counts
+    /// of that position were taken as its reads were loaded. `None` where they were counted
+    /// from reads held in memory, which then answer for themselves.
+    #[must_use]
+    pub fn tallied_inserted_sequences_at(&self, anchor: u64) -> Option<&[(Vec<u8>, u32)]> {
+        if !self.prepared.contains(anchor) {
+            return None;
+        }
+        self.alleles.iter().find_map(|tile| {
+            let canonical = tile.tile();
+            let start = canonical
+                .coordinate()
+                .checked_mul(canonical.bases().get())?;
+            let end = start.saturating_add(tile.sites().len() as u64);
+            (start <= anchor && anchor < end)
+                .then(|| tile.tallied_inserted_sequences_at(anchor))
+                .flatten()
+        })
+    }
+
     #[must_use]
     pub fn allele_site_evidence_at(&self, position: u64) -> Option<ExactAlleleSiteEvidence> {
         if !self.prepared.contains(position) {

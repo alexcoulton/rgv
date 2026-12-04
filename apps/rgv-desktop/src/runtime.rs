@@ -444,6 +444,7 @@ impl ApplicationHandler for Application {
             viewer.poll_background_work();
             let now = Instant::now();
             viewer.maybe_start_autosave(now);
+            viewer.advance_pending_mark(now);
             viewer.advance_automation(now);
             if viewer.automation_exit_requested || viewer.user_exit_requested {
                 viewer.abort_interaction_recording_before_exit();

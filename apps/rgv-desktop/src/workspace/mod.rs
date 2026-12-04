@@ -3,6 +3,7 @@ pub(crate) mod alignment_management;
 pub(super) mod alignment_navigation;
 pub(super) mod alignments;
 pub(super) mod context_lanes;
+pub(crate) mod every_read;
 pub(super) mod fit_data;
 pub(super) mod genomes;
 pub(super) mod landmarks;

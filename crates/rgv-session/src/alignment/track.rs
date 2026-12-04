@@ -989,6 +989,11 @@ pub struct AlignmentPanelProjection {
     pub scene_owner: Option<SourceOwnerId>,
     pub scene_contig: Option<ContigId>,
     pub scene_contract: Option<AlignmentSceneBuildContract>,
+    /// Something asked of this panel reads the bases or tags of every read, drawn or not (an
+    /// export of whole reads, a search over them, marking reads by a base). While set, the
+    /// scene is asked for with every read's payload held; whoever set it clears it when done,
+    /// and the view goes back to holding the payload of the reads it draws.
+    pub every_read_wanted: bool,
     pub scene_policy: Option<AlignmentScenePreparationPolicy>,
     /// Sole liveness authority for the latest unified-scene target. No query-local state can
     /// settle or publish this record.
@@ -1558,6 +1563,7 @@ pub fn alignment_scene_build_contract(
     sought_template: Option<u64>,
     reference_revision: Option<ReferenceRevision>,
     previous_igv_interval: Option<(u64, u64)>,
+    every_read_wanted: bool,
 ) -> AlignmentSceneBuildContract {
     let filters = &config.filters;
     let detail = viewport.detail_level();
@@ -1654,7 +1660,8 @@ pub fn alignment_scene_build_contract(
         // IGV packing shows every read; a filter on bases against the reference is judged from
         // every read's bases. Quick consensus reads the per-base counts taken at load, which
         // it is only ever applied with.
-        if filters.read_stacking_mode != rgv_core::ReadStackingMode::Igv
+        if !every_read_wanted
+            && filters.read_stacking_mode != rgv_core::ReadStackingMode::Igv
             && !view_filter.reads_bases()
             && !highlight_filter.reads_bases() =>
         {

@@ -24,6 +24,32 @@ impl Viewer {
         now: Instant,
     ) -> AutomationExecution {
         self.observe_document_changes();
+        // A command that reads the bases or tags of every read, asked of a view that holds
+        // those of its drawn reads only: have the view hold every read, and run the command
+        // again once it has come to rest.
+        let every_read_of = match &command {
+            AutomationCommand::FindAlignments { panel_id, .. } => Some(*panel_id),
+            AutomationCommand::Export {
+                kind:
+                    AutomationExportKind::Alignments
+                    | AutomationExportKind::FilteredAlignments
+                    | AutomationExportKind::EligibleAlignments,
+                ..
+            } => Some(self.session.panels.active().id),
+            _ => None,
+        };
+        if let Some(panel_id) = every_read_of
+            && !self.every_read.automation_retry
+            && self.panel_reads_are_thinned(panel_id)
+        {
+            self.hold_every_read(panel_id, true);
+            return AutomationExecution::Wait(AutomationWait::EveryRead {
+                command_index,
+                panel_id,
+                deadline: now + crate::workspace::every_read::EVERY_READ_TIMEOUT,
+                retry: Box::new(command),
+            });
+        }
         match command {
             AutomationCommand::DescribeWorkspace => {
                 let snapshot = self.automation_workspace_snapshot();

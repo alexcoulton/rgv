@@ -5,6 +5,14 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- Fixed: in a downsampled view, the automation read export and alignment search failed, and
+  "Mark reads with this base" could not see the reads that were not drawn. Each now has the
+  view load every read first, does its work, and lets the view go back to its sample. At a
+  place too deep to hold every read they say the reads are not available, as before.
+- Fixed: in a downsampled view zoomed in to per-base detail, the list of inserted sequences
+  in the coverage hover and inspector showed runs of `N` for reads that were not drawn. The
+  sequences are now recorded as the reads load, with the per-base counts.
+
 - Removed: when reads were refused for want of cache, RGV used to ask again without per-base
   detail. That no longer saves anything, since per-base detail is counted while loading, so
   a refusal is now simply reported, with the same ways out (zoom in, raise the cache).

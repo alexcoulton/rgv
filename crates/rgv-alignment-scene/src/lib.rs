@@ -52,8 +52,8 @@ mod view_filter;
 
 pub use acquisition::{EvidenceAcquisition, EvidenceAcquisitionError};
 pub use allele_summary::{
-    ExactAlleleSummaryError, ExactAlleleSummaryKey, ExactAlleleSummaryTile, LoadAlleleTally,
-    TalliedAlleleTile,
+    ExactAlleleSummaryError, ExactAlleleSummaryKey, ExactAlleleSummaryTile, InsertedSequences,
+    LoadAlleleTally, TalliedAlleleTile, inserted_bases_after,
 };
 pub use chunk::{CanonicalRecordChunk, ChunkError, ChunkHandles, SourceChunkId};
 pub use consensus::{ConsensusSites, QuickConsensus, alternate_fraction_passes};

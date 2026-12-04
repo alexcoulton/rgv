@@ -1091,6 +1091,7 @@ impl Viewer {
             alignment_actions_apply_to_all: false,
             alignment_preset_suggested: std::collections::HashSet::new(),
             marked_reads: app::marked_reads::MarkedReads::default(),
+            every_read: crate::workspace::every_read::EveryReadRequests::default(),
             index_build_tasks: Vec::new(),
             genome_tasks: Vec::new(),
             landmark_install_ticket: 0,

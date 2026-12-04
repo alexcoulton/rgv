@@ -1576,6 +1576,8 @@ struct Viewer {
     alignment_preset_suggested: std::collections::HashSet<TrackId>,
     /// Reads marked alongside the selected one, by name, per alignment track.
     marked_reads: app::marked_reads::MarkedReads,
+    /// Work waiting for a view to hold every read; see [`workspace::every_read`].
+    every_read: workspace::every_read::EveryReadRequests,
     index_build_tasks: Vec<crate::app::tasks::IndexBuildTask>,
     genome_tasks: Vec<crate::workspace::genomes::GenomeTask>,
     /// The most recent landmark install request; older completions are stale.

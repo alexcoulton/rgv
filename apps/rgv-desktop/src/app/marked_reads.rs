@@ -304,13 +304,43 @@ impl Viewer {
 
     /// Marks every read of `track_id` in the scene `panel_id` presents that carries `base` at
     /// `position`, whether or not that is the reference base. `base` of `None` takes the base
-    /// of `like`. Returns how many read names were marked.
+    /// of `like`. Returns how many read names were marked, or `None` when the view holds the
+    /// bases of only the reads it draws: every read is then loaded first and the marking done
+    /// when they are there (see [`crate::workspace::every_read`]).
     pub(crate) fn mark_reads_with_base(
         &mut self,
         panel_id: PanelId,
         track_id: TrackId,
         position: u64,
         base: Option<u8>,
+    ) -> Result<Option<usize>> {
+        let base = base
+            .map(|base| base.to_ascii_uppercase())
+            .context("a base (A, C, G, T or N) is needed")?;
+        if self.reads_are_thinned(panel_id, track_id) {
+            self.every_read.pending_mark = Some(crate::workspace::every_read::PendingMark {
+                panel_id,
+                track_id,
+                position,
+                base,
+                deadline: std::time::Instant::now()
+                    + crate::workspace::every_read::EVERY_READ_TIMEOUT,
+            });
+            self.hold_every_read(panel_id, true);
+            self.session.data_status = "Loading every read here to mark them".to_owned();
+            return Ok(None);
+        }
+        self.mark_reads_with_base_now(panel_id, track_id, position, base)
+            .map(Some)
+    }
+
+    /// As [`Self::mark_reads_with_base`], over a scene that holds every read's bases.
+    pub(crate) fn mark_reads_with_base_now(
+        &mut self,
+        panel_id: PanelId,
+        track_id: TrackId,
+        position: u64,
+        base: u8,
     ) -> Result<usize> {
         let snapshot = self
             .alignment_scene_snapshot_for_panel_track(panel_id, track_id)
@@ -321,9 +351,6 @@ impl Viewer {
             interval.contains(position),
             "the position is outside the loaded region"
         );
-        let base = base
-            .map(|base| base.to_ascii_uppercase())
-            .context("a base (A, C, G, T or N) is needed")?;
         let mut names = Vec::new();
         snapshot.reads().for_each_full(interval, |exported| {
             if read_base_at(&exported.record, position) == Some(base) {
