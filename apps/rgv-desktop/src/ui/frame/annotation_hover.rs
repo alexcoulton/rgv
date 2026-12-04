@@ -316,6 +316,14 @@ fn locus(contig: &str, start: u64, end: u64) -> String {
     plain_locus(contig, start, end)
 }
 
+/// The part of the lanes that lies in one panel's column.
+fn within_column(genomic: egui::Rect, column: egui::Rect) -> egui::Rect {
+    genomic.intersect(egui::Rect::from_x_y_ranges(
+        column.x_range(),
+        genomic.y_range(),
+    ))
+}
+
 fn plain_locus(contig: &str, start: u64, end: u64) -> String {
     if end <= start + 1 {
         format!("{contig}:{}", grouped(start + 1))
@@ -1025,6 +1033,9 @@ impl Viewer {
         let now = Instant::now();
         let reduced_motion = self.session.settings.reduced_motion;
         let hovered = self.hovered_annotation_target(ui, genomic);
+        // Rings are drawn for the active panel and stay inside its column: a feature running
+        // off the panel's edge must not be ringed on across the panel beside it.
+        let genomic = within_column(genomic, self.active_panel_rect());
         let mut animator = self.annotation_hover.borrow_mut();
         if self.dragging {
             // A gesture ends every highlight at once, as it does for reads.
@@ -1186,6 +1197,17 @@ mod tests {
         // Hanging down, the apex is at the bottom.
         let down = HoverOutline::Arc { rect, down: true }.outline_at(0.0);
         assert!(down[ARC_OUTLINE_STEPS / 2][1] > down[0][1]);
+    }
+
+    #[test]
+    fn rings_stay_inside_their_panel_column() {
+        let genomic =
+            egui::Rect::from_min_max(egui::pos2(200.0, 100.0), egui::pos2(1_400.0, 900.0));
+        let column = egui::Rect::from_min_max(egui::pos2(200.0, 0.0), egui::pos2(800.0, 2_000.0));
+        assert_eq!(
+            super::within_column(genomic, column),
+            egui::Rect::from_min_max(egui::pos2(200.0, 100.0), egui::pos2(800.0, 900.0))
+        );
     }
 
     #[test]

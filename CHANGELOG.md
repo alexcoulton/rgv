@@ -5,6 +5,8 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- Fixed: the hover ring of a feature that runs off the edge of its panel no longer carries on
+  across the panel beside it, which may be showing another chromosome.
 - **The ruler's hover line runs down through every track.** With the pointer on a panel's
   ruler, the blue line that marks the position continues across the annotations and the whole
   read stack and moves with the pointer, so a position can be read against the reads.
