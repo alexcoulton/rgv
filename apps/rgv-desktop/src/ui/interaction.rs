@@ -399,8 +399,9 @@ impl Viewer {
         self.set_read_panel_scroll(panel_id, track_id, current + points);
     }
 
-    /// Draws the active panel's reads at `density`, holding the row at the top of each read
-    /// panel where it is, so reads grow downward from a top that does not move.
+    /// Draws the active panel's reads at `density`, leaving the scroll position alone: each
+    /// read panel remembers the row at its top, and the display puts that row back at the top
+    /// at the new height. Moving the scroll here as well would apply the change twice.
     pub(crate) fn set_active_panel_read_density(&mut self, density: f32) {
         let density = density.clamp(crate::MIN_VERTICAL_DENSITY, crate::MAX_VERTICAL_DENSITY);
         let panel_id = self.session.panels.active().id;
@@ -416,15 +417,7 @@ impl Viewer {
             if (density - previous).abs() <= 1.0e-4 {
                 continue;
             }
-            let scroll = self
-                .session
-                .panels
-                .panel(panel_id)
-                .read_panel_scroll_state(track_id)
-                .scroll_points;
-            let anchored = (scroll * (density / previous.max(f32::EPSILON))).max(0.0);
             self.set_read_panel_density(panel_id, track_id, density);
-            self.set_read_panel_scroll(panel_id, track_id, anchored);
             self.mark_display_dirty("toolbar changed read-panel density");
         }
     }
