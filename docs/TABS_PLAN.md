@@ -1,0 +1,213 @@
+# Tabs plan
+
+Status: **draft for discussion, nothing built.** Written 4 December 2026.
+
+## 1. Goal
+
+Let one RGV window hold several views of the same loaded data, each in its own tab: another
+locus, another arrangement of panels, or another kind of view (the first being the Sashimi
+comparison, `F6` in `IGV_PARITY_PLAN_V2.md`, which waits for this).
+
+## 2. Decisions already made
+
+- **A tab is a view over the same loaded tracks**, not a separate workspace. Files, the genome,
+  track settings, regions of interest and sample metadata belong to the window. (Decided
+  4 December 2026.)
+- **The Sashimi comparison waits for tabs** and is built as a kind of tab, not as a mode.
+  (Decided 4 December 2026.)
+
+## 3. What a tab owns and what it shares
+
+| Owned by each tab | Shared by the window |
+|---|---|
+| Its panels: loci, zoom, order, names, which is active | Open files and the genome |
+| Navigation history of each panel | Track list, order, settings and colours |
+| Read scroll and read height per panel and track | Regions of interest, review items, gene lists |
+| Annotation scroll | Sample metadata |
+| Selection, and what Properties shows | The memory budget |
+| Its name and its kind (tracks, later Sashimi comparison) | Settings, undo history, notifications |
+| Later (stage 4): which tracks it shows | |
+
+Panels stay as they are. Panels put loci side by side on screen; tabs keep separate views that
+are looked at one at a time.
+
+## 4. Design
+
+### 4.1 Where tabs fit in the code
+
+The session already keeps everything a tab owns in one object: `Session.panels`, a
+`PanelWorkspace` (the panels, which is active, annotation scroll). The rest of the code reaches
+the current view through `session.panels` in about 600 places.
+
+The plan keeps that true. The session gains a list of parked workspaces beside the current one:
+
+- `session.panels` stays "the workspace on screen", so those 600 call sites do not change.
+- Switching tabs swaps the current workspace with a parked one.
+- A tab also carries the small amount of view state that lives outside `PanelWorkspace` today
+  (selection, the Properties target, pending reveals). Stage 1 starts by listing these, because
+  anything missed would leak from one tab into the next.
+
+Panel ids are made unique across all tabs, not only within one. Several caches are keyed by
+panel id (each alignment track's per-panel projections, the desktop's per-panel display and
+GPU state), and unique ids mean a parked tab's entries can never be mistaken for the current
+tab's.
+
+### 4.2 Switching tabs
+
+Leaving a tab:
+
+1. Finish any gesture in progress and record its place in history.
+2. Park the workspace.
+3. Tell each alignment track that the parked panels no longer need reads (see 4.3).
+
+Entering a tab:
+
+1. Make its workspace current.
+2. Size its panels to the window as it is now (it may have been resized since).
+3. Request data for its panels through the ordinary path, exactly as after a navigation.
+
+Entering goes through the same path as navigating, so there is one way data is requested, not
+a second one for tabs.
+
+### 4.3 Memory
+
+All tabs share the one cache budget. A tab that is not on screen holds no claim on it:
+
+- Its panels' read requests are withdrawn when it is parked, so its reads become ordinary
+  cached data that the budget may evict when the tab on screen needs the room.
+- Coming back, reads still cached appear at once; evicted ones reload. At a deep locus that is
+  the one to six seconds measured at GAPDH this week.
+- Counts taken as reads load (coverage, junctions) follow the same rule.
+
+Nothing is pinned for background tabs. The first version does not try to keep the last tab
+warm; whether that is worth doing is decided from use.
+
+### 4.4 Saving
+
+- The project file gains a list of tabs, each with its panels as saved today, plus its name
+  and kind, and which tab is current. This is an additive change to session schema 4 (a minor
+  version bump): a project with no tab list opens as one tab, and an older RGV opening a newer
+  project sees the current tab's panels where it has always found them.
+- Autosave follows the same format.
+- IGV session export writes the current tab only. IGV sessions with several loci keep
+  importing as panels of one tab.
+
+### 4.5 Undo
+
+Undo history stays one list for the window. Track edits (settings, order, visibility) are
+window-wide and undo from any tab. Opening and closing a tab are undoable steps, so a tab
+closed by mistake comes back with its panels.
+
+### 4.6 Automation and the control service
+
+- Commands that name no tab act on the current one, so every existing script keeps working.
+- New commands: list tabs, new tab, select tab, close tab, rename tab.
+- The workspace snapshot reports the tabs and which is current.
+- Panel ids stay valid across tabs because they are unique window-wide; a command aimed at a
+  panel in a parked tab is refused with a message naming the tab, rather than switching to it
+  silently.
+- Every new schema field is documented in `docs/MCP.md`, as the project rules require.
+
+### 4.7 What the user sees
+
+- A tab strip above the toolbar's locus controls, shown only once there is more than one tab,
+  with a **+** at its end.
+- **New tab** copies the current view (same panels and loci), so it opens useful and is then
+  navigated elsewhere.
+- Rename by double-click; close with the tab's × or middle-click; drag to reorder.
+- A tab is named after its locus or gene until the user names it.
+- Shortcuts: Cmd-T new, Cmd-W close, Ctrl-Tab and Ctrl-Shift-Tab to move between tabs,
+  Cmd-1 to Cmd-9 to pick one.
+- "Open in new tab" wherever "open in new panel" is offered today (a mate, a chain segment, a
+  breakend, a region of interest).
+- Closing the last tab is not offered.
+
+## 5. Stages
+
+Each stage ends with something that can be used and checked. Commit per stage, changelog entry
+per stage, self-tested in the running app before it is reported.
+
+### Stage 1 — Tabs in the session, no interface
+
+- List every piece of view state outside `PanelWorkspace`; move each into the tab or decide
+  it is window-wide.
+- Window-wide unique panel ids.
+- Parked workspaces, switch, new (copy of current), close, rename, reorder, as session actions
+  with undo.
+- Switching withdraws and re-requests reads as in 4.2 and 4.3.
+- Automation commands and snapshot fields (4.6), so the stage can be driven and tested.
+
+**Done when:** a scripted run makes three tabs at different loci, switches among them and gets
+each one's own loci, panels, scroll and selection back unchanged; the full suite passes; with
+one tab, behaviour and memory are identical to before.
+
+### Stage 2 — The tab strip
+
+- Strip, **+**, close, rename, reorder, shortcuts, tab names (4.7).
+- "Open in new tab" beside each "open in new panel".
+
+**Done when:** all of 4.7 works with a real pointer and keyboard in the running app.
+
+### Stage 3 — Saving and memory
+
+- Project format and autosave (4.4), with round-trip tests and an old-project test.
+- Measure three and six tabs at deep loci on the 512 MiB budget: no refusal caused by a
+  background tab, and switch times recorded in this document.
+
+**Done when:** a project saved with several tabs reopens exactly; the measurements are in the
+table below and none of them is a regression against one tab.
+
+### Stage 4 — Tracks shown per tab
+
+- Each tab may hide tracks without changing the others. Order and settings stay shared.
+- Saved in the project.
+
+**Done when:** a tab showing only RNA tracks sits beside a tab showing everything, and both
+survive save and reopen.
+
+### Stage 5 — Kinds of tab, and the Sashimi comparison
+
+- A tab has a kind. "Tracks" is today's view.
+- The Sashimi comparison is built as the second kind, to the design agreed separately
+  (stacked samples, compressed introns, shared gene model, shared scale, vector export).
+
+**Done when:** `F6` in the IGV parity plan is done.
+
+## 6. Risks
+
+- **View state missed in stage 1.** Something left window-wide by mistake (a hover target, a
+  pending reveal, a selection) would show up in the wrong tab. The stage-1 inventory and the
+  three-tab scripted test are the guard.
+- **Per-panel caches on the desktop side.** Display and GPU state is keyed by panel. Parked
+  panels must release theirs, or graphics memory grows with every tab. Measured in stage 3;
+  note that a graphics-memory spike of about 3.8 GB seen earlier this week is still
+  unexplained and predates this work.
+- **Switch time at deep loci.** A few seconds to come back to an evicted tab may feel slow.
+  If so, the fix is to keep the previous tab's reads claimed while there is room; not built
+  until it is shown to be needed.
+- **Size.** Stage 1 touches the session, the action path, automation and the desktop's
+  per-panel state. It is the largest stage and shows the least.
+
+## 7. Not in this plan
+
+- Tabs with their own files or genome (a second project in the same window).
+- Tearing a tab off into its own window.
+- Showing two tabs side by side; that is what panels are for.
+
+## 8. Open questions
+
+1. **New tab starts as a copy of the current view** (proposed), or empty at the whole genome?
+2. **A limit on tabs?** Proposed: none enforced, since parked tabs cost almost nothing.
+3. **Stage order.** Per-tab track visibility (stage 4) could come after the Sashimi comparison
+   (stage 5) if the comparison is wanted sooner.
+4. **Tab strip position:** above the toolbar (proposed) or between the toolbar and the tracks?
+
+## 9. Results
+
+To be filled in as stages are completed.
+
+| Measure | One tab | Three tabs | Six tabs |
+|---|---|---|---|
+| Store memory at GAPDH, 512 MiB budget | | | |
+| Time to return to an evicted tab | | | |
+| Graphics memory | | | |
