@@ -49,6 +49,7 @@ impl Viewer {
             ui,
             &mut st.feature_context_menu,
             &mut st.gene_transcripts_action,
+            &mut st.splicing_feature_action,
         );
         crate::inspection::variant_context::show_variant_context_menu(
             ui,

@@ -371,6 +371,7 @@ impl Viewer {
             alignment_context_action: None,
             feature_context_menu: self.feature_context_menu.clone(),
             gene_transcripts_action: None,
+            splicing_feature_action: None,
             feature_sequence_action: None,
             variant_context_menu: self.variant_context_menu.clone(),
             variant_context_action: None,

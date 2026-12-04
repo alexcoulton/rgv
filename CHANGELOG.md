@@ -5,6 +5,10 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- Right-clicking a gene in a gene track offers **Compare Splicing in New Tab**, which opens
+  the comparison on that gene whatever is selected or centred. The menu used to appear only
+  for a gene with several transcripts folded to one; it now appears for any gene when there
+  is an alignment track to compare.
 - Scrolling the annotation section with its scrollbar or the wheel now moves the coverage and
   Sashimi lanes with their rows. With enough alignment tracks for the section to scroll, the
   row names moved and the lanes stayed where they were, drawn over other tracks' rows, until

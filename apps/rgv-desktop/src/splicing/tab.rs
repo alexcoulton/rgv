@@ -117,8 +117,8 @@ pub(crate) fn gene_of(
 impl Viewer {
     /// The gene a comparison opened now would be of: the selected feature, or else the gene
     /// model under the middle of the view.
-    pub(crate) fn splicing_view_for_current_view(&self) -> Result<SplicingView> {
-        let panel = self.session.panels.active();
+    /// The alignment tracks showing, which a comparison gives a row each.
+    fn splicing_tracks(&self) -> Result<Vec<TrackId>> {
         let tracks = self
             .session
             .alignment_tracks
@@ -135,6 +135,12 @@ impl Viewer {
             !tracks.is_empty(),
             "there is no alignment track showing to compare"
         );
+        Ok(tracks)
+    }
+
+    pub(crate) fn splicing_view_for_current_view(&self) -> Result<SplicingView> {
+        let panel = self.session.panels.active();
+        let tracks = self.splicing_tracks()?;
         if let Some(selection) = panel.selected_feature
             && let Some(records) = self.feature_lane_records(selection.track_id)
             && let Some(view) = gene_of(records, selection.record_index, tracks.clone())
@@ -168,6 +174,24 @@ impl Viewer {
     /// Opens a splicing comparison of the gene at the current view beside the tab on screen.
     pub(crate) fn open_splicing_tab(&mut self) -> Result<TabId> {
         let view = self.splicing_view_for_current_view()?;
+        self.open_splicing_tab_on(view)
+    }
+
+    /// Opens a splicing comparison of the gene `selection` belongs to, whatever is selected
+    /// or centred: the gene a right-click named.
+    pub(crate) fn open_splicing_tab_of(
+        &mut self,
+        selection: crate::inspection::model::FeatureSelection,
+    ) -> Result<TabId> {
+        let tracks = self.splicing_tracks()?;
+        let view = self
+            .feature_lane_records(selection.track_id)
+            .and_then(|records| gene_of(records, selection.record_index, tracks))
+            .context("that gene is no longer loaded: try again")?;
+        self.open_splicing_tab_on(view)
+    }
+
+    fn open_splicing_tab_on(&mut self, view: SplicingView) -> Result<TabId> {
         self.before_tab_change();
         // Every row hidden: the comparison's own panels load and draw nothing.
         let presentation = &self.session.track_presentation;

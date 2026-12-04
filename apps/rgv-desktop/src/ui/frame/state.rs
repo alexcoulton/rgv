@@ -473,6 +473,8 @@ pub(super) struct ShellFrame {
     /// The gene whose transcripts the feature menu or the properties panel toggled.
     pub(super) gene_transcripts_action:
         Option<crate::inspection::gene_transcripts::GeneTranscriptsTarget>,
+    /// The feature whose gene the feature menu asked a splicing comparison of.
+    pub(super) splicing_feature_action: Option<crate::inspection::model::FeatureSelection>,
     /// The part of the selected feature whose sequence the properties panel asked to copy.
     pub(super) feature_sequence_action: Option<rgv_layout::FeatureSequencePart>,
     pub(super) variant_context_menu:

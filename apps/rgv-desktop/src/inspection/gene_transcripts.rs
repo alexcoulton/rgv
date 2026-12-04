@@ -31,7 +31,13 @@ pub(crate) struct GeneTranscriptsTarget {
 /// The right-click menu of a gene-model feature.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct FeatureContextMenuState {
-    pub(crate) target: GeneTranscriptsTarget,
+    /// The name the menu is headed with.
+    pub(crate) label: String,
+    /// The gene's transcripts to fold or unfold, when the track folds them.
+    pub(crate) target: Option<GeneTranscriptsTarget>,
+    /// The feature whose gene a splicing comparison would open on, when there is an
+    /// alignment track to compare.
+    pub(crate) splicing: Option<FeatureSelection>,
     pub(crate) screen_position: egui::Pos2,
 }
 
@@ -156,21 +162,46 @@ impl Viewer {
         }
     }
 
-    /// Opens the right-click menu of the gene-model feature under the cursor; false when there
-    /// is no folded multi-transcript gene there.
+    /// Opens the right-click menu of the gene-model feature under the cursor; false when
+    /// there is no gene there, or nothing the menu could offer for it.
     pub(crate) fn open_feature_context_menu_at_cursor(&mut self) -> bool {
         if !self.cursor_over_unobstructed_genomic_canvas() {
             return false;
         }
-        let Some(target) = self
-            .feature_at_cursor()
-            .and_then(|selection| self.gene_transcripts_target_of(selection))
-        else {
+        let Some(selection) = self.feature_at_cursor() else {
             return false;
         };
+        let gene_model = self
+            .session
+            .tracks
+            .tracks()
+            .iter()
+            .any(|track| track.id == selection.track_id && track.kind == TrackKind::GeneModel);
+        if !gene_model {
+            return false;
+        }
+        let target = self.gene_transcripts_target_of(selection);
+        let splicing = (!self.session.alignment_tracks.is_empty()
+            && self.session.tabs.current_splicing().is_none())
+        .then_some(selection);
+        if target.is_none() && splicing.is_none() {
+            return false;
+        }
+        let label = target
+            .as_ref()
+            .map(|target| target.gene_label.clone())
+            .or_else(|| {
+                self.feature_lane_records(selection.track_id)?
+                    .get(selection.record_index)?
+                    .display_label()
+                    .map(str::to_owned)
+            })
+            .unwrap_or_else(|| "Gene".to_owned());
         let scale = self.window.scale_factor().max(f64::EPSILON);
         self.feature_context_menu = Some(FeatureContextMenuState {
+            label,
             target,
+            splicing,
             screen_position: egui::pos2(
                 (self.cursor.x / scale) as f32,
                 (self.cursor.y / scale) as f32,
@@ -256,6 +287,7 @@ pub(crate) fn show_feature_context_menu(
     parent_ui: &egui::Ui,
     state: &mut Option<FeatureContextMenuState>,
     action: &mut Option<GeneTranscriptsTarget>,
+    splicing_action: &mut Option<FeatureSelection>,
 ) {
     let Some(menu) = state.clone() else {
         return;
@@ -276,16 +308,27 @@ pub(crate) fn show_feature_context_menu(
     .width(238.0)
     .show(|ui| {
         ui.set_min_width(238.0);
-        ui.label(egui::RichText::new(&menu.target.gene_label).strong());
-        if ui
-            .button(gene_transcripts_toggle_label(&menu.target))
-            .clicked()
+        ui.label(egui::RichText::new(&menu.label).strong());
+        if let Some(target) = &menu.target
+            && ui.button(gene_transcripts_toggle_label(target)).clicked()
         {
-            *action = Some(menu.target.clone());
+            *action = Some(target.clone());
+            ui.close();
+        }
+        if let Some(selection) = menu.splicing
+            && ui
+                .button("Compare Splicing in New Tab")
+                .on_hover_text(
+                    "Every RNA-seq track over this gene: coverage and junction counts side by \
+                     side, with introns squeezed",
+                )
+                .clicked()
+        {
+            *splicing_action = Some(selection);
             ui.close();
         }
     });
-    if action.is_some() || !open || shown.is_none() {
+    if action.is_some() || splicing_action.is_some() || !open || shown.is_none() {
         *state = None;
         context.request_repaint();
     }

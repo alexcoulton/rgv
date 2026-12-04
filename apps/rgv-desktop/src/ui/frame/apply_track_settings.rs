@@ -492,6 +492,11 @@ impl Viewer {
         if let Some(target) = st.gene_transcripts_action.take() {
             self.set_gene_transcripts_expanded(target.track_id, &target.gene_key, !target.expanded);
         }
+        if let Some(selection) = st.splicing_feature_action.take()
+            && let Err(error) = self.open_splicing_tab_of(selection)
+        {
+            self.report_error(error.to_string());
+        }
         if let Some(action) = st.variant_context_action.take() {
             self.apply_variant_context_action(action);
         }
