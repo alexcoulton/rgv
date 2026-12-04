@@ -26,6 +26,7 @@ pub mod settings_writer;
 pub mod sources;
 pub mod splice_motifs;
 pub mod status;
+pub mod tabs;
 pub mod track_diagnostics;
 pub mod track_events;
 pub mod track_ids;

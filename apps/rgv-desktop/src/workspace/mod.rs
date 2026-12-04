@@ -18,6 +18,7 @@ mod presentation_host;
 pub(super) mod queries;
 pub(super) mod region_tools;
 pub(super) mod session_controller;
+pub(super) mod tabs;
 pub(super) mod track_tiles;
 pub(super) mod tracks;
 pub(super) mod whole_genome;

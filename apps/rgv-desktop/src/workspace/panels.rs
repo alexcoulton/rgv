@@ -649,6 +649,31 @@ impl Panel for ViewPanelController {
         }
     }
 
+    fn parked(&self) -> Self {
+        // What the user chose in this panel comes back with it. What was hovered, fetched or
+        // drawn does not: a hit, a display list and a layout belong to a scene that is let go.
+        Self {
+            selected_alignment_track: self.selected_alignment_track,
+            selected_alignment_tracks: self.selected_alignment_tracks.clone(),
+            alignment_selection_anchor: self.alignment_selection_anchor,
+            selected_read_tracks: self.selected_read_tracks.clone(),
+            read_selection_anchor: self.read_selection_anchor,
+            selected_pileup_position: self.selected_pileup_position,
+            selected_modification_position: self.selected_modification_position,
+            selected_junction: self.selected_junction,
+            selected_junction_component: self.selected_junction_component,
+            sashimi_site_filter: self.sashimi_site_filter,
+            sashimi_intron_filter: self.sashimi_intron_filter.clone(),
+            pending_read_selection: self.pending_read_selection.clone(),
+            sought_read: self.sought_read,
+            selected_track: self.selected_track,
+            selected_presentation_nodes: self.selected_presentation_nodes.clone(),
+            presentation_selection_anchor: self.presentation_selection_anchor,
+            caption: self.caption.clone(),
+            ..Self::from_state(self.state.parked())
+        }
+    }
+
     fn from_state(state: PanelState) -> Self {
         Self {
             state,

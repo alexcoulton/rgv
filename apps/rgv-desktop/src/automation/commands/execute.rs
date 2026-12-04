@@ -568,6 +568,7 @@ impl Viewer {
                     )
                 }
             }
+            AutomationCommand::Tab { operation } => self.execute_tab_operation(operation),
             AutomationCommand::SetOption { scope, key, value } => {
                 match self.apply_automation_option(&scope, &key, &value) {
                     Ok(()) => {

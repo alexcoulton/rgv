@@ -201,6 +201,7 @@ const fn command_mutates_viewer(command: &AutomationCommand) -> bool {
         | AutomationCommand::ChangeViewport { .. }
         | AutomationCommand::AddPanel { .. }
         | AutomationCommand::ClosePanel { .. }
+        | AutomationCommand::Tab { .. }
         | AutomationCommand::SetOption { .. }
         | AutomationCommand::Configure { .. }
         | AutomationCommand::Group { .. }

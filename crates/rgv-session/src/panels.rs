@@ -195,6 +195,12 @@ pub trait Panel: Sized {
     /// Drops a pending read reveal whose scene authority has just ended: the one aimed at
     /// `only_track`, or any pending reveal when `None`.
     fn clear_pending_alignment_reveal(&mut self, _only_track: Option<TrackId>) {}
+
+    /// The panel as a tab keeps it while it is not on screen: what the user would miss, and
+    /// nothing that was fetched or drawn for it. A host carries its own durable state across.
+    fn parked(&self) -> Self {
+        Self::from_state(self.state().parked())
+    }
 }
 
 impl Panel for PanelState {
@@ -239,6 +245,53 @@ impl PanelState {
         self.reference_settled_generation = None;
         self.reference_query_error_generation = None;
         self.pending_queries.reference = false;
+    }
+
+    /// The panel as a tab keeps it while it is not on screen: its identity, camera, history,
+    /// scroll and selection, on a state as fresh as a newly added panel's. Query results,
+    /// pending flags and schedules are left behind, so the panel asks again when it returns,
+    /// and its generation moves on, so no answer to an earlier question is taken for a new one.
+    pub fn parked(&self) -> Self {
+        let mut parked = Self::new(
+            self.id,
+            self.viewport,
+            self.requested_locus.clone(),
+            self.contig_name.clone(),
+            self.contig_length,
+        );
+        parked.generation_clock = self.generation_clock.clone();
+        parked.generation_clock.advance();
+        parked.name.clone_from(&self.name);
+        parked.navigation_history = self.navigation_history.clone();
+        parked.home = self.home.clone();
+        parked.vertical_scroll_points = self.vertical_scroll_points;
+        parked.vertical_content_origin_points = self.vertical_content_origin_points;
+        parked.read_stack_scroll_points = self.read_stack_scroll_points;
+        parked.latent_vertical_scroll_fraction = self.latent_vertical_scroll_fraction;
+        // Row anchors name rows of a scene that will be built again; the scroll offsets stand
+        // on their own, as they do in a saved project.
+        parked.read_panel_scrolls = self
+            .read_panel_scrolls
+            .iter()
+            .map(|(track_id, state)| {
+                (
+                    *track_id,
+                    ReadPanelScrollState {
+                        stable_row_anchor: None,
+                        scene_contig: None,
+                        ..*state
+                    },
+                )
+            })
+            .collect();
+        parked.selected_feature = self.selected_feature;
+        parked.selected_variant = self.selected_variant;
+        parked.selected_gwas = self.selected_gwas;
+        parked.selected_quantitative = self.selected_quantitative;
+        parked.selected_copy_number = self.selected_copy_number;
+        parked.selected_mutation = self.selected_mutation;
+        parked.selected_interaction = self.selected_interaction;
+        parked
     }
 
     /// Restarts history and Home at `interval` on the current contig.
@@ -356,6 +409,9 @@ pub struct PanelWorkspace<P = PanelState> {
     /// describes workspace rows, so a per-panel offset would make that gutter
     /// truthful for at most one locus at a time.
     pub annotation_scroll_points: f32,
+    /// The highest panel id in use by another tab. A panel added here takes an id above it, so
+    /// panel ids are unique across the window's tabs and not only within this workspace.
+    pub id_floor: u64,
 }
 
 impl<P: Panel> PanelWorkspace<P> {
@@ -364,6 +420,7 @@ impl<P: Panel> PanelWorkspace<P> {
             panels: vec![initial],
             active: 0,
             annotation_scroll_points: 0.0,
+            id_floor: 0,
         }
     }
 
@@ -386,6 +443,7 @@ impl<P: Panel> PanelWorkspace<P> {
             panels,
             active,
             annotation_scroll_points: 0.0,
+            id_floor: 0,
         })
     }
 
@@ -567,6 +625,7 @@ impl<P: Panel> PanelWorkspace<P> {
                 .map(|panel| panel.state().id.get())
                 .max()
                 .unwrap_or_default()
+                .max(self.id_floor)
                 .saturating_add(1),
         )
     }

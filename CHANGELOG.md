@@ -5,6 +5,16 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Tabs, first stage: the machinery, with no tab strip yet.** A window can hold several
+  views of the same loaded tracks, each with its own panels, loci, history, scroll, read
+  height and selection. A new tab starts as a copy of the view on screen. A tab that is not on
+  screen holds no claim on the read cache; coming back, it shows what is still cached at once
+  and reloads the rest. For now tabs are driven through automation (`tab` command; the
+  workspace snapshot lists `tabs`); the strip, shortcuts and saving come in the next stages
+  (`docs/TABS_PLAN.md`).
+- Fixed: two panels of the same track rebuilt from the read cache at the same moment could
+  fail one of them with "Couldn't load reads here". The one whose work was replaced now
+  starts over from the cache.
 - **Drag up or down on a panel's ruler to zoom.** Take hold of the ruler at a base and drag
   down to zoom in or up to zoom out; that base stays under the pointer, so
   a stretch can be closed in on precisely. Dragging across still pans, and one drag can do

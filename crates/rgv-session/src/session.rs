@@ -57,6 +57,9 @@ pub enum ImportedSessionOrigin {
 #[allow(clippy::struct_excessive_bools)]
 pub struct Session<P: Panel = PanelState> {
     pub panels: PanelWorkspace<P>,
+    /// The window's tabs. `panels` is the workspace of the one on screen; the others are
+    /// parked here.
+    pub tabs: crate::tabs::Tabs<P>,
     pub document_state: DocumentState,
     pub regions_of_interest: Vec<RegionOfInterest>,
     pub review_items: Vec<ReviewItem>,
@@ -197,6 +200,7 @@ impl<P: Panel> Session<P> {
         };
         Self {
             panels: PanelWorkspace::new(initial_panel),
+            tabs: crate::tabs::Tabs::default(),
             document_state: DocumentState::default(),
             regions_of_interest: Vec::new(),
             review_items: Vec::new(),

@@ -1,6 +1,6 @@
 # Tabs plan
 
-Status: **draft for discussion, nothing built.** Written 4 December 2026.
+Status: **stage 1 built** (4 December 2026); stages 2 to 5 to come. Written 4 December 2026.
 
 ## 1. Goal
 
@@ -204,7 +204,35 @@ survive save and reopen.
 
 ## 9. Results
 
-To be filled in as stages are completed.
+### Stage 1 (4 December 2026)
+
+Built as planned, with these differences from the design above:
+
+- **A closed tab comes back through "reopen closed tab"**, not through Undo. The last ten
+  closed tabs are remembered with their panels, history and scroll, and return to the place
+  in the strip they left. Undo stays a list of edits to the document; a tab is not one.
+- **A parked panel is rebuilt, not kept.** It keeps identity, camera, history, scroll and
+  selection, and starts otherwise as fresh as a newly added panel, with its generation moved
+  on so that no answer to an earlier request is taken for a new one. A selected read is kept
+  by name and selected again when its tab returns.
+- **Replacing the genome ends the tabs that are not on screen**, since their loci belong to
+  the genome let go. Opening a project also returns the window to one tab until stage 3
+  saves them.
+- **No per-tab tag on undo steps yet.** An undo step that names a panel (closing one) applies
+  to the tab on screen. To settle in stage 2.
+
+Found on the way: two panels of one track built from the read cache at the same moment could
+fail one of them (each replaced the roots the other was about to build pages over). Tabs made
+this common, since both panels of a returning tab are served from cache together. The build
+now starts over from the cache instead of failing.
+
+Checked in the running app through the control service: three tabs at three loci, one with
+two panels and one on a pile of a million reads; each tab returned its own panels and loci;
+a tab scrolled and with taller reads came back pixel-identical; a closed tab reopened with
+its panels; 24 switches in a row left no warning in the log. Full suite passes.
+
+Not yet checked: memory with many tabs (stage 3), anything with a pointer (there is no strip
+until stage 2), a selected read surviving a round trip, tabs on the external RNA-seq data.
 
 | Measure | One tab | Three tabs | Six tabs |
 |---|---|---|---|

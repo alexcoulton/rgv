@@ -294,6 +294,14 @@ pub enum AutomationCommand {
         /// Positive stable ID of the panel to close.
         panel_id: PanelId,
     },
+    /// Open, show, close, rename or move a tab. A tab is a view of the same loaded tracks: its
+    /// own panels, loci, scroll and selection. Commands that name no tab act on the tab on
+    /// screen; a panel of another tab is not addressable until that tab is shown.
+    Tab {
+        /// What to do to which tab.
+        #[serde(flatten)]
+        operation: AutomationTabOperation,
+    },
     /// Legacy untyped option. Prefer `configure`, whose variants are validated by type.
     SetOption {
         /// What the option applies to: the workspace, one track, or one panel.
@@ -747,6 +755,7 @@ impl AutomationCommand {
             Self::ChangeViewport { .. } => "change_viewport",
             Self::AddPanel { .. } => "add_panel",
             Self::ClosePanel { .. } => "close_panel",
+            Self::Tab { .. } => "tab",
             Self::SetOption { .. } => "set_option",
             Self::Configure { .. } => "configure",
             Self::Group { .. } => "group",
@@ -880,6 +889,7 @@ impl AutomationCommand {
                     Ok(())
                 }
             }
+            Self::Tab { operation } => operation.validate(),
             Self::SetOption { scope, key, value } => {
                 scope.validate()?;
                 validate_string(key, "option key")?;
@@ -1102,6 +1112,71 @@ impl AutomationCommand {
             _ => {}
         }
         Ok(())
+    }
+}
+
+/// One thing done to the window's tabs.
+///
+/// Tab ids are positive, belong to one tab for as long as the window is open, and are listed
+/// in the workspace snapshot's `tabs`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(tag = "operation", rename_all = "snake_case")]
+pub enum AutomationTabOperation {
+    /// Open a tab beside the one on screen, showing the same panels at the same loci, and show
+    /// it. The result carries the new `tab_id`.
+    New,
+    /// Show a tab. Showing the tab already on screen changes nothing.
+    Select {
+        /// Positive ID of the tab to show.
+        tab_id: u32,
+    },
+    /// Close a tab. Fails with `invalid_state` when it is the only tab. Closing the tab on
+    /// screen shows its neighbour.
+    Close {
+        /// Positive ID of the tab to close.
+        tab_id: u32,
+    },
+    /// Bring back the tab closed last, where it was, and show it. Fails with `invalid_state`
+    /// when no closed tab is remembered.
+    Reopen,
+    /// Name a tab. An empty name gives the tab back its locus for a name.
+    Rename {
+        /// Positive ID of the tab to name.
+        tab_id: u32,
+        /// The new name, at most 120 characters; empty to clear it.
+        name: String,
+    },
+    /// Move a tab to another place in the strip. The tab on screen stays on screen.
+    Move {
+        /// Positive ID of the tab to move.
+        tab_id: u32,
+        /// Zero-based position to move it to; a position past the end means the end.
+        index: usize,
+    },
+}
+
+impl AutomationTabOperation {
+    fn validate(&self) -> Result<(), String> {
+        match self {
+            Self::New | Self::Reopen => Ok(()),
+            Self::Select { tab_id } | Self::Close { tab_id } | Self::Move { tab_id, .. } => {
+                if *tab_id == 0 {
+                    Err("tab_id must be positive".to_owned())
+                } else {
+                    Ok(())
+                }
+            }
+            Self::Rename { tab_id, name } => {
+                if *tab_id == 0 {
+                    Err("tab_id must be positive".to_owned())
+                } else if name.chars().count() > 120 {
+                    Err("name must be at most 120 characters".to_owned())
+                } else {
+                    Ok(())
+                }
+            }
+        }
     }
 }
 
@@ -2363,6 +2438,9 @@ pub struct AutomationWorkspaceSnapshot {
     pub settled: bool,
     pub active_panel_id: PanelId,
     pub panels: Vec<AutomationPanelSnapshot>,
+    /// The window's tabs in strip order. `panels` are those of the tab on screen.
+    #[serde(default)]
+    pub tabs: Vec<AutomationTabSnapshot>,
     pub tracks: Vec<AutomationTrackSnapshot>,
     #[serde(default = "default_read_browsing_buffer_percent")]
     pub read_browsing_buffer_percent: u16,
@@ -2656,6 +2734,21 @@ pub struct AutomationGenomeSnapshot {
     pub contig_alias_count: usize,
     #[serde(default)]
     pub landmarks: AutomationLandmarkSnapshot,
+}
+
+/// One tab of the window.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AutomationTabSnapshot {
+    /// Positive ID, the tab's for as long as the window is open.
+    pub id: u32,
+    /// The name the user gave it, if any.
+    pub name: Option<String>,
+    /// The focused panel's locus, one-based inclusive, which names a tab with no name.
+    pub locus: String,
+    /// How many panels the tab holds.
+    pub panel_count: usize,
+    /// Whether this is the tab on screen.
+    pub current: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -4289,6 +4382,7 @@ mod tests {
             schema_version: AUTOMATION_SCHEMA_VERSION,
             application_instance_id: "application-fixture".to_owned(),
             workspace_revision: 7,
+            tabs: Vec::new(),
             genome: AutomationGenomeSnapshot {
                 name: "fixture".to_owned(),
                 reference_configured: true,

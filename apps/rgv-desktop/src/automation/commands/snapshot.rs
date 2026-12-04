@@ -1083,6 +1083,17 @@ impl Viewer {
             schema_version: AUTOMATION_SCHEMA_VERSION,
             application_instance_id: self.application_instance_id.clone(),
             workspace_revision: self.session.workspace_revision,
+            tabs: self
+                .tab_infos()
+                .into_iter()
+                .map(|tab| rgv_automation::AutomationTabSnapshot {
+                    id: tab.id.get(),
+                    name: tab.name,
+                    locus: tab.locus,
+                    panel_count: tab.panel_count,
+                    current: tab.current,
+                })
+                .collect(),
             genome: AutomationGenomeSnapshot {
                 name: self.session.assembly_name.clone(),
                 context_label: self.session.assembly.context_label(),

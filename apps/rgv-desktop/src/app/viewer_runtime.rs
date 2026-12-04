@@ -893,6 +893,7 @@ impl Viewer {
                 document_state: app::document_state::DocumentState::default(),
                 navigation_stale_result_rejections: 0,
                 panels,
+                tabs: rgv_session::tabs::Tabs::default(),
                 engine_retirement_tasks: Vec::new(),
                 reference_engine,
                 reference_revision: None,

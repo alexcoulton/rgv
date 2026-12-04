@@ -163,6 +163,15 @@ shared validation, is returned as an `invalid_batch` tool error naming the probl
 should be preferred because their annotations, defaults, and result interpretation are more
 precise.
 
+**Tabs.** A window can hold several tabs, each a view of the same loaded tracks with its own
+panels, loci, scroll and selection. `rgv_get_workspace` lists them in `tabs` (`id`, `name`,
+`locus`, `panel_count`, `current`); `panels` are those of the tab on screen. The `tab` command
+of `rgv_execute_batch` takes an `operation`: `new` (a copy of the view on screen, shown at
+once), `select`, `close`, `rename` and `move` with a `tab_id`, and `reopen` for the tab closed
+last. Every other command acts on the tab on screen. Panel IDs are unique across all tabs, and
+a panel of a tab that is not on screen cannot be addressed until that tab is shown. Opening a
+project puts the window back to one tab.
+
 Typed configuration reports `requested`, `effective`, `changed`, and `clamped`. Group, sort, and
 filter reports additionally expose `no_op`; an empty filter expression is the explicit operation
 for clearing an alignment filter. This makes an applied clamp or idempotent call distinguishable

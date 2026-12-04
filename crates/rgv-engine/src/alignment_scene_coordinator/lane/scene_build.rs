@@ -36,7 +36,15 @@ pub(crate) struct SceneBuild {
     /// restore it because a camera sample between stages resets the lane's copy.
     filter_reference_horizon: BuiltFilterHorizon,
     stage: SceneBuildStage,
+    /// How often this build has started over because another lane of the same source
+    /// published roots of its own between two of its stages.
+    restarts: u8,
 }
+
+/// Most times a build starts over before its failure is reported. Two lanes built from cache
+/// at the same moment (two panels of a tab coming back on screen) take turns: the one whose
+/// roots were replaced starts over, and by then the other has finished.
+const MAXIMUM_SCENE_BUILD_RESTARTS: u8 = 4;
 
 /// The reference span a build's filters need, once its first stage has derived it.
 #[derive(Clone, Copy, Debug)]
@@ -93,6 +101,7 @@ impl SceneBuild {
             } else {
                 SceneBuildStage::Canonical
             },
+            restarts: 0,
         }
     }
 
@@ -244,11 +253,21 @@ impl AlignmentSceneSourceLane {
         if !matches!(build.stage, SceneBuildStage::Pages) {
             return self.advance_scene_build_roots(actor, build);
         }
-        let scene = self
-            .prepare_from_source_roots(owner, actor, presentation, &build.desired)?
-            .ok_or(AlignmentSceneCoordinatorError::IncompleteCachedHorizon(
+        let Some(scene) =
+            self.prepare_from_source_roots(owner, actor, presentation, &build.desired)?
+        else {
+            // The roots this stage was to build its pages over are no longer the source's:
+            // another lane of the same source published its own in between. The evidence is
+            // still cached, so the build starts over from it rather than failing the view.
+            if build.restarts < MAXIMUM_SCENE_BUILD_RESTARTS {
+                let mut again = SceneBuild::new(build.desired, build.contract_epoch, false);
+                again.restarts = build.restarts + 1;
+                return Ok(SceneBuildProgress::Continue(again));
+            }
+            return Err(AlignmentSceneCoordinatorError::IncompleteCachedHorizon(
                 build.desired.source_horizon,
-            ))?;
+            ));
+        };
         self.adopt_built_preparation(owner, presentation, &build);
         Ok(SceneBuildProgress::Published(scene.revision()))
     }
@@ -309,6 +328,7 @@ impl AlignmentSceneSourceLane {
             contract_epoch,
             filter_reference_horizon,
             stage,
+            restarts,
         } = build;
         if let BuiltFilterHorizon::Derived(filter_reference_horizon) = filter_reference_horizon {
             self.filter_reference_horizon = filter_reference_horizon;
@@ -319,6 +339,7 @@ impl AlignmentSceneSourceLane {
                 contract_epoch,
                 filter_reference_horizon,
                 stage,
+                restarts,
             })
         };
         match stage {
@@ -394,6 +415,7 @@ impl AlignmentSceneSourceLane {
                     contract_epoch,
                     filter_reference_horizon,
                     stage: SceneBuildStage::Pages,
+                    restarts,
                 }))
             }
             SceneBuildStage::Pages => Ok(SceneBuildProgress::RootsPublished(SceneBuild {
@@ -401,6 +423,7 @@ impl AlignmentSceneSourceLane {
                 contract_epoch,
                 filter_reference_horizon,
                 stage: SceneBuildStage::Pages,
+                restarts,
             })),
         }
     }
