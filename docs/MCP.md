@@ -170,7 +170,9 @@ of `rgv_execute_batch` takes an `operation`: `new` (a copy of the view on screen
 once), `select`, `close`, `rename` and `move` with a `tab_id`, and `reopen` for the tab closed
 last. Every other command acts on the tab on screen. Panel IDs are unique across all tabs, and
 a panel of a tab that is not on screen cannot be addressed until that tab is shown. Tabs are
-saved in projects.
+saved in projects. Row visibility (`presentation_node_visible`, `presentation_group_visible`,
+`presentation_composite_visible`) belongs to the tab on screen; every other presentation
+setting is shared by all tabs.
 
 Typed configuration reports `requested`, `effective`, `changed`, and `clamped`. Group, sort, and
 filter reports additionally expose `no_op`; an empty filter expression is the explicit operation

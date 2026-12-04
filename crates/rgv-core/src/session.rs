@@ -96,6 +96,10 @@ pub struct SessionTab {
     /// The tab's focused panel; unused for the tab that was on screen.
     #[serde(default = "first_panel_id")]
     pub active_panel: PanelId,
+    /// The rows this tab hides. Absent for the tab that was on screen (the document's
+    /// presentation is its own) and for a tab that hides what the window hides.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visibility: Option<PresentationVisibility>,
 }
 
 fn first_panel_id() -> PanelId {
@@ -1696,6 +1700,17 @@ pub struct SessionPresentationComposite {
     pub content_visible: bool,
 }
 
+/// The rows one tab hides: the reference lane, tracks and groups by their node, and overlay
+/// composites by channel and id. Everything not listed is shown. Order, heights and grouping
+/// are the window's and are not part of this.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub struct PresentationVisibility {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hidden: Vec<PresentationNodeId>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hidden_composites: Vec<(TrackChannel, u32)>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WorkspacePresentation {
     #[serde(default = "default_alignment_track_height")]
@@ -2189,6 +2204,90 @@ impl WorkspacePresentation {
         self.groups
             .iter()
             .find(|group| group.channel == channel && group.members.contains(&track_id))
+    }
+
+    /// Which rows are hidden, as one tab remembers it.
+    #[must_use]
+    pub fn visibility(&self) -> PresentationVisibility {
+        let mut hidden = Vec::new();
+        if !self.reference_content_visible {
+            hidden.push(PresentationNodeId::Reference);
+        }
+        hidden.extend(
+            self.pane_tracks
+                .iter()
+                .filter(|node| !node.content_visible)
+                .map(|node| PresentationNodeId::Track {
+                    channel: node.channel,
+                    track_id: node.track_id,
+                }),
+        );
+        hidden.extend(
+            self.groups
+                .iter()
+                .filter(|group| !group.content_visible)
+                .map(|group| PresentationNodeId::Group {
+                    channel: group.channel,
+                    group_id: group.id,
+                }),
+        );
+        PresentationVisibility {
+            hidden,
+            hidden_composites: self
+                .composites
+                .iter()
+                .filter(|composite| !composite.content_visible)
+                .map(|composite| (composite.channel, composite.id))
+                .collect(),
+        }
+    }
+
+    /// The edits that make this arrangement hide exactly the rows `wanted` hides, of those it
+    /// has. A row that has since been removed is passed over; a row added since stays as it is
+    /// shown now only if `wanted` does not list it, which for a new row means visible.
+    #[must_use]
+    pub fn visibility_intents(&self, wanted: &PresentationVisibility) -> Vec<TrackIntent> {
+        let mut intents = Vec::new();
+        let reference = !wanted.hidden.contains(&PresentationNodeId::Reference);
+        if self.reference_content_visible != reference {
+            intents.push(TrackIntent::SetNodeVisibility {
+                target: PresentationNodeId::Reference,
+                visible: reference,
+            });
+        }
+        for node in &self.pane_tracks {
+            let target = PresentationNodeId::Track {
+                channel: node.channel,
+                track_id: node.track_id,
+            };
+            let visible = !wanted.hidden.contains(&target);
+            if node.content_visible != visible {
+                intents.push(TrackIntent::SetNodeVisibility { target, visible });
+            }
+        }
+        for group in &self.groups {
+            let target = PresentationNodeId::Group {
+                channel: group.channel,
+                group_id: group.id,
+            };
+            let visible = !wanted.hidden.contains(&target);
+            if group.content_visible != visible {
+                intents.push(TrackIntent::SetGroupVisibility { target, visible });
+            }
+        }
+        for composite in &self.composites {
+            let visible = !wanted
+                .hidden_composites
+                .contains(&(composite.channel, composite.id));
+            if composite.content_visible != visible {
+                intents.push(TrackIntent::SetCompositeVisibility {
+                    channel: composite.channel,
+                    composite_id: composite.id,
+                    visible,
+                });
+            }
+        }
+        intents
     }
 
     /// Desired node visibility resolved through its parent gate. Expansion is

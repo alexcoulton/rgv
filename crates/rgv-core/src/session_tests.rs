@@ -1297,6 +1297,58 @@ fn six_track_presentation() -> WorkspacePresentation {
 }
 
 #[test]
+fn a_tab_gets_back_the_rows_it_hid_and_only_those() {
+    let track = |id| PresentationNodeId::Track {
+        channel: TrackChannel::Reads,
+        track_id: TrackId::new(id),
+    };
+    let hide = |target| TrackIntent::SetNodeVisibility {
+        target,
+        visible: false,
+    };
+    let mut presentation = six_track_presentation();
+    // One tab hides the reference lane and track 2.
+    presentation
+        .apply_intents(&[hide(PresentationNodeId::Reference), hide(track(2))])
+        .unwrap();
+    let first_tab = presentation.visibility();
+    assert_eq!(
+        first_tab.hidden,
+        vec![PresentationNodeId::Reference, track(2)]
+    );
+
+    // Another shows everything but track 5.
+    let second_tab = PresentationVisibility {
+        hidden: vec![track(5)],
+        hidden_composites: Vec::new(),
+    };
+    let to_second = presentation.visibility_intents(&second_tab);
+    assert_eq!(
+        to_second.len(),
+        3,
+        "show the reference and track 2, hide track 5"
+    );
+    presentation.apply_intents(&to_second).unwrap();
+    assert_eq!(presentation.visibility(), second_tab);
+    assert!(presentation.visibility_intents(&second_tab).is_empty());
+
+    // Back on the first: what it hid, and nothing of the second's.
+    let to_first = presentation.visibility_intents(&first_tab);
+    presentation.apply_intents(&to_first).unwrap();
+    assert_eq!(presentation.visibility(), first_tab);
+
+    // A row that has gone since is passed over.
+    let stale = PresentationVisibility {
+        hidden: vec![track(99)],
+        hidden_composites: Vec::new(),
+    };
+    presentation
+        .apply_intents(&presentation.visibility_intents(&stale))
+        .unwrap();
+    assert!(presentation.visibility().hidden.is_empty());
+}
+
+#[test]
 fn hiding_the_ungrouped_read_does_not_resurrect_or_mutate_the_hidden_group() {
     let mut presentation = six_track_presentation();
     presentation

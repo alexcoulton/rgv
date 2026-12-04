@@ -12,7 +12,7 @@
 //! panel for one on screen.
 
 use crate::panels::{Panel, PanelWorkspace, session_panel_documents};
-use rgv_core::{PanelId, SessionDocument, SessionTab};
+use rgv_core::{PanelId, PresentationVisibility, SessionDocument, SessionTab};
 
 /// Identity of a tab for as long as the window is open. Never reused.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
@@ -36,6 +36,9 @@ struct Tab<P> {
     name: Option<String>,
     /// The tab's panels while it is not on screen; `None` for the tab on screen.
     parked: Option<PanelWorkspace<P>>,
+    /// The rows the tab hid when it left the screen; `None` until it has left once, when it
+    /// hides whatever the window hides.
+    visibility: Option<PresentationVisibility>,
 }
 
 struct ClosedTab<P> {
@@ -43,6 +46,7 @@ struct ClosedTab<P> {
     id: TabId,
     name: Option<String>,
     workspace: PanelWorkspace<P>,
+    visibility: Option<PresentationVisibility>,
 }
 
 /// What one tab is, for a tab strip or a snapshot.
@@ -64,6 +68,13 @@ pub struct TabChange {
     pub left_screen: Vec<PanelId>,
 }
 
+/// A tab of a loaded project that was not on screen: its name, panels and hidden rows.
+pub type RestoredTab<P> = (
+    Option<String>,
+    PanelWorkspace<P>,
+    Option<PresentationVisibility>,
+);
+
 /// The window's tabs. There is always at least one, and exactly one is on screen.
 pub struct Tabs<P> {
     tabs: Vec<Tab<P>>,
@@ -79,6 +90,7 @@ impl<P> Default for Tabs<P> {
                 id: TabId(1),
                 name: None,
                 parked: None,
+                visibility: None,
             }],
             current: 0,
             next_id: 2,
@@ -133,6 +145,16 @@ impl<P: Panel> Tabs<P> {
 
     pub fn index_of(&self, id: TabId) -> Option<usize> {
         self.tabs.iter().position(|tab| tab.id == id)
+    }
+
+    /// Remembers the rows the tab on screen hides, before it leaves the screen.
+    pub fn set_current_visibility(&mut self, visibility: PresentationVisibility) {
+        self.tabs[self.current].visibility = Some(visibility);
+    }
+
+    /// The rows the tab on screen hid when it was last on screen, if it has been before.
+    pub fn current_visibility(&self) -> Option<&PresentationVisibility> {
+        self.tabs[self.current].visibility.as_ref()
     }
 
     /// Whether a closed tab can be brought back.
@@ -223,6 +245,8 @@ impl<P: Panel> Tabs<P> {
                 id,
                 name: None,
                 parked: Some(copy),
+                // A copy hides what the view it was copied from hides.
+                visibility: self.tabs[self.current].visibility.clone(),
             },
         );
         self.select(index, on_screen)
@@ -255,6 +279,7 @@ impl<P: Panel> Tabs<P> {
                 id: tab.id,
                 name: tab.name,
                 workspace,
+                visibility: tab.visibility,
             });
             if self.closed.len() > MAXIMUM_CLOSED_TABS {
                 self.closed.remove(0);
@@ -274,6 +299,7 @@ impl<P: Panel> Tabs<P> {
                 id: closed.id,
                 name: closed.name,
                 parked: Some(closed.workspace),
+                visibility: closed.visibility,
             },
         );
         if index <= self.current {
@@ -328,29 +354,36 @@ impl<P: Panel> Tabs<P> {
     /// The tabs of a loaded document: `current` is on screen (its workspace is the session's),
     /// the others are parked in the order given. `before` come ahead of it and `after` behind.
     pub fn restored(
-        before: Vec<(Option<String>, PanelWorkspace<P>)>,
+        before: Vec<RestoredTab<P>>,
         current_name: Option<String>,
-        after: Vec<(Option<String>, PanelWorkspace<P>)>,
+        after: Vec<RestoredTab<P>>,
         on_screen: &mut PanelWorkspace<P>,
     ) -> Self {
         let mut next_id = 1;
-        let mut tab = |name: Option<String>, parked: Option<PanelWorkspace<P>>| {
+        let mut tab = |name: Option<String>,
+                       parked: Option<PanelWorkspace<P>>,
+                       visibility: Option<PresentationVisibility>| {
             let id = TabId(next_id);
             next_id += 1;
-            Tab { id, name, parked }
+            Tab {
+                id,
+                name,
+                parked,
+                visibility,
+            }
         };
         let current = before.len();
         let mut tabs = Vec::with_capacity(before.len() + after.len() + 1);
         tabs.extend(
             before
                 .into_iter()
-                .map(|(name, workspace)| tab(name, Some(workspace))),
+                .map(|(name, workspace, visibility)| tab(name, Some(workspace), visibility)),
         );
-        tabs.push(tab(current_name, None));
+        tabs.push(tab(current_name, None, None));
         tabs.extend(
             after
                 .into_iter()
-                .map(|(name, workspace)| tab(name, Some(workspace))),
+                .map(|(name, workspace, visibility)| tab(name, Some(workspace), visibility)),
         );
         let restored = Self {
             tabs,
@@ -385,6 +418,12 @@ impl<P: Panel> Tabs<P> {
                     current,
                     panels,
                     active_panel,
+                    // The document's own presentation is the tab on screen's.
+                    visibility: if current {
+                        None
+                    } else {
+                        tab.visibility.clone()
+                    },
                 }
             })
             .collect()
@@ -414,7 +453,7 @@ impl<P: Panel> Tabs<P> {
                 content_top,
             )
             .ok()
-            .map(|workspace| (tab.name.clone(), workspace))
+            .map(|workspace| (tab.name.clone(), workspace, tab.visibility.clone()))
         };
         let before = session.tabs[..current].iter().filter_map(parked).collect();
         let after = session.tabs[current + 1..]

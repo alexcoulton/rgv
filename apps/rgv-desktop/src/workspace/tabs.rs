@@ -112,6 +112,10 @@ impl Viewer {
         self.annotation_hover.borrow_mut().suspend();
         self.annotation_hover_outlines.borrow_mut().clear();
         self.sampling_inspection = None;
+        // Each tab hides rows of its own. What this one hides is remembered as it leaves.
+        self.session
+            .tabs
+            .set_current_visibility(self.session.track_presentation.visibility());
         // A selected read is known by its place in a scene that is about to be let go. Keep
         // it by name, as a jump to another place does, so it is selected again on return.
         let selections: Vec<(PanelId, PendingReadSelection)> = self
@@ -142,6 +146,16 @@ impl Viewer {
             self.release_panel_off_screen(panel_id);
         }
         self.session.bump_workspace_revision();
+        // The tab now on screen hides its own rows. This is its view of the window's tracks,
+        // not an edit of them, so it is not an undo step.
+        if let Some(wanted) = self.session.tabs.current_visibility().cloned() {
+            let intents = self.session.track_presentation.visibility_intents(&wanted);
+            if !intents.is_empty()
+                && let Err(error) = self.apply_track_intents_now(&intents)
+            {
+                tracing::warn!(%error, "a tab's hidden rows could not be restored");
+            }
+        }
         self.invalidate_navigation_contract(reason);
         // A tab restored from a project is placed on the genome the first time it is shown.
         let dictionary = self.session.reference_dictionary.clone().or_else(|| {

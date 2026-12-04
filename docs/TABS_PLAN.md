@@ -1,6 +1,7 @@
 # Tabs plan
 
-Status: **stages 1 to 3 built** (4 December 2026); stages 4 and 5 to come. Written 4 December 2026.
+Status: **stages 1 to 4 built** (4 December 2026). Stage 5, the Sashimi comparison, waits on
+its design decisions. Written 4 December 2026.
 
 ## 1. Goal
 
@@ -325,3 +326,20 @@ build, touring six loci:
 
 Not done in this stage: the measurements on the external RNA-seq data at GAPDH, where a
 return to an evicted tab is expected to take seconds; three-tab figures separately from six.
+
+### Stage 4 (4 December 2026)
+
+Each tab hides rows of its own. The window keeps one arrangement of tracks (order, heights,
+grouping, settings); what differs per tab is which rows have their eye off: the reference
+lane, tracks in either pane, groups, and overlay composites. A tab remembers what it hides
+as it leaves the screen and gets it back on return, through the same edits the eye makes,
+outside Undo. A new tab hides what the tab it was copied from hides. A row added since a tab
+was last shown is visible there; a row removed since is passed over. Saved per tab in the
+project.
+
+Checked in the running app: a tab hiding the reference lane and a track's reads beside tabs
+showing both; the same after saving, restarting from the project and switching.
+
+Known limit: Undo of an arrangement edit restores the whole arrangement as it was, hidden
+rows included. Undoing such an edit made in another tab therefore brings that tab's hidden
+rows to the tab on screen. This goes with tagging undo steps with their tab, still to do.

@@ -13,7 +13,10 @@ versions follow Semantic Versioning.
   (and still closes the window when there is only one), Shift-Cmd/Ctrl-T brings back the tab
   closed last, Ctrl-Tab and Ctrl-Shift-Tab step through tabs, and Cmd/Ctrl-1 to 9 pick one.
   A tab that is not on screen holds no claim on the read cache; coming back, it shows what is
-  still cached at once and reloads the rest. Automation has a `tab` command and lists `tabs`
+  still cached at once and reloads the rest. Each tab hides rows of its own: an eye turned
+  off in one tab (a track, a group, the reference lane, the reads of a track) leaves the row
+  showing in the others, while order, heights and settings stay shared. Automation has a
+  `tab` command and lists `tabs`
   in the workspace snapshot. Tabs are saved in projects and autosaves, with their names, panels
   and scroll; a project with tabs opened by an older RGV shows the tab that was on screen
   (`docs/TABS_PLAN.md`).

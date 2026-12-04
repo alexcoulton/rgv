@@ -460,7 +460,11 @@ members. If parent columns are unavailable, RGV states that it is retaining VCF 
   Reopen closed tab. Cmd/Ctrl-W closes the tab on screen and closes the window when it is the
   only one; Shift-Cmd/Ctrl-T reopens the tab closed last (up to ten are remembered);
   Ctrl-Tab and Ctrl-Shift-Tab step through tabs; Cmd/Ctrl-1 to 9 pick one. Use panels to see
-  loci side by side and tabs to keep separate views. A tab that is not on screen keeps no
+  loci side by side and tabs to keep separate views. Each tab also hides rows of its own:
+  turning off an eye (a track, a group, the reference lane, a track's reads) hides that row in
+  the tab on screen only, so one tab can show just the RNA tracks while another shows
+  everything. Track order, heights, grouping and settings are shared by all tabs, and a new
+  tab starts hiding what the tab it was copied from hides. A tab that is not on screen keeps no
   reads loaded on its account, so returning to one at a very deep locus can take a few
   seconds. Tabs are saved in projects with their names, panels and scroll, and the project
   reopens on the tab it was saved on. Replacing the genome closes the tabs that are not on
