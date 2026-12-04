@@ -26,7 +26,7 @@ impl AxisPiece {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct SqueezedAxis {
     pieces: Vec<AxisPiece>,
     width: f32,

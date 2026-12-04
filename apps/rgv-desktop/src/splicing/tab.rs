@@ -8,8 +8,8 @@
 use super::{
     counts::{CountsKey, CountsRequest, CountsState},
     scene::{
-        Anchor, GeneModel, Palette, Rgb, Row, RowData, SAMPLE_COLORS, SceneOptions, Shape,
-        SplicingScene, build_scene, grouped,
+        Anchor, GeneModel, Palette, Rgb, Row, RowData, SAMPLE_COLORS, SceneOptions, SceneTarget,
+        Shape, SplicingScene, build_scene, grouped,
     },
 };
 use crate::Viewer;
@@ -365,8 +365,15 @@ fn color(rgb: Rgb) -> egui::Color32 {
     egui::Color32::from_rgb(rgb.0, rgb.1, rgb.2)
 }
 
-/// Paints `scene` with its top-left corner at `origin`.
-fn paint_scene(painter: &egui::Painter, origin: egui::Pos2, scene: &SplicingScene) {
+/// Paints `scene` with its top-left corner at `origin`. With a junction picked out, that
+/// junction is drawn a little heavier in every row and every other arc faded, as the inline
+/// Sashimi lane shows the junction under the pointer.
+fn paint_scene(
+    painter: &egui::Painter,
+    origin: egui::Pos2,
+    scene: &SplicingScene,
+    picked: Option<(u64, u64)>,
+) {
     let at = |point: [f32; 2]| origin + egui::vec2(point[0], point[1]);
     for shape in &scene.shapes {
         match shape {
@@ -428,12 +435,18 @@ fn paint_scene(painter: &egui::Painter, origin: egui::Pos2, scene: &SplicingScen
                 to,
                 color: arc,
                 width,
+                junction,
             } => {
+                let (width, stroke) = match picked {
+                    Some(picked) if picked == *junction => (*width + 1.5, color(*arc)),
+                    Some(_) => (*width, color(*arc).gamma_multiply(0.22)),
+                    None => (*width, color(*arc)),
+                };
                 painter.add(egui::epaint::QuadraticBezierShape::from_points_stroke(
                     [at(*from), at(*control), at(*to)],
                     false,
                     egui::Color32::TRANSPARENT,
-                    egui::Stroke::new(*width, color(*arc)),
+                    egui::Stroke::new(width, stroke),
                 ));
             }
             Shape::Text {
@@ -639,35 +652,58 @@ pub(crate) fn show_splicing_tab(
                             egui::Sense::click(),
                         );
                         let painter = ui.painter_at(rect.intersect(plot));
-                        paint_scene(&painter, rect.min, &scene);
-                        let hovered = response.hover_pos().and_then(|pointer| {
+                        let pointer = response.hover_pos();
+                        let target = pointer.and_then(|pointer| {
                             let local = pointer - rect.min;
-                            scene.arc_at([local.x, local.y]).copied()
+                            scene.target_at([local.x, local.y], frame.view.forward)
                         });
-                        if let Some(arc) = hovered {
-                            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                            // The hovered junction again, over itself, a little heavier.
-                            painter.add(egui::epaint::QuadraticBezierShape::from_points_stroke(
-                                [
-                                    rect.min + egui::vec2(arc.from[0], arc.from[1]),
-                                    rect.min + egui::vec2(arc.control[0], arc.control[1]),
-                                    rect.min + egui::vec2(arc.to[0], arc.to[1]),
-                                ],
-                                false,
-                                egui::Color32::TRANSPARENT,
-                                egui::Stroke::new(
-                                    arc.width + 2.5,
-                                    ui.visuals().strong_text_color(),
-                                ),
-                            ));
-                            if response.clicked() {
-                                request = Some(SplicingRequest::OpenJunction {
-                                    start: arc.start,
-                                    end: arc.end,
-                                });
-                            }
-                            if let Some(pointer) = response.hover_pos() {
+                        let picked = match target {
+                            Some(SceneTarget::Junction(arc)) => Some((arc.start, arc.end)),
+                            _ => None,
+                        };
+                        paint_scene(&painter, rect.min, &scene, picked);
+                        let (Some(pointer), Some(target)) = (pointer, target) else {
+                            return;
+                        };
+                        match target {
+                            SceneTarget::Junction(arc) => {
+                                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                                if response.clicked() {
+                                    request = Some(SplicingRequest::OpenJunction {
+                                        start: arc.start,
+                                        end: arc.end,
+                                    });
+                                }
                                 junction_card(ui, pointer, plot, frame, arc.start, arc.end);
+                            }
+                            SceneTarget::Depth {
+                                position, piece, ..
+                            } => {
+                                // A line down every row at the pointer, so the same place
+                                // is read across the samples.
+                                let rows_bottom = scene.rows.last().map_or(0.0, |row| row[1]);
+                                painter.vline(
+                                    pointer.x.round() + 0.5,
+                                    rect.top()..=rect.top() + rows_bottom,
+                                    egui::Stroke::new(
+                                        1.0,
+                                        ui.visuals().text_color().gamma_multiply(0.45),
+                                    ),
+                                );
+                                // What one point across the plot covers: a base where the
+                                // axis is to scale, many where it is squeezed.
+                                let local_x = pointer.x - rect.min.x - scene.plot_left;
+                                let (span_start, span_end) = match (
+                                    scene.axis.position(local_x),
+                                    scene.axis.position(local_x + 1.0),
+                                ) {
+                                    (Some((from, _)), Some((to, _))) if to > from => (from, to),
+                                    _ => (position, position + 1),
+                                };
+                                depth_card(ui, pointer, plot, frame, span_start, span_end, piece);
+                            }
+                            SceneTarget::Model { piece, exon_number } => {
+                                model_card(ui, pointer, plot, frame, piece, exon_number);
                             }
                         }
                     });
@@ -680,37 +716,34 @@ pub(crate) fn show_splicing_tab(
     request
 }
 
-/// The card beside the pointer: the junction, and its reads in every sample.
-fn junction_card(
+/// One line of a card: a sample's colour, if it is a sample's, a name and a value.
+struct CardLine {
+    swatch: Option<Rgb>,
+    name: String,
+    value: String,
+}
+
+/// A card beside the pointer, kept inside `within`: a heading, a line of coordinates, lines of
+/// names and values, and a closing hint.
+fn card(
     ui: &egui::Ui,
     pointer: egui::Pos2,
     within: egui::Rect,
-    frame: &SplicingFrame,
-    start: u64,
-    end: u64,
+    heading: &str,
+    coordinates: &str,
+    lines: &[CardLine],
+    hint: Option<&str>,
 ) {
     let font = egui::FontId::proportional(12.5);
     let mono = egui::FontId::monospace(12.0);
     let strong = ui.visuals().strong_text_color();
     let weak = ui.visuals().weak_text_color();
-    let counts = frame
-        .rows
-        .iter()
-        .map(|row| {
-            let depth = match &row.state {
-                CountsState::Ready(counts) => counts
-                    .junctions
-                    .iter()
-                    .find(|junction| junction.start == start && junction.end == end)
-                    .map_or(0, |junction| junction.depth),
-                _ => 0,
-            };
-            (row.name.as_str(), depth)
-        })
-        .collect::<Vec<_>>();
     let line = 18.0;
-    let width = 300.0_f32;
-    let height = 58.0 + counts.len() as f32 * line + 26.0;
+    let width = 310.0_f32;
+    let height = 54.0
+        + lines.len() as f32 * line
+        + if lines.is_empty() { 0.0 } else { 6.0 }
+        + if hint.is_some() { 24.0 } else { 4.0 };
     let mut min = pointer + egui::vec2(14.0, 14.0);
     if min.x + width > within.right() {
         min.x = pointer.x - 14.0 - width;
@@ -729,37 +762,36 @@ fn junction_card(
     painter.text(
         egui::pos2(left, card.top() + 10.0),
         egui::Align2::LEFT_TOP,
-        format!("Junction · {} bp skipped", grouped(end - start)),
+        heading,
         crate::theme::medium_font(ui.ctx(), 13.0),
         strong,
     );
     painter.text(
         egui::pos2(left, card.top() + 30.0),
         egui::Align2::LEFT_TOP,
-        format!(
-            "{}:{}-{}",
-            frame.view.contig,
-            grouped(start + 1),
-            grouped(end)
-        ),
+        coordinates,
         mono.clone(),
         weak,
     );
     let mut y = card.top() + 54.0;
-    for (index, (name, depth)) in counts.iter().enumerate() {
-        let swatch = egui::Rect::from_min_size(egui::pos2(left, y + 3.0), egui::vec2(9.0, 9.0));
-        painter.rect_filled(
-            swatch,
-            2.0,
-            color(SAMPLE_COLORS[index % SAMPLE_COLORS.len()]),
-        );
-        let shown = if name.chars().count() > 28 {
-            format!("{}…", name.chars().take(27).collect::<String>())
+    for entry in lines {
+        let name_left = if let Some(swatch) = entry.swatch {
+            painter.rect_filled(
+                egui::Rect::from_min_size(egui::pos2(left, y + 3.0), egui::vec2(9.0, 9.0)),
+                2.0,
+                color(swatch),
+            );
+            left + 16.0
         } else {
-            (*name).to_owned()
+            left
+        };
+        let shown = if entry.name.chars().count() > 28 {
+            format!("{}…", entry.name.chars().take(27).collect::<String>())
+        } else {
+            entry.name.clone()
         };
         painter.text(
-            egui::pos2(left + 16.0, y),
+            egui::pos2(name_left, y),
             egui::Align2::LEFT_TOP,
             shown,
             font.clone(),
@@ -768,17 +800,143 @@ fn junction_card(
         painter.text(
             egui::pos2(card.right() - 12.0, y),
             egui::Align2::RIGHT_TOP,
-            grouped(u64::from(*depth)),
+            &entry.value,
             mono.clone(),
             strong,
         );
         y += line;
     }
-    painter.text(
-        egui::pos2(left, y + 6.0),
-        egui::Align2::LEFT_TOP,
-        "Click to see its reads in a tab of tracks",
-        egui::FontId::proportional(11.5),
-        weak,
+    if let Some(hint) = hint {
+        painter.text(
+            egui::pos2(left, y + 6.0),
+            egui::Align2::LEFT_TOP,
+            hint,
+            egui::FontId::proportional(11.5),
+            weak,
+        );
+    }
+}
+
+/// A line for each sample of the frame, valued by `value` of its counts.
+fn sample_lines(
+    frame: &SplicingFrame,
+    value: impl Fn(&super::counts::SpliceCounts) -> u32,
+) -> Vec<CardLine> {
+    frame
+        .rows
+        .iter()
+        .enumerate()
+        .map(|(index, row)| CardLine {
+            swatch: Some(SAMPLE_COLORS[index % SAMPLE_COLORS.len()]),
+            name: row.name.clone(),
+            value: match &row.state {
+                CountsState::Ready(counts) => grouped(u64::from(value(counts))),
+                CountsState::Loading => "counting".to_owned(),
+                CountsState::Failed(_) => "no counts".to_owned(),
+            },
+        })
+        .collect()
+}
+
+/// The junction under the pointer, and its reads in every sample.
+fn junction_card(
+    ui: &egui::Ui,
+    pointer: egui::Pos2,
+    within: egui::Rect,
+    frame: &SplicingFrame,
+    start: u64,
+    end: u64,
+) {
+    card(
+        ui,
+        pointer,
+        within,
+        &format!("Junction · {} bp skipped", grouped(end - start)),
+        &format!(
+            "{}:{}-{}",
+            frame.view.contig,
+            grouped(start + 1),
+            grouped(end)
+        ),
+        &sample_lines(frame, |counts| {
+            counts
+                .junctions
+                .iter()
+                .find(|junction| junction.start == start && junction.end == end)
+                .map_or(0, |junction| junction.depth)
+        }),
+        Some("Click to see its reads in a tab of tracks"),
+    );
+}
+
+/// The depth under the pointer in every sample: at one base where the axis is to scale, the
+/// greatest over the bases one point covers where it is squeezed.
+fn depth_card(
+    ui: &egui::Ui,
+    pointer: egui::Pos2,
+    within: egui::Rect,
+    frame: &SplicingFrame,
+    start: u64,
+    end: u64,
+    piece: super::axis::AxisPiece,
+) {
+    let one_base = end - start <= 1;
+    card(
+        ui,
+        pointer,
+        within,
+        if one_base {
+            "Depth"
+        } else if piece.squeezed {
+            "Greatest depth · squeezed intron"
+        } else {
+            "Greatest depth"
+        },
+        &if one_base {
+            format!("{}:{}", frame.view.contig, grouped(start + 1))
+        } else {
+            format!(
+                "{}:{}-{}",
+                frame.view.contig,
+                grouped(start + 1),
+                grouped(end)
+            )
+        },
+        &sample_lines(frame, |counts| counts.depth_over(start, end)),
+        None,
+    );
+}
+
+/// The exon or intron of the gene model under the pointer.
+fn model_card(
+    ui: &egui::Ui,
+    pointer: egui::Pos2,
+    within: egui::Rect,
+    frame: &SplicingFrame,
+    piece: super::axis::AxisPiece,
+    exon_number: Option<(usize, usize)>,
+) {
+    let heading = match exon_number {
+        Some((number, total)) => format!("Exon {number} of {total} · {}", frame.view.gene),
+        None if piece.squeezed => format!("Intron · squeezed · {}", frame.view.gene),
+        None => format!("Intron · {}", frame.view.gene),
+    };
+    card(
+        ui,
+        pointer,
+        within,
+        &heading,
+        &format!(
+            "{}:{}-{}",
+            frame.view.contig,
+            grouped(piece.start + 1),
+            grouped(piece.end)
+        ),
+        &[CardLine {
+            swatch: None,
+            name: "Length".to_owned(),
+            value: format!("{} bp", grouped(piece.bases())),
+        }],
+        None,
     );
 }

@@ -47,6 +47,8 @@ pub(crate) enum Shape {
         to: [f32; 2],
         color: Rgb,
         width: f32,
+        /// The junction it is of, so one junction can be picked out in every row.
+        junction: (u64, u64),
     },
     Text {
         at: [f32; 2],
@@ -70,6 +72,8 @@ pub(crate) struct ArcTarget {
     pub(crate) control: [f32; 2],
     pub(crate) to: [f32; 2],
     pub(crate) width: f32,
+    /// Where its count is written, when there was room: corner and size.
+    pub(crate) chip: Option<([f32; 2], [f32; 2])>,
 }
 
 impl ArcTarget {
@@ -98,15 +102,89 @@ pub(crate) struct SplicingScene {
     pub(crate) size: [f32; 2],
     pub(crate) shapes: Vec<Shape>,
     pub(crate) arcs: Vec<ArcTarget>,
+    /// The axis, and where its left end is across the scene.
+    pub(crate) axis: SqueezedAxis,
+    pub(crate) plot_left: f32,
+    /// Top and bottom of each sample's row, and of the gene model under them.
+    pub(crate) rows: Vec<[f32; 2]>,
+    pub(crate) model: [f32; 2],
+}
+
+/// What of the scene a point is on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum SceneTarget {
+    Junction(ArcTarget),
+    /// A place along a sample's row: the position under the point, and the row.
+    Depth {
+        row: usize,
+        position: u64,
+        piece: super::axis::AxisPiece,
+    },
+    /// A piece of the gene model; an exon carries its number, counted along the transcript.
+    Model {
+        piece: super::axis::AxisPiece,
+        exon_number: Option<(usize, usize)>,
+    },
 }
 
 impl SplicingScene {
-    /// The junction under `point`, the narrowest when several are.
+    /// The junction under `point`: on its arc or on its count, the narrowest when several are.
     pub(crate) fn arc_at(&self, point: [f32; 2]) -> Option<&ArcTarget> {
         self.arcs
             .iter()
-            .filter(|arc| arc.distance(point) <= (arc.width * 0.5 + 3.0).max(5.0))
+            .filter(|arc| {
+                arc.chip.is_some_and(|(min, size)| {
+                    point[0] >= min[0]
+                        && point[0] <= min[0] + size[0]
+                        && point[1] >= min[1]
+                        && point[1] <= min[1] + size[1]
+                }) || arc.distance(point) <= (arc.width * 0.5 + 4.0).max(7.0)
+            })
             .min_by_key(|arc| arc.end - arc.start)
+    }
+
+    /// What `point` is on: a junction first, then a place along a row or the gene model.
+    pub(crate) fn target_at(&self, point: [f32; 2], forward: Option<bool>) -> Option<SceneTarget> {
+        if let Some(arc) = self.arc_at(point) {
+            return Some(SceneTarget::Junction(*arc));
+        }
+        let x = point[0] - self.plot_left;
+        if x < 0.0 || x > self.axis.width() {
+            return None;
+        }
+        let (position, piece) = self.axis.position(x)?;
+        if let Some(row) = self
+            .rows
+            .iter()
+            .position(|[top, bottom]| point[1] >= *top && point[1] < *bottom)
+        {
+            return Some(SceneTarget::Depth {
+                row,
+                position,
+                piece,
+            });
+        }
+        if point[1] >= self.model[0] && point[1] < self.model[1] {
+            let exons = self
+                .axis
+                .pieces()
+                .iter()
+                .filter(|piece| piece.exon)
+                .collect::<Vec<_>>();
+            let exon_number = piece.exon.then(|| {
+                let index = exons
+                    .iter()
+                    .position(|exon| exon.start == piece.start)
+                    .unwrap_or(0);
+                let number = match forward {
+                    Some(false) => exons.len() - index,
+                    _ => index + 1,
+                };
+                (number, exons.len())
+            });
+            return Some(SceneTarget::Model { piece, exon_number });
+        }
+        None
     }
 }
 
@@ -434,7 +512,7 @@ pub(crate) fn build_scene(
         let highest = top + 12.0;
         // Counts are written after every arc of the row, the strongest junctions first, so
         // each takes the apex of its arc unless a stronger one's count is already there.
-        let mut labels: Vec<ArcTarget> = Vec::new();
+        let mut labels: Vec<usize> = Vec::new();
         for junction in junctions {
             let (from_x, to_x) = (x_of(junction.start), x_of(junction.end));
             // An arc leaves the top of the coverage beside each of its ends.
@@ -456,6 +534,7 @@ pub(crate) fn build_scene(
                 control: [(from_x + to_x) * 0.5, control_y],
                 to: [to_x, to_y],
                 width: 1.5 + 5.0 * weight,
+                chip: None,
             };
             shapes.push(Shape::Arc {
                 from: arc.from,
@@ -463,13 +542,15 @@ pub(crate) fn build_scene(
                 to: arc.to,
                 color: row.color,
                 width: arc.width,
+                junction: (arc.start, arc.end),
             });
-            labels.push(arc);
+            labels.push(arcs.len());
             arcs.push(arc);
         }
-        labels.sort_by_key(|arc| std::cmp::Reverse(arc.depth));
+        labels.sort_by_key(|index| std::cmp::Reverse(arcs[*index].depth));
         let mut placed: Vec<([f32; 2], [f32; 2])> = Vec::new();
-        for arc in labels {
+        for arc_index in labels {
+            let arc = arcs[arc_index];
             let label = grouped(u64::from(arc.depth));
             let size = [label.len() as f32 * 7.2 + 10.0, 18.0];
             // The apex first, then further along the arc either way.
@@ -489,6 +570,7 @@ pub(crate) fn build_scene(
                 continue;
             };
             placed.push((min, size));
+            arcs[arc_index].chip = Some((min, size));
             shapes.push(Shape::Rect {
                 min,
                 size,
@@ -672,6 +754,12 @@ pub(crate) fn build_scene(
         size: [width, height],
         shapes,
         arcs,
+        plot_left,
+        rows: (0..rows.len())
+            .map(|index| [index as f32 * row_height, (index + 1) as f32 * row_height])
+            .collect(),
+        model: [top, height],
+        axis,
     }
 }
 
@@ -769,6 +857,7 @@ impl SplicingScene {
                     to,
                     color,
                     width,
+                    junction: _,
                 } => {
                     let _ = writeln!(
                         out,
@@ -956,6 +1045,53 @@ mod tests {
     }
 
     #[test]
+    fn every_part_of_the_scene_says_what_it_is_under_the_pointer() {
+        let counts = counts(vec![junction(1_400, 4_000, 500)]);
+        let rows = [Row {
+            name: "sample",
+            color: SAMPLE_COLORS[0],
+            data: RowData::Ready(&counts),
+        }];
+        let scene = build_scene(&gene(), &rows, [1_200.0, 400.0], OPTIONS, Palette::LIGHT);
+        let arc = scene.arcs[0];
+        // On the arc, and on its count.
+        let (chip_min, chip_size) = arc.chip.expect("the count has room");
+        for point in [
+            arc.point(0.2),
+            [chip_min[0] + 1.0, chip_min[1] + chip_size[1] - 1.0],
+        ] {
+            assert!(matches!(
+                scene.target_at(point, Some(true)),
+                Some(SceneTarget::Junction(found)) if found.depth == 500
+            ));
+        }
+        // Low in the row over the first exon: a place along the row.
+        let low = [scene.plot_left + 20.0, scene.rows[0][1] - 20.0];
+        assert!(matches!(
+            scene.target_at(low, Some(true)),
+            Some(SceneTarget::Depth { row: 0, piece, .. }) if piece.exon
+        ));
+        // On the gene model: the first exon forward, the last on the reverse strand.
+        let model = [scene.plot_left + 20.0, scene.model[0] + 46.0];
+        assert!(matches!(
+            scene.target_at(model, Some(true)),
+            Some(SceneTarget::Model {
+                exon_number: Some((1, 3)),
+                ..
+            })
+        ));
+        assert!(matches!(
+            scene.target_at(model, Some(false)),
+            Some(SceneTarget::Model {
+                exon_number: Some((3, 3)),
+                ..
+            })
+        ));
+        // In the gutter: nothing.
+        assert_eq!(scene.target_at([40.0, 60.0], Some(true)), None);
+    }
+
+    #[test]
     fn the_pointer_finds_the_arc_it_is_on() {
         let counts = counts(vec![junction(1_400, 4_000, 500)]);
         let rows = [Row {
@@ -967,6 +1103,9 @@ mod tests {
         let apex = scene.arcs[0].point(0.5);
         assert_eq!(scene.arc_at(apex).map(|arc| arc.depth), Some(500));
         assert!(scene.arc_at([apex[0], apex[1] + 80.0]).is_none());
+        // A little off a thin arc still finds it.
+        let near = scene.arcs[0].point(0.2);
+        assert!(scene.arc_at([near[0], near[1] - 5.0]).is_some());
     }
 
     #[test]
