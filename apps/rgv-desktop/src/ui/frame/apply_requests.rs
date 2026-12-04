@@ -215,6 +215,8 @@ impl Viewer {
             self.navigate_home();
         } else if st.nav.fit_data_requested {
             self.session.data_status = self.fit_view_to_data();
+        } else if let Some(density) = st.nav.requested_read_density {
+            self.set_active_panel_read_density(density);
         } else if st.nav.zoom_in_requested {
             self.keyboard_zoom(0.8);
         } else if st.nav.zoom_out_requested {

@@ -1017,6 +1017,15 @@ impl Viewer {
                 self.apply_read_notice_action(panel_id, track_id, action)?;
                 self.window.request_redraw();
             }
+            // The toolbar's read height control: the height of a read row, in points.
+            AutomationOptionScope::Workspace if key == "read_height" => {
+                let points = value
+                    .as_f64()
+                    .filter(|points| points.is_finite() && *points > 0.0)
+                    .ok_or_else(|| anyhow::anyhow!("read_height needs a row height in points"))?;
+                self.set_active_panel_read_density(points as f32 / 7.0);
+                self.window.request_redraw();
+            }
             // A click on the Downsampled strip at a 1-based position: its details in Properties.
             AutomationOptionScope::Workspace if key == "inspect_downsampled" => {
                 let position =

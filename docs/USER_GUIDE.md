@@ -476,7 +476,9 @@ members. If parent columns are unavailable, RGV states that it is retaining VCF 
   edge; it is restored on release. The visual camera retains fractional-base position at extreme
   zoom while data queries remain integer genomic intervals, keeping fine panning continuous.
   Horizontal zoom changes genomic scale only: reference, coverage, and read-row vertical anchors
-  remain fixed, and read density is controlled exclusively by the right overview. Read rows are
+  remain fixed, and read density is controlled by the right overview or by the toolbar's read
+  height slider (marked with an upright arrow, beside the genome zoom slider with its flat
+  arrow), which sets every read track of the active panel at once. Read rows are
   assigned over the bounded retained query before viewport clipping, so existing reads keep their
   vertical positions from chromosome scale through Regional, Reads, and Bases detail. Refined
   queries retain assignments for shared read identities and place newly admitted complete reads around them.

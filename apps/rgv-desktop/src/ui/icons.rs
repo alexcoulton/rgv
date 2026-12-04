@@ -19,6 +19,10 @@ pub(crate) enum AppIcon {
     FitData,
     ZoomOut,
     ZoomIn,
+    /// A two-headed arrow lying flat: the control beside it works along the genome.
+    AxisHorizontal,
+    /// A two-headed arrow standing up: the control beside it works on the height of rows.
+    AxisVertical,
     ChevronLeft,
     ChevronRight,
     Settings,
@@ -70,6 +74,16 @@ impl Widget for IconButton {
         });
         response
     }
+}
+
+/// A mark that says what the control beside it works on. It is not a control itself.
+pub(crate) fn axis_mark(ui: &mut Ui, icon: AppIcon, meaning: &'static str) -> Response {
+    let side = ui.spacing().interact_size.y;
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(16.0, side), egui::Sense::hover());
+    let mark = Rect::from_center_size(rect.center(), Vec2::splat(14.0));
+    paint_icon(ui.painter(), mark, icon, ui.visuals().weak_text_color());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, meaning));
+    response.on_hover_text(meaning)
 }
 
 /// A selector's mark that it opens: a small chevron, in place of the toolkit's filled
@@ -166,6 +180,20 @@ pub(crate) fn paint_icon(painter: &Painter, target: Rect, icon: AppIcon, color: 
         AppIcon::ZoomIn => {
             line((4.0, 10.0), (16.0, 10.0));
             line((10.0, 4.0), (10.0, 16.0));
+        }
+        AppIcon::AxisHorizontal => {
+            line((3.0, 10.0), (17.0, 10.0));
+            line((3.0, 10.0), (6.5, 6.5));
+            line((3.0, 10.0), (6.5, 13.5));
+            line((17.0, 10.0), (13.5, 6.5));
+            line((17.0, 10.0), (13.5, 13.5));
+        }
+        AppIcon::AxisVertical => {
+            line((10.0, 3.0), (10.0, 17.0));
+            line((10.0, 3.0), (6.5, 6.5));
+            line((10.0, 3.0), (13.5, 6.5));
+            line((10.0, 17.0), (6.5, 13.5));
+            line((10.0, 17.0), (13.5, 13.5));
         }
         AppIcon::ChevronLeft => {
             line((13.0, 4.0), (7.0, 10.0));

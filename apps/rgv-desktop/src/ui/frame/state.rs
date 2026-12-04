@@ -386,6 +386,8 @@ pub(super) struct NavigationDraft {
     pub(super) zoom_in_requested: bool,
     pub(super) zoom_out_requested: bool,
     pub(super) requested_span: Option<u64>,
+    /// The toolbar asked for this read row density in the active panel.
+    pub(super) requested_read_density: Option<f32>,
     pub(super) panel_controls: Vec<(usize, PanelId, String)>,
     pub(super) panel_to_activate: Option<PanelId>,
     pub(super) panel_to_close: Option<PanelId>,

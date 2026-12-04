@@ -447,6 +447,11 @@ impl Viewer {
         if fit_data.clicked() {
             st.nav.fit_data_requested = true;
         }
+        ui::icons::axis_mark(
+            ui,
+            ui::icons::AppIcon::AxisHorizontal,
+            "Genome zoom: how much of the genome is in view",
+        );
         let zoom_out = ui
             .add(ui::icons::IconButton::new(
                 ui::icons::AppIcon::ZoomOut,
@@ -468,7 +473,7 @@ impl Viewer {
             .scope(|ui| {
                 ui.spacing_mut().interact_size.y = 16.0;
                 ui.spacing_mut().slider_rail_height = 4.0;
-                ui.spacing_mut().slider_width = 120.0;
+                ui.spacing_mut().slider_width = 96.0;
                 ui.add(egui::Slider::new(&mut zoom_level, 0.0..=maximum_zoom).show_value(false))
             })
             .inner
@@ -500,6 +505,63 @@ impl Viewer {
         });
         if zoom_in.clicked() {
             st.nav.zoom_in_requested = true;
+        }
+        self.read_height_ui(ui, st);
+    }
+
+    /// The same three controls for the other axis: how tall each read is drawn.
+    fn read_height_ui(&self, ui: &mut egui::Ui, st: &mut ShellFrame) {
+        let panel = self.session.panels.active();
+        // Shown only where there are reads to size; the first read track speaks for the panel.
+        let Some((track_id, _)) = panel.live_read_panel_allocations().next() else {
+            return;
+        };
+        let density = self.alignment_density_for_panel_track(panel.id, track_id);
+        ui::icons::axis_mark(
+            ui,
+            ui::icons::AppIcon::AxisVertical,
+            "Read height: how tall each read is drawn",
+        );
+        let can_shrink = density > crate::MIN_VERTICAL_DENSITY + 1.0e-3;
+        let shorter = ui
+            .add_enabled(
+                can_shrink,
+                ui::icons::IconButton::new(ui::icons::AppIcon::ZoomOut, "Shorter reads"),
+            )
+            .on_hover_text("Shorter reads: more rows in view")
+            .on_disabled_hover_text("Reads are at their shortest");
+        if shorter.clicked() {
+            st.nav.requested_read_density = Some(density / READ_HEIGHT_STEP);
+        }
+        let (minimum, maximum) = (
+            crate::MIN_VERTICAL_DENSITY.ln(),
+            crate::MAX_VERTICAL_DENSITY.ln(),
+        );
+        let mut level = density.ln().clamp(minimum, maximum);
+        let height_response = ui
+            .scope(|ui| {
+                ui.spacing_mut().interact_size.y = 16.0;
+                ui.spacing_mut().slider_rail_height = 4.0;
+                ui.spacing_mut().slider_width = 64.0;
+                ui.add(egui::Slider::new(&mut level, minimum..=maximum).show_value(false))
+            })
+            .inner
+            .on_hover_text("Read height");
+        height_response
+            .widget_info(|| egui::WidgetInfo::slider(true, f64::from(level), "Read height level"));
+        if height_response.changed() {
+            st.nav.requested_read_density = Some(level.exp());
+        }
+        let can_grow = density < crate::MAX_VERTICAL_DENSITY - 1.0e-3;
+        let taller = ui
+            .add_enabled(
+                can_grow,
+                ui::icons::IconButton::new(ui::icons::AppIcon::ZoomIn, "Taller reads"),
+            )
+            .on_hover_text("Taller reads: fewer rows in view")
+            .on_disabled_hover_text("Reads are at their tallest");
+        if taller.clicked() {
+            st.nav.requested_read_density = Some(density * READ_HEIGHT_STEP);
         }
     }
 
@@ -775,6 +837,9 @@ pub(crate) fn bases_per_pixel_label(bases_per_pixel: f64) -> String {
     };
     format!("{value} bp per pixel")
 }
+
+/// How far one press of a read height button goes.
+const READ_HEIGHT_STEP: f32 = 1.25;
 
 /// The genome zoom slider's top end: `log10(contig / narrowest span)`, so its maximum lands
 /// exactly on [`rgv_core::MIN_VISIBLE_BASES`] across the panel. A contig no longer than the

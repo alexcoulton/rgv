@@ -1142,6 +1142,7 @@ impl Viewer {
         let zoom_in_requested = false;
         let zoom_out_requested = false;
         let requested_span = None;
+        let requested_read_density = None;
         let panel_controls = self
             .session
             .panels
@@ -1193,6 +1194,7 @@ impl Viewer {
             zoom_in_requested,
             zoom_out_requested,
             requested_span,
+            requested_read_density,
             panel_controls,
             panel_to_activate,
             panel_to_close,
