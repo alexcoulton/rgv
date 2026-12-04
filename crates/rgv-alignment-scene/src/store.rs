@@ -555,6 +555,15 @@ impl EvidenceStore {
             self.chunks[*index].chunk.chunk().handles() == chunk.chunk().handles()
                 && payload_satisfies(&chunk, &self.chunks[*index].chunk)
         }) {
+            // The new payload serves everything the held one did, so it takes its place in
+            // the cache. The records are the same records: the new block shares the held
+            // ones and adds only its payload. A scene still presenting the held block keeps
+            // it alive, and a second copy of the records beside it doubled what a deep
+            // stretch needed while it was read again (zooming in to per-base detail, say).
+            let chunk = Arc::new(EvidenceChunk::sharing_records_of(
+                &self.chunks[index].chunk,
+                chunk.payload().cloned(),
+            ));
             let interval = evidence_chunk_interval(&chunk);
             self.chunks[index] = CachedEvidenceChunk {
                 residency: AlignmentCacheResidencyClass::ActiveNearBuffer,

@@ -5,6 +5,10 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- Fixed: at a very deep place, zooming in to per-base detail could be refused as "too many
+  reads" although the wider view had just shown them. Reading the stretch again for the
+  per-base counts held a second copy of every read's position for a moment.
+
 - Fixed: where a track shows every read and there are more than its limit, the coverage lane
   was blank. It now shows coverage from the whole file, as it does when reads do not fit the
   cache.
