@@ -809,6 +809,22 @@ impl Viewer {
             }
             return;
         }
+        // The ruler is being dragged up or down: the view zooms about the base taken hold of.
+        if let Some((factor, anchor)) = interaction.ruler_zoom {
+            let panel = self.session.panels.active();
+            if let Ok(viewport) = panel.viewport.zoom_at(
+                anchor.clamp(0.0, panel.viewport.pixel_width()),
+                factor,
+                panel.contig_length,
+            ) {
+                self.set_panel_viewport(
+                    self.session.panels.active().id,
+                    viewport,
+                    crate::action::ViewportCommit::Gesture,
+                );
+            }
+            return;
+        }
         if interaction.pointer_down && self.overview_capture.is_none() {
             self.suppress_horizontal_overview_click = false;
         }

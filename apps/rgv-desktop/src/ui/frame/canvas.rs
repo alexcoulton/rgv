@@ -109,6 +109,7 @@ impl Viewer {
                     || interaction.show_all
                     || interaction.chromosome_requested.is_some()
                     || interaction.ruler_pan_points.is_some()
+                    || interaction.ruler_zoom.is_some()
                     || interaction.keyboard_pan_fraction.is_some()
                     || interaction.keyboard_zoom_factor.is_some()
                 {
