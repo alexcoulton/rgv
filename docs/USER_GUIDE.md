@@ -479,12 +479,10 @@ members. If parent columns are unavailable, RGV states that it is retaining VCF 
   taller peak or a thicker arc means more reads; turn it off to give each row its own.
   **Minimum junction reads** hides weaker junctions. Hover an arc for its coordinates and its
   count in every sample; click it to open that junction in a tab of tracks, where its reads
-  can be seen. There the junction stays marked so it can be found among the lanes and reads:
-  a shaded band over the intron down every track, with an edge on each splice site and a
-  label giving its coordinates and the reads the sample you clicked counted; its arc picked
-  out in every sample's Sashimi lane; and the sample you clicked brought to the top. The tab
-  is named after the junction, such as "BTF3 · exons 4 to 5". Press Escape to stop marking
-  it. The right-click menu of a gene offers the comparison too. **Export SVG** saves the figure as it is on screen, on a light ground. The
+  can be seen. There the junction is already selected, so it can be found among the lanes:
+  its arc is picked out in the Sashimi lane of the sample you clicked, as if you had clicked
+  it there, and that sample is brought to the top. Click anywhere else to let it go. The tab
+  is named after the junction, such as "BTF3 · exons 4 to 5". The right-click menu of a gene offers the comparison too. **Export SVG** saves the figure as it is on screen, on a light ground. The
   comparison covers one gene and does not pan or zoom; open another for another gene. Its
   counts are of every read that passes each track's filters, taken in one pass that keeps no
   read, so it works however deep the gene and costs almost no memory. It is a tab like any

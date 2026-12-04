@@ -362,9 +362,9 @@ impl Viewer {
     }
 
     /// Opens a tab of tracks beside the comparison, on the junction with a margin either side,
-    /// hiding what the tab the comparison was opened from hid. The junction is left marked
-    /// there, the sample whose arc was clicked is brought to the top, and the tab is named
-    /// after the junction.
+    /// hiding what the tab the comparison was opened from hid. The junction is selected
+    /// there in the lane of the sample whose arc was clicked, that sample is brought to the
+    /// top, and the tab is named after the junction.
     fn open_junction_in_tracks_tab(
         &mut self,
         start: u64,
@@ -451,77 +451,86 @@ impl Viewer {
         self.open_junction_in_tracks_tab(start, end, row, reads)
     }
 
-    /// Brings the rows of a followed junction's sample to the top of the annotation and read
-    /// sections, once, when the tab's layout first holds them.
+    /// Finishes opening a junction from a comparison, once the tab's first layout and its
+    /// Sashimi lanes exist: the clicked sample's rows are brought to the top of their
+    /// sections, and the junction is selected in that sample's lane exactly as a click on
+    /// its arc there selects it, so it is picked out and a click anywhere else lets it go.
     pub(crate) fn bring_followed_sample_to_top(&mut self) {
         let panel = self.session.panels.active();
-        let Some(followed) = panel
-            .followed_junction
-            .as_ref()
-            .filter(|followed| !followed.brought_to_top)
-        else {
+        let Some(followed) = panel.followed_junction.clone() else {
             return;
         };
         if !panel.navigation_presentation.is_interactive() {
             return;
         }
         let track_id = followed.track_id;
-        // How far a pane must scroll for the sample's row to stand at its top.
-        let offset = |pane: &crate::ui::PaneLayoutSnapshot, scroll: f32| {
-            pane.items
-                .iter()
-                .find(|item| {
-                    matches!(item.id, PresentationNodeId::Track { track_id: id, .. } if id == track_id)
-                })
-                .map(|item| (scroll + item.row_rect.top() - pane.pane_rect.top()).max(0.0))
-        };
-        let annotation = offset(
-            &panel.pane_layout.annotation,
-            panel.pane_layout.annotation.scroll_points,
-        );
-        let reads = offset(
-            &panel.pane_layout.reads,
-            panel.pane_layout.reads.stack_scroll_points,
-        );
-        if annotation.is_none() && reads.is_none() {
-            // Not laid out yet; the next frame asks again.
-            return;
-        }
-        if let Some(annotation) = annotation {
-            self.session.panels.annotation_scroll_points = annotation.min(
-                crate::workspace::panels::maximum_annotation_scroll_points(&self.session.panels),
+        if !followed.brought_to_top {
+            // How far a pane must scroll for the sample's row to stand at its top.
+            let offset = |pane: &crate::ui::PaneLayoutSnapshot, scroll: f32| {
+                pane.items
+                    .iter()
+                    .find(|item| {
+                        matches!(item.id, PresentationNodeId::Track { track_id: id, .. } if id == track_id)
+                    })
+                    .map(|item| (scroll + item.row_rect.top() - pane.pane_rect.top()).max(0.0))
+            };
+            let annotation = offset(
+                &panel.pane_layout.annotation,
+                panel.pane_layout.annotation.scroll_points,
             );
+            let reads = offset(
+                &panel.pane_layout.reads,
+                panel.pane_layout.reads.stack_scroll_points,
+            );
+            if annotation.is_none() && reads.is_none() {
+                // Not laid out yet; the next frame asks again.
+                return;
+            }
+            if let Some(annotation) = annotation {
+                self.session.panels.annotation_scroll_points =
+                    annotation.min(crate::workspace::panels::maximum_annotation_scroll_points(
+                        &self.session.panels,
+                    ));
+            }
+            let panel = self.session.panels.active_mut();
+            if let Some(reads) = reads {
+                let maximum = (panel.pane_layout.reads.content_bottom
+                    - panel.pane_layout.reads.pane_rect.bottom())
+                .max(0.0);
+                panel.read_stack_scroll_points = reads.min(maximum);
+            }
+            if let Some(followed) = panel.followed_junction.as_mut() {
+                followed.brought_to_top = true;
+            }
+            self.rebuild_all_panel_displays();
+            self.mark_display_dirty("followed junction's sample brought to the top");
+            self.window.request_redraw();
         }
+        // The lane says which strand it draws the junction under; until the lane is there
+        // the selection waits. A lane that does not show the junction leaves nothing to select.
+        let panel_id = self.session.panels.active().id;
+        let Some(presentation) = self.sashimi_presentation(panel_id, track_id) else {
+            return;
+        };
+        let component = presentation
+            .table
+            .get(followed.start, followed.end)
+            .filter(|junction| !junction.weak && !junction.filtered)
+            .map(|junction| match junction.strand {
+                rgv_model::JunctionStrand::Positive => crate::JunctionArcComponent::Positive,
+                rgv_model::JunctionStrand::Negative => crate::JunctionArcComponent::Negative,
+                rgv_model::JunctionStrand::Unknown => crate::JunctionArcComponent::Unknown,
+            });
         let panel = self.session.panels.active_mut();
-        if let Some(reads) = reads {
-            let maximum = (panel.pane_layout.reads.content_bottom
-                - panel.pane_layout.reads.pane_rect.bottom())
-            .max(0.0);
-            panel.read_stack_scroll_points = reads.min(maximum);
+        panel.followed_junction = None;
+        if let Some(component) = component {
+            panel.selected_alignment_track = Some(track_id);
+            panel.selected_junction = Some((followed.start, followed.end));
+            panel.selected_junction_component = Some(component);
+            self.prepare_alignment_scene_frame();
+            self.mark_display_dirty("followed junction selected");
+            self.window.request_redraw();
         }
-        if let Some(followed) = panel.followed_junction.as_mut() {
-            followed.brought_to_top = true;
-        }
-        self.rebuild_all_panel_displays();
-        self.mark_display_dirty("followed junction's sample brought to the top");
-        self.window.request_redraw();
-    }
-
-    /// Stops marking the followed junction of the panel in use. Returns whether one was marked.
-    pub(crate) fn dismiss_followed_junction(&mut self) -> bool {
-        if self
-            .session
-            .panels
-            .active_mut()
-            .followed_junction
-            .take()
-            .is_none()
-        {
-            return false;
-        }
-        self.prepare_alignment_scene_frame();
-        self.mark_display_dirty("followed junction dismissed");
-        true
     }
 }
 

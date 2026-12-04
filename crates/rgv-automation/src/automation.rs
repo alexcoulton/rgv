@@ -1146,9 +1146,9 @@ pub enum AutomationTabOperation {
     /// gene is there or no alignment track is showing.
     Splicing,
     /// From the splicing comparison on screen, open one of its junctions in a tab of tracks,
-    /// as a click on that junction's arc in one sample's row does: the junction is left
-    /// marked there, that sample is brought to the top and the tab is named after the
-    /// junction. Fails with `invalid_state` when the tab on screen is not a comparison, the
+    /// as a click on that junction's arc in one sample's row does: the junction is selected
+    /// there in that sample's Sashimi lane, that sample is brought to the top and the tab is
+    /// named after the junction. Fails with `invalid_state` when the tab on screen is not a comparison, the
     /// track has no row in it, or that row counted no such junction (yet).
     SplicingJunction {
         /// Positive ID of the alignment track whose row is clicked.

@@ -5,13 +5,12 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
-- A junction opened from a splicing comparison stays marked in the tab of tracks it opens,
-  so what was clicked can be found there: a shaded band over the intron down every track
-  with an edge on each splice site, a label with its coordinates and the reads the clicked
-  sample counted, its arc picked out in every sample's Sashimi lane, and the clicked sample
-  brought to the top. The tab is named after the junction ("BTF3 · exons 4 to 5"). Escape
-  stops marking it. Scripts can open a junction the same way with the tab operation
-  `splicing_junction`.
+- A junction opened from a splicing comparison is selected in the tab of tracks it opens,
+  so what was clicked can be found there: its arc is picked out in the Sashimi lane of the
+  sample whose arc was clicked, exactly as a click on it there would, and a click anywhere
+  else lets it go. That sample is brought to the top, and the tab is named after the
+  junction ("BTF3 · exons 4 to 5"). Scripts can open a junction the same way with the tab
+  operation `splicing_junction`.
 - Right-clicking a gene in a gene track offers **Compare Splicing in New Tab**, which opens
   the comparison on that gene whatever is selected or centred. The menu used to appear only
   for a gene with several transcripts folded to one; it now appears for any gene when there

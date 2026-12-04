@@ -177,32 +177,7 @@ impl Viewer {
                                 end,
                                 component: summary_junction_component(component),
                             },
-                        )
-                        .or_else(|| {
-                            // A junction followed from a splicing comparison is picked out in
-                            // every sample's lane, under whichever strand that lane draws it.
-                            let followed = panel?.followed_junction.as_ref()?;
-                            let strand = self
-                                .sashimi_presentation(*panel_id, lane.track_id)?
-                                .table
-                                .get(followed.start, followed.end)?
-                                .strand;
-                            Some(AlignmentSummaryJunctionInteraction {
-                                start: followed.start,
-                                end: followed.end,
-                                component: match strand {
-                                    rgv_model::JunctionStrand::Positive => {
-                                        crate::AlignmentSummaryJunctionComponentToken::Positive
-                                    }
-                                    rgv_model::JunctionStrand::Negative => {
-                                        crate::AlignmentSummaryJunctionComponentToken::Negative
-                                    }
-                                    rgv_model::JunctionStrand::Unknown => {
-                                        crate::AlignmentSummaryJunctionComponentToken::Unknown
-                                    }
-                                },
-                            })
-                        });
+                        );
                     summaries.push(OwnedAlignmentSummaryGpuRequest {
                         panel_id: *panel_id,
                         track_id: lane.track_id,

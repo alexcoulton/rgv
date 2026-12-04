@@ -425,8 +425,8 @@ pub(crate) fn template_read_end(flags: rgv_hts::AlignmentFlags) -> Option<Templa
     }
 }
 
-/// A junction clicked in a splicing comparison and opened in a tab of tracks: what marks it
-/// there, so the thing clicked can be found again among the lanes and reads.
+/// A junction clicked in a splicing comparison and opened in a tab of tracks, waiting for
+/// that tab's first layout: then its sample is brought to the top and it is selected there.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct FollowedJunction {
     /// The intron: half-open, zero-based.
@@ -461,8 +461,8 @@ pub(crate) struct ViewPanelController {
     pub(crate) selected_modification_position: Option<u64>,
     pub(crate) selected_junction: Option<(u64, u64)>,
     pub(crate) selected_junction_component: Option<JunctionArcComponent>,
-    /// The junction this panel was opened on from a splicing comparison, kept marked until
-    /// it is dismissed.
+    /// The junction this panel was opened on from a splicing comparison, until it has been
+    /// selected in the panel's own lanes.
     pub(crate) followed_junction: Option<FollowedJunction>,
     /// Sashimi splice-site filter: only junctions of this track using this site are drawn.
     pub(crate) sashimi_site_filter: Option<(TrackId, rgv_model::SpliceSite)>,
