@@ -399,19 +399,19 @@ impl Viewer {
         self.set_read_panel_scroll(panel_id, track_id, current + points);
     }
 
-    /// Draws the active panel's reads at `density`, holding the row at the middle of each
-    /// read panel where it is.
+    /// Draws the active panel's reads at `density`, holding the row at the top of each read
+    /// panel where it is, so reads grow downward from a top that does not move.
     pub(crate) fn set_active_panel_read_density(&mut self, density: f32) {
         let density = density.clamp(crate::MIN_VERTICAL_DENSITY, crate::MAX_VERTICAL_DENSITY);
         let panel_id = self.session.panels.active().id;
-        let panels: Vec<(TrackId, f32)> = self
+        let panels: Vec<TrackId> = self
             .session
             .panels
             .active()
             .live_read_panel_allocations()
-            .map(|(track_id, rect)| (track_id, rect.height().max(1.0)))
+            .map(|(track_id, _)| track_id)
             .collect();
-        for (track_id, viewport_height) in panels {
+        for track_id in panels {
             let previous = self.alignment_density_for_panel_track(panel_id, track_id);
             if (density - previous).abs() <= 1.0e-4 {
                 continue;
@@ -422,9 +422,7 @@ impl Viewer {
                 .panel(panel_id)
                 .read_panel_scroll_state(track_id)
                 .scroll_points;
-            let anchor = viewport_height * 0.5;
-            let anchored =
-                ((scroll + anchor) * (density / previous.max(f32::EPSILON)) - anchor).max(0.0);
+            let anchored = (scroll * (density / previous.max(f32::EPSILON))).max(0.0);
             self.set_read_panel_density(panel_id, track_id, density);
             self.set_read_panel_scroll(panel_id, track_id, anchored);
             self.mark_display_dirty("toolbar changed read-panel density");

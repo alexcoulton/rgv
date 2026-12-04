@@ -8,7 +8,7 @@ versions follow Semantic Versioning.
 - **A read height slider in the toolbar**, beside the genome zoom slider. Each has its own −
   and + buttons and a small arrow saying which way it works: lying flat for the genome,
   standing up for read height. The read height slider appears when the active panel shows
-  reads, changes every read track in that panel, and keeps the middle row where it is. It is
+  reads, changes every read track in that panel, and keeps the top row where it is. It is
   the same setting the read scrollbar's sideways drag changes. Automation sets it with the
   workspace option `read_height` (row height in points).
 - **Click the orange "Downsampled" strip to see its details in Properties.** The strip grows
