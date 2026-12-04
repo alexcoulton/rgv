@@ -5,6 +5,9 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- Fixed: hovering a gene or other feature in the second or a later panel drew no highlight
+  ring, though its tooltip appeared. The ring was tested against a rectangle that only spans
+  the first panel.
 - Fixed: **a panel that had gone kept its reads held against the cache budget.** Closing a
   panel, or leaving a tab, let go of the panel but not of the engine's lane for it nor of its
   drawn scenes, so its reads stayed pinned for as long as the track was open. With several
