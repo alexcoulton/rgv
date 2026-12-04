@@ -119,7 +119,7 @@ Sizes: **S** up to a day, **M** two to four days, **L** one to two weeks.
 - [x] **Phase C** — Alignment tracks (`C1`–`C10`)
 - [x] **Phase D** — Annotation, quantitative, interaction and copy-number tracks (`D1`–`D8`)
 - [~] **Phase E** — Navigation, whole-genome view, regions and sample attributes (`E1`–`E8`): E2–E7 done, E1 and E8 partly
-- [~] **Phase F** — IGV ecosystem compatibility (`F1`–`F6`): F3–F5 done, F1 and F2 in part, F6 awaiting a design
+- [~] **Phase F** — IGV ecosystem compatibility (`F1`–`F6`): F3–F5 done, F1 and F2 in part, F6 built as a kind of tab (4 December 2026; see its entry)
 - [ ] **Phase G** — Network, hubs and cloud (`G1`–`G6`)
 - [ ] **Phase H** — Specialist formats and views (`H1`–`H6`)
 
@@ -753,7 +753,13 @@ All of this is translation into RGV's typed automation model. There is one execu
 - The keys match those IGV's `JSONSessionReader` reads; an exported file has not been opened
   in IGV itself.
 
-### [ ] F6 — Sashimi comparison window (**M**) *(was T5.7)*
+### [x] F6 — Sashimi comparison window (**M**) *(was T5.7)*
+- **Built as a tab, not a window** (4 December 2026): View > Compare Splicing in New Tab.
+  Stacked rows of coverage and junction arcs with counts, exons to scale and introns squeezed
+  with their true lengths, a shared gene model, a shared or per-row scale, a minimum-reads
+  control, hover and click on arcs, SVG export. One gene at a time; no panning. Not built:
+  PNG export from the tab, a transcript picker, per-row hiding from inside the tab. See
+  `TABS_PLAN.md`, stage 5.
 - Multi-track stacked Sashimi with compressed introns, a shared gene model and vector export.
   The inline lane and its options stay as they are.
 

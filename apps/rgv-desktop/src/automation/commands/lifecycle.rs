@@ -77,6 +77,11 @@ impl Viewer {
         if self.session.reference_engine.is_some() && self.session.reference_dictionary.is_none() {
             return false;
         }
+        // A splicing comparison shows counts of its own and nothing of its panels, which
+        // ask for no data: it has settled when its counts are in.
+        if self.session.tabs.current_splicing().is_some() {
+            return !self.splice_counts.any_loading();
+        }
         for panel in self.session.panels.iter() {
             if panel.navigation_presentation.is_unsettled()
                 || panel.navigation_query_schedule.pending.is_some()

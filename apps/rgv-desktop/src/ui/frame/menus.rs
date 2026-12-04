@@ -54,6 +54,17 @@ impl Viewer {
             st.tab_strip.request = Some(crate::ui::frame::tab_strip::TabRequest::Reopen);
             ui.close();
         }
+        if ui
+            .button("Compare Splicing in New Tab")
+            .on_hover_text(
+                "Every RNA-seq track over the selected gene, or the gene at the middle of the \
+                 view: coverage and junction counts side by side, with introns squeezed",
+            )
+            .clicked()
+        {
+            st.tab_strip.request = Some(crate::ui::frame::tab_strip::TabRequest::Splicing);
+            ui.close();
+        }
         ui.separator();
         ui.checkbox(&mut st.commands.diagnostics_open, "Diagnostics");
         ui.checkbox(&mut st.lists.metadata_open, "Sample metadata");

@@ -1099,6 +1099,8 @@ impl Viewer {
             alignment_preset_suggested: std::collections::HashSet::new(),
             marked_reads: app::marked_reads::MarkedReads::default(),
             sampling_inspection: None,
+            splice_counts: crate::splicing::counts::SpliceCountsLoader::default(),
+            splicing_origin_visibility: HashMap::new(),
             every_read: crate::workspace::every_read::EveryReadRequests::default(),
             index_build_tasks: Vec::new(),
             genome_tasks: Vec::new(),

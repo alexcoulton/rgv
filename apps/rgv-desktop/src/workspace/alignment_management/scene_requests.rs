@@ -30,6 +30,11 @@ use std::time::Instant;
 
 impl Viewer {
     pub(crate) fn request_alignment_query(&mut self, panel_id: PanelId) {
+        // A splicing comparison draws from counts of its own; its panels show no reads and
+        // ask for none.
+        if self.session.tabs.current_splicing().is_some() {
+            return;
+        }
         rgv_session::alignment::dispatch::request_alignment_query(self, panel_id);
     }
 
@@ -38,6 +43,9 @@ impl Viewer {
         panel_id: PanelId,
         track_id: TrackId,
     ) {
+        if self.session.tabs.current_splicing().is_some() {
+            return;
+        }
         rgv_session::alignment::dispatch::request_alignment_scene_camera_update(
             self, panel_id, track_id,
         );

@@ -1092,6 +1092,7 @@ impl Viewer {
                     locus: tab.locus,
                     panel_count: tab.panel_count,
                     current: tab.current,
+                    splicing_gene: tab.splicing_gene,
                 })
                 .collect(),
             genome: AutomationGenomeSnapshot {

@@ -5,6 +5,16 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Splicing comparison, a new kind of tab** (View > Compare Splicing in New Tab). Every
+  alignment track that is showing, over the selected gene or the gene at the middle of the
+  view: one row per track with coverage and junction arcs and their read counts, the gene's
+  exons to scale and its long introns squeezed with their true length written on each, and
+  one scale for every row so rows compare directly. Hovering an arc shows that junction's
+  count in every sample; clicking it opens the junction in a tab of tracks to see its reads.
+  Controls: minimum junction reads, one scale or one per sample, squeezed or to scale, and
+  Export SVG. The counts are of every read and no read is kept, so a comparison costs about a
+  megabyte per track however deep the gene (BTF3, 79,583 reads: 0.2 s). Saved in projects.
+  Automation: `tab` with `operation: "splicing"`; the snapshot's `tabs` carry `splicing_gene`.
 - Fixed: hovering a gene or other feature in the second or a later panel drew no highlight
   ring, though its tooltip appeared. The ring was tested against a rectangle that only spans
   the first panel. The same mistake kept the ring off a hovered or selected variant in a later

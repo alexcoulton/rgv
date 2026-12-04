@@ -97,7 +97,7 @@ pub use session::{
     SbxDisplayOptions, SbxSimplexTailMode, SessionAlignmentTrack, SessionDocument, SessionError,
     SessionFilters, SessionLocus, SessionPaneTrackState, SessionPresentationComposite,
     SessionPresentationGroup, SessionReadPanelState, SessionTab, SessionViewPanel,
-    SmrtKineticsMode, TrackChangeSet, TrackChannel, TrackIntent, TrackIntentError,
+    SmrtKineticsMode, SplicingView, TrackChangeSet, TrackChannel, TrackIntent, TrackIntentError,
     UltimaDisplayOptions, UltimaQualityMode, UnresolvedSessionSource, WorkspacePresentation,
 };
 pub use session::{IgvExportReport, IgvSessionExport};

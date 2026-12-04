@@ -307,5 +307,12 @@ impl Viewer {
         // After the copy-back above, which would otherwise overwrite the request this makes.
         self.show_server_browser(ui.ctx(), st);
         self.show_find_read(ui.ctx(), st);
+        // Last, over the track area: a splicing comparison takes the place of the tracks.
+        if let Some(frame) = st.splicing.clone()
+            && let Some(request) =
+                crate::splicing::tab::show_splicing_tab(ui, &frame, st.tab_strip.tabs.len() > 1)
+        {
+            st.splicing_request = Some(request);
+        }
     }
 }

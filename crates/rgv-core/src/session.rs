@@ -77,6 +77,41 @@ pub struct SessionViewPanel {
     pub read_panel_states: Vec<SessionReadPanelState>,
 }
 
+/// A splicing comparison: the gene it is of, the tracks compared and how they are drawn. The
+/// counts themselves are never saved; they are taken again from the files.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SplicingView {
+    /// The gene's name as the annotation gives it.
+    pub gene: String,
+    pub contig: String,
+    /// Zero-based, half-open span of the gene: the comparison's whole extent.
+    pub start: u64,
+    pub end: u64,
+    /// `true` forward, `false` reverse; absent when the annotation does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forward: Option<bool>,
+    /// Every transcript's exons, merged; zero-based, half-open.
+    pub exons: Vec<(u64, u64)>,
+    /// The span from the first coding base to the last, when the annotation gives one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coding: Option<(u64, u64)>,
+    /// The alignment tracks compared, top to bottom.
+    pub tracks: Vec<TrackId>,
+    /// Junctions with fewer reads than this are not drawn.
+    #[serde(default = "default_splicing_minimum_reads")]
+    pub minimum_reads: u32,
+    /// One depth and arc scale for every row, so rows compare directly.
+    #[serde(default = "default_true")]
+    pub shared_scale: bool,
+    /// Long introns drawn short.
+    #[serde(default = "default_true")]
+    pub squeeze: bool,
+}
+
+fn default_splicing_minimum_reads() -> u32 {
+    10
+}
+
 /// One tab of the window: a view of the document's tracks with panels of its own.
 ///
 /// The tab that was on screen is saved in the document's own `panels` and `active_panel`,
@@ -100,6 +135,9 @@ pub struct SessionTab {
     /// presentation is its own) and for a tab that hides what the window hides.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub visibility: Option<PresentationVisibility>,
+    /// Present for a splicing comparison; absent for an ordinary tab of tracks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub splicing: Option<SplicingView>,
 }
 
 fn first_panel_id() -> PanelId {

@@ -1140,6 +1140,11 @@ pub enum AutomationTabOperation {
     /// Bring back the tab closed last, where it was, and show it. Fails with `invalid_state`
     /// when no closed tab is remembered.
     Reopen,
+    /// Open a splicing comparison beside the tab on screen and show it: every alignment track
+    /// showing, over the selected gene or the gene model at the middle of the view, as
+    /// coverage and junction counts with introns squeezed. Fails with `invalid_state` when no
+    /// gene is there or no alignment track is showing.
+    Splicing,
     /// Name a tab. An empty name gives the tab back its locus for a name.
     Rename {
         /// Positive ID of the tab to name.
@@ -1159,7 +1164,7 @@ pub enum AutomationTabOperation {
 impl AutomationTabOperation {
     fn validate(&self) -> Result<(), String> {
         match self {
-            Self::New | Self::Reopen => Ok(()),
+            Self::New | Self::Reopen | Self::Splicing => Ok(()),
             Self::Select { tab_id } | Self::Close { tab_id } | Self::Move { tab_id, .. } => {
                 if *tab_id == 0 {
                     Err("tab_id must be positive".to_owned())
@@ -2749,6 +2754,9 @@ pub struct AutomationTabSnapshot {
     pub panel_count: usize,
     /// Whether this is the tab on screen.
     pub current: bool,
+    /// The gene a splicing comparison is of; absent for an ordinary tab of tracks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub splicing_gene: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

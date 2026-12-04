@@ -170,7 +170,10 @@ of `rgv_execute_batch` takes an `operation`: `new` (a copy of the view on screen
 once), `select`, `close`, `rename` and `move` with a `tab_id`, and `reopen` for the tab closed
 last. Every other command acts on the tab on screen. Panel IDs are unique across all tabs, and
 a panel of a tab that is not on screen cannot be addressed until that tab is shown. Tabs are
-saved in projects. Row visibility (`presentation_node_visible`, `presentation_group_visible`,
+saved in projects. `operation: "splicing"` opens a splicing comparison (every alignment track
+showing, over the selected gene or the gene at the middle of the view) as a tab; its entry in
+`tabs` carries `splicing_gene`, and the workspace reports as settled once its counts are in.
+Row visibility (`presentation_node_visible`, `presentation_group_visible`,
 `presentation_composite_visible`) belongs to the tab on screen; every other presentation
 setting is shared by all tabs.
 

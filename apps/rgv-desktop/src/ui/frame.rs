@@ -351,7 +351,10 @@ impl Viewer {
         let (properties_expanded_id, properties_expanded) = self.prepare_properties_panel_state();
         let (alignment_context_menu, alignment_context_menu_view) =
             self.prepare_alignment_context_menu();
+        let splicing = self.prepare_splicing_frame();
         let mut frame = ShellFrame {
+            splicing,
+            splicing_request: None,
             snapshot,
             inspect,
             align,

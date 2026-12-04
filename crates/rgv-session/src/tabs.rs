@@ -12,7 +12,7 @@
 //! panel for one on screen.
 
 use crate::panels::{Panel, PanelWorkspace, session_panel_documents};
-use rgv_core::{PanelId, PresentationVisibility, SessionDocument, SessionTab};
+use rgv_core::{PanelId, PresentationVisibility, SessionDocument, SessionTab, SplicingView};
 
 /// Identity of a tab for as long as the window is open. Never reused.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
@@ -39,6 +39,8 @@ struct Tab<P> {
     /// The rows the tab hid when it left the screen; `None` until it has left once, when it
     /// hides whatever the window hides.
     visibility: Option<PresentationVisibility>,
+    /// What a splicing comparison shows; `None` for an ordinary tab of tracks.
+    splicing: Option<SplicingView>,
 }
 
 struct ClosedTab<P> {
@@ -47,6 +49,7 @@ struct ClosedTab<P> {
     name: Option<String>,
     workspace: PanelWorkspace<P>,
     visibility: Option<PresentationVisibility>,
+    splicing: Option<SplicingView>,
 }
 
 /// What one tab is, for a tab strip or a snapshot.
@@ -59,6 +62,8 @@ pub struct TabInfo {
     pub locus: String,
     pub panel_count: usize,
     pub current: bool,
+    /// The gene a splicing comparison is of; `None` for an ordinary tab of tracks.
+    pub splicing_gene: Option<String>,
 }
 
 /// The panels that left the screen in a tab change. The host releases what it holds for each,
@@ -73,6 +78,7 @@ pub type RestoredTab<P> = (
     Option<String>,
     PanelWorkspace<P>,
     Option<PresentationVisibility>,
+    Option<SplicingView>,
 );
 
 /// The window's tabs. There is always at least one, and exactly one is on screen.
@@ -91,6 +97,7 @@ impl<P> Default for Tabs<P> {
                 name: None,
                 parked: None,
                 visibility: None,
+                splicing: None,
             }],
             current: 0,
             next_id: 2,
@@ -157,6 +164,16 @@ impl<P: Panel> Tabs<P> {
         self.tabs[self.current].visibility.as_ref()
     }
 
+    /// What the tab on screen compares, when it is a splicing comparison.
+    pub fn current_splicing(&self) -> Option<&SplicingView> {
+        self.tabs[self.current].splicing.as_ref()
+    }
+
+    /// Mutable counterpart of [`Self::current_splicing`].
+    pub fn current_splicing_mut(&mut self) -> Option<&mut SplicingView> {
+        self.tabs[self.current].splicing.as_mut()
+    }
+
     /// Whether a closed tab can be brought back.
     pub fn can_reopen(&self) -> bool {
         !self.closed.is_empty()
@@ -175,6 +192,7 @@ impl<P: Panel> Tabs<P> {
                     locus: locus_of(workspace),
                     panel_count: workspace.len(),
                     current: index == self.current,
+                    splicing_gene: tab.splicing.as_ref().map(|view| view.gene.clone()),
                 }
             })
             .collect()
@@ -230,6 +248,38 @@ impl<P: Panel> Tabs<P> {
     /// Opens a tab beside the one on screen showing the same panels at the same loci, and puts
     /// it on screen.
     pub fn open_copy(&mut self, on_screen: &mut PanelWorkspace<P>) -> TabChange {
+        let visibility = self.tabs[self.current].visibility.clone();
+        self.open_beside(on_screen, visibility, None)
+    }
+
+    /// Opens a splicing comparison beside the tab on screen and puts it on screen. Its panels
+    /// are a copy of the view it was opened from and show nothing: `hidden` hides every row,
+    /// so no reads are loaded for them while the comparison is on screen.
+    pub fn open_splicing(
+        &mut self,
+        on_screen: &mut PanelWorkspace<P>,
+        view: SplicingView,
+        hidden: PresentationVisibility,
+    ) -> TabChange {
+        self.open_beside(on_screen, Some(hidden), Some(view))
+    }
+
+    /// Opens an ordinary tab of tracks beside the one on screen, hiding the rows `visibility`
+    /// names, and puts it on screen.
+    pub fn open_tracks(
+        &mut self,
+        on_screen: &mut PanelWorkspace<P>,
+        visibility: PresentationVisibility,
+    ) -> TabChange {
+        self.open_beside(on_screen, Some(visibility), None)
+    }
+
+    fn open_beside(
+        &mut self,
+        on_screen: &mut PanelWorkspace<P>,
+        visibility: Option<PresentationVisibility>,
+        splicing: Option<SplicingView>,
+    ) -> TabChange {
         let mut next_panel_id = self.highest_panel_id(on_screen);
         let mut copy = parked_copy(on_screen);
         for panel in &mut copy.panels {
@@ -245,8 +295,8 @@ impl<P: Panel> Tabs<P> {
                 id,
                 name: None,
                 parked: Some(copy),
-                // A copy hides what the view it was copied from hides.
-                visibility: self.tabs[self.current].visibility.clone(),
+                visibility,
+                splicing,
             },
         );
         self.select(index, on_screen)
@@ -280,6 +330,7 @@ impl<P: Panel> Tabs<P> {
                 name: tab.name,
                 workspace,
                 visibility: tab.visibility,
+                splicing: tab.splicing,
             });
             if self.closed.len() > MAXIMUM_CLOSED_TABS {
                 self.closed.remove(0);
@@ -300,6 +351,7 @@ impl<P: Panel> Tabs<P> {
                 name: closed.name,
                 parked: Some(closed.workspace),
                 visibility: closed.visibility,
+                splicing: closed.splicing,
             },
         );
         if index <= self.current {
@@ -355,14 +407,15 @@ impl<P: Panel> Tabs<P> {
     /// the others are parked in the order given. `before` come ahead of it and `after` behind.
     pub fn restored(
         before: Vec<RestoredTab<P>>,
-        current_name: Option<String>,
+        shown: (Option<String>, Option<SplicingView>),
         after: Vec<RestoredTab<P>>,
         on_screen: &mut PanelWorkspace<P>,
     ) -> Self {
         let mut next_id = 1;
         let mut tab = |name: Option<String>,
                        parked: Option<PanelWorkspace<P>>,
-                       visibility: Option<PresentationVisibility>| {
+                       visibility: Option<PresentationVisibility>,
+                       splicing: Option<SplicingView>| {
             let id = TabId(next_id);
             next_id += 1;
             Tab {
@@ -370,6 +423,7 @@ impl<P: Panel> Tabs<P> {
                 name,
                 parked,
                 visibility,
+                splicing,
             }
         };
         let current = before.len();
@@ -377,13 +431,17 @@ impl<P: Panel> Tabs<P> {
         tabs.extend(
             before
                 .into_iter()
-                .map(|(name, workspace, visibility)| tab(name, Some(workspace), visibility)),
+                .map(|(name, workspace, visibility, splicing)| {
+                    tab(name, Some(workspace), visibility, splicing)
+                }),
         );
-        tabs.push(tab(current_name, None, None));
+        tabs.push(tab(shown.0, None, None, shown.1));
         tabs.extend(
             after
                 .into_iter()
-                .map(|(name, workspace, visibility)| tab(name, Some(workspace), visibility)),
+                .map(|(name, workspace, visibility, splicing)| {
+                    tab(name, Some(workspace), visibility, splicing)
+                }),
         );
         let restored = Self {
             tabs,
@@ -424,6 +482,7 @@ impl<P: Panel> Tabs<P> {
                     } else {
                         tab.visibility.clone()
                     },
+                    splicing: tab.splicing.clone(),
                 }
             })
             .collect()
@@ -453,14 +512,29 @@ impl<P: Panel> Tabs<P> {
                 content_top,
             )
             .ok()
-            .map(|workspace| (tab.name.clone(), workspace, tab.visibility.clone()))
+            .map(|workspace| {
+                (
+                    tab.name.clone(),
+                    workspace,
+                    tab.visibility.clone(),
+                    tab.splicing.clone(),
+                )
+            })
         };
         let before = session.tabs[..current].iter().filter_map(parked).collect();
         let after = session.tabs[current + 1..]
             .iter()
             .filter_map(parked)
             .collect();
-        Self::restored(before, session.tabs[current].name.clone(), after, on_screen)
+        Self::restored(
+            before,
+            (
+                session.tabs[current].name.clone(),
+                session.tabs[current].splicing.clone(),
+            ),
+            after,
+            on_screen,
+        )
     }
 
     /// The name of the tab on screen.

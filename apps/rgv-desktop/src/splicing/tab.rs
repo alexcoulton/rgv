@@ -1,0 +1,784 @@
+//! The splicing comparison as a tab of the window: which gene, which tracks, the counts asked
+//! for each, and the drawing of it.
+//!
+//! The tab's own panels show nothing (every row is hidden while it is on screen), so no reads
+//! are loaded on its account. What it draws comes from the counts in [`super::counts`], and it
+//! is painted over the track area.
+
+use super::{
+    counts::{CountsKey, CountsRequest, CountsState},
+    scene::{
+        Anchor, GeneModel, Palette, Rgb, Row, RowData, SAMPLE_COLORS, SceneOptions, Shape,
+        SplicingScene, build_scene, grouped,
+    },
+};
+use crate::Viewer;
+use anyhow::{Context as _, Result};
+use rgv_core::{PresentationNodeId, PresentationVisibility, SplicingView, TrackChannel, TrackId};
+use rgv_session::tabs::TabId;
+
+/// One compared track as shown this frame.
+#[derive(Clone, Debug)]
+pub(crate) struct SplicingRowFrame {
+    pub(crate) name: String,
+    pub(crate) state: CountsState,
+}
+
+/// The comparison on screen this frame.
+#[derive(Clone, Debug)]
+pub(crate) struct SplicingFrame {
+    pub(crate) view: SplicingView,
+    pub(crate) rows: Vec<SplicingRowFrame>,
+}
+
+/// What the comparison's controls asked for this frame. Applied after the frame.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum SplicingRequest {
+    MinimumReads(u32),
+    SharedScale(bool),
+    Squeeze(bool),
+    /// The figure as SVG text, to be written where the user says.
+    ExportSvg(String),
+    /// Show this junction's reads in a tab of tracks.
+    OpenJunction {
+        start: u64,
+        end: u64,
+    },
+    Retry,
+}
+
+/// The gene one transcript record belongs to, with every transcript of it in `records`.
+pub(crate) fn gene_of(
+    records: &[rgv_hts::FeatureRecord],
+    chosen: usize,
+    tracks: Vec<TrackId>,
+) -> Option<SplicingView> {
+    let record = records.get(chosen)?;
+    let identity = record.presentation_identity();
+    let symbol = identity.display_symbol.or(identity.record_name);
+    let gene_id = identity.gene_id;
+    // The other transcripts of the same gene: same strand, same symbol or gene id, touching.
+    let same_gene = |other: &rgv_hts::FeatureRecord| {
+        let other_identity = other.presentation_identity();
+        other.strand == record.strand
+            && other.contig == record.contig
+            && other.start < record.end
+            && other.end > record.start
+            && ((gene_id.is_some() && other_identity.gene_id == gene_id)
+                || (symbol.is_some()
+                    && other_identity.display_symbol.or(other_identity.record_name) == symbol))
+    };
+    let transcripts = records
+        .iter()
+        .enumerate()
+        .filter(|(index, other)| *index == chosen || same_gene(other))
+        .map(|(_, other)| other)
+        .collect::<Vec<_>>();
+    let start = transcripts.iter().map(|record| record.start).min()?;
+    let end = transcripts.iter().map(|record| record.end).max()?;
+    let exons = super::axis::merged_exons(
+        (start, end),
+        &transcripts
+            .iter()
+            .flat_map(|record| {
+                if record.blocks.is_empty() {
+                    vec![(record.start, record.end)]
+                } else {
+                    record.blocks.clone()
+                }
+            })
+            .collect::<Vec<_>>(),
+    );
+    let coding = transcripts
+        .iter()
+        .filter_map(|record| record.coding_interval)
+        .reduce(|(start, end), (other_start, other_end)| {
+            (start.min(other_start), end.max(other_end))
+        });
+    Some(SplicingView {
+        gene: symbol.or(gene_id).unwrap_or("Unnamed feature").to_owned(),
+        contig: record.contig.clone(),
+        start,
+        end,
+        forward: match record.strand {
+            rgv_hts::Strand::Forward => Some(true),
+            rgv_hts::Strand::Reverse => Some(false),
+            rgv_hts::Strand::Unstranded => None,
+        },
+        exons,
+        coding,
+        tracks,
+        minimum_reads: 10,
+        shared_scale: true,
+        squeeze: true,
+    })
+}
+
+impl Viewer {
+    /// The gene a comparison opened now would be of: the selected feature, or else the gene
+    /// model under the middle of the view.
+    pub(crate) fn splicing_view_for_current_view(&self) -> Result<SplicingView> {
+        let panel = self.session.panels.active();
+        let tracks = self
+            .session
+            .alignment_tracks
+            .iter()
+            .map(|track| track.config.id)
+            .filter(|id| {
+                self.session
+                    .track_presentation
+                    .effective_track_visibility(TrackChannel::Annotation, *id)
+                    .unwrap_or(true)
+            })
+            .collect::<Vec<_>>();
+        anyhow::ensure!(
+            !tracks.is_empty(),
+            "there is no alignment track showing to compare"
+        );
+        if let Some(selection) = panel.selected_feature
+            && let Some(records) = self.feature_lane_records(selection.track_id)
+            && let Some(view) = gene_of(records, selection.record_index, tracks.clone())
+        {
+            return Ok(view);
+        }
+        let interval = panel.viewport.interval();
+        let centre = interval.start() + interval.len() / 2;
+        panel
+            .track_snapshots
+            .iter()
+            .filter_map(|snapshot| match &snapshot.data {
+                rgv_engine::TrackSnapshotData::Features(records) => Some(records.as_slice()),
+                _ => None,
+            })
+            .find_map(|records| {
+                // Of the transcripts over the middle of the view, the one with most exons.
+                let chosen = records
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, record)| record.start <= centre && centre < record.end)
+                    .max_by_key(|(_, record)| record.blocks.len())
+                    .map(|(index, _)| index)?;
+                gene_of(records, chosen, tracks.clone())
+            })
+            .context(
+                "no gene is under the middle of the view: select a gene, or centre one, and try again",
+            )
+    }
+
+    /// Opens a splicing comparison of the gene at the current view beside the tab on screen.
+    pub(crate) fn open_splicing_tab(&mut self) -> Result<TabId> {
+        let view = self.splicing_view_for_current_view()?;
+        self.before_tab_change();
+        // Every row hidden: the comparison's own panels load and draw nothing.
+        let presentation = &self.session.track_presentation;
+        let origin = presentation.visibility();
+        let hidden = PresentationVisibility {
+            hidden: std::iter::once(PresentationNodeId::Reference)
+                .chain(
+                    presentation
+                        .pane_tracks
+                        .iter()
+                        .map(|node| PresentationNodeId::Track {
+                            channel: node.channel,
+                            track_id: node.track_id,
+                        }),
+                )
+                .collect(),
+            hidden_composites: Vec::new(),
+        };
+        let change = self
+            .session
+            .tabs
+            .open_splicing(&mut self.session.panels, view, hidden);
+        let id = self.session.tabs.current_id();
+        self.splicing_origin_visibility.insert(id, origin);
+        self.after_tab_change(change, "splicing comparison opened");
+        Ok(id)
+    }
+
+    /// The comparison on screen, with its counts asked for and whatever has arrived taken in.
+    /// `None` when the tab on screen is an ordinary tab of tracks.
+    pub(crate) fn prepare_splicing_frame(&mut self) -> Option<SplicingFrame> {
+        let view = self.session.tabs.current_splicing()?.clone();
+        self.splice_counts.poll();
+        let reference_path = self
+            .session
+            .reference_source
+            .as_ref()
+            .map(crate::sources::source_path);
+        let remote_reference_index_url = self.session.remote_reference_index_url.clone();
+        let mut rows = Vec::with_capacity(view.tracks.len());
+        for track_id in &view.tracks {
+            let Some(track) = self
+                .session
+                .alignment_tracks
+                .iter()
+                .find(|track| track.config.id == *track_id)
+            else {
+                continue;
+            };
+            let name = track.config.name.clone();
+            let Some(contig) = track.dictionary.as_ref().and_then(|dictionary| {
+                rgv_core::contig_spellings(&view.contig)
+                    .into_iter()
+                    .find_map(|spelling| dictionary.id_by_name(&spelling))
+            }) else {
+                rows.push(SplicingRowFrame {
+                    name,
+                    state: if track.dictionary.is_some() {
+                        CountsState::Failed(format!("this file has no {}", view.contig).into())
+                    } else {
+                        CountsState::Loading
+                    },
+                });
+                continue;
+            };
+            let filters = self.alignment_filters_for_track(*track_id);
+            let eligibility = rgv_session::alignment::coverage::alignment_coverage_eligibility(
+                &filters,
+                &track.active_filters,
+            )
+            .eligibility;
+            let options = rgv_hts::QueryOptions {
+                include_secondary: eligibility.include_secondary,
+                include_supplementary: eligibility.include_supplementary,
+                filter: eligibility.filter,
+                overlapping_mate_policy: eligibility.overlapping_mate_policy,
+                minimum_junction_flank: filters.minimum_junction_flank,
+                ..rgv_hts::QueryOptions::default()
+            };
+            let key = CountsKey {
+                track_id: *track_id,
+                contig,
+                start: view.start,
+                end: view.end,
+                filters: options.fingerprint(),
+            };
+            if self.splice_counts.state(&key).is_none() {
+                let (path, open_options) =
+                    rgv_session::alignment::track::alignment_source_open_request(
+                        &track.config,
+                        reference_path.clone(),
+                        remote_reference_index_url.clone(),
+                    );
+                self.splice_counts.ensure(CountsRequest {
+                    key: key.clone(),
+                    path,
+                    open_options,
+                    options,
+                });
+            }
+            rows.push(SplicingRowFrame {
+                name,
+                state: self
+                    .splice_counts
+                    .state(&key)
+                    .cloned()
+                    .unwrap_or(CountsState::Loading),
+            });
+        }
+        Some(SplicingFrame { view, rows })
+    }
+
+    pub(crate) fn apply_splicing_request(&mut self, request: SplicingRequest) {
+        match request {
+            SplicingRequest::MinimumReads(minimum) => {
+                if let Some(view) = self.session.tabs.current_splicing_mut() {
+                    view.minimum_reads = minimum.clamp(1, 1_000_000);
+                }
+            }
+            SplicingRequest::SharedScale(shared) => {
+                if let Some(view) = self.session.tabs.current_splicing_mut() {
+                    view.shared_scale = shared;
+                }
+            }
+            SplicingRequest::Squeeze(squeeze) => {
+                if let Some(view) = self.session.tabs.current_splicing_mut() {
+                    view.squeeze = squeeze;
+                }
+            }
+            SplicingRequest::Retry => self.splice_counts.forget_failures(),
+            SplicingRequest::ExportSvg(svg) => {
+                let name = self
+                    .session
+                    .tabs
+                    .current_splicing()
+                    .map_or_else(|| "splicing".to_owned(), |view| view.gene.clone());
+                if let Some(path) = rfd::FileDialog::new()
+                    .set_file_name(format!("{name}-splicing.svg"))
+                    .add_filter("SVG", &["svg"])
+                    .save_file()
+                {
+                    match std::fs::write(&path, svg) {
+                        Ok(()) => {
+                            self.session.data_status =
+                                format!("Wrote the comparison to {}", path.display());
+                        }
+                        Err(error) => self
+                            .report_error(format!("Could not write {}: {error}", path.display())),
+                    }
+                }
+            }
+            SplicingRequest::OpenJunction { start, end } => {
+                if let Err(error) = self.open_junction_in_tracks_tab(start, end) {
+                    self.report_error(error.to_string());
+                }
+            }
+        }
+        self.session.bump_workspace_revision();
+        self.window.request_redraw();
+    }
+
+    /// Opens a tab of tracks beside the comparison, on the junction with a margin either side,
+    /// hiding what the tab the comparison was opened from hid.
+    fn open_junction_in_tracks_tab(&mut self, start: u64, end: u64) -> Result<()> {
+        let view = self
+            .session
+            .tabs
+            .current_splicing()
+            .cloned()
+            .context("no comparison is on screen")?;
+        let origin = self
+            .splicing_origin_visibility
+            .get(&self.session.tabs.current_id())
+            .cloned()
+            .unwrap_or_default();
+        let margin = ((end - start) / 4).max(200);
+        let locus = format!(
+            "{}:{}-{}",
+            view.contig,
+            start.saturating_sub(margin) + 1,
+            end + margin
+        );
+        self.before_tab_change();
+        let change = self
+            .session
+            .tabs
+            .open_tracks(&mut self.session.panels, origin);
+        self.after_tab_change(change, "junction opened in a tab of tracks");
+        let panel_id = self.session.panels.active().id;
+        self.navigate_to_locus(panel_id, &locus)
+    }
+}
+
+fn color(rgb: Rgb) -> egui::Color32 {
+    egui::Color32::from_rgb(rgb.0, rgb.1, rgb.2)
+}
+
+/// Paints `scene` with its top-left corner at `origin`.
+fn paint_scene(painter: &egui::Painter, origin: egui::Pos2, scene: &SplicingScene) {
+    let at = |point: [f32; 2]| origin + egui::vec2(point[0], point[1]);
+    for shape in &scene.shapes {
+        match shape {
+            Shape::Rect {
+                min,
+                size,
+                radius,
+                fill,
+                stroke,
+                opacity,
+            } => {
+                let rect = egui::Rect::from_min_size(at(*min), egui::vec2(size[0], size[1]));
+                if let Some(fill) = fill {
+                    painter.rect_filled(rect, *radius, color(*fill).gamma_multiply(*opacity));
+                }
+                if let Some(stroke) = stroke {
+                    painter.rect_stroke(
+                        rect,
+                        *radius,
+                        egui::Stroke::new(1.0, color(*stroke)),
+                        egui::StrokeKind::Inside,
+                    );
+                }
+            }
+            Shape::Area {
+                top,
+                baseline,
+                fill,
+                opacity,
+            } => {
+                // A strip of quads between the line and its baseline: the area is not convex.
+                let fill = color(*fill).gamma_multiply(*opacity);
+                let mut mesh = egui::Mesh::default();
+                for point in top {
+                    mesh.colored_vertex(at(*point), fill);
+                    mesh.colored_vertex(at([point[0], *baseline]), fill);
+                }
+                for index in 0..top.len().saturating_sub(1) as u32 {
+                    let base = index * 2;
+                    mesh.add_triangle(base, base + 1, base + 2);
+                    mesh.add_triangle(base + 1, base + 3, base + 2);
+                }
+                painter.add(egui::Shape::mesh(mesh));
+            }
+            Shape::Line {
+                from,
+                to,
+                color: line,
+                width,
+            } => {
+                painter.line_segment(
+                    [at(*from), at(*to)],
+                    egui::Stroke::new(*width, color(*line)),
+                );
+            }
+            Shape::Arc {
+                from,
+                control,
+                to,
+                color: arc,
+                width,
+            } => {
+                painter.add(egui::epaint::QuadraticBezierShape::from_points_stroke(
+                    [at(*from), at(*control), at(*to)],
+                    false,
+                    egui::Color32::TRANSPARENT,
+                    egui::Stroke::new(*width, color(*arc)),
+                ));
+            }
+            Shape::Text {
+                at: position,
+                text,
+                size,
+                anchor,
+                color: text_color,
+                mono,
+                bold,
+            } => {
+                let font = if *mono {
+                    egui::FontId::monospace(*size)
+                } else if *bold {
+                    crate::theme::medium_font(painter.ctx(), *size)
+                } else {
+                    egui::FontId::proportional(*size)
+                };
+                // The scene places text by its baseline; egui by the box, a little lower.
+                painter.text(
+                    at([position[0], position[1] + size * 0.25]),
+                    match anchor {
+                        Anchor::Start => egui::Align2::LEFT_BOTTOM,
+                        Anchor::Middle => egui::Align2::CENTER_BOTTOM,
+                        Anchor::End => egui::Align2::RIGHT_BOTTOM,
+                    },
+                    text,
+                    font,
+                    color(*text_color),
+                );
+            }
+        }
+    }
+}
+
+/// The rows of a frame as the scene takes them.
+fn scene_rows(frame: &SplicingFrame) -> Vec<Row<'_>> {
+    frame
+        .rows
+        .iter()
+        .enumerate()
+        .map(|(index, row)| Row {
+            name: &row.name,
+            color: SAMPLE_COLORS[index % SAMPLE_COLORS.len()],
+            data: match &row.state {
+                CountsState::Loading => RowData::Loading,
+                CountsState::Failed(message) => RowData::Failed(message),
+                CountsState::Ready(counts) => RowData::Ready(counts),
+            },
+        })
+        .collect()
+}
+
+fn gene_model(view: &SplicingView) -> GeneModel {
+    GeneModel {
+        name: view.gene.clone(),
+        contig: view.contig.clone(),
+        start: view.start,
+        end: view.end,
+        forward: view.forward,
+        exons: view.exons.clone(),
+        coding: view.coding,
+    }
+}
+
+/// Draws the comparison over the track area, with its own controls along the top, and returns
+/// what those controls asked for.
+#[allow(clippy::too_many_lines)]
+pub(crate) fn show_splicing_tab(
+    ui: &egui::Ui,
+    frame: &SplicingFrame,
+    tab_strip_shown: bool,
+) -> Option<SplicingRequest> {
+    let mut request = None;
+    {
+        let screen = ui.ctx().content_rect();
+        let top = crate::ui::MENU_HEIGHT
+            + if tab_strip_shown {
+                crate::ui::frame::tab_strip::TAB_STRIP_HEIGHT
+            } else {
+                0.0
+            };
+        let area = egui::Rect::from_min_max(
+            egui::pos2(screen.left(), screen.top() + top),
+            egui::pos2(screen.right(), screen.bottom() - crate::ui::STATUS_HEIGHT),
+        );
+        if area.height() < 40.0 || area.width() < 200.0 {
+            return None;
+        }
+        let palette = if ui.visuals().dark_mode {
+            Palette::DARK
+        } else {
+            Palette::LIGHT
+        };
+        let options = SceneOptions {
+            minimum_reads: frame.view.minimum_reads,
+            shared_scale: frame.view.shared_scale,
+            squeeze: frame.view.squeeze,
+        };
+        let gene = gene_model(&frame.view);
+        let rows = scene_rows(frame);
+        let loading = frame
+            .rows
+            .iter()
+            .any(|row| matches!(row.state, CountsState::Loading));
+        let failed = frame
+            .rows
+            .iter()
+            .any(|row| matches!(row.state, CountsState::Failed(_)));
+        egui::Area::new(egui::Id::new("splicing-comparison"))
+            .order(egui::Order::Middle)
+            // No fade: the window repaints on demand, and a fade left half done shows the
+            // toolbar underneath through the comparison.
+            .fade_in(false)
+            .fixed_pos(area.min)
+            .show(ui.ctx(), |ui| {
+                ui.set_clip_rect(area);
+                // The whole area takes the pointer, so nothing reaches the hidden tracks.
+                let (_, _swallow) =
+                    ui.allocate_exact_size(area.size(), egui::Sense::click_and_drag());
+                // Opaque: the toolbar and tracks underneath must not show through.
+                ui.painter()
+                    .rect_filled(area, 0.0, ui.visuals().panel_fill.to_opaque());
+                let bar = egui::Rect::from_min_size(
+                    area.min,
+                    egui::vec2(area.width(), crate::ui::NAVIGATION_HEIGHT),
+                );
+                let mut bar_ui = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(bar.shrink2(egui::vec2(12.0, 4.0)))
+                        .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                );
+                let bar_ui = &mut bar_ui;
+                bar_ui.label(egui::RichText::new(&frame.view.gene).strong());
+                bar_ui.label(
+                    egui::RichText::new(format!(
+                        "{}:{}-{}",
+                        frame.view.contig,
+                        grouped(frame.view.start + 1),
+                        grouped(frame.view.end)
+                    ))
+                    .monospace()
+                    .weak(),
+                );
+                bar_ui.separator();
+                bar_ui.label("Minimum junction reads");
+                let mut minimum = frame.view.minimum_reads;
+                if bar_ui
+                    .add(
+                        egui::DragValue::new(&mut minimum)
+                            .range(1..=1_000_000)
+                            .speed(1.0),
+                    )
+                    .changed()
+                {
+                    request = Some(SplicingRequest::MinimumReads(minimum));
+                }
+                let mut shared = frame.view.shared_scale;
+                if bar_ui
+                    .checkbox(&mut shared, "Same scale for every sample")
+                    .changed()
+                {
+                    request = Some(SplicingRequest::SharedScale(shared));
+                }
+                let mut squeeze = frame.view.squeeze;
+                if bar_ui.checkbox(&mut squeeze, "Squeeze introns").changed() {
+                    request = Some(SplicingRequest::Squeeze(squeeze));
+                }
+                if failed && bar_ui.button("Try again").clicked() {
+                    request = Some(SplicingRequest::Retry);
+                }
+                if loading {
+                    bar_ui.add(egui::Spinner::new().size(14.0));
+                    bar_ui.label(egui::RichText::new("Counting reads…").weak());
+                }
+                let export = bar_ui
+                    .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.add_enabled(!loading, egui::Button::new("Export SVG…"))
+                            .on_hover_text("Save this figure as an SVG file")
+                    })
+                    .inner;
+                let plot =
+                    egui::Rect::from_min_max(egui::pos2(area.left(), bar.bottom()), area.max);
+                ui.painter().hline(
+                    plot.x_range(),
+                    plot.top(),
+                    egui::Stroke::new(1.0, ui.visuals().widgets.noninteractive.bg_stroke.color),
+                );
+                let wanted = [plot.width(), plot.height()];
+                let scene = build_scene(&gene, &rows, wanted, options, palette);
+                if export.clicked() {
+                    // The exported figure is the one on screen, on a light ground.
+                    let figure = build_scene(&gene, &rows, wanted, options, Palette::LIGHT);
+                    request = Some(SplicingRequest::ExportSvg(figure.to_svg()));
+                }
+                let mut plot_ui = ui.new_child(egui::UiBuilder::new().max_rect(plot));
+                egui::ScrollArea::vertical()
+                    .id_salt("splicing-comparison-rows")
+                    .auto_shrink([false, false])
+                    .show(&mut plot_ui, |ui| {
+                        let (rect, response) = ui.allocate_exact_size(
+                            egui::vec2(scene.size[0].min(plot.width()), scene.size[1]),
+                            egui::Sense::click(),
+                        );
+                        let painter = ui.painter_at(rect.intersect(plot));
+                        paint_scene(&painter, rect.min, &scene);
+                        let hovered = response.hover_pos().and_then(|pointer| {
+                            let local = pointer - rect.min;
+                            scene.arc_at([local.x, local.y]).copied()
+                        });
+                        if let Some(arc) = hovered {
+                            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                            // The hovered junction again, over itself, a little heavier.
+                            painter.add(egui::epaint::QuadraticBezierShape::from_points_stroke(
+                                [
+                                    rect.min + egui::vec2(arc.from[0], arc.from[1]),
+                                    rect.min + egui::vec2(arc.control[0], arc.control[1]),
+                                    rect.min + egui::vec2(arc.to[0], arc.to[1]),
+                                ],
+                                false,
+                                egui::Color32::TRANSPARENT,
+                                egui::Stroke::new(
+                                    arc.width + 2.5,
+                                    ui.visuals().strong_text_color(),
+                                ),
+                            ));
+                            if response.clicked() {
+                                request = Some(SplicingRequest::OpenJunction {
+                                    start: arc.start,
+                                    end: arc.end,
+                                });
+                            }
+                            if let Some(pointer) = response.hover_pos() {
+                                junction_card(ui, pointer, plot, frame, arc.start, arc.end);
+                            }
+                        }
+                    });
+            });
+        if loading {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(120));
+        }
+    }
+    request
+}
+
+/// The card beside the pointer: the junction, and its reads in every sample.
+fn junction_card(
+    ui: &egui::Ui,
+    pointer: egui::Pos2,
+    within: egui::Rect,
+    frame: &SplicingFrame,
+    start: u64,
+    end: u64,
+) {
+    let font = egui::FontId::proportional(12.5);
+    let mono = egui::FontId::monospace(12.0);
+    let strong = ui.visuals().strong_text_color();
+    let weak = ui.visuals().weak_text_color();
+    let counts = frame
+        .rows
+        .iter()
+        .map(|row| {
+            let depth = match &row.state {
+                CountsState::Ready(counts) => counts
+                    .junctions
+                    .iter()
+                    .find(|junction| junction.start == start && junction.end == end)
+                    .map_or(0, |junction| junction.depth),
+                _ => 0,
+            };
+            (row.name.as_str(), depth)
+        })
+        .collect::<Vec<_>>();
+    let line = 18.0;
+    let width = 300.0_f32;
+    let height = 58.0 + counts.len() as f32 * line + 26.0;
+    let mut min = pointer + egui::vec2(14.0, 14.0);
+    if min.x + width > within.right() {
+        min.x = pointer.x - 14.0 - width;
+    }
+    if min.y + height > within.bottom() {
+        min.y = pointer.y - 14.0 - height;
+    }
+    let card = egui::Rect::from_min_size(min, egui::vec2(width, height));
+    let painter = ui.ctx().layer_painter(egui::LayerId::new(
+        egui::Order::Tooltip,
+        egui::Id::new("splicing-card"),
+    ));
+    painter.rect_filled(card.expand(1.0), 8.0, ui.visuals().window_stroke.color);
+    painter.rect_filled(card, 7.0, ui.visuals().window_fill);
+    let left = card.left() + 12.0;
+    painter.text(
+        egui::pos2(left, card.top() + 10.0),
+        egui::Align2::LEFT_TOP,
+        format!("Junction · {} bp skipped", grouped(end - start)),
+        crate::theme::medium_font(ui.ctx(), 13.0),
+        strong,
+    );
+    painter.text(
+        egui::pos2(left, card.top() + 30.0),
+        egui::Align2::LEFT_TOP,
+        format!(
+            "{}:{}-{}",
+            frame.view.contig,
+            grouped(start + 1),
+            grouped(end)
+        ),
+        mono.clone(),
+        weak,
+    );
+    let mut y = card.top() + 54.0;
+    for (index, (name, depth)) in counts.iter().enumerate() {
+        let swatch = egui::Rect::from_min_size(egui::pos2(left, y + 3.0), egui::vec2(9.0, 9.0));
+        painter.rect_filled(
+            swatch,
+            2.0,
+            color(SAMPLE_COLORS[index % SAMPLE_COLORS.len()]),
+        );
+        let shown = if name.chars().count() > 28 {
+            format!("{}…", name.chars().take(27).collect::<String>())
+        } else {
+            (*name).to_owned()
+        };
+        painter.text(
+            egui::pos2(left + 16.0, y),
+            egui::Align2::LEFT_TOP,
+            shown,
+            font.clone(),
+            weak,
+        );
+        painter.text(
+            egui::pos2(card.right() - 12.0, y),
+            egui::Align2::RIGHT_TOP,
+            grouped(u64::from(*depth)),
+            mono.clone(),
+            strong,
+        );
+        y += line;
+    }
+    painter.text(
+        egui::pos2(left, y + 6.0),
+        egui::Align2::LEFT_TOP,
+        "Click to see its reads in a tab of tracks",
+        egui::FontId::proportional(11.5),
+        weak,
+    );
+}

@@ -469,6 +469,21 @@ members. If parent columns are unavailable, RGV states that it is retaining VCF 
   seconds. Tabs are saved in projects with their names, panels and scroll, and the project
   reopens on the tab it was saved on. Replacing the genome closes the tabs that are not on
   screen.
+- **Comparing splicing between samples.** Select a gene (or put one at the middle of the
+  view) and choose **View > Compare Splicing in New Tab**. The new tab shows one row for each
+  alignment track that was showing: its coverage across the gene, and an arc for each splice
+  junction with the number of reads that support it. Exons are drawn to scale and long introns
+  are squeezed to a fixed width, each marked with a break and its true length, so the exons
+  and the junctions fill the picture; **Squeeze introns** turns that off. **Same scale for
+  every sample** (on by default) gives every row one depth scale and one arc-width scale, so a
+  taller peak or a thicker arc means more reads; turn it off to give each row its own.
+  **Minimum junction reads** hides weaker junctions. Hover an arc for its coordinates and its
+  count in every sample; click it to open that junction in a tab of tracks, where its reads
+  can be seen. **Export SVG** saves the figure as it is on screen, on a light ground. The
+  comparison covers one gene and does not pan or zoom; open another for another gene. Its
+  counts are of every read that passes each track's filters, taken in one pass that keeps no
+  read, so it works however deep the gene and costs almost no memory. It is a tab like any
+  other: it can be named, reordered, closed, reopened and saved in the project.
 - A panel's coordinate ruler is a control too: a click centres the view on that base, a drag
   across pans, and a drag down or up zooms in or out about the base under the pointer, for
   closing in on a short stretch precisely. One drag can pan and zoom together.

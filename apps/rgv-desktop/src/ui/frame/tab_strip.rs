@@ -20,6 +20,8 @@ pub(crate) enum TabRequest {
     /// Close every tab but this one.
     CloseOthers(usize),
     Reopen,
+    /// Open a splicing comparison of the gene at the view.
+    Splicing,
     Rename(usize, String),
     Move(usize, usize),
 }
@@ -35,7 +37,9 @@ pub(crate) struct TabStripDraft {
 /// What a tab is called: the name it was given, or the place it shows.
 pub(crate) fn tab_title(tab: &TabInfo) -> String {
     tab.name.clone().unwrap_or_else(|| {
-        if tab.panel_count > 1 {
+        if let Some(gene) = &tab.splicing_gene {
+            format!("Splicing · {gene}")
+        } else if tab.panel_count > 1 {
             format!("{} +{}", tab.locus, tab.panel_count - 1)
         } else {
             tab.locus.clone()
@@ -294,6 +298,11 @@ impl Viewer {
             TabRequest::Reopen => {
                 self.reopen_closed_tab();
             }
+            TabRequest::Splicing => {
+                if let Err(error) = self.open_splicing_tab() {
+                    self.report_error(error.to_string());
+                }
+            }
             TabRequest::Rename(index, name) => {
                 self.rename_tab(index, Some(name));
             }
@@ -331,6 +340,7 @@ mod tests {
             locus: "chr12:6,531,000-6,532,000".to_owned(),
             panel_count: panels,
             current: false,
+            splicing_gene: None,
         }
     }
 
@@ -339,6 +349,11 @@ mod tests {
         assert_eq!(tab_title(&tab(Some("GAPDH"), 3)), "GAPDH");
         assert_eq!(tab_title(&tab(None, 1)), "chr12:6,531,000-6,532,000");
         assert_eq!(tab_title(&tab(None, 3)), "chr12:6,531,000-6,532,000 +2");
+        let comparison = TabInfo {
+            splicing_gene: Some("BTF3".to_owned()),
+            ..tab(None, 1)
+        };
+        assert_eq!(tab_title(&comparison), "Splicing · BTF3");
     }
 
     #[test]

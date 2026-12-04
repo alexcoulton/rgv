@@ -27,6 +27,7 @@ mod inspection;
 mod launch;
 mod runtime;
 mod sources;
+mod splicing;
 mod theme;
 mod ui;
 mod workspace;
@@ -1582,6 +1583,11 @@ struct Viewer {
     /// The stretch of a Downsampled strip clicked for its details, which Properties shows
     /// while nothing else is selected.
     sampling_inspection: Option<ui::frame::sampling_marks::SamplingInspection>,
+    /// Coverage and junction counts for the genes splicing comparisons show.
+    splice_counts: splicing::counts::SpliceCountsLoader,
+    /// What the tab each comparison was opened from hid, for the tabs of tracks opened from
+    /// the comparison.
+    splicing_origin_visibility: HashMap<rgv_session::tabs::TabId, rgv_core::PresentationVisibility>,
     /// Work waiting for a view to hold every read; see [`workspace::every_read`].
     every_read: workspace::every_read::EveryReadRequests,
     index_build_tasks: Vec<crate::app::tasks::IndexBuildTask>,

@@ -103,7 +103,7 @@ impl Viewer {
 
     /// Settles what is in progress on the panels about to leave the screen, so nothing of it
     /// is lost or carried into the next tab.
-    fn before_tab_change(&mut self) {
+    pub(crate) fn before_tab_change(&mut self) {
         self.finish_overview_capture();
         self.finish_vertical_scrollbar_drag();
         self.dragging = false;
@@ -141,7 +141,7 @@ impl Viewer {
 
     /// Lets go of what was held for the panels that left the screen, and brings up the panels
     /// that are on it now.
-    fn after_tab_change(&mut self, change: TabChange, reason: &'static str) {
+    pub(crate) fn after_tab_change(&mut self, change: TabChange, reason: &'static str) {
         for panel_id in change.left_screen {
             self.release_panel_off_screen(panel_id);
         }
@@ -224,6 +224,13 @@ impl Viewer {
                 Ok(_) => automation_failure(
                     AutomationErrorCode::InvalidState,
                     "The only remaining tab cannot be closed",
+                ),
+                Err(error) => automation_failure(AutomationErrorCode::InvalidState, error),
+            },
+            Operation::Splicing => match self.open_splicing_tab() {
+                Ok(id) => done(
+                    self,
+                    format!("Opened a splicing comparison in tab {}", id.get()),
                 ),
                 Err(error) => automation_failure(AutomationErrorCode::InvalidState, error),
             },

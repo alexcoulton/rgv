@@ -1,7 +1,7 @@
 # Tabs plan
 
-Status: **stages 1 to 4 built** (4 December 2026). Stage 5, the Sashimi comparison, waits on
-its design decisions. Written 4 December 2026.
+Status: **all five stages built** (4 December 2026). What each left undone is listed in its
+results below. Written 4 December 2026.
 
 ## 1. Goal
 
@@ -364,3 +364,38 @@ Both are now released when a panel leaves the screen. The same four tabs after t
 
 Pinned memory now follows the tab on screen, and the chr5 view loads with its reads, genes
 and junctions.
+
+### Stage 5 (4 December 2026)
+
+The splicing comparison is a kind of tab. Decided with the user: one gene at a time, no
+panning beyond it; arcs above the coverage only; one colour per sample; counts for every
+sample in the hover card; rows scroll when there are too many to fit.
+
+**How it gets its numbers.** No new loading engine was needed. A plain region query already
+counts every eligible read into its coverage and junction summaries and stops *keeping*
+reads at its limit; asked with a limit of one it returns the counts and nothing else. Each
+compared track runs that query for the gene on a thread of its own with its own handle on
+the file. Measured on BTF3 in the ENCODE RNA-seq file: 79,583 reads counted in 34 ms, 645 KB
+held, and the junction counts equal those the inline Sashimi lane shows (13,172, 11,267,
+10,842, 9,837).
+
+**How it is drawn.** The gene's transcripts are merged into one set of exons. An axis maps
+the gene across the plot with every exon at one scale and each stretch between exons that
+would be wider than 72 points drawn at 72 points. Counts and axis become a list of shapes,
+which the window paints and the SVG export writes, so the export is the picture on screen.
+
+**How it sits in the window.** The tab keeps a copy of the panels it was opened from, with
+every row hidden, and asks for no reads on their account; the comparison is painted over the
+track area. Its settled state is that of its counts.
+
+Checked in the running app: the comparison of BTF3 with the same file loaded as two tracks
+(rows identical, as they must be), opening in 0.2 s; going back to the tracks tab restores
+tracks and reads; the project saves the comparison with its gene and exons.
+
+Not checked, needing a pointer: the hover card, a click on an arc opening a tab of tracks,
+the three controls in the toolbar, and the Export SVG dialog. The SVG text itself is covered
+by a unit test.
+
+Not built: PNG export from the tab; picking one transcript; hiding a row from inside the
+tab; panning or zooming; a second real sample to compare (only one RNA-seq file is in the
+test set, so every comparison so far is of a file with itself).

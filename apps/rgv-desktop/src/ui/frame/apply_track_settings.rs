@@ -474,6 +474,9 @@ impl Viewer {
         if let Some(request) = st.tab_strip.request.take() {
             self.apply_tab_request(request);
         }
+        if let Some(request) = st.splicing_request.take() {
+            self.apply_splicing_request(request);
+        }
         if let Some(inspection) = st.sampling_inspect.take() {
             self.sampling_inspection = inspection;
             self.mark_display_dirty("downsampled strip details");
