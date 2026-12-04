@@ -452,6 +452,11 @@ impl Viewer {
                         .and_then(|presented| presented.lane.snapshot.as_ref())
                         .map(|snapshot| snapshot.reads().atlas().sampling_shortfalls())
                         .unwrap_or_else(|| Arc::from([])),
+                    sampled_from_reads: presented
+                        .filter(|presented| presented.lane.scene_contracts_current)
+                        .and_then(|presented| presented.lane.snapshot.as_ref())
+                        .and_then(|snapshot| snapshot.reads().atlas().downsampled_read_counts())
+                        .map(|(_, eligible)| eligible),
                 });
             }
             let read_frame_name = self.read_panel_frame_name(panel_id, track, presented);
@@ -626,7 +631,7 @@ fn read_panel_notice(
                         // Zooming in is not promised here: inside one loaded tile it loads the
                         // same reads. The banner offers it where it would help.
                         "Coverage is shown without them. To see the reads, raise the cache \
-                         budget (Settings) or show a sample of them."
+                         budget (Settings). A track set to Complete can be set to Downsampled."
                             .to_owned()
                     } else {
                         message.to_owned()
@@ -673,15 +678,17 @@ fn read_panel_notice(
                     // The same situation as the cache being too small, said the same way and
                     // with the same ways out.
                     let summary = format!(
-                        "Too many reads to show here: {eligible_records}, and this track shows \
-                         every read only up to {complete_read_limit}."
+                        "{}.",
+                        rgv_session::alignment::events::too_many_for_complete(
+                            eligible_records,
+                            complete_read_limit as u64
+                        )
                     );
                     Some(ReadPanelNotice {
                         kind: ReadPanelNoticeKind::Unavailable,
                         detail: Some(format!(
-                            "{summary} Coverage is shown without them. Zoom in, show a sample \
-                             of the reads, or raise the track's complete-read limit in its \
-                             settings."
+                            "{summary} Coverage is shown without them. Zoom in, set the track \
+                             to Downsampled, or raise its complete-read limit in its settings."
                         )),
                         summary,
                         refusal: Some(crate::workspace::panels::ReadsRefusal::Count {

@@ -241,7 +241,7 @@ impl Viewer {
                 self.navigate_to_locus(panel_id, &locus)?;
                 self.session.data_status = format!("Zoomed in to {locus}");
             }
-            ReadNoticeAction::ShowASample => {
+            ReadNoticeAction::Downsample => {
                 let mut settings = self
                     .session
                     .alignment_settings(track_id)
@@ -249,8 +249,45 @@ impl Viewer {
                 settings.filters.read_sampling =
                     rgv_core::AlignmentReadSampling::downsampled_default();
                 self.set_alignment_settings(vec![(track_id, settings)])?;
+                self.session.data_status = "Set to Downsampled: a sample of the reads is shown; \
+                                            coverage still counts every read"
+                    .to_owned();
+            }
+            ReadNoticeAction::ShowEveryRead => {
+                let mut settings = self
+                    .session
+                    .alignment_settings(track_id)
+                    .context("the alignment track was not found")?;
+                settings.filters.read_sampling = rgv_core::AlignmentReadSampling::Complete;
+                self.set_alignment_settings(vec![(track_id, settings)])?;
+                self.session.data_status = "Set to Complete: every read is shown".to_owned();
+            }
+            ReadNoticeAction::ReadsPerWindow(reads) => {
+                let mut settings = self
+                    .session
+                    .alignment_settings(track_id)
+                    .context("the alignment track was not found")?;
+                let window_bases = match settings.filters.read_sampling {
+                    rgv_core::AlignmentReadSampling::Downsampled { window_bases, .. } => {
+                        window_bases
+                    }
+                    rgv_core::AlignmentReadSampling::Complete => {
+                        match rgv_core::AlignmentReadSampling::downsampled_default() {
+                            rgv_core::AlignmentReadSampling::Downsampled {
+                                window_bases, ..
+                            } => window_bases,
+                            rgv_core::AlignmentReadSampling::Complete => 50,
+                        }
+                    }
+                };
+                settings.filters.read_sampling = rgv_core::AlignmentReadSampling::Downsampled {
+                    window_bases,
+                    maximum_reads: reads
+                        .clamp(1, rgv_core::AlignmentReadSampling::MAXIMUM_READS_PER_WINDOW),
+                };
+                self.set_alignment_settings(vec![(track_id, settings)])?;
                 self.session.data_status =
-                    "Showing a sample of the reads; coverage still counts every read".to_owned();
+                    format!("Downsampled to {reads} reads per {window_bases} bp");
             }
         }
         self.mark_display_dirty("read notice action");

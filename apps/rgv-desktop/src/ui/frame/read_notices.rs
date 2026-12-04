@@ -75,8 +75,12 @@ pub(crate) enum ReadNoticeAction {
     RaiseCache(usize),
     /// Narrow the view about its centre to this share of its width, which should fit.
     ZoomToFit(f64),
-    /// Show a sample of the reads instead of every one.
-    ShowASample,
+    /// Set the track to Downsampled: a sample of the reads instead of every one.
+    Downsample,
+    /// Set the track to Complete: every read.
+    ShowEveryRead,
+    /// Stay Downsampled, drawing up to this many reads in each window.
+    ReadsPerWindow(u32),
 }
 
 impl ReadNoticeAction {
@@ -85,7 +89,9 @@ impl ReadNoticeAction {
             Self::Retry => "Retry".to_owned(),
             Self::RaiseCache(mib) => format!("Raise cache to {mib} MiB"),
             Self::ZoomToFit(_) => "Zoom in".to_owned(),
-            Self::ShowASample => "Show a sample".to_owned(),
+            Self::Downsample => "Downsample".to_owned(),
+            Self::ShowEveryRead => "Complete".to_owned(),
+            Self::ReadsPerWindow(reads) => format!("{reads} reads per window"),
         }
     }
 
@@ -100,9 +106,13 @@ impl ReadNoticeAction {
                 "Narrows the view about its centre, to at most half its width, so it holds \
                  fewer reads. If there are still too many, the button is offered again."
             }
-            Self::ShowASample => {
-                "Switches this track to downsampled reads: a stable subset in deep places, \
-                 with coverage still counting every read."
+            Self::Downsample => {
+                "Sets this track's read display to Downsampled: a stable subset of reads in \
+                 deep places, with coverage still counting every read."
+            }
+            Self::ShowEveryRead => "Sets this track's read display to Complete: every read.",
+            Self::ReadsPerWindow(_) => {
+                "Keeps the track Downsampled, drawing up to this many reads in each window."
             }
         }
     }
@@ -154,11 +164,11 @@ pub(crate) fn read_notice_actions(
                 // sample holds far less. A view already sampled has nothing more to give
                 // that way.
                 if !sampled {
-                    actions.push(ReadNoticeAction::ShowASample);
+                    actions.push(ReadNoticeAction::Downsample);
                 }
             }
             crate::workspace::panels::ReadsRefusal::Count { .. } => {
-                actions.push(ReadNoticeAction::ShowASample);
+                actions.push(ReadNoticeAction::Downsample);
             }
         }
     }
@@ -508,7 +518,7 @@ mod tests {
             [
                 ReadNoticeAction::ZoomToFit(_),
                 ReadNoticeAction::RaiseCache(1024),
-                ReadNoticeAction::ShowASample
+                ReadNoticeAction::Downsample
             ]
         ));
         // A view already showing a sample has nothing more to give that way.
@@ -527,7 +537,7 @@ mod tests {
             narrow.as_slice(),
             [
                 ReadNoticeAction::RaiseCache(1024),
-                ReadNoticeAction::ShowASample
+                ReadNoticeAction::Downsample
             ]
         ));
         // More reads than the track shows in full: counted over the view, so zoom helps.
@@ -540,10 +550,7 @@ mod tests {
         };
         assert!(matches!(
             read_notice_actions(&counted, 512, false, 5_000).as_slice(),
-            [
-                ReadNoticeAction::ZoomToFit(_),
-                ReadNoticeAction::ShowASample
-            ]
+            [ReadNoticeAction::ZoomToFit(_), ReadNoticeAction::Downsample]
         ));
     }
 }

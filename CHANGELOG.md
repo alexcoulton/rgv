@@ -5,6 +5,14 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Click the orange "Downsampled" strip for options.** Choose how many reads each window
+  draws (50 to 1,000), switch the track to Complete where the loaded reads are within its
+  limit (and see why not where they are not), or open the track's read display settings.
+- One pair of words for the two read displays everywhere: **Downsampled** and **Complete**.
+  The notice's "Show a sample" button is now "Downsample", and the notice for a track set to
+  Complete says so, with thousands separators: "Too many reads to show here: 995,176. This
+  track is set to Complete, which shows every read up to 50,000."
+
 - Fixed: at a very deep place, zooming in to per-base detail could be refused as "too many
   reads" although the wider view had just shown them. Reading the stretch again for the
   per-base counts held a second copy of every read's position for a moment.

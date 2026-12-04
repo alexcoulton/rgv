@@ -1009,12 +1009,30 @@ impl Viewer {
                             (wanted, action),
                             ("zoom", ReadNoticeAction::ZoomToFit(_))
                                 | ("raise_cache", ReadNoticeAction::RaiseCache(_))
-                                | ("sample", ReadNoticeAction::ShowASample)
+                                | ("sample" | "downsample", ReadNoticeAction::Downsample)
                                 | ("retry", ReadNoticeAction::Retry)
                         )
                     })
                     .ok_or_else(|| anyhow::anyhow!("the read panel offers no {wanted:?} now"))?;
                 self.apply_read_notice_action(panel_id, track_id, action)?;
+                self.window.request_redraw();
+            }
+            // The track's read display, as the strip's menu sets it: "complete", "downsampled",
+            // or a number of reads to draw in each window.
+            AutomationOptionScope::Workspace if key == "read_display" => {
+                use crate::ui::frame::read_notices::ReadNoticeAction;
+                let action = match (value.as_str(), value.as_u64()) {
+                    (Some("complete"), _) => ReadNoticeAction::ShowEveryRead,
+                    (Some("downsampled"), _) => ReadNoticeAction::Downsample,
+                    (_, Some(reads)) => {
+                        ReadNoticeAction::ReadsPerWindow(u32::try_from(reads).unwrap_or(u32::MAX))
+                    }
+                    _ => anyhow::bail!(
+                        "read_display must be \"complete\", \"downsampled\" or a number of reads"
+                    ),
+                };
+                let panel_id = self.session.panels.active().id;
+                self.apply_read_notice_action(panel_id, alignment_track, action)?;
                 self.window.request_redraw();
             }
             AutomationOptionScope::Workspace if key == "zoom_to_data" => {

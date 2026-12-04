@@ -62,6 +62,8 @@ pub(crate) struct ReadPanelDisplayCache {
     pub(crate) notice: Option<ReadPanelNotice>,
     /// The sampling windows of the drawn reads in which reads were left out.
     pub(crate) sampling_shortfalls: Arc<[rgv_alignment_scene::SamplingShortfall]>,
+    /// How many reads the loaded stretch holds, where sampling drew fewer than that.
+    pub(crate) sampled_from_reads: Option<usize>,
 }
 
 /// What a read panel says instead of, or over, its reads.

@@ -437,9 +437,8 @@ pub fn poll_alignment_events<H: PresentationHost>(host: &mut H) {
                             eligible_records,
                             ..
                         } => {
-                            session.data_status = format!(
-                                "Too many reads to show here: {eligible_records}, and this track shows every read only up to {complete_read_limit}"
-                            );
+                            session.data_status =
+                                too_many_for_complete(eligible_records, complete_read_limit as u64);
                         }
                     }
                 }
@@ -518,9 +517,8 @@ pub fn poll_alignment_events<H: PresentationHost>(host: &mut H) {
                     );
                 }
                 if Some(track_id) == primary_id && panel_id == active_panel_id {
-                    session.data_status = format!(
-                        "Too many reads to show here: {eligible_records}, and this track shows every read only up to {complete_read_limit}"
-                    );
+                    session.data_status =
+                        too_many_for_complete(eligible_records, complete_read_limit as u64);
                 }
                 rebuild_display = true;
                 prepare_frame = true;
@@ -1170,6 +1168,31 @@ pub fn reads_refusal_sizes(notice: &str) -> Option<(u64, u64)> {
     Some((needed.parse().ok()?, limit.parse().ok()?))
 }
 
+/// What is said where a track set to Complete has more reads in view than its limit.
+#[must_use]
+pub fn too_many_for_complete(eligible: u64, limit: u64) -> String {
+    format!(
+        "Too many reads to show here: {}. This track is set to Complete, which shows every \
+         read up to {}",
+        grouped(eligible),
+        grouped(limit)
+    )
+}
+
+/// `value` with thousands separators.
+#[must_use]
+pub fn grouped(value: u64) -> String {
+    let digits = value.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
+}
+
 /// What the reads lane says when the reads of a view need more memory than the cache allows.
 /// `pressure` is the ledger's refusal, which names the bytes asked for and the limit.
 fn reads_refused_message(pressure: &str) -> String {
@@ -1185,13 +1208,14 @@ fn reads_refused_message(pressure: &str) -> String {
     match (bytes_after("requested"), bytes_after("limit")) {
         (Some(needed), Some(limit)) => format!(
             "{REFUSAL_OPENING}{}{REFUSAL_MIDDLE}{} MiB. Coverage is shown without them. Raise \
-             the cache budget in Settings, or show a sample of the reads.",
+             the cache budget in Settings; a track set to Complete can be set to Downsampled.",
             mebibytes(needed),
             mebibytes(limit)
         ),
         _ => format!(
             "Too many reads to show here for the cache budget ({pressure}). Coverage is shown \
-             without them. Raise the cache budget in Settings, or show a sample of the reads."
+             without them. Raise the cache budget in Settings; a track set to Complete can be set \
+             to Downsampled."
         ),
     }
 }
@@ -1209,14 +1233,12 @@ mod reads_refused_message_tests {
         assert!(message.starts_with(
             "Too many reads to show here: they need 410 MiB and the cache allows 410 MiB."
         ));
-        assert!(
-            message.ends_with("Raise the cache budget in Settings, or show a sample of the reads.")
-        );
+        assert!(message.ends_with("a track set to Complete can be set to Downsampled."));
         // The window reads the sizes back to offer a budget that fits.
         assert_eq!(reads_refusal_sizes(&message), Some((410, 410)));
         assert_eq!(reads_refusal_sizes("Couldn't load reads here"), None);
         // A refusal worded another way is still explained, with its own words kept.
         let other = reads_refused_message("transient scratch refused");
-        assert!(other.contains("transient scratch refused") && other.contains("show a sample"));
+        assert!(other.contains("transient scratch refused") && other.contains("Downsampled"));
     }
 }
