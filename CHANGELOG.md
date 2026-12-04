@@ -5,6 +5,12 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **The "too many reads" notice offers the ways out that will work.** Where the reads do not
+  fit the cache: raise the cache, and, if the track shows every read, show a sample instead.
+  Where a track shows every read and there are more than its limit: zoom in, or show a
+  sample. "Zoom in" is no longer offered where it cannot help: reads are loaded in stretches
+  of 32,768 bases, so inside one stretch a narrower view loads the same reads.
+
 - Fixed: in a downsampled view, the automation read export and alignment search failed, and
   "Mark reads with this base" could not see the reads that were not drawn. Each now has the
   view load every read first, does its work, and lets the view go back to its sample. At a

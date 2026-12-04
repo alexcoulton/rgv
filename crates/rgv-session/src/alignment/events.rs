@@ -1184,14 +1184,14 @@ fn reads_refused_message(pressure: &str) -> String {
     let mebibytes = |bytes: u64| bytes.div_ceil(1 << 20);
     match (bytes_after("requested"), bytes_after("limit")) {
         (Some(needed), Some(limit)) => format!(
-            "{REFUSAL_OPENING}{}{REFUSAL_MIDDLE}{} MiB. Coverage is shown without them. Zoom \
-             in, or raise the cache budget in Settings.",
+            "{REFUSAL_OPENING}{}{REFUSAL_MIDDLE}{} MiB. Coverage is shown without them. Raise \
+             the cache budget in Settings, or show a sample of the reads.",
             mebibytes(needed),
             mebibytes(limit)
         ),
         _ => format!(
             "Too many reads to show here for the cache budget ({pressure}). Coverage is shown \
-             without them. Zoom in, or raise the cache budget in Settings."
+             without them. Raise the cache budget in Settings, or show a sample of the reads."
         ),
     }
 }
@@ -1209,12 +1209,14 @@ mod reads_refused_message_tests {
         assert!(message.starts_with(
             "Too many reads to show here: they need 410 MiB and the cache allows 410 MiB."
         ));
-        assert!(message.ends_with("Zoom in, or raise the cache budget in Settings."));
+        assert!(
+            message.ends_with("Raise the cache budget in Settings, or show a sample of the reads.")
+        );
         // The window reads the sizes back to offer a budget that fits.
         assert_eq!(reads_refusal_sizes(&message), Some((410, 410)));
         assert_eq!(reads_refusal_sizes("Couldn't load reads here"), None);
         // A refusal worded another way is still explained, with its own words kept.
         let other = reads_refused_message("transient scratch refused");
-        assert!(other.contains("transient scratch refused") && other.contains("Zoom in"));
+        assert!(other.contains("transient scratch refused") && other.contains("show a sample"));
     }
 }

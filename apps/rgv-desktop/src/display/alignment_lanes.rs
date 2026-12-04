@@ -623,8 +623,10 @@ fn read_panel_notice(
                         _ => message.to_owned(),
                     },
                     detail: Some(if refusal.is_some() {
-                        "Coverage is shown without them. Zoom in, or raise the cache budget \
-                         (Settings), to see the reads."
+                        // Zooming in is not promised here: inside one loaded tile it loads the
+                        // same reads. The banner offers it where it would help.
+                        "Coverage is shown without them. To see the reads, raise the cache \
+                         budget (Settings) or show a sample of them."
                             .to_owned()
                     } else {
                         message.to_owned()

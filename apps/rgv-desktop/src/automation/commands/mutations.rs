@@ -994,7 +994,12 @@ impl Viewer {
                     })
                     .and_then(|reads| reads.notice.as_ref())
                     .map(|notice| {
-                        read_notice_actions(notice, self.session.settings.cache_budget_mib)
+                        read_notice_actions(
+                            notice,
+                            self.session.settings.cache_budget_mib,
+                            self.track_shows_a_sample(track_id),
+                            panel.viewport.interval().len(),
+                        )
                     })
                     .unwrap_or_default();
                 let action = offered

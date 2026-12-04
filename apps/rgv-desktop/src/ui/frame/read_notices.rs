@@ -108,10 +108,14 @@ impl ReadNoticeAction {
     }
 }
 
-/// The ways out a notice offers, most direct first.
+/// The ways out a notice offers, most direct first. `sampled`: whether the track already
+/// shows a sample of its reads; showing one is offered only where it does not. `view_bases`:
+/// the width of the view; zooming in is offered only where it would load fewer reads.
 pub(crate) fn read_notice_actions(
     notice: &ReadPanelNotice,
     cache_budget_mib: usize,
+    sampled: bool,
+    view_bases: u64,
 ) -> Vec<ReadNoticeAction> {
     let mut actions = Vec::new();
     if matches!(notice.kind, ReadPanelNoticeKind::Failure { retry: true }) {
@@ -120,9 +124,22 @@ pub(crate) fn read_notice_actions(
     if let Some(refusal) = notice.refusal {
         // What a refusal says the reads need is only where the build gave up, so each way
         // out goes at least a fixed step: half the width, or twice the budget.
-        actions.push(ReadNoticeAction::ZoomToFit(
-            refusal.fitting_fraction().min(0.5),
-        ));
+        //
+        // More reads than the track shows in full are counted over the view, so a narrower
+        // view has fewer. Reads that do not fit the cache are those of the loaded stretch,
+        // which is whole tiles: inside one tile, zooming in loads the same reads and would
+        // be refused again.
+        let zoom_helps = match refusal {
+            crate::workspace::panels::ReadsRefusal::Count { .. } => true,
+            crate::workspace::panels::ReadsRefusal::Memory { .. } => {
+                view_bases > rgv_session::alignment::track::DESKTOP_ALIGNMENT_SCENE_TILE_BASES
+            }
+        };
+        if zoom_helps {
+            actions.push(ReadNoticeAction::ZoomToFit(
+                refusal.fitting_fraction().min(0.5),
+            ));
+        }
         match refusal {
             crate::workspace::panels::ReadsRefusal::Memory { .. } => {
                 let doubled = cache_budget_mib.saturating_mul(2);
@@ -132,6 +149,12 @@ pub(crate) fn read_notice_actions(
                     .filter(|budget| *budget > cache_budget_mib)
                 {
                     actions.push(ReadNoticeAction::RaiseCache(budget));
+                }
+                // With every read shown, the reads held in full are what will not fit: a
+                // sample holds far less. A view already sampled has nothing more to give
+                // that way.
+                if !sampled {
+                    actions.push(ReadNoticeAction::ShowASample);
                 }
             }
             crate::workspace::panels::ReadsRefusal::Count { .. } => {
@@ -146,7 +169,7 @@ pub(crate) fn read_notice_actions(
 /// Retry when the notice offers it. Returns whether Retry was clicked.
 #[cfg(test)]
 pub(crate) fn show_read_notice_banner(ui: &mut egui::Ui, notice: &ReadPanelNotice) -> bool {
-    let actions = read_notice_actions(notice, usize::MAX);
+    let actions = read_notice_actions(notice, usize::MAX, true, u64::MAX);
     show_read_notice_banner_with(ui, notice, &actions) == Some(ReadNoticeAction::Retry)
 }
 
@@ -202,6 +225,20 @@ pub(crate) fn show_read_notice_banner_with(
 }
 
 impl Viewer {
+    /// Whether `track_id` is set to show a sample of its reads.
+    pub(crate) fn track_shows_a_sample(&self, track_id: rgv_core::TrackId) -> bool {
+        self.session
+            .alignment_tracks
+            .iter()
+            .find(|track| track.config.id == track_id)
+            .is_some_and(|track| {
+                matches!(
+                    track.config.filters.read_sampling,
+                    rgv_core::AlignmentReadSampling::Downsampled { .. }
+                )
+            })
+    }
+
     /// Paints the banner of every read panel whose notice is one, dimming the stale reads under
     /// a failure. A click on Retry asks for that panel's view again (applied after the frame).
     pub(super) fn paint_read_notice_banners(
@@ -302,7 +339,12 @@ impl Viewer {
                 let Some(banner) = read_notice_banner_rect(rows) else {
                     continue;
                 };
-                let actions = read_notice_actions(notice, self.session.settings.cache_budget_mib);
+                let actions = read_notice_actions(
+                    notice,
+                    self.session.settings.cache_budget_mib,
+                    self.track_shows_a_sample(read_panel.track_id),
+                    panel.viewport.interval().len(),
+                );
                 let clicked = egui::Area::new(egui::Id::new((
                     "read-notice-banner",
                     panel.id.get(),
@@ -444,5 +486,64 @@ mod tests {
                 galley.text()
             );
         }
+    }
+
+    /// Reads that will not fit the cache offer every way out that can help: zoom in, raise the
+    /// cache, and, where every read is being shown, show a sample instead.
+    #[test]
+    fn reads_that_do_not_fit_the_cache_offer_zoom_cache_and_a_sample() {
+        let notice = ReadPanelNotice {
+            kind: ReadPanelNoticeKind::Unavailable,
+            summary: String::new(),
+            detail: None,
+            refusal: Some(crate::workspace::panels::ReadsRefusal::Memory {
+                needed_mib: 410,
+                limit_mib: 410,
+            }),
+        };
+        // A view wider than one loaded tile: zooming in loads fewer reads.
+        let every_read = read_notice_actions(&notice, 512, false, 100_000);
+        assert!(matches!(
+            every_read.as_slice(),
+            [
+                ReadNoticeAction::ZoomToFit(_),
+                ReadNoticeAction::RaiseCache(1024),
+                ReadNoticeAction::ShowASample
+            ]
+        ));
+        // A view already showing a sample has nothing more to give that way.
+        let sampled = read_notice_actions(&notice, 512, true, 100_000);
+        assert!(matches!(
+            sampled.as_slice(),
+            [
+                ReadNoticeAction::ZoomToFit(_),
+                ReadNoticeAction::RaiseCache(1024)
+            ]
+        ));
+        // Inside one tile the same reads load however narrow the view, so zooming in is not
+        // offered: it would only be refused again.
+        let narrow = read_notice_actions(&notice, 512, false, 5_000);
+        assert!(matches!(
+            narrow.as_slice(),
+            [
+                ReadNoticeAction::RaiseCache(1024),
+                ReadNoticeAction::ShowASample
+            ]
+        ));
+        // More reads than the track shows in full: counted over the view, so zoom helps.
+        let counted = ReadPanelNotice {
+            refusal: Some(crate::workspace::panels::ReadsRefusal::Count {
+                eligible: 998_590,
+                limit: 50_000,
+            }),
+            ..notice
+        };
+        assert!(matches!(
+            read_notice_actions(&counted, 512, false, 5_000).as_slice(),
+            [
+                ReadNoticeAction::ZoomToFit(_),
+                ReadNoticeAction::ShowASample
+            ]
+        ));
     }
 }

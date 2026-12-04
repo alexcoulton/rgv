@@ -44,7 +44,9 @@ use std::time::{Duration, Instant};
 /// Canonical presentation partition used by the first desktop qualification slice. This is a
 /// cache/page granularity, never an evidence or display cap. Measurements may replace it without
 /// changing scene identity or completeness semantics.
-const DESKTOP_ALIGNMENT_SCENE_TILE_BASES: u64 = 32_768;
+/// Reads are loaded for whole tiles of this many bases. A view narrower than a tile loads
+/// the same reads however narrow it gets.
+pub const DESKTOP_ALIGNMENT_SCENE_TILE_BASES: u64 = 32_768;
 const DESKTOP_ALIGNMENT_SCENE_ROW_BLOCK_ROWS: u32 = 256;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
