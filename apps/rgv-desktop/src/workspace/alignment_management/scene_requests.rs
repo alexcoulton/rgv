@@ -351,6 +351,9 @@ impl Viewer {
             row_activity: Option<Arc<AlignmentRowActivityProfile>>,
             native_reads_present: bool,
             materialized_row_ranges: Option<Arc<[(usize, usize)]>>,
+            /// The committed lane says the track's reads are over its limit for showing every
+            /// read. The panel says so in a notice, which must then be there.
+            reads_refused: bool,
         }
 
         let expected = self
@@ -384,6 +387,18 @@ impl Viewer {
                                         row_activity: lane.row_activity.as_ref().map(Arc::clone),
                                         native_reads_present,
                                         materialized_row_ranges,
+                                        reads_refused: bundle.lane_authorities.iter().any(
+                                            |authority| {
+                                                authority.panel_id == frame.panel_id
+                                                    && authority.track_id == lane.track_id
+                                                    && authority.target_revision
+                                                        == bundle.target_revision
+                                                    && matches!(
+                                                        authority.individual_reads,
+                                                        rgv_engine::AlignmentIndividualReadCapability::Refused { .. }
+                                                    )
+                                            },
+                                        ),
                                     }
                                 })
                             })
@@ -451,6 +466,23 @@ impl Viewer {
                         activity_identity,
                     )
                 }
+            };
+            // A commit can change what the panel must say without changing its revision or
+            // rows: the same view, first pending and then refused. The panel then went on
+            // saying "Preparing complete reads" over a view that had been refused.
+            let cache_was_current = cache_was_current && {
+                let read_panel = &panel
+                    .scroll_display_cache
+                    .as_ref()
+                    .expect("read panel index came from this cache")
+                    .read_panels[read_panel_index];
+                let says_refused = read_panel.notice.as_ref().is_some_and(|notice| {
+                    matches!(
+                        notice.refusal,
+                        Some(crate::workspace::panels::ReadsRefusal::Count { .. })
+                    )
+                });
+                says_refused == update.reads_refused
             };
             if record_cache_mismatches && !cache_was_current {
                 let read_panel = &panel

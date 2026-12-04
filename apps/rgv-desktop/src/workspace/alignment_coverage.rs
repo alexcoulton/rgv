@@ -221,14 +221,21 @@ impl Viewer {
             .flatten()
     }
 
-    /// Whether the reads of this panel's view were refused: there are more of them than the
-    /// cache holds, so the lane has no read evidence to count depth from.
+    /// Whether the reads of this panel's view were refused, so that the lane has no read
+    /// evidence to count depth from: there are more of them than the cache holds, or more
+    /// than the track shows when it shows every read.
     fn alignment_reads_refused(&self, panel_id: PanelId, track_index: usize) -> bool {
         self.session
             .alignment_tracks
             .get(track_index)
             .and_then(|track| track.projection(panel_id))
-            .is_some_and(|projection| projection.unavailable.is_some())
+            .is_some_and(|projection| {
+                projection.unavailable.is_some()
+                    || projection
+                        .scene_frame
+                        .as_ref()
+                        .is_some_and(|frame| frame.individual_reads_refused_for_camera())
+            })
     }
 
     /// The panel's viewport in the track's own contig space, at the live panel width.

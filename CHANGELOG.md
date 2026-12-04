@@ -5,6 +5,12 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- Fixed: where a track shows every read and there are more than its limit, the coverage lane
+  was blank. It now shows coverage from the whole file, as it does when reads do not fit the
+  cache.
+- Fixed: the read panel could go on saying "Preparing complete reads" after the view had
+  been refused (seen after changing the cache budget), until something else redrew it.
+
 - **The "too many reads" notice offers the ways out that will work.** Where the reads do not
   fit the cache: raise the cache, and, if the track shows every read, show a sample instead.
   Where a track shows every read and there are more than its limit: zoom in, or show a

@@ -1298,6 +1298,27 @@ impl Viewer {
                 };
                 self.set_marked_reads(alignment_track, names);
             }
+            // The cache budget of Settings, in MiB: what a person changes there, so that what
+            // follows a change (a refused view asked for again) can be exercised.
+            AutomationOptionScope::Workspace if key == "cache_budget_mib" => {
+                let mib = value
+                    .as_u64()
+                    .and_then(|mib| usize::try_from(mib).ok())
+                    .filter(|mib| {
+                        (rgv_core::MINIMUM_CACHE_BUDGET_MIB..=rgv_core::MAXIMUM_CACHE_BUDGET_MIB)
+                            .contains(mib)
+                    })
+                    .ok_or_else(|| {
+                        anyhow::anyhow!(
+                            "cache_budget_mib must be {} to {}",
+                            rgv_core::MINIMUM_CACHE_BUDGET_MIB,
+                            rgv_core::MAXIMUM_CACHE_BUDGET_MIB
+                        )
+                    })?;
+                let mut preferences = crate::action::Preferences::of(&self.session.settings);
+                preferences.cache_budget_mib = mib;
+                self.apply_action(crate::action::Action::SetPreferences(preferences))?;
+            }
             AutomationOptionScope::Workspace if key == "mark_reads_with_base" => {
                 let position = value
                     .get("position")
