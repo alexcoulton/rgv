@@ -167,6 +167,11 @@ pub struct PanelState {
     pub selected_copy_number: Option<CopyNumberSelection>,
     pub selected_mutation: Option<MutationSelection>,
     pub selected_interaction: Option<InteractionSelection>,
+    /// The panel came from a saved project and has not been placed on the genome yet: its
+    /// contig id and length are stand-ins until `requested_locus` is resolved against the
+    /// dictionary. Panels on screen are placed when the dictionary arrives; a panel of a tab
+    /// that was not on screen then is placed when its tab is shown.
+    pub awaiting_placement: bool,
 }
 
 /// A panel as the panel workspace and the action reducer see it.
@@ -291,6 +296,7 @@ impl PanelState {
         parked.selected_copy_number = self.selected_copy_number;
         parked.selected_mutation = self.selected_mutation;
         parked.selected_interaction = self.selected_interaction;
+        parked.awaiting_placement = self.awaiting_placement;
         parked
     }
 
@@ -354,6 +360,7 @@ impl PanelState {
             selected_copy_number: None,
             selected_mutation: None,
             selected_interaction: None,
+            awaiting_placement: false,
         }
     }
 
@@ -452,9 +459,24 @@ impl<P: Panel> PanelWorkspace<P> {
         canvas_width: f32,
         content_top: f32,
     ) -> Result<Self> {
+        Self::from_saved_panels(
+            &session.panels,
+            session.active_panel,
+            canvas_width,
+            content_top,
+        )
+    }
+
+    /// The panels of one saved tab. Each stands at a neutral place on a stand-in contig until
+    /// its `requested_locus` is resolved against the genome's dictionary.
+    pub fn from_saved_panels(
+        saved_panels: &[SessionViewPanel],
+        active_panel: PanelId,
+        canvas_width: f32,
+        content_top: f32,
+    ) -> Result<Self> {
         let panel_width = f64::from(canvas_width.max(1.0));
-        let panels = session
-            .panels
+        let panels = saved_panels
             .iter()
             .map(|saved| {
                 let contig_length = saved
@@ -503,15 +525,15 @@ impl<P: Panel> PanelWorkspace<P> {
                     })
                     .collect();
                 panel.content_bottom_points = content_top;
+                panel.awaiting_placement = true;
                 Ok(P::from_state(panel))
             })
             .collect::<Result<Vec<_>>>()?;
-        let annotation_scroll_points = session
-            .panels
+        let annotation_scroll_points = saved_panels
             .iter()
-            .find(|panel| panel.id == session.active_panel)
+            .find(|panel| panel.id == active_panel)
             .map_or(0.0, |panel| panel.annotation_scroll_points);
-        let mut workspace = Self::from_ordered(panels, session.active_panel)
+        let mut workspace = Self::from_ordered(panels, active_panel)
             .context("session active view panel is unavailable")?;
         // Older sessions could persist different annotation offsets per locus.
         // The active locus is the least surprising authority when migrating to

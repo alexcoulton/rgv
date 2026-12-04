@@ -562,6 +562,12 @@ impl Viewer {
                 Ok(panels)
             },
         )?;
+        let tabs = options
+            .loaded_session
+            .as_ref()
+            .map_or_else(rgv_session::tabs::Tabs::default, |session| {
+                rgv_session::tabs::Tabs::from_session(session, &mut panels)
+            });
         let initial_panel_inputs = panels
             .iter()
             .map(|panel| {
@@ -893,7 +899,7 @@ impl Viewer {
                 document_state: app::document_state::DocumentState::default(),
                 navigation_stale_result_rejections: 0,
                 panels,
-                tabs: rgv_session::tabs::Tabs::default(),
+                tabs,
                 engine_retirement_tasks: Vec::new(),
                 reference_engine,
                 reference_revision: None,

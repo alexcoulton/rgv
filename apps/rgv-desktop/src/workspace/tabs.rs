@@ -143,6 +143,14 @@ impl Viewer {
         }
         self.session.bump_workspace_revision();
         self.invalidate_navigation_contract(reason);
+        // A tab restored from a project is placed on the genome the first time it is shown.
+        let dictionary = self.session.reference_dictionary.clone().or_else(|| {
+            self.alignment_dictionary_for_track(self.primary_alignment_track_id())
+                .cloned()
+        });
+        if let Some(dictionary) = dictionary {
+            self.session.place_awaiting_panels(&dictionary);
+        }
         self.synchronize_panel_widths();
         self.refresh_active_panel_context();
         self.request_all_panel_queries();

@@ -7,10 +7,6 @@ impl Viewer {
     }
 
     pub(crate) fn retire_reference_engine(&mut self) {
-        // Tabs that are not on screen hold loci of the genome being let go, which the next
-        // one cannot place. The tab on screen is retargeted with the window; the others end.
-        self.session.tabs = rgv_session::tabs::Tabs::default();
-        self.session.panels.id_floor = 0;
         self.session.retire_reference_engine();
     }
 

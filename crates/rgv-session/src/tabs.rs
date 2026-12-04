@@ -11,8 +11,8 @@
 //! ids are unique across every tab, so nothing keyed by a panel id can mistake a parked tab's
 //! panel for one on screen.
 
-use crate::panels::{Panel, PanelWorkspace};
-use rgv_core::PanelId;
+use crate::panels::{Panel, PanelWorkspace, session_panel_documents};
+use rgv_core::{PanelId, SessionDocument, SessionTab};
 
 /// Identity of a tab for as long as the window is open. Never reused.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
@@ -362,6 +362,68 @@ impl<P: Panel> Tabs<P> {
         restored
     }
 
+    /// The tabs as a project saves them: empty for a single unnamed tab, and otherwise every
+    /// tab in order, the one on screen marked and without panels (the document carries those).
+    pub fn documents(&self, on_screen: &PanelWorkspace<P>) -> Vec<SessionTab> {
+        if self.tabs.len() == 1 && self.tabs[0].name.is_none() {
+            return Vec::new();
+        }
+        self.tabs
+            .iter()
+            .enumerate()
+            .map(|(index, tab)| {
+                let current = index == self.current;
+                let (panels, active_panel) = match (&tab.parked, current) {
+                    (Some(workspace), false) => {
+                        let (_, panels, active) = session_panel_documents(workspace);
+                        (panels, active)
+                    }
+                    _ => (Vec::new(), on_screen.active().state().id),
+                };
+                SessionTab {
+                    name: tab.name.clone(),
+                    current,
+                    panels,
+                    active_panel,
+                }
+            })
+            .collect()
+    }
+
+    /// The tabs of a loaded project, around the workspace already built from its own panels.
+    /// A saved tab whose panels cannot be rebuilt is left out rather than failing the project.
+    pub fn from_session(session: &SessionDocument, on_screen: &mut PanelWorkspace<P>) -> Self {
+        if session.tabs.is_empty() {
+            return Self::default();
+        }
+        let shown = on_screen.active().state();
+        let (canvas_width, content_top) = (
+            shown.viewport.pixel_width() as f32,
+            shown.content_bottom_points,
+        );
+        let current = session
+            .tabs
+            .iter()
+            .position(|tab| tab.current)
+            .unwrap_or_default();
+        let parked = |tab: &SessionTab| {
+            PanelWorkspace::from_saved_panels(
+                &tab.panels,
+                tab.active_panel,
+                canvas_width,
+                content_top,
+            )
+            .ok()
+            .map(|workspace| (tab.name.clone(), workspace))
+        };
+        let before = session.tabs[..current].iter().filter_map(parked).collect();
+        let after = session.tabs[current + 1..]
+            .iter()
+            .filter_map(parked)
+            .collect();
+        Self::restored(before, session.tabs[current].name.clone(), after, on_screen)
+    }
+
     /// The name of the tab on screen.
     pub fn current_name(&self) -> Option<&str> {
         self.tabs[self.current].name.as_deref()
@@ -477,6 +539,53 @@ mod tests {
         assert_eq!(change, TabChange::default());
         assert_eq!(tabs.current_index(), 0);
         assert_eq!(ids(&on_screen), vec![2]);
+    }
+
+    #[test]
+    fn tabs_are_saved_around_the_one_on_screen_and_come_back_in_order() {
+        let mut on_screen = PanelWorkspace::new(panel(1, 5_000));
+        let mut tabs = Tabs::default();
+        assert!(
+            tabs.documents(&on_screen).is_empty(),
+            "one tab saves no list"
+        );
+        tabs.open_copy(&mut on_screen);
+        on_screen.active_mut().viewport = panel(0, 70_000).viewport;
+        tabs.open_copy(&mut on_screen);
+        tabs.rename(0, Some("first".to_owned()));
+        tabs.select(1, &mut on_screen).expect("middle tab");
+
+        let saved = tabs.documents(&on_screen);
+        assert_eq!(saved.len(), 3);
+        assert_eq!(
+            saved.iter().map(|tab| tab.current).collect::<Vec<_>>(),
+            vec![false, true, false]
+        );
+        assert!(
+            saved[1].panels.is_empty(),
+            "the document carries the tab on screen"
+        );
+        assert_eq!(saved[0].name.as_deref(), Some("first"));
+        assert_eq!(saved[0].panels[0].locus.start, 5_000);
+        assert_eq!(saved[2].panels[0].locus.start, 70_000);
+
+        let mut document = SessionDocument::new(rgv_core::SessionLocus {
+            contig: "chr1".to_owned(),
+            start: 70_000,
+            end: 71_000,
+        });
+        document.tabs = saved;
+        let mut restored_screen = PanelWorkspace::new(panel(2, 70_000));
+        let mut restored = Tabs::from_session(&document, &mut restored_screen);
+        assert_eq!(restored.len(), 3);
+        assert_eq!(restored.current_index(), 1);
+        let infos = restored.infos(&restored_screen);
+        assert_eq!(infos[0].name.as_deref(), Some("first"));
+        assert_eq!(infos[0].locus, "chr1:5001-6000");
+        assert_eq!(infos[2].locus, "chr1:70001-71000");
+        restored.select(0, &mut restored_screen).expect("first tab");
+        assert!(restored_screen.active().awaiting_placement);
+        assert_eq!(ids(&restored_screen), vec![1]);
     }
 
     #[test]

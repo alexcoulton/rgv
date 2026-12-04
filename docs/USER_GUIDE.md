@@ -462,8 +462,9 @@ members. If parent columns are unavailable, RGV states that it is retaining VCF 
   Ctrl-Tab and Ctrl-Shift-Tab step through tabs; Cmd/Ctrl-1 to 9 pick one. Use panels to see
   loci side by side and tabs to keep separate views. A tab that is not on screen keeps no
   reads loaded on its account, so returning to one at a very deep locus can take a few
-  seconds. Tabs are not saved in projects yet, and replacing the genome closes the tabs that
-  are not on screen.
+  seconds. Tabs are saved in projects with their names, panels and scroll, and the project
+  reopens on the tab it was saved on. Replacing the genome closes the tabs that are not on
+  screen.
 - A panel's coordinate ruler is a control too: a click centres the view on that base, a drag
   across pans, and a drag down or up zooms in or out about the base under the pointer, for
   closing in on a short stretch precisely. One drag can pan and zoom together.

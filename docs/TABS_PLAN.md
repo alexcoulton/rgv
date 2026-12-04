@@ -1,6 +1,6 @@
 # Tabs plan
 
-Status: **stages 1 and 2 built** (4 December 2026); stages 3 to 5 to come. Written 4 December 2026.
+Status: **stages 1 to 3 built** (4 December 2026); stages 4 and 5 to come. Written 4 December 2026.
 
 ## 1. Goal
 
@@ -234,6 +234,36 @@ its panels; 24 switches in a row left no warning in the log. Full suite passes.
 Not yet checked: memory with many tabs (stage 3), anything with a pointer (there is no strip
 until stage 2), a selected read surviving a round trip, tabs on the external RNA-seq data.
 
+### Stage 1 (4 December 2026)
+
+Built as planned, with these differences from the design above:
+
+- **A closed tab comes back through "reopen closed tab"**, not through Undo. The last ten
+  closed tabs are remembered with their panels, history and scroll, and return to the place
+  in the strip they left. Undo stays a list of edits to the document; a tab is not one.
+- **A parked panel is rebuilt, not kept.** It keeps identity, camera, history, scroll and
+  selection, and starts otherwise as fresh as a newly added panel, with its generation moved
+  on so that no answer to an earlier request is taken for a new one. A selected read is kept
+  by name and selected again when its tab returns.
+- **Replacing the genome ends the tabs that are not on screen**, since their loci belong to
+  the genome let go. Opening a project also returns the window to one tab until stage 3
+  saves them.
+- **No per-tab tag on undo steps yet.** An undo step that names a panel (closing one) applies
+  to the tab on screen. To settle in stage 2.
+
+Found on the way: two panels of one track built from the read cache at the same moment could
+fail one of them (each replaced the roots the other was about to build pages over). Tabs made
+this common, since both panels of a returning tab are served from cache together. The build
+now starts over from the cache instead of failing.
+
+Checked in the running app through the control service: three tabs at three loci, one with
+two panels and one on a pile of a million reads; each tab returned its own panels and loci;
+a tab scrolled and with taller reads came back pixel-identical; a closed tab reopened with
+its panels; 24 switches in a row left no warning in the log. Full suite passes.
+
+Not yet checked: memory with many tabs (stage 3), anything with a pointer (there is no strip
+until stage 2), a selected read surviving a round trip, tabs on the external RNA-seq data.
+
 | Measure | One tab | Three tabs | Six tabs |
 |---|---|---|---|
 | Store memory at GAPDH, 512 MiB budget | | | |
@@ -263,3 +293,35 @@ cut short, the tracks moving down to make room, and the selected tab following a
 through the control service. Not checked: every pointer and keyboard action on the strip
 (click, double-click, drag, middle-click, right-click menu, shortcuts). These need a real
 pointer and keyboard.
+
+### Stage 3 (4 December 2026)
+
+**Saving.** A project saves its tabs when there is more than one, or one with a name: each
+tab's name and panels, and which was on screen. The tab on screen stays in the document's
+own `panels`, so a build without tabs opens that view; the others are listed in `tabs`. This
+is session schema 4, minor revision 2. Panel ids are checked to be unique across tabs. A tab
+restored from a project is placed on the genome the first time it is shown, keeping its
+saved scroll. Checked in the running app: three tabs (one named, one with two panels, one
+scrolled) saved, the app restarted from the project, and every tab came back with its name,
+panels, loci and scroll, and drew.
+
+**Memory.** Measured on the local pile of a million reads in 5 kb, 512 MiB budget, release
+build, touring six loci:
+
+| | Read store charged | Process memory |
+|---|---|---|
+| One tab, at the pile | 180 MiB of 511 | 634 MiB |
+| One tab, toured six loci twice | 245 MiB | 890 MiB |
+| Six tabs, one locus each | 249 MiB | 1,030 MiB |
+| Six tabs, toured four times (24 switches) | 250 MiB | 1,210 to 1,430 MiB |
+
+- The read store holds the same with six tabs as with one tab visiting the same places, so a
+  tab that is not on screen claims nothing, as designed. No refusal occurred.
+- Returning to a tab took 0.2 to 0.4 s here, all of it served from cache.
+- **Process memory is about 0.5 GB higher when touring tabs than when touring the same loci
+  in one tab.** It levels off (it did not grow between the first and fourth tour) and so is
+  not a leak in the ordinary sense, but its cause is not established. Not measured: graphics
+  memory, and whether it falls back after a pause.
+
+Not done in this stage: the measurements on the external RNA-seq data at GAPDH, where a
+return to an evicted tab is expected to take seconds; three-tab figures separately from six.

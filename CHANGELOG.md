@@ -14,7 +14,9 @@ versions follow Semantic Versioning.
   closed last, Ctrl-Tab and Ctrl-Shift-Tab step through tabs, and Cmd/Ctrl-1 to 9 pick one.
   A tab that is not on screen holds no claim on the read cache; coming back, it shows what is
   still cached at once and reloads the rest. Automation has a `tab` command and lists `tabs`
-  in the workspace snapshot. Tabs are not yet saved in projects (`docs/TABS_PLAN.md`).
+  in the workspace snapshot. Tabs are saved in projects and autosaves, with their names, panels
+  and scroll; a project with tabs opened by an older RGV shows the tab that was on screen
+  (`docs/TABS_PLAN.md`).
 - Fixed: two panels of the same track rebuilt from the read cache at the same moment could
   fail one of them with "Couldn't load reads here". The one whose work was replaced now
   starts over from the cache.

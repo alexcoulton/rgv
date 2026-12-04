@@ -442,6 +442,10 @@ impl<P: Panel> Session<P> {
     /// new engine reports them. The host reconnects anything that consumed the old engine's
     /// slices.
     pub fn install_reference_engine(&mut self, engine: ReferenceEngine, source: TrackSource) {
+        // Tabs that are not on screen hold loci of the genome being let go, which the next
+        // one may not have. The tab on screen is retargeted with the window; the others end.
+        self.tabs = crate::tabs::Tabs::default();
+        self.panels.id_floor = 0;
         self.reference_source = Some(source);
         self.reference_dictionary = None;
         self.reference_revision = None;

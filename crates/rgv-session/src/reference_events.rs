@@ -64,6 +64,46 @@ impl<P: Panel> Session<P> {
     }
 }
 
+impl<P: Panel> Session<P> {
+    /// Places the panels on screen that came from a saved project and have not been placed on
+    /// the genome yet: those of a tab that was not on screen when the dictionary arrived. Their
+    /// saved scroll is kept. Returns whether any panel moved.
+    pub fn place_awaiting_panels(&mut self, dictionary: &ReferenceDictionary) -> bool {
+        let awaiting = self
+            .panels
+            .states()
+            .filter(|panel| panel.awaiting_placement)
+            .map(|panel| {
+                (
+                    panel.id,
+                    panel.requested_locus.clone(),
+                    panel.viewport.pixel_width(),
+                )
+            })
+            .collect::<Vec<_>>();
+        let mut placed = false;
+        for (id, requested, pixel_width) in awaiting {
+            let Ok((viewport, locus)) = self
+                .resolve_panel_requested_locus(dictionary, requested.as_deref())
+                .and_then(|locus| Ok((Viewport::new(locus.interval, pixel_width)?, locus)))
+            else {
+                continue;
+            };
+            let Some(panel) = self.panels.state_mut(id) else {
+                continue;
+            };
+            panel.generation_clock.advance();
+            panel.viewport = viewport;
+            panel.contig_name = locus.contig_name;
+            panel.contig_length = locus.contig_length;
+            panel.awaiting_placement = false;
+            panel.reset_history(locus.interval);
+            placed = true;
+        }
+        placed
+    }
+}
+
 #[allow(clippy::too_many_lines)]
 pub fn poll_reference_events<H: PresentationHost>(host: &mut H) {
     let mut events = Vec::new();
@@ -174,6 +214,7 @@ pub fn poll_reference_events<H: PresentationHost>(host: &mut H) {
                                 panel.viewport = viewport;
                                 panel.contig_name = name;
                                 panel.contig_length = length;
+                                panel.awaiting_placement = false;
                                 panel.reset_history(interval);
                                 panel.vertical_scroll_points = 0.0;
                                 panel.vertical_content_origin_points = 0.0;

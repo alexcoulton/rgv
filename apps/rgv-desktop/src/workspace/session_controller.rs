@@ -494,7 +494,8 @@ impl Viewer {
         self.retire_track_engine();
         self.session.track_engine = track_engine;
         self.session.panels = panels;
-        self.session.tabs = rgv_session::tabs::Tabs::default();
+        self.session.tabs =
+            rgv_session::tabs::Tabs::from_session(session, &mut self.session.panels);
         // Panel identity replacement and its geometry must be one state
         // transition. Context refresh and display rebuilding call
         // `active_panel_rect`, so they may not observe the previous session's
@@ -543,6 +544,7 @@ impl Viewer {
             locus,
             panels,
             active_panel,
+            tabs: self.session.tabs.documents(&self.session.panels),
             alignment_tracks,
             presentation: self.workspace_presentation_snapshot(),
             reference: self.session.reference_source.clone(),

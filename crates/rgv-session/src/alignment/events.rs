@@ -1087,6 +1087,7 @@ pub fn poll_alignment_events<H: PresentationHost>(host: &mut H) {
                     panel.viewport = viewport;
                     panel.contig_name = name;
                     panel.contig_length = length;
+                    panel.awaiting_placement = false;
                     panel.reset_history(interval);
                     panel.vertical_scroll_points = 0.0;
                     panel.vertical_content_origin_points = 0.0;

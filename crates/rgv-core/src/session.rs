@@ -19,11 +19,13 @@ pub const SESSION_SCHEMA_VERSION: u32 = 4;
 /// field or enum variant is added that an older build of the same major
 /// schema would drop or fail to parse. Files without writer metadata are
 /// revision zero.
-pub const SESSION_SCHEMA_MINOR_VERSION: u32 = 1;
+pub const SESSION_SCHEMA_MINOR_VERSION: u32 = 2;
 pub const MAXIMUM_ALIGNMENT_TRACKS: usize = 64;
 /// Bound on non-alignment tracks in one session document.
 pub const MAXIMUM_SESSION_TRACKS: usize = 4_096;
 pub const MAXIMUM_VIEW_PANELS: usize = 16;
+/// Bound on tabs in one session document.
+pub const MAXIMUM_SESSION_TABS: usize = 64;
 /// Largest complete-read admission limit a session or an automation setting may request.
 pub const MAXIMUM_CONFIGURABLE_COMPLETE_READ_LIMIT: usize = 10_000_000;
 pub const MAXIMUM_CONTIG_ALIASES: usize = 10_000;
@@ -73,6 +75,31 @@ pub struct SessionViewPanel {
     pub read_stack_scroll_points: f32,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub read_panel_states: Vec<SessionReadPanelState>,
+}
+
+/// One tab of the window: a view of the document's tracks with panels of its own.
+///
+/// The tab that was on screen is saved in the document's own `panels` and `active_panel`,
+/// where a build without tabs finds them; its entry here has `current` set and no panels. The
+/// list is absent from a document with a single tab.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SessionTab {
+    /// The name the user gave the tab, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Whether this is the tab that was on screen.
+    #[serde(default)]
+    pub current: bool,
+    /// The tab's panels in order; empty for the tab that was on screen.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub panels: Vec<SessionViewPanel>,
+    /// The tab's focused panel; unused for the tab that was on screen.
+    #[serde(default = "first_panel_id")]
+    pub active_panel: PanelId,
+}
+
+fn first_panel_id() -> PanelId {
+    PanelId::new(1)
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -2600,6 +2627,10 @@ pub struct SessionDocument {
     pub locus: SessionLocus,
     pub panels: Vec<SessionViewPanel>,
     pub active_panel: PanelId,
+    /// The window's tabs in order, when there is more than one. `panels` above are those of
+    /// the tab marked `current`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tabs: Vec<SessionTab>,
     pub alignment_tracks: Vec<SessionAlignmentTrack>,
     #[serde(default)]
     pub presentation: WorkspacePresentation,
@@ -2749,6 +2780,7 @@ impl MultiTrackSessionDocument {
             locus: self.locus.clone(),
             panels: vec![SessionViewPanel::new(panel_id, self.locus)],
             active_panel: panel_id,
+            tabs: Vec::new(),
             alignment_tracks: self.alignment_tracks,
             presentation,
             reference: self.reference,
@@ -2791,6 +2823,7 @@ impl LegacySessionDocument {
             locus: self.locus.clone(),
             panels: vec![SessionViewPanel::new(PanelId::new(1), self.locus)],
             active_panel: PanelId::new(1),
+            tabs: Vec::new(),
             alignment_tracks,
             presentation,
             reference: self.reference,
@@ -2824,6 +2857,7 @@ impl SessionDocument {
             locus: locus.clone(),
             panels: vec![SessionViewPanel::new(panel_id, locus)],
             active_panel: panel_id,
+            tabs: Vec::new(),
             alignment_tracks: Vec::new(),
             presentation: WorkspacePresentation::default(),
             reference: None,
@@ -3246,8 +3280,27 @@ impl SessionDocument {
         if self.panels.is_empty() || self.panels.len() > MAXIMUM_VIEW_PANELS {
             return Err(SessionError::InvalidPanels);
         }
+        if self.tabs.len() > MAXIMUM_SESSION_TABS
+            || (!self.tabs.is_empty() && self.tabs.iter().filter(|tab| tab.current).count() != 1)
+            || self.tabs.iter().any(|tab| {
+                if tab.current {
+                    !tab.panels.is_empty()
+                } else {
+                    tab.panels.is_empty()
+                        || tab.panels.len() > MAXIMUM_VIEW_PANELS
+                        || !tab.panels.iter().any(|panel| panel.id == tab.active_panel)
+                }
+            })
+        {
+            return Err(SessionError::InvalidPanels);
+        }
+        // Panel ids are unique across every tab, not only within one.
         let mut panel_ids = HashSet::new();
-        for panel in &self.panels {
+        for panel in self
+            .panels
+            .iter()
+            .chain(self.tabs.iter().flat_map(|tab| tab.panels.iter()))
+        {
             let mut read_panel_ids = HashSet::new();
             if panel.id.get() == 0
                 || !panel_ids.insert(panel.id)

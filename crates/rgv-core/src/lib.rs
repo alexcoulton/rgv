@@ -96,8 +96,8 @@ pub use session::{
     SashimiLabelMode, SashimiScaleMode, SbxDisplayOptions, SbxSimplexTailMode,
     SessionAlignmentTrack, SessionDocument, SessionError, SessionFilters, SessionLocus,
     SessionPaneTrackState, SessionPresentationComposite, SessionPresentationGroup,
-    SessionReadPanelState, SessionViewPanel, SmrtKineticsMode, TrackChangeSet, TrackChannel,
-    TrackIntent, TrackIntentError, UltimaDisplayOptions, UltimaQualityMode,
+    SessionReadPanelState, SessionTab, SessionViewPanel, SmrtKineticsMode, TrackChangeSet,
+    TrackChannel, TrackIntent, TrackIntentError, UltimaDisplayOptions, UltimaQualityMode,
     UnresolvedSessionSource, WorkspacePresentation,
 };
 pub use session::{IgvExportReport, IgvSessionExport};
