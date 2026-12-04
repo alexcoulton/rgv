@@ -5,6 +5,9 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **The ruler's hover line runs down through every track.** With the pointer on a panel's
+  ruler, the blue line that marks the position continues across the annotations and the whole
+  read stack and moves with the pointer, so a position can be read against the reads.
 - **A read height slider in the toolbar**, beside the genome zoom slider. Each has its own −
   and + buttons and a small arrow saying which way it works: lying flat for the genome,
   standing up for read height. The read height slider appears when the active panel shows

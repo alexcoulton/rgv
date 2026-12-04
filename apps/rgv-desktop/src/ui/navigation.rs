@@ -14,6 +14,30 @@ use super::{
 
 pub const GENOME_OVERVIEW_BINS: usize = 256;
 
+/// Where the pointer stands on a ruler, and the frame it was seen there.
+#[derive(Clone, Copy)]
+struct RulerHover {
+    x: f32,
+    frame: u64,
+}
+
+fn ruler_hover_id() -> egui::Id {
+    egui::Id::new("ruler-hover-through-lanes")
+}
+
+fn note_ruler_hover(ctx: &egui::Context, x: f32) {
+    let frame = ctx.cumulative_frame_nr();
+    ctx.data_mut(|data| data.insert_temp(ruler_hover_id(), RulerHover { x, frame }));
+}
+
+/// Where the pointer stands on a ruler now, in points across; `None` once it has left.
+pub(crate) fn ruler_hover_x(ctx: &egui::Context) -> Option<f32> {
+    let frame = ctx.cumulative_frame_nr();
+    ctx.data(|data| data.get_temp::<RulerHover>(ruler_hover_id()))
+        .filter(|hover| frame.saturating_sub(hover.frame) <= 1)
+        .map(|hover| hover.x)
+}
+
 fn ruler_tick_label_rect(ruler: Rect, x: f32, size: egui::Vec2) -> Rect {
     let baseline_y = ruler.bottom() - RULER_BASELINE_BOTTOM_INSET;
     Rect::from_min_size(
@@ -828,6 +852,8 @@ pub fn paint_named_genome_context(
         let remembered = egui::Id::new(("ruler-hover-x", id_salt));
         if let Some(x) = hovered_x {
             ui.ctx().data_mut(|data| data.insert_temp(remembered, x));
+            // The lanes below carry this line on down through every track.
+            note_ruler_hover(ui.ctx(), x);
         }
         let strength = ui
             .ctx()

@@ -34,8 +34,33 @@ pub(crate) fn cursor_guide_at(
 }
 
 impl Viewer {
+    /// The ruler's own hover line, carried on down through every lane of its panel, so a
+    /// position picked on the ruler can be read against the reads. It needs no setting: it
+    /// shows only while the pointer is on the ruler.
+    fn paint_ruler_hover_line(&self, ui: &egui::Ui, genomic: egui::Rect) -> bool {
+        let Some(x) = crate::ui::navigation::ruler_hover_x(ui.ctx()) else {
+            return false;
+        };
+        let in_a_column = (0..self.session.panels.iter().count())
+            .map(|index| self.panel_column_rect_at(index))
+            .any(|column| x >= column.left() && x < column.right());
+        if !in_a_column {
+            return false;
+        }
+        let accent = crate::theme::adapt(egui::Color32::from_rgb(47, 95, 208));
+        ui.painter().with_clip_rect(genomic).vline(
+            x.round() + 0.5,
+            genomic.top()..=genomic.bottom(),
+            egui::Stroke::new(1.0, accent.gamma_multiply(0.85)),
+        );
+        true
+    }
+
     pub(super) fn paint_cursor_guide(&self, ui: &egui::Ui, genomic: egui::Rect) {
-        if !self.session.settings.cursor_guide || self.dragging {
+        if self.dragging || self.paint_ruler_hover_line(ui, genomic) {
+            return;
+        }
+        if !self.session.settings.cursor_guide {
             return;
         }
         let Some(pointer) = ui
