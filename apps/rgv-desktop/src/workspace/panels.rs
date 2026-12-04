@@ -464,6 +464,9 @@ pub(crate) struct ViewPanelController {
     /// The junction this panel was opened on from a splicing comparison, until it has been
     /// selected in the panel's own lanes.
     pub(crate) followed_junction: Option<FollowedJunction>,
+    /// The junction this panel was opened to show, which its Sashimi lanes draw even when it
+    /// is too weak to be drawn otherwise.
+    pub(crate) kept_junction: Option<(u64, u64)>,
     /// Sashimi splice-site filter: only junctions of this track using this site are drawn.
     pub(crate) sashimi_site_filter: Option<(TrackId, rgv_model::SpliceSite)>,
     /// Sashimi transcript filter: only junctions matching the transcript's introns are drawn.
@@ -682,6 +685,7 @@ impl Panel for ViewPanelController {
             selected_junction: self.selected_junction,
             selected_junction_component: self.selected_junction_component,
             followed_junction: self.followed_junction.clone(),
+            kept_junction: self.kept_junction,
             sashimi_site_filter: self.sashimi_site_filter,
             sashimi_intron_filter: self.sashimi_intron_filter.clone(),
             pending_read_selection: self.pending_read_selection.clone(),
@@ -707,6 +711,7 @@ impl Panel for ViewPanelController {
             selected_junction: None,
             selected_junction_component: None,
             followed_junction: None,
+            kept_junction: None,
             sashimi_site_filter: None,
             sashimi_intron_filter: None,
             selected_chain: None,

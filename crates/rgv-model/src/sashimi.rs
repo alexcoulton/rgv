@@ -259,6 +259,9 @@ pub struct SashimiPresentationOptions {
     pub site_filter: Option<SpliceSite>,
     /// Show only junctions with exactly these `(start, end)` intron extents.
     pub intron_filter: Option<Arc<BTreeSet<(u64, u64)>>>,
+    /// A junction, by its `(start, end)` intron extent, that neither weak threshold hides:
+    /// one the user asked to be shown its reads for.
+    pub always_shown: Option<(u64, u64)>,
 }
 
 impl Default for SashimiPresentationOptions {
@@ -271,6 +274,7 @@ impl Default for SashimiPresentationOptions {
             strand_selection: rgv_core::JunctionStrandSelection::Combined,
             site_filter: None,
             intron_filter: None,
+            always_shown: None,
         }
     }
 }
@@ -421,6 +425,7 @@ impl SashimiPresentationTable {
                 end_sites.get(&junction.end).copied().unwrap_or_default();
             let strongest = start_maximum.max(end_maximum);
             let weak = !options.show_all
+                && options.always_shown != Some((junction.start, junction.end))
                 && (junction.depth < options.minimum_depth
                     || f64::from(junction.depth) < relative * f64::from(strongest));
             let site_motif = motif(junction.start, junction.end);
@@ -886,6 +891,17 @@ mod tests {
         );
         assert_eq!(all.weak_hidden(), 0);
         assert!(all.get(700, 800).is_some_and(|entry| !entry.hidden()));
+        // One junction asked for by name is shown; the other weak one stays hidden.
+        let one = SashimiPresentationTable::build(
+            &junctions,
+            |_, _| SpliceMotif::Unavailable,
+            &SashimiPresentationOptions {
+                always_shown: Some((700, 800)),
+                ..SashimiPresentationOptions::default()
+            },
+        );
+        assert!(one.get(700, 800).is_some_and(|entry| !entry.hidden()));
+        assert_eq!(one.weak_hidden(), 1);
         assert_ne!(all.fingerprint(), table.fingerprint());
     }
 

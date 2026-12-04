@@ -417,6 +417,8 @@ impl Viewer {
                     brought_to_top: false,
                 });
         }
+        // The comparison draws junctions the lanes would hide as weak; this one is drawn.
+        self.session.panels.active_mut().kept_junction = Some((start, end));
         let index = self.session.tabs.current_index();
         self.rename_tab(index, Some(junction_tab_name(&view, start, end)));
         self.navigate_to_locus(panel_id, &locus)

@@ -148,6 +148,7 @@ impl SashimiLayoutOptions {
             strand_selection: self.strand_selection,
             site_filter: None,
             intron_filter: None,
+            always_shown: None,
         }
     }
 }

@@ -9,8 +9,9 @@ versions follow Semantic Versioning.
   so what was clicked can be found there: its arc is picked out in the Sashimi lane of the
   sample whose arc was clicked, exactly as a click on it there would, and a click anywhere
   else lets it go. That sample is brought to the top, and the tab is named after the
-  junction ("BTF3 · exons 4 to 5"). Scripts can open a junction the same way with the tab
-  operation `splicing_junction`.
+  junction ("BTF3 · exons 4 to 5"). A junction the Sashimi lanes would hide as weak beside
+  its neighbours is drawn in that tab all the same, so there is always an arc to find.
+  Scripts can open a junction the same way with the tab operation `splicing_junction`.
 - Right-clicking a gene in a gene track offers **Compare Splicing in New Tab**, which opens
   the comparison on that gene whatever is selected or centred. The menu used to appear only
   for a gene with several transcripts folded to one; it now appears for any gene when there

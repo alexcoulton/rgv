@@ -58,6 +58,7 @@ pub(crate) fn sashimi_presentation_options(
         minimum_depth: filters.minimum_junction_depth.max(1),
         relative_threshold_percent: filters.junction_relative_threshold_percent,
         show_all: filters.show_all_junctions,
+        always_shown: None,
         library: filters.junction_library_strandedness,
         strand_selection: filters.junction_strand_selection,
         site_filter,
@@ -156,12 +157,19 @@ impl Viewer {
                     )
                 });
         let reference_revision = self.session.reference_revision;
+        let mut options = sashimi_presentation_options(&filters, site_filter, intron_filter);
+        // A junction this panel was opened to show is drawn however weak it is.
+        options.always_shown = self
+            .session
+            .panels
+            .get(panel_id)
+            .and_then(|panel| panel.kept_junction);
         let input = SashimiPresentationInput {
             summary_revision: scene.summary_revision(),
             prepared_interval: scene.prepared_interval(),
             motif_generation: self.session.splice_motifs.generation(),
             reference_revision,
-            options: sashimi_presentation_options(&filters, site_filter, intron_filter),
+            options,
         };
         let current = self.sashimi_presentations.get(&(panel_id, track_id));
         if current.is_some_and(|current| current.input == input && !current.motifs_deferred) {
