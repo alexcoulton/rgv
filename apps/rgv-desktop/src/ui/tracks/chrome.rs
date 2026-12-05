@@ -542,13 +542,33 @@ impl GutterChromePass<'_> {
             pos2(raw_header_rect.left() + 30.0, raw_header_rect.center().y),
             egui::vec2(16.0, 16.0),
         );
+        // The lanes of a file's track that are hidden. They take no room of their own, so the
+        // header carries a small "+N" for them: a click brings them back.
+        let hidden_lanes = if !read_pane_frame && matches!(frame.key, TrackFrameKey::Alignment(_)) {
+            frame
+                .subtracks
+                .iter()
+                .filter(|subtrack| subtrack.collapsed)
+                .filter_map(|subtrack| subtrack.alignment_subtrack)
+                .filter(|lane| alignment_subtrack_has_independent_visibility(frame, *lane))
+                .collect::<Vec<_>>()
+        } else {
+            Vec::new()
+        };
+        let hidden_chip_rect = (!hidden_lanes.is_empty()).then(|| {
+            Rect::from_center_size(
+                pos2(settings_rect.left() - 13.0, raw_header_rect.center().y),
+                egui::vec2(22.0, 15.0),
+            )
+        });
+        let label_limit = hidden_chip_rect.map_or(settings_rect.left(), |chip| chip.left() - 2.0);
         let response = ui.interact(
             Rect::from_min_max(
                 pos2(
                     raw_header_rect.left() + if group_header { 40.0 } else { 22.0 },
                     raw_header_rect.top(),
                 ),
-                pos2(settings_rect.left(), label_rect.bottom()),
+                pos2(label_limit, label_rect.bottom()),
             )
             .intersect(label_rect),
             egui::Id::new(("track-label", frame.key, read_pane_frame)),
@@ -704,7 +724,7 @@ impl GutterChromePass<'_> {
         let rename_hit_rect = Rect::from_min_max(
             pos2(label_position.x, raw_header_rect.top()),
             pos2(
-                (label_position.x + label_width).min(settings_rect.left()),
+                (label_position.x + label_width).min(label_limit),
                 raw_header_rect.bottom(),
             ),
         )
@@ -867,6 +887,24 @@ impl GutterChromePass<'_> {
             if !group_header && ui.button("Track settings…").clicked() {
                 result.actions.push(TrackUiAction::OpenSettings(frame.key));
                 ui.close();
+            }
+            // The track's lanes, ticked when shown: the complete list, hidden ones included.
+            if !read_pane_frame && let TrackFrameKey::Alignment(track_id) = frame.key {
+                for subtrack in &frame.subtracks {
+                    let Some(lane) = subtrack.alignment_subtrack else {
+                        continue;
+                    };
+                    if !alignment_subtrack_has_independent_visibility(frame, lane) {
+                        continue;
+                    }
+                    let mut shown = !subtrack.collapsed;
+                    if ui.checkbox(&mut shown, lane.label()).clicked() {
+                        result
+                            .actions
+                            .push(TrackUiAction::ToggleAlignmentSubtrack(track_id, lane));
+                        ui.close();
+                    }
+                }
             }
             if read_pane_frame
                 && let TrackFrameKey::Alignment(track_id) = frame.key
@@ -1046,6 +1084,57 @@ impl GutterChromePass<'_> {
                 label_painter.line_segment(segment, Stroke::new(1.5, chevron_color));
             }
         }
+        if let (Some(chip_rect), TrackFrameKey::Alignment(track_id)) = (hidden_chip_rect, frame.key)
+        {
+            let names = hidden_lanes
+                .iter()
+                .map(|lane| lane.label())
+                .collect::<Vec<_>>()
+                .join(", ");
+            let chip = ui.interact(
+                chip_rect.intersect(header_rect),
+                egui::Id::new(("track-hidden-lanes", frame.key)),
+                Sense::click(),
+            );
+            chip.widget_info(|| {
+                egui::WidgetInfo::labeled(
+                    egui::WidgetType::Button,
+                    true,
+                    format!("Show hidden lanes of {display_name}: {names}"),
+                )
+            });
+            if chip.clicked() {
+                for lane in &hidden_lanes {
+                    result
+                        .actions
+                        .push(TrackUiAction::ToggleAlignmentSubtrack(track_id, *lane));
+                }
+            }
+            let hovered = chip.hovered();
+            chip.on_hover_text(format!(
+                "Hidden: {names}. Click to show; right-click the track name to choose."
+            ));
+            label_painter.rect_filled(
+                chip_rect,
+                7.0,
+                crate::theme::adapt(if hovered {
+                    Color32::from_rgba_unmultiplied(45, 92, 175, 40)
+                } else {
+                    Color32::from_gray(226)
+                }),
+            );
+            label_painter.text(
+                chip_rect.center(),
+                egui::Align2::CENTER_CENTER,
+                format!("+{}", hidden_lanes.len()),
+                egui::FontId::proportional(10.5),
+                crate::theme::adapt(if hovered {
+                    Color32::from_rgb(45, 92, 175)
+                } else {
+                    Color32::from_gray(95)
+                }),
+            );
+        }
         if !group_header {
             if settings.hovered() {
                 label_painter.rect_filled(
@@ -1091,7 +1180,7 @@ impl GutterChromePass<'_> {
                 width
             });
             let editor_left = label_position.x + prefix_width;
-            let editor_right = (label_position.x + label_width).min(settings_rect.left());
+            let editor_right = (label_position.x + label_width).min(label_limit);
             if editor_right - editor_left >= 8.0 {
                 let editor_id = track_rename_editor_id(frame.key, frame_pane);
                 let editor_rect = Rect::from_min_max(

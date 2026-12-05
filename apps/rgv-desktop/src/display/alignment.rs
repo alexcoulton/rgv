@@ -1,6 +1,5 @@
 use crate::display::{
-    COLLAPSED_ALIGNMENT_SUBTRACK_HEIGHT, READ_PANE_HEADER_HEIGHT,
-    alignment_annotation_lane_heights, collapsed_alignment_subtrack,
+    READ_PANE_HEADER_HEIGHT, alignment_annotation_lane_heights, collapsed_alignment_subtrack,
 };
 use crate::ui;
 use crate::ui::{AlignmentSubtrack, TrackFrame, TrackFrameKey, TrackSubtrack};
@@ -160,7 +159,7 @@ fn apply_alignment_annotation_height(
 /// of the track has carried modification calls (sticky for the track, never one query's empty
 /// summary). Without it the row takes no room, so a file without `MM`/`ML` tags never shows an
 /// empty lane; with it the row is laid out at every zoom (an overview says to zoom in).
-#[allow(clippy::too_many_lines)]
+#[cfg(test)]
 pub(crate) fn alignment_scene_annotation_frame(
     config: &SessionAlignmentTrack,
     viewport: Viewport,
@@ -168,6 +167,36 @@ pub(crate) fn alignment_scene_annotation_frame(
     requested_height: Option<f32>,
     modification_data: bool,
 ) -> TrackFrame {
+    alignment_scene_annotation_frame_for(
+        config,
+        viewport,
+        frame_top,
+        requested_height,
+        AlignmentLaneData {
+            modifications: modification_data,
+            junctions: true,
+        },
+    )
+}
+
+/// What a track's file has been seen to carry, which decides the lanes it is offered: a file
+/// with no modification calls has no Modifications lane and one with no spliced read no
+/// Sashimi lane, shown or hidden.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct AlignmentLaneData {
+    pub(crate) modifications: bool,
+    pub(crate) junctions: bool,
+}
+
+#[allow(clippy::too_many_lines)]
+pub(crate) fn alignment_scene_annotation_frame_for(
+    config: &SessionAlignmentTrack,
+    viewport: Viewport,
+    frame_top: f32,
+    requested_height: Option<f32>,
+    data: AlignmentLaneData,
+) -> TrackFrame {
+    let modification_data = data.modifications;
     let filters = &config.filters;
     let heights = alignment_annotation_lane_heights(filters);
     let content_top = frame_top + 22.0;
@@ -180,27 +209,26 @@ pub(crate) fn alignment_scene_annotation_frame(
         modification_top: lane_top,
         modification_height: heights.modification,
     };
+    // A lane that is hidden, or that the file has nothing for, takes no room.
     lane_top += if filters.show_coverage {
         heights.coverage + 6.0
     } else {
-        COLLAPSED_ALIGNMENT_SUBTRACK_HEIGHT
+        0.0
     };
     options.junction_top = lane_top;
     options.junction_height = heights.junction;
-    lane_top += if filters.show_junctions {
+    lane_top += if filters.show_junctions && data.junctions {
         heights.junction + 6.0
     } else {
-        COLLAPSED_ALIGNMENT_SUBTRACK_HEIGHT
+        0.0
     };
     options.modification_top = lane_top;
     options.modification_height = heights.modification;
     let overview = viewport.detail_level() == DetailLevel::Overview;
-    lane_top += if !modification_data {
-        0.0
-    } else if filters.show_modification_frequency {
+    lane_top += if modification_data && filters.show_modification_frequency {
         heights.modification + 8.0
     } else {
-        COLLAPSED_ALIGNMENT_SUBTRACK_HEIGHT
+        0.0
     };
     let frame_bottom = apply_alignment_annotation_height(
         &mut options,
@@ -226,7 +254,9 @@ pub(crate) fn alignment_scene_annotation_frame(
             options.coverage_top,
         ));
     }
-    if filters.show_junctions {
+    if !data.junctions {
+        // No spliced read has been seen in this file: no Sashimi lane to show or hide.
+    } else if filters.show_junctions {
         subtracks.push(TrackSubtrack {
             alignment_subtrack: Some(AlignmentSubtrack::Sashimi),
             label: "Sashimi".to_owned(),
@@ -506,13 +536,16 @@ pub(crate) fn persisted_style_tag(
 impl crate::Viewer {
     /// Whether the alignment track's loaded reads have carried modification calls, which lays
     /// out its Modifications lane (see [`alignment_scene_annotation_frame`]).
-    pub(crate) fn alignment_track_has_modification_calls(&self, track_id: TrackId) -> bool {
-        self.session
+    /// What the track's file has been seen to carry, for the lanes it is offered.
+    pub(crate) fn alignment_track_lane_data(&self, track_id: TrackId) -> AlignmentLaneData {
+        let track = self
+            .session
             .alignment_tracks
             .iter()
-            .find(|track| track.config.id == track_id)
-            .is_some_and(
-                rgv_session::alignment::track::AlignmentTrackController::modification_tags_observed,
-            )
+            .find(|track| track.config.id == track_id);
+        AlignmentLaneData {
+            modifications: track.is_some_and(|track| track.modification_tags_observed()),
+            junctions: track.is_some_and(|track| track.junctions_observed()),
+        }
     }
 }

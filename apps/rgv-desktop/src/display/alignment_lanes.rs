@@ -80,7 +80,7 @@ impl Viewer {
                 .first()
                 .map(|track| &track.config)
             {
-                alignment::alignment_scene_annotation_frame(
+                alignment::alignment_scene_annotation_frame_for(
                     config,
                     self.session.panels.panel(panel_id).viewport,
                     top,
@@ -93,7 +93,7 @@ impl Viewer {
                             .pane_track_state(ui::TrackPane::Annotation, primary_alignment_id)
                             .and_then(|node| node.preferred_height)
                     }),
-                    self.alignment_track_has_modification_calls(primary_alignment_id),
+                    self.alignment_track_lane_data(primary_alignment_id),
                 )
             } else {
                 unreachable!("the primary source exists only with a primary track")
@@ -188,7 +188,7 @@ impl Viewer {
             }
 
             let mut frame = if scene_backed {
-                alignment::alignment_scene_annotation_frame(
+                alignment::alignment_scene_annotation_frame_for(
                     &config,
                     self.session.panels.panel(panel_id).viewport,
                     top,
@@ -199,7 +199,7 @@ impl Viewer {
                                 .pane_track_state(ui::TrackPane::Annotation, track_id)
                                 .and_then(|node| node.preferred_height)
                         }),
-                    self.alignment_track_has_modification_calls(track_id),
+                    self.alignment_track_lane_data(track_id),
                 )
             } else {
                 let bottom = top + 48.0;

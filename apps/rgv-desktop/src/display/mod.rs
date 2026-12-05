@@ -43,7 +43,6 @@ pub(crate) mod reference_lanes;
 
 use genomic_pass::GenomicDisplayPass;
 
-pub(super) const COLLAPSED_ALIGNMENT_SUBTRACK_HEIGHT: f32 = 20.0;
 pub(super) const READ_PANE_HEADER_HEIGHT: f32 = ui::TRACK_HEADER_HEIGHT;
 pub(super) const PINNED_ALIGNMENT_COVERAGE_HEIGHT: f32 = 48.0;
 pub(super) const PINNED_ALIGNMENT_JUNCTION_COLLAPSED_HEIGHT: f32 = 52.0;
@@ -362,7 +361,8 @@ pub(super) fn collapsed_alignment_subtrack(
         label: alignment_subtrack.label().to_owned(),
         detail: None,
         top,
-        bottom: top + COLLAPSED_ALIGNMENT_SUBTRACK_HEIGHT,
+        // A hidden lane takes no room; the track's header says it is hidden and brings it back.
+        bottom: top,
         collapsed: true,
         composite_member: None,
     }

@@ -1016,6 +1016,10 @@ pub struct AlignmentPanelProjection {
     /// least one series). Sticky: the Modifications lane is laid out for the track from then
     /// on, so tag-less files never spend room on an empty lane.
     pub modification_tags_observed: bool,
+    /// A scene published for this panel held a splice junction. Sticky, as above: the Sashimi
+    /// lane is laid out for the track from then on, so a file of unspliced reads never spends
+    /// room on an empty one.
+    pub junctions_observed: bool,
 }
 
 /// Whether a published scene's summaries hold any modification series: the loaded records
@@ -1216,6 +1220,15 @@ impl AlignmentTrackController {
         self.projections
             .values()
             .any(|projection| projection.modification_tags_observed)
+    }
+
+    /// Whether any panel's scene of this track held a splice junction; see
+    /// [`AlignmentPanelProjection::junctions_observed`].
+    #[must_use]
+    pub fn junctions_observed(&self) -> bool {
+        self.projections
+            .values()
+            .any(|projection| projection.junctions_observed)
     }
 
     pub fn mark_unavailable(&mut self, panel_id: PanelId, message: String) {

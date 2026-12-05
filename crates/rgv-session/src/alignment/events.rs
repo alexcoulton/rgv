@@ -261,10 +261,16 @@ pub fn poll_alignment_events<H: PresentationHost>(host: &mut H) {
                 let modification_calls = frame.snapshot.as_ref().is_some_and(|snapshot| {
                     crate::alignment::track::scene_has_modification_calls(snapshot)
                 });
+                let junctions = frame
+                    .snapshot
+                    .as_ref()
+                    .is_some_and(|snapshot| snapshot.summaries().has_junctions());
                 let track = &mut session.alignment_tracks[track_index];
-                let newly_observed = modification_calls && !track.modification_tags_observed();
+                let newly_observed = (modification_calls && !track.modification_tags_observed())
+                    || (junctions && !track.junctions_observed());
                 let projection = track.projection_mut(panel_id);
                 projection.modification_tags_observed |= modification_calls;
+                projection.junctions_observed |= junctions;
                 // The Modifications lane joins the layout the first time calls arrive.
                 rebuild_display |= newly_observed;
                 if !projection

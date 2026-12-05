@@ -437,6 +437,14 @@ impl ExactSummaryRoot {
         &self.modifications
     }
 
+    /// Whether any junction tile holds a junction: some loaded read is spliced.
+    #[must_use]
+    pub fn has_junctions(&self) -> bool {
+        self.junctions.iter().any(|tile| {
+            !tile.summary().junctions.is_empty() || !tile.entering_junctions().is_empty()
+        })
+    }
+
     /// Whether any modification tile holds a series: the loaded records carry usable
     /// `MM`/`ML` calls.
     #[must_use]
