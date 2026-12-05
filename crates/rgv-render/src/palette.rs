@@ -556,13 +556,18 @@ impl AlignmentPalette {
         palette.set_run(T::BASE_A, BASE_COLORS);
         palette.set(T::UNCATEGORIZED, UNCATEGORIZED_COLOR);
         palette.set(T::READ_NEUTRAL, [0.73, 0.73, 0.73, 1.0]);
-        palette.set(T::STRAND_FORWARD, [0.30, 0.50, 0.78, 1.0]);
-        palette.set(T::STRAND_REVERSE, [0.78, 0.34, 0.38, 1.0]);
+        // IGV's strand colours: forward (230, 150, 150), reverse (150, 150, 230).
+        let igv_forward = [230.0 / 255.0, 150.0 / 255.0, 150.0 / 255.0, 1.0];
+        let igv_reverse = [150.0 / 255.0, 150.0 / 255.0, 230.0 / 255.0, 1.0];
+        palette.set(T::STRAND_FORWARD, igv_forward);
+        palette.set(T::STRAND_REVERSE, igv_reverse);
         palette.set(T::MAPPING_QUALITY_LOW, [0.25, 0.30, 0.40, 1.0]);
         palette.set(T::MAPPING_QUALITY_HIGH, [0.60, 0.70, 0.85, 1.0]);
-        palette.set(T::FIRST_OF_PAIR_FORWARD, [0.28, 0.56, 0.78, 1.0]);
-        palette.set(T::FIRST_OF_PAIR_REVERSE, [0.80, 0.38, 0.42, 1.0]);
-        palette.set(T::FIRST_OF_PAIR_UNKNOWN, [0.50, 0.50, 0.54, 1.0]);
+        // IGV draws the first-of-pair strand in its strand colours, and a read whose first read's
+        // strand is undefined in the track's own colour.
+        palette.set(T::FIRST_OF_PAIR_FORWARD, igv_forward);
+        palette.set(T::FIRST_OF_PAIR_REVERSE, igv_reverse);
+        palette.set(T::FIRST_OF_PAIR_UNKNOWN, [0.73, 0.73, 0.73, 1.0]);
         palette.set_run(T::PAIR_ORIENTATION_FIRST, PAIR_ORIENTATION_COLORS);
         palette.set_run(T::PAIR_CLASSIFICATION_FIRST, PAIR_CLASSIFICATION_COLORS);
         palette.set_specialist_bodies(SPECIALIST_BODY_COLORS);
@@ -668,12 +673,13 @@ impl AlignmentPalette {
         let neutral = [0.36, 0.37, 0.40, 1.0];
         palette.set(T::UNCATEGORIZED, [0.52, 0.52, 0.56, 1.0]);
         palette.set(T::READ_NEUTRAL, neutral);
-        palette.set(T::STRAND_FORWARD, [0.34, 0.54, 0.82, 1.0]);
-        palette.set(T::STRAND_REVERSE, [0.82, 0.40, 0.44, 1.0]);
+        palette.set(T::STRAND_FORWARD, [0.82, 0.40, 0.44, 1.0]);
+        palette.set(T::STRAND_REVERSE, [0.34, 0.54, 0.82, 1.0]);
         palette.set(T::MAPPING_QUALITY_LOW, [0.20, 0.23, 0.30, 1.0]);
         palette.set(T::MAPPING_QUALITY_HIGH, [0.50, 0.62, 0.80, 1.0]);
-        palette.set(T::FIRST_OF_PAIR_FORWARD, [0.32, 0.60, 0.82, 1.0]);
-        palette.set(T::FIRST_OF_PAIR_REVERSE, [0.84, 0.44, 0.48, 1.0]);
+        palette.set(T::FIRST_OF_PAIR_FORWARD, [0.84, 0.44, 0.48, 1.0]);
+        palette.set(T::FIRST_OF_PAIR_REVERSE, [0.32, 0.60, 0.82, 1.0]);
+        palette.set(T::FIRST_OF_PAIR_UNKNOWN, neutral);
         palette.set_run(
             T::PAIR_ORIENTATION_FIRST,
             [
@@ -762,10 +768,10 @@ impl AlignmentPalette {
                 unknown_base,
             ],
         );
-        self.set(T::STRAND_FORWARD, okabe_ito::BLUE);
-        self.set(T::STRAND_REVERSE, okabe_ito::VERMILLION);
-        self.set(T::FIRST_OF_PAIR_FORWARD, okabe_ito::SKY_BLUE);
-        self.set(T::FIRST_OF_PAIR_REVERSE, okabe_ito::ORANGE);
+        self.set(T::STRAND_FORWARD, okabe_ito::VERMILLION);
+        self.set(T::STRAND_REVERSE, okabe_ito::BLUE);
+        self.set(T::FIRST_OF_PAIR_FORWARD, okabe_ito::ORANGE);
+        self.set(T::FIRST_OF_PAIR_REVERSE, okabe_ito::SKY_BLUE);
         self.set_run(
             T::PAIR_ORIENTATION_FIRST,
             [

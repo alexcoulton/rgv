@@ -55,7 +55,8 @@ impl AlignmentPreset {
 /// - **IGV comparison**: the reads IGV shows with its default preferences and downsampling
 ///   off (duplicates and vendor-failed reads hidden, secondary and supplementary shown, every
 ///   read given a row), packed into rows as IGV packs them, and counted in coverage as IGV
-///   counts them (a base covered by both mates of a pair counts twice). For comparing the two side by
+///   counts them (a base covered by both mates of a pair counts twice), and coloured as IGV
+///   colours them by default, by insert size and pair orientation. For comparing the two side by
 ///   side: turn "Downsample reads" off in IGV, or it shows a random subset.
 #[must_use]
 pub fn built_in_alignment_preset(name: &str) -> Option<SessionFilters> {
@@ -82,6 +83,8 @@ pub fn built_in_alignment_preset(name: &str) -> Option<SessionFilters> {
             filters.include_supplementary = true;
             // IGV's coverage counts a base covered by both mates of a pair twice.
             filters.overlapping_mate_policy = OverlappingMatePolicy::CountBoth;
+            // IGV's default colouring, "insert size and pair orientation".
+            filters.alignment_color_mode = crate::AlignmentColorMode::UnexpectedPair;
         }
         _ => return None,
     }
@@ -229,6 +232,11 @@ mod tests {
         assert_eq!(
             igv.overlapping_mate_policy,
             OverlappingMatePolicy::CountBoth
+        );
+        // IGV colours by insert size and pair orientation unless told otherwise.
+        assert_eq!(
+            igv.alignment_color_mode,
+            crate::AlignmentColorMode::UnexpectedPair
         );
         assert_eq!(built_in_alignment_preset("Nonsense"), None);
         for name in BUILT_IN_ALIGNMENT_PRESETS {

@@ -90,10 +90,11 @@ pub use modified_bases::{
     modification_codes_in_tag, modified_bases_resolvable, sequencer_base_matches,
 };
 pub use pair::{
-    MAX_TEMPLATE_LENGTH_SAMPLES, MIN_TEMPLATE_LENGTH_SAMPLES, MateVisibility, PairClassification,
-    PairColorClass, PairColorRule, PairEvidence, PairOrientation, PairSummary, PairSummaryBuilder,
-    ReadOrder, TemplateId, TemplateLengthBounds, first_of_pair_reverse, pair_color_class_view,
-    pair_evidence, pair_evidence_at, pair_evidence_view, template_id,
+    IGV_READ_ORDER_COLORS, MAX_TEMPLATE_LENGTH_SAMPLES, MIN_TEMPLATE_LENGTH_SAMPLES,
+    MateVisibility, PairClassification, PairColorClass, PairColorRule, PairEvidence,
+    PairOrientation, PairSummary, PairSummaryBuilder, ReadOrder, TemplateId, TemplateLengthBounds,
+    first_of_pair_reverse, igv_contig_color, pair_color_class_view, pair_evidence,
+    pair_evidence_at, pair_evidence_view, template_id,
 };
 pub use pileup::{
     AlleleSupport, MateAlignment as AlignmentMateAlignment,

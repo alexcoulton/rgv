@@ -3599,8 +3599,12 @@ pub(crate) fn legacy_semantic_alignment_color(
                 f32::from(blue) / 255.0,
                 1.0,
             ],
-            AlignmentBodyColorToken::Strand { reverse: false } => [0.30, 0.50, 0.78, 1.0],
-            AlignmentBodyColorToken::Strand { reverse: true } => [0.78, 0.34, 0.38, 1.0],
+            AlignmentBodyColorToken::Strand { reverse: false } => {
+                [230.0 / 255.0, 150.0 / 255.0, 150.0 / 255.0, 1.0]
+            }
+            AlignmentBodyColorToken::Strand { reverse: true } => {
+                [150.0 / 255.0, 150.0 / 255.0, 230.0 / 255.0, 1.0]
+            }
             AlignmentBodyColorToken::MappingQuality(quality) => {
                 let fraction = f32::from(quality.unwrap_or(0)) / 60.0;
                 [
@@ -3622,9 +3626,9 @@ pub(crate) fn legacy_semantic_alignment_color(
                 crate::palette::pair_classification_color(status)
             }
             AlignmentBodyColorToken::FirstOfPairStrand(reverse) => match reverse {
-                Some(false) => [0.28, 0.56, 0.78, 1.0],
-                Some(true) => [0.80, 0.38, 0.42, 1.0],
-                None => [0.50, 0.50, 0.54, 1.0],
+                Some(false) => [230.0 / 255.0, 150.0 / 255.0, 150.0 / 255.0, 1.0],
+                Some(true) => [150.0 / 255.0, 150.0 / 255.0, 230.0 / 255.0, 1.0],
+                None => [0.73, 0.73, 0.73, 1.0],
             },
             AlignmentBodyColorToken::Specialist { mode, reverse } => {
                 crate::palette::specialist_body_color(mode, reverse)

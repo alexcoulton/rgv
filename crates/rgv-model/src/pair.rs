@@ -533,6 +533,54 @@ fn pair_color_class(
     }
 }
 
+/// The colour IGV gives a contig a mate is mapped to (`ChromosomeColors`), for the contigs it
+/// names; any other contig gets a colour IGV makes up in the order it meets them. Names are
+/// matched with or without a `chr` prefix, as IGV matches them.
+#[must_use]
+pub fn igv_contig_color(name: &str) -> Option<[u8; 3]> {
+    const COLORS: [(&str, [u8; 3]); 25] = [
+        ("X", [204, 153, 0]),
+        ("Y", [153, 204, 0]),
+        ("Un", [64, 64, 64]),
+        ("1", [80, 80, 255]),
+        ("2", [206, 61, 50]),
+        ("3", [116, 155, 88]),
+        ("4", [240, 230, 133]),
+        ("5", [70, 105, 131]),
+        ("6", [186, 99, 56]),
+        ("7", [93, 177, 221]),
+        ("8", [128, 34, 104]),
+        ("9", [107, 215, 107]),
+        ("10", [213, 149, 167]),
+        ("11", [146, 72, 34]),
+        ("12", [131, 123, 141]),
+        ("13", [199, 81, 39]),
+        ("14", [213, 143, 92]),
+        ("15", [122, 101, 165]),
+        ("16", [228, 175, 105]),
+        ("17", [59, 27, 83]),
+        ("18", [205, 222, 183]),
+        ("19", [97, 42, 121]),
+        ("20", [174, 31, 99]),
+        ("21", [231, 199, 111]),
+        ("22", [90, 101, 94]),
+    ];
+    let bare = name.strip_prefix("chr").unwrap_or(name);
+    COLORS
+        .iter()
+        .find(|(contig, _)| *contig == bare)
+        .map(|(_, color)| *color)
+}
+
+/// IGV's read-order colours: the first read of a pair, the second, a read flagged as both, and
+/// a paired read flagged as neither. An unpaired read keeps the track's colour.
+pub const IGV_READ_ORDER_COLORS: [[u8; 3]; 4] = [
+    [150, 150, 230],
+    [230, 150, 150],
+    [150, 150, 0],
+    [198, 106, 245],
+];
+
 /// The strand of the first read of a read's pair, as `Some(is reverse)`, by IGV's rule
 /// (`SAMAlignment.setPairStrands`): the read's own strand when it is the first read or is not
 /// paired at all, otherwise its mate's, which is undefined when the mate is not mapped.

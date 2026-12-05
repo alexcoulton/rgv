@@ -1960,14 +1960,17 @@ pub(crate) fn body_color_token(
         AlignmentColorMode::Haplotype => {
             AlignmentBodyColorToken::Category(auxiliary_category(selection, index, *b"HP")?)
         }
-        AlignmentColorMode::TemplateLength => {
-            pair_color_token(record, pair_bounds, PairColorRule::TemplateLength)
-        }
+        AlignmentColorMode::TemplateLength => pair_color_token(
+            selection,
+            record,
+            pair_bounds,
+            PairColorRule::TemplateLength,
+        ),
         AlignmentColorMode::PairOrientation => {
-            pair_color_token(record, pair_bounds, PairColorRule::Orientation)
+            pair_color_token(selection, record, pair_bounds, PairColorRule::Orientation)
         }
         AlignmentColorMode::UnexpectedPair => {
-            pair_color_token(record, pair_bounds, PairColorRule::Unexpected)
+            pair_color_token(selection, record, pair_bounds, PairColorRule::Unexpected)
         }
         AlignmentColorMode::MateContig => {
             let category = record.mate_contig().map(|contig| {
@@ -2002,8 +2005,21 @@ pub(crate) fn body_color_token(
         }
         AlignmentColorMode::Sample => key_category(selection, index, record, ReadKey::Sample)?,
         AlignmentColorMode::Library => key_category(selection, index, record, ReadKey::Library)?,
+        // IGV's fixed colours: first, second, flagged as both, flagged as neither; an unpaired
+        // read keeps the track's colour.
         AlignmentColorMode::ReadOrder => {
-            key_category(selection, index, record, ReadKey::ReadOrder)?
+            let flags = record.flags();
+            if flags.is_paired() {
+                let order = match (flags.is_first_in_template(), flags.is_last_in_template()) {
+                    (true, false) => 0,
+                    (false, true) => 1,
+                    (true, true) => 2,
+                    (false, false) => 3,
+                };
+                AlignmentBodyColorToken::Rgb(rgv_model::IGV_READ_ORDER_COLORS[order])
+            } else {
+                AlignmentBodyColorToken::Neutral
+            }
         }
         AlignmentColorMode::ReadName => key_category(selection, index, record, ReadKey::ReadName)?,
         AlignmentColorMode::Movie => key_category(selection, index, record, ReadKey::Movie)?,
@@ -2076,6 +2092,7 @@ fn auxiliary_category(
 /// The body colour of a read under one of the pair colour modes, which draw IGV's classes:
 /// a read IGV leaves in the track's colour is neutral here.
 fn pair_color_token(
+    selection: &crate::EvidenceSelection,
     record: rgv_model::AlignmentRecordView<'_>,
     bounds: TemplateLengthBounds,
     rule: PairColorRule,
@@ -2096,6 +2113,14 @@ fn pair_color_token(
             AlignmentBodyColorToken::PairOrientation(PAIR_COLOR_RIGHT_RIGHT)
         }
         PairColorClass::MateContig(contig) => {
+            // IGV's colour for the contig where it has one; otherwise a colour of its own.
+            if let Some(color) = selection
+                .read_groups()
+                .contig_name(contig)
+                .and_then(rgv_model::igv_contig_color)
+            {
+                return AlignmentBodyColorToken::Rgb(color);
+            }
             let mut hash = StableHasher::default();
             hash.write(b"mate-contig\0");
             hash.write(&contig.get().to_le_bytes());
@@ -6635,11 +6660,17 @@ mod tests {
         let name = bodies(AlignmentColorMode::ReadName).map(category);
         assert!(name.iter().all(Option::is_some));
         assert_ne!(name[0], name[1]);
-        // Read order: first and second of a pair differ; unpaired reads have none.
-        let order = bodies(AlignmentColorMode::ReadOrder).map(category);
-        assert!(order[0].is_some() && order[1].is_some());
-        assert_ne!(order[0], order[1]);
-        assert_eq!(order[2], None);
+        // Read order: first and second of a pair in IGV's two colours; unpaired reads neutral.
+        let order = bodies(AlignmentColorMode::ReadOrder);
+        assert_eq!(
+            order[0],
+            AlignmentBodyColorToken::Rgb(rgv_model::IGV_READ_ORDER_COLORS[0])
+        );
+        assert_eq!(
+            order[1],
+            AlignmentBodyColorToken::Rgb(rgv_model::IGV_READ_ORDER_COLORS[1])
+        );
+        assert_eq!(order[2], AlignmentBodyColorToken::Neutral);
         // No read here has an SA tag, a read group or a YC tag.
         let split = bodies(AlignmentColorMode::Split).map(category);
         assert!(split[0].is_some());
