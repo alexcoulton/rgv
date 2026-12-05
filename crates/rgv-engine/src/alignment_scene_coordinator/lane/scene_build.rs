@@ -439,8 +439,11 @@ impl AlignmentSceneSourceLane {
     where
         B: CanonicalAlignmentSourceBackend,
     {
+        // Selected over the whole horizon, not the prepared interval: in IGV stacking the
+        // horizon reaches past the prepared tiles, and the part beyond them may be held by an
+        // acquisition an earlier view cached, which does not overlap the prepared interval.
         let canonical = actor.store_mut().prepare(
-            desired.prepared_interval,
+            desired.source_horizon,
             self.contract.payload.clone(),
             ReservationKind::Transition,
         )?;

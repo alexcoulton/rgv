@@ -398,3 +398,47 @@ fn pressure_in_a_contract_build_is_foreground_keeps_the_incumbent_and_resumes_on
     pump_until_idle(&mut coordinator);
     assert!(coordinator.frame().unwrap().visible_complete());
 }
+
+/// In IGV stacking the evidence a view needs reaches past the tiles under its prepared
+/// interval, to what IGV would load. When an earlier view already cached that outer part, only
+/// the rest is loaded, so the view's evidence is held as two acquisitions and the cached one
+/// does not touch the prepared interval. The build has to select by what it needs, not by
+/// what it draws.
+#[test]
+fn igv_stacking_builds_over_evidence_an_earlier_view_cached_beyond_the_prepared_interval() {
+    const TILE: u64 = 4_096;
+    const WIDTH: u64 = 400;
+    let boundary = 100 * TILE;
+    let (mut coordinator, like, _log) = wide_coordinator(0);
+
+    let mut visit = |start: u64| {
+        // The camera moves, then the contract follows with what IGV loads for a 400-base view:
+        // 800 bases either side of its centre.
+        let camera = AlignmentCamera::new(
+            GenomicInterval::new(coordinator.contract().contig, start, start + WIDTH).unwrap(),
+            0.0,
+            like.row_height(),
+            like.read_height(),
+            like.clip(),
+        )
+        .unwrap();
+        coordinator.update_camera(camera).unwrap();
+        let centre = start + WIDTH / 2;
+        let mut contract = coordinator.contract().clone();
+        contract.layout.stacking = ReadStackingMode::Igv;
+        contract.layout.igv_interval = Some((centre - 2 * WIDTH, centre + 2 * WIDTH));
+        coordinator.replace_contract(contract).unwrap();
+        pump_until_idle(&mut coordinator);
+        let frame = coordinator.frame().unwrap();
+        assert_eq!(frame.camera.interval().start(), start);
+        assert!(
+            frame.visible_complete(),
+            "the view at {start} did not complete"
+        );
+    };
+
+    // The tile that ends at the boundary.
+    visit(boundary - 1_600);
+    // Prepared interval inside the next tile; IGV's stretch starts 100 bases before it.
+    visit(boundary + 500);
+}
