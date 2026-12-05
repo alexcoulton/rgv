@@ -21,7 +21,7 @@ use rgv_model::{
 };
 use thiserror::Error;
 
-use crate::read_key::{ReadKey, read_key_label};
+use crate::read_key::{ReadGroupPaletteKey, ReadKey, read_key_label};
 use crate::{
     AlignmentHandle, AlignmentPageFamily, AlignmentReadLabelMode, AlignmentRowAtlas,
     AlignmentRowConnector, AlignmentSourceRevision, AlignmentStyleContract, AllocationClass,
@@ -1955,7 +1955,12 @@ pub(crate) fn body_color_token(
             AlignmentBodyColorToken::MappingQuality(record.mapping_quality())
         }
         AlignmentColorMode::ReadGroup => {
-            AlignmentBodyColorToken::Category(auxiliary_category(selection, index, *b"RG")?)
+            match read_group_palette_token(selection, index, ReadGroupPaletteKey::Group)? {
+                Some(token) => token,
+                None => {
+                    AlignmentBodyColorToken::Category(auxiliary_category(selection, index, *b"RG")?)
+                }
+            }
         }
         AlignmentColorMode::Haplotype => {
             AlignmentBodyColorToken::Category(auxiliary_category(selection, index, *b"HP")?)
@@ -2003,8 +2008,18 @@ pub(crate) fn body_color_token(
         AlignmentColorMode::Tag(tag) => {
             AlignmentBodyColorToken::Category(auxiliary_category(selection, index, tag)?)
         }
-        AlignmentColorMode::Sample => key_category(selection, index, record, ReadKey::Sample)?,
-        AlignmentColorMode::Library => key_category(selection, index, record, ReadKey::Library)?,
+        AlignmentColorMode::Sample => {
+            match read_group_palette_token(selection, index, ReadGroupPaletteKey::Sample)? {
+                Some(token) => token,
+                None => key_category(selection, index, record, ReadKey::Sample)?,
+            }
+        }
+        AlignmentColorMode::Library => {
+            match read_group_palette_token(selection, index, ReadGroupPaletteKey::Library)? {
+                Some(token) => token,
+                None => key_category(selection, index, record, ReadKey::Library)?,
+            }
+        }
         // IGV's fixed colours: first, second, flagged as both, flagged as neither; an unpaired
         // read keeps the track's colour.
         AlignmentColorMode::ReadOrder => {
@@ -2022,7 +2037,16 @@ pub(crate) fn body_color_token(
             }
         }
         AlignmentColorMode::ReadName => key_category(selection, index, record, ReadKey::ReadName)?,
-        AlignmentColorMode::Movie => key_category(selection, index, record, ReadKey::Movie)?,
+        // A PacBio file has a read group to a movie, so a read with a movie in its name takes
+        // its read group's colour, as IGV's movie colours fall out in practice.
+        AlignmentColorMode::Movie => {
+            let movie = key_category(selection, index, record, ReadKey::Movie)?;
+            let named = !matches!(movie, AlignmentBodyColorToken::Category(None));
+            match read_group_palette_token(selection, index, ReadGroupPaletteKey::Group)? {
+                Some(token) if named => token,
+                _ => movie,
+            }
+        }
         AlignmentColorMode::Zmw => key_category(selection, index, record, ReadKey::Zmw)?,
         AlignmentColorMode::Split => key_category(selection, index, record, ReadKey::Split)?,
         AlignmentColorMode::RgbTag => selection
@@ -2036,6 +2060,40 @@ pub(crate) fn body_color_token(
                 AlignmentBodyColorToken::Rgb,
             ),
     })
+}
+
+/// IGV's palette for read groups, samples, libraries and movies (ColorBrewer "Pastel 1"), in
+/// the order it hands the colours out. Past the ninth value IGV makes colours up.
+const IGV_GROUP_PALETTE: [[u8; 3]; 9] = [
+    [251, 180, 174],
+    [179, 205, 227],
+    [204, 235, 197],
+    [222, 203, 228],
+    [254, 217, 166],
+    [255, 255, 204],
+    [229, 216, 189],
+    [253, 218, 236],
+    [242, 242, 242],
+];
+
+/// The palette colour of a read's group, sample or library, for a read whose read group the
+/// header describes and whose value is among the first nine.
+fn read_group_palette_token(
+    selection: &crate::EvidenceSelection,
+    index: usize,
+    key: ReadGroupPaletteKey,
+) -> Result<Option<AlignmentBodyColorToken>, SemanticPageError> {
+    let Some(field) = selection.auxiliary_field(index, *b"RG")? else {
+        return Ok(None);
+    };
+    let AuxValue::String(group) = &field.value else {
+        return Ok(None);
+    };
+    Ok(selection
+        .read_groups()
+        .palette_rank(group.as_bytes(), key)
+        .and_then(|rank| IGV_GROUP_PALETTE.get(rank))
+        .map(|color| AlignmentBodyColorToken::Rgb(igv_drawn(*color))))
 }
 
 fn auxiliary_category(

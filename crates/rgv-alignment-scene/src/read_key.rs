@@ -26,18 +26,50 @@ struct ReadGroupLabel {
     id: Box<[u8]>,
     sample: Option<Arc<str>>,
     library: Option<Arc<str>>,
+    /// Where the group, its sample and its library come in the header's order of distinct
+    /// values: which colour of the palette each is given.
+    group_rank: usize,
+    sample_rank: Option<usize>,
+    library_rank: Option<usize>,
+}
+
+/// Which of a read group's labels a palette colour is asked for.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ReadGroupPaletteKey {
+    Group,
+    Sample,
+    Library,
 }
 
 impl ReadGroupLabels {
     #[must_use]
     pub fn from_header(header: &AlignmentHeaderMetadata) -> Self {
+        // IGV gives each new value the next colour of its palette, and tells values apart
+        // without regard to letter case; the header's order stands in for the order it meets
+        // them in.
+        fn rank(seen: &mut Vec<String>, value: Option<&str>) -> Option<usize> {
+            let value = value?.to_lowercase();
+            Some(
+                seen.iter()
+                    .position(|known| *known == value)
+                    .unwrap_or_else(|| {
+                        seen.push(value);
+                        seen.len() - 1
+                    }),
+            )
+        }
+        let (mut samples, mut libraries) = (Vec::new(), Vec::new());
         let mut groups = header
             .read_groups
             .iter()
-            .map(|group| ReadGroupLabel {
+            .enumerate()
+            .map(|(group_rank, group)| ReadGroupLabel {
                 id: group.id.clone().into_boxed_slice(),
                 sample: group.sample.as_deref().map(Arc::from),
                 library: group.library.as_deref().map(Arc::from),
+                group_rank,
+                sample_rank: rank(&mut samples, group.sample.as_deref()),
+                library_rank: rank(&mut libraries, group.library.as_deref()),
             })
             .collect::<Vec<_>>();
         groups.sort_by(|left, right| left.id.cmp(&right.id));
@@ -67,6 +99,18 @@ impl ReadGroupLabels {
     }
 
     /// The sample (`SM`) of the read group `id`.
+    /// Where read group `id`, its sample or its library comes among the header's distinct
+    /// values of that kind, from 0: the palette colour it is given.
+    #[must_use]
+    pub fn palette_rank(&self, id: &[u8], key: ReadGroupPaletteKey) -> Option<usize> {
+        let group = self.group(id)?;
+        match key {
+            ReadGroupPaletteKey::Group => Some(group.group_rank),
+            ReadGroupPaletteKey::Sample => group.sample_rank,
+            ReadGroupPaletteKey::Library => group.library_rank,
+        }
+    }
+
     #[must_use]
     pub fn sample(&self, id: &[u8]) -> Option<&str> {
         self.group(id)?.sample.as_deref()
