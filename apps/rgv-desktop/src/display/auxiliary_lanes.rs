@@ -197,6 +197,10 @@ impl Viewer {
                     .reduce(f32::max)
                     .unwrap_or(40.0)
             };
+            // Held shorter while the annotation pane is too short for all its lanes.
+            let height = self
+                .squished_annotation_height(TrackFrameKey::Auxiliary(config.id))
+                .map_or(height, |squished| height.min(squished));
             let bottom = top + height;
             let mut subtracks = quantitative_overlay_subtracks(&members, top, height);
             if visible && !collapsed {

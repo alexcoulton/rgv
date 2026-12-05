@@ -84,10 +84,15 @@ impl Viewer {
                     config,
                     self.session.panels.panel(panel_id).viewport,
                     top,
-                    self.session
-                        .track_presentation
-                        .pane_track_state(ui::TrackPane::Annotation, primary_alignment_id)
-                        .and_then(|node| node.preferred_height),
+                    self.squished_annotation_height(ui::TrackFrameKey::Alignment(
+                        primary_alignment_id,
+                    ))
+                    .or_else(|| {
+                        self.session
+                            .track_presentation
+                            .pane_track_state(ui::TrackPane::Annotation, primary_alignment_id)
+                            .and_then(|node| node.preferred_height)
+                    }),
                     self.alignment_track_has_modification_calls(primary_alignment_id),
                 )
             } else {
@@ -187,10 +192,13 @@ impl Viewer {
                     &config,
                     self.session.panels.panel(panel_id).viewport,
                     top,
-                    self.session
-                        .track_presentation
-                        .pane_track_state(ui::TrackPane::Annotation, track_id)
-                        .and_then(|node| node.preferred_height),
+                    self.squished_annotation_height(ui::TrackFrameKey::Alignment(track_id))
+                        .or_else(|| {
+                            self.session
+                                .track_presentation
+                                .pane_track_state(ui::TrackPane::Annotation, track_id)
+                                .and_then(|node| node.preferred_height)
+                        }),
                     self.alignment_track_has_modification_calls(track_id),
                 )
             } else {

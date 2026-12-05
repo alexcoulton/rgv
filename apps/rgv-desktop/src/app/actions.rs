@@ -714,7 +714,8 @@ impl Viewer {
                             current,
                             delta,
                             self.canvas_geometry().viewport.height(),
-                        );
+                        )
+                        .min(self.maximum_read_pane_height());
                         self.resizing_read_pane = Some(requested);
                         presentation_intents
                             .push(TrackIntent::ResizeReadPane { height: requested });
@@ -732,7 +733,8 @@ impl Viewer {
                         viewport.bottom(),
                         draft.pane_layout.annotation.pane_rect.bottom(),
                     );
-                    let height = ui::resized_read_pane_height(origin, delta, viewport.height());
+                    let height = ui::resized_read_pane_height(origin, delta, viewport.height())
+                        .min(self.maximum_read_pane_height());
                     presentation_intents.push(TrackIntent::ResizeReadPane { height });
                     outcome.read_geometry_changed = true;
                 }

@@ -195,6 +195,23 @@ pub(crate) fn read_panel_scrollbar_maximum(
     }
 }
 
+/// The least the read pane is drawn at.
+const MINIMUM_READ_PANE_HEIGHT: f32 = 100.0;
+
+/// The least an annotation lane of `height` can be squished to. A collapsed lane, a group
+/// header and the reference lane keep their height; a file's coverage lanes keep 80 points and
+/// any other lane 40, the least each is drawn at when resized by hand.
+fn minimum_annotation_lane_height(frame: &TrackFrame, height: f32) -> f32 {
+    if frame.collapsed || !frame.visible {
+        return height;
+    }
+    match frame.key {
+        ui::TrackFrameKey::Reference | ui::TrackFrameKey::Group { .. } => height,
+        ui::TrackFrameKey::Alignment(_) => height.min(80.0),
+        ui::TrackFrameKey::Auxiliary(_) => height.min(40.0),
+    }
+}
+
 pub(crate) fn annotation_frame_content_height(frames: &[TrackFrame]) -> Option<f32> {
     let mut annotation_frames = frames
         .iter()
@@ -630,7 +647,100 @@ pub(crate) fn region_bar_span(left: f32, right: f32) -> (f32, f32) {
 }
 
 impl Viewer {
+    /// The height an annotation lane is held to while the pane is too short for all of them.
+    pub(super) fn squished_annotation_height(&self, key: ui::TrackFrameKey) -> Option<f32> {
+        self.annotation_squish
+            .iter()
+            .find(|(squished, _)| *squished == key)
+            .map(|(_, height)| *height)
+    }
+
+    /// The read pane's height, held short of covering an annotation lane: the annotation
+    /// pane keeps at least the least its lanes can be squished to, while the read pane keeps
+    /// its own minimum.
+    pub(crate) fn effective_read_pane_height(&self) -> f32 {
+        let viewport_height = self.canvas_geometry().viewport.height();
+        let maximum = (viewport_height
+            - ui::TRACK_SECTION_HEADER_HEIGHT
+            - self.annotation_minimum_content_height)
+            .max(MINIMUM_READ_PANE_HEIGHT);
+        self.session
+            .track_presentation
+            .read_pane_height
+            .min(maximum)
+    }
+
+    /// The tallest the divider lets the read pane be made: what is left once every annotation
+    /// lane is at its minimum.
+    pub(crate) fn maximum_read_pane_height(&self) -> f32 {
+        (self.canvas_geometry().viewport.height()
+            - ui::TRACK_SECTION_HEADER_HEIGHT
+            - self.annotation_minimum_content_height)
+            .max(MINIMUM_READ_PANE_HEIGHT)
+    }
+
     pub(crate) fn rebuild_genomic_display(&mut self, panel_id: PanelId) {
+        // The lanes are first laid out at the heights they ask for; only if those do not fit
+        // are they squished, in a further pass.
+        self.annotation_squish.clear();
+        self.rebuild_genomic_display_unsquished(panel_id);
+        self.squish_annotation_lanes_to_fit(panel_id);
+    }
+
+    /// Holds the annotation lanes to heights that fit the pane, when they ask for more than it
+    /// has. Each lane gives up the same share of what it has above its minimum, so every lane
+    /// stays in view; before, the pane kept their heights and cut off the ones that did not
+    /// fit, behind a scroll bar.
+    fn squish_annotation_lanes_to_fit(&mut self, panel_id: PanelId) {
+        let presentation = &self.session.track_presentation;
+        if !presentation.annotation_section_expanded || !presentation.read_section_expanded {
+            self.annotation_minimum_content_height = 0.0;
+            return;
+        }
+        let lanes = self
+            .session
+            .panels
+            .panel(panel_id)
+            .track_frames
+            .iter()
+            .filter(|frame| frame.channel == ui::TrackPane::Annotation)
+            .map(|frame| {
+                let height = (frame.bottom - frame.top).max(0.0);
+                (
+                    frame.key,
+                    height,
+                    minimum_annotation_lane_height(frame, height),
+                )
+            })
+            .collect::<Vec<_>>();
+        let asked = lanes.iter().map(|(_, height, _)| height).sum::<f32>();
+        let least = lanes.iter().map(|(_, _, minimum)| minimum).sum::<f32>();
+        self.annotation_minimum_content_height = least;
+        let viewport = self.canvas_geometry().viewport;
+        let geometry = track_section_geometry(
+            viewport.top(),
+            viewport.bottom(),
+            self.effective_read_pane_height(),
+            true,
+            true,
+            None,
+        );
+        let available = geometry.annotation_clip_bottom - geometry.annotation_clip_top;
+        if asked <= available + 0.5 || asked - least <= f32::EPSILON {
+            return;
+        }
+        let share = ((available - least) / (asked - least)).clamp(0.0, 1.0);
+        self.annotation_squish = lanes
+            .iter()
+            .filter(|(_, height, minimum)| height > minimum)
+            .map(|(key, height, minimum)| (*key, minimum + (height - minimum) * share))
+            .collect();
+        let fitted = least + (asked - least) * share;
+        let auto_fit = self.session.track_presentation.annotation_pane_auto_fit;
+        self.rebuild_genomic_display_pass(panel_id, auto_fit.then_some(fitted));
+    }
+
+    fn rebuild_genomic_display_unsquished(&mut self, panel_id: PanelId) {
         let annotation_auto_fit = self.session.track_presentation.annotation_pane_auto_fit;
         let annotation_content_height = annotation_auto_fit
             .then(|| {

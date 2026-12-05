@@ -73,7 +73,7 @@ impl Viewer {
         let section_geometry = track_section_geometry(
             geometry.viewport.top(),
             geometry.viewport.bottom(),
-            self.session.track_presentation.read_pane_height,
+            self.effective_read_pane_height(),
             annotation_section_expanded,
             read_section_expanded,
             annotation_content_height,

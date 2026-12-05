@@ -1708,6 +1708,13 @@ struct Viewer {
     resizing_annotation_track: Option<(TrackFrameKey, f32)>,
     resizing_read_track: Option<(TrackId, f32)>,
     resizing_read_pane: Option<f32>,
+    /// Heights the annotation lanes are held to for the pass being built, when the annotation
+    /// pane is too short for them all: each shrinks in proportion towards its minimum so that
+    /// every lane stays in view. Empty when they fit.
+    annotation_squish: Vec<(ui::TrackFrameKey, f32)>,
+    /// The least the annotation lanes can be squished to. The divider between the panes stops
+    /// here, so the read pane cannot be drawn over an annotation lane.
+    annotation_minimum_content_height: f32,
     active_stack_scrollbar_gesture: Option<(PanelId, ui::TrackPane)>,
     horizontal_overview_drag: Option<HorizontalOverviewDrag>,
     /// Where across its panel, in points, the base a ruler drag took hold of now stands.

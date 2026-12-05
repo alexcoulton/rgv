@@ -292,6 +292,10 @@ impl Viewer {
             // A density gesture may resize the scrollable stack, but persistent
             // context must not move the scroll clip boundary underneath it.
             let height = pinned_gene_track_height(&config);
+            // Held shorter while the annotation pane is too short for all its lanes.
+            let height = self
+                .squished_annotation_height(TrackFrameKey::Auxiliary(config.id))
+                .map_or(height, |squished| height.min(squished));
             let bottom = frame_top + height;
             if !config.collapsed {
                 let key = ContextLaneKey::Auxiliary(config.id);
