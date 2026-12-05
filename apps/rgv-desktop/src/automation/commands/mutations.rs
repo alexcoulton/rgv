@@ -955,6 +955,16 @@ impl Viewer {
                 std::fs::write(path, table)
                     .map_err(|error| anyhow::anyhow!("could not write {path}: {error}"))?;
             }
+            // Writes how each of the primary read track's reads is classified as one of a pair,
+            // for checking the pair colours against another program's.
+            AutomationOptionScope::Workspace if key == "write_read_pair_classes" => {
+                let path = value
+                    .as_str()
+                    .ok_or_else(|| anyhow::anyhow!("{key} is a file path"))?;
+                let table = self.read_pair_classes_table(self.primary_alignment_track_id())?;
+                std::fs::write(path, table)
+                    .map_err(|error| anyhow::anyhow!("could not write {path}: {error}"))?;
+            }
             // A click on one of the ways out a "too many reads" notice offers, on the active
             // panel's primary read track.
             // Seeks a read by name in the active panel's primary read track, as going to a mate

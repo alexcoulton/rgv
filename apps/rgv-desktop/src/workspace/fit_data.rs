@@ -176,6 +176,79 @@ impl Viewer {
         changed
     }
 
+    /// What each colour mode would draw each read of `track` in the active panel as, as a table:
+    /// read name, SAM flag, first base (one-based), last base, the pair class, pair orientation
+    /// and template length the pair modes draw from, the expected template-length bounds in
+    /// force (empty when unset), then one column per colour mode. A column names a class or a
+    /// group, not a colour: two reads share a value exactly when that mode colours them alike.
+    /// For checking read colouring against another program's.
+    pub(crate) fn read_pair_classes_table(
+        &self,
+        track: rgv_core::TrackId,
+    ) -> anyhow::Result<String> {
+        use anyhow::Context as _;
+        use rgv_layout::AlignmentColorMode as Mode;
+        use std::fmt::Write as _;
+        const MODES: [(&str, Mode); 11] = [
+            ("unexpected_pair", Mode::UnexpectedPair),
+            ("template_length", Mode::TemplateLength),
+            ("pair_orientation", Mode::PairOrientation),
+            ("strand", Mode::Strand),
+            ("first_of_pair_strand", Mode::FirstOfPairStrand),
+            ("read_order", Mode::ReadOrder),
+            ("sample", Mode::Sample),
+            ("read_group", Mode::ReadGroup),
+            ("library", Mode::Library),
+            ("movie", Mode::Movie),
+            ("zmw", Mode::Zmw),
+        ];
+        let panel = self.session.panels.active();
+        let scene = self
+            .presented_alignment_lane(panel.id, track)
+            .and_then(|presented| presented.lane.snapshot.as_ref())
+            .context("the track shows no reads yet")?;
+        let reads = scene.reads();
+        let bounds = reads.atlas().layout_contract().pair_length_bounds;
+        let view = panel.viewport.interval();
+        let modes = MODES.map(|(_, mode)| mode);
+        let mut lines = Vec::new();
+        reads
+            .for_each_body_color_label(&modes, |record, labels| {
+                let pair = rgv_hts::pair_evidence_view(record, view, bounds);
+                lines.push((
+                    record.start(),
+                    record.end(),
+                    String::from_utf8_lossy(record.read_name()).into_owned(),
+                    record.flags().bits(),
+                    format!(
+                        "{:?}\t{:?}\t{}",
+                        pair.classification, pair.orientation, pair.absolute_template_length
+                    ),
+                    labels.join("\t"),
+                ));
+            })
+            .context("the reads could not be listed")?;
+        lines.sort();
+        let bound = |value: Option<u64>| value.map_or_else(String::new, |value| value.to_string());
+        let mut table = String::from(
+            "name\tflag\tstart\tend\tpair_class\torientation\ttemplate_length\tminimum\tmaximum",
+        );
+        for (name, _) in MODES {
+            let _ = write!(table, "\t{name}");
+        }
+        table.push('\n');
+        for (start, end, name, flag, pair, labels) in lines {
+            let _ = writeln!(
+                table,
+                "{name}\t{flag}\t{}\t{end}\t{pair}\t{}\t{}\t{labels}",
+                start + 1,
+                bound(bounds.minimum),
+                bound(bounds.maximum),
+            );
+        }
+        Ok(table)
+    }
+
     /// The rows of the reads of `track` in the active panel, as a table: read name, SAM flag,
     /// first base (one-based), last base and row (from 0), one read to a line, in row then
     /// position order. Every read with a row over all that is prepared, not only those in

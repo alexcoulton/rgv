@@ -566,6 +566,51 @@ impl AlignmentPresentationScene {
         Ok(())
     }
 
+    /// Visits every read of the filtered view that has a row with, for each of `modes`, what
+    /// that colour mode would draw the read's body as: the same token the pages are built
+    /// from, written out. Category tokens name a group, not a colour, so two reads share a
+    /// label exactly when the mode puts them in one group. For checking read colouring
+    /// against another program's.
+    pub fn for_each_body_color_label(
+        &self,
+        modes: &[rgv_core::AlignmentColorMode],
+        mut visit: impl FnMut(rgv_model::AlignmentRecordView<'_>, &[String]),
+    ) -> Result<(), AlignmentExportError> {
+        use crate::semantic_page::{AlignmentBodyColorToken, body_color_token};
+        let selection = self.evidence.select(self.atlas.interval())?;
+        let bounds = self.atlas.layout_contract().pair_length_bounds;
+        let mut labels = Vec::with_capacity(modes.len());
+        for (index, reference) in selection.records().iter().enumerate() {
+            let record = selection
+                .record_view(index)
+                .ok_or(AlignmentExportError::InvalidEvidenceRecord)?;
+            if self.atlas.record(reference.handle).is_none() {
+                continue;
+            }
+            labels.clear();
+            for mode in modes {
+                let token = body_color_token(
+                    &selection,
+                    index,
+                    record,
+                    *mode,
+                    self.atlas.interval(),
+                    bounds,
+                )
+                .map_err(|_| AlignmentExportError::InvalidEvidenceRecord)?;
+                labels.push(match token {
+                    // The length itself does not change the colour; the class does.
+                    AlignmentBodyColorToken::TemplateLength { status, .. } => {
+                        format!("PairStatus({status})")
+                    }
+                    token => format!("{token:?}").replace(' ', ""),
+                });
+            }
+            visit(record, &labels);
+        }
+        Ok(())
+    }
+
     /// Visits stable handle, read name, and flags without materializing sequence/quality/tag
     /// payload. Callers use this bounded view to prepare name/chain counts before one complete
     /// streaming record pass.
