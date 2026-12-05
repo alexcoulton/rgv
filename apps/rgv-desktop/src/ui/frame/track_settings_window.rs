@@ -1389,7 +1389,7 @@ impl Viewer {
         }
         ui.horizontal(|ui| {
             ui.label("Complete read limit").on_hover_text(
-                "At or below the effective limit, every eligible viewport read is shown. Above it, RGV shows no individual reads and asks you to zoom in or raise the limit. The default is 50,000; raising it can increase memory, query/layout time, and GPU work. Values in the millions are experimental and can exhaust available memory. Multi-panel or multi-track workspace allocation can make the effective limit lower than this requested value.",
+                "At or below the effective limit, every eligible viewport read is shown. Above it, RGV shows no individual reads and asks you to zoom in or raise the limit. The default is 1,000,000; a higher limit can increase memory, query/layout time, and GPU work, and reads are still refused when they do not fit the cache budget. Multi-panel or multi-track workspace allocation can make the effective limit lower than this requested value.",
             );
             ui.add(
                 egui::Slider::new(

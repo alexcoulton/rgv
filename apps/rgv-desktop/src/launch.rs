@@ -79,7 +79,7 @@ pub(super) struct LaunchOptions {
     #[arg(long = "contig-alias", value_name = "ALIAS=CANONICAL")]
     pub(super) contig_aliases: Vec<String>,
     /// Complete read limit: at or below it every eligible viewport read is shown; above it no individual reads are shown.
-    #[arg(long, default_value_t = 50_000)]
+    #[arg(long, default_value_t = 1_000_000)]
     pub(super) max_alignments: usize,
     /// BED or BED12 feature track. May be repeated.
     #[arg(long)]

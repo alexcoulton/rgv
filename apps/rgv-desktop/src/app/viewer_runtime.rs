@@ -79,7 +79,7 @@ const fn frame_target_plan(capture_requested: bool) -> FrameTargetPlan {
 ///
 /// A track restored from a session remains wholly session-owned. A track synthesized from the
 /// command-line BAM/CRAM, however, must inherit the command-line complete-read limit instead of
-/// retaining `SessionAlignmentTrack::new`'s legacy 50,000-read default.
+/// retaining `SessionAlignmentTrack::new`'s default.
 fn alignment_track_configs_for_launch(
     mut configured_tracks: Vec<SessionAlignmentTrack>,
     alignment_source: Option<TrackSource>,

@@ -4086,6 +4086,8 @@ fn ultima_mode_transition_refetches_reference_but_quality_method_only_relayouts(
             },
         )
     };
+    // The limit is left as the track has it: only the colour mode changes in this test.
+    let limit = make_track().maximum_alignments;
     let mut entering = make_track();
     let (mut editor, mut active) = filter_state_from_session(&entering.filters).unwrap();
     let mut filters = entering.filters.clone();
@@ -4103,10 +4105,10 @@ fn ultima_mode_transition_refetches_reference_but_quality_method_only_relayouts(
                 expression: String::new(),
                 error: None,
             },
-            maximum_alignments: 50_000,
+            maximum_alignments: limit,
             apply_filter: false,
         },
-        50_000,
+        limit,
     );
     assert!(outcome.query_changed);
 
@@ -4132,10 +4134,10 @@ fn ultima_mode_transition_refetches_reference_but_quality_method_only_relayouts(
                 expression: String::new(),
                 error: None,
             },
-            maximum_alignments: 50_000,
+            maximum_alignments: limit,
             apply_filter: false,
         },
-        50_000,
+        limit,
     );
     assert!(outcome.configuration_changed);
     assert!(!outcome.query_changed);

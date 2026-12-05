@@ -775,7 +775,7 @@ Each alignment track has a **Read display** setting in its properties:
   smallest stable hash of the read name, so the subset does not depend on load order, does not
   reshuffle while you pan, and mates share one priority. When any read is left out, the track
   label states how many are shown, for example `Downsampled: 4,210 of 156,152 reads shown`.
-- **Complete** shows every eligible read. The configurable **Complete read limit** is 50,000 by
+- **Complete** shows every eligible read. The configurable **Complete read limit** is 1,000,000 by
   default. If the eligible population in the exact viewport exceeds the effective limit, RGV
   presents no individual reads, reports the exact eligible count and limit, and asks you to zoom
   in or raise the setting. Raising the limit increases memory, layout time, and GPU work.
@@ -1688,7 +1688,7 @@ labels, recent history, and saved sessions, so credentials must be supplied agai
 runtime authentication mechanism. Set `RGV_REMOTE_BEARER_TOKEN` in the launch environment to
 authenticate remote BAM and index requests; the value is never written to the session or settings.
 
-The default cache hierarchy is 512 MiB and can be changed in Settings; a new budget takes effect on
+The default cache hierarchy is 4,096 MiB and can be changed in Settings; a new budget takes effect on
 restart. **Clear cache** removes decoded alignment and layout entries. The HTTP range cache is a
 bounded temporary disk cache removed with its reader.
 

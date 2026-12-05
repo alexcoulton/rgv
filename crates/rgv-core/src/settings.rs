@@ -6,7 +6,7 @@ use thiserror::Error;
 use crate::TrackSource;
 
 pub const SETTINGS_SCHEMA_VERSION: u32 = 1;
-pub const DEFAULT_CACHE_BUDGET_MIB: usize = 512;
+pub const DEFAULT_CACHE_BUDGET_MIB: usize = 4_096;
 pub const MINIMUM_CACHE_BUDGET_MIB: usize = 128;
 pub const MAXIMUM_CACHE_BUDGET_MIB: usize = 4_096;
 pub const DEFAULT_READ_BROWSING_BUFFER_PERCENT: u16 = 100;
