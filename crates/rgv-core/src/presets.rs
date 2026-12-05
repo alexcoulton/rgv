@@ -7,7 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{AlignmentReadSampling, ReadStackingMode, SessionFilters};
+use crate::{AlignmentReadSampling, OverlappingMatePolicy, ReadStackingMode, SessionFilters};
 
 /// The built-in presets, in menu order.
 pub const BUILT_IN_ALIGNMENT_PRESETS: [&str; 4] =
@@ -54,7 +54,8 @@ impl AlignmentPreset {
 ///   20 bases are not marked, and no insert-size bounds are inferred.
 /// - **IGV comparison**: the reads IGV shows with its default preferences and downsampling
 ///   off (duplicates and vendor-failed reads hidden, secondary and supplementary shown, every
-///   read given a row), packed into rows as IGV packs them. For comparing the two side by
+///   read given a row), packed into rows as IGV packs them, and counted in coverage as IGV
+///   counts them (a base covered by both mates of a pair counts twice). For comparing the two side by
 ///   side: turn "Downsample reads" off in IGV, or it shows a random subset.
 #[must_use]
 pub fn built_in_alignment_preset(name: &str) -> Option<SessionFilters> {
@@ -79,6 +80,8 @@ pub fn built_in_alignment_preset(name: &str) -> Option<SessionFilters> {
             filters.read_sampling = AlignmentReadSampling::Complete;
             filters.include_secondary = true;
             filters.include_supplementary = true;
+            // IGV's coverage counts a base covered by both mates of a pair twice.
+            filters.overlapping_mate_policy = OverlappingMatePolicy::CountBoth;
         }
         _ => return None,
     }
@@ -218,6 +221,15 @@ mod tests {
         assert_eq!(long.read_sampling, AlignmentReadSampling::Complete);
         assert_eq!(long.minimum_clip_size, 20);
         assert!(!long.auto_template_length_bounds);
+        let igv = built_in_alignment_preset(IGV_COMPARISON_PRESET).unwrap();
+        assert_eq!(igv.read_stacking_mode, ReadStackingMode::Igv);
+        assert_eq!(igv.read_sampling, AlignmentReadSampling::Complete);
+        assert!(igv.include_secondary && igv.include_supplementary);
+        // With mates counted once, depth differed from IGV's wherever a pair overlapped.
+        assert_eq!(
+            igv.overlapping_mate_policy,
+            OverlappingMatePolicy::CountBoth
+        );
         assert_eq!(built_in_alignment_preset("Nonsense"), None);
         for name in BUILT_IN_ALIGNMENT_PRESETS {
             assert!(built_in_alignment_preset(name).is_some(), "{name}");
