@@ -2253,24 +2253,22 @@ pub(crate) fn show_alignment_context_menu(
         });
 
         ui.menu_button("Colour reads", |ui| {
-            for (label, mode) in [
-                ("Neutral grey", AlignmentColorMode::None),
-                ("Strand", AlignmentColorMode::Strand),
-                ("Mapping quality", AlignmentColorMode::MappingQuality),
-                ("Read group", AlignmentColorMode::ReadGroup),
-                ("Haplotype", AlignmentColorMode::Haplotype),
-                ("Insert size", AlignmentColorMode::TemplateLength),
-                ("Pair orientation", AlignmentColorMode::PairOrientation),
-                ("Unexpected pair", AlignmentColorMode::UnexpectedPair),
-                ("Mate contig", AlignmentColorMode::MateContig),
-                (
-                    "First-of-pair strand",
-                    AlignmentColorMode::FirstOfPairStrand,
-                ),
+            // Named as the track settings name them, so a mode has one name.
+            for mode in [
+                AlignmentColorMode::None,
+                AlignmentColorMode::Strand,
+                AlignmentColorMode::MappingQuality,
+                AlignmentColorMode::ReadGroup,
+                AlignmentColorMode::Haplotype,
+                AlignmentColorMode::TemplateLength,
+                AlignmentColorMode::PairOrientation,
+                AlignmentColorMode::UnexpectedPair,
+                AlignmentColorMode::MateContig,
+                AlignmentColorMode::FirstOfPairStrand,
             ] {
                 context_radio(
                     ui,
-                    label,
+                    &crate::ui::alignment_settings::alignment_color_mode_label(mode),
                     view.filters.alignment_color_mode == mode,
                     AlignmentContextAction::SetColor(mode),
                     action,

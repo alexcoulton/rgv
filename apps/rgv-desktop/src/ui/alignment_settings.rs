@@ -294,7 +294,7 @@ pub(crate) fn alignment_style_controls(
                     ui.selectable_value(
                         color_mode,
                         AlignmentColorMode::UnexpectedPair,
-                        "Unexpected pair",
+                        "Insert size and pair orientation",
                     );
                     ui.selectable_value(
                         color_mode,
@@ -714,7 +714,8 @@ pub(crate) fn alignment_color_mode_label(mode: AlignmentColorMode) -> String {
         AlignmentColorMode::Haplotype => "Haplotype (HP)".to_owned(),
         AlignmentColorMode::TemplateLength => "Insert size".to_owned(),
         AlignmentColorMode::PairOrientation => "Pair orientation".to_owned(),
-        AlignmentColorMode::UnexpectedPair => "Unexpected pair".to_owned(),
+        // IGV's name for it, and its default.
+        AlignmentColorMode::UnexpectedPair => "Insert size and pair orientation".to_owned(),
         AlignmentColorMode::MateContig => "Mate chromosome".to_owned(),
         AlignmentColorMode::FirstOfPairStrand => "First-of-pair strand".to_owned(),
         AlignmentColorMode::Sample => "Sample".to_owned(),
