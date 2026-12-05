@@ -2016,7 +2016,7 @@ pub(crate) fn body_color_token(
                     (true, true) => 2,
                     (false, false) => 3,
                 };
-                AlignmentBodyColorToken::Rgb(rgv_model::IGV_READ_ORDER_COLORS[order])
+                AlignmentBodyColorToken::Rgb(igv_drawn(rgv_model::IGV_READ_ORDER_COLORS[order]))
             } else {
                 AlignmentBodyColorToken::Neutral
             }
@@ -2119,7 +2119,7 @@ fn pair_color_token(
                 .contig_name(contig)
                 .and_then(rgv_model::igv_contig_color)
             {
-                return AlignmentBodyColorToken::Rgb(color);
+                return AlignmentBodyColorToken::Rgb(igv_drawn(color));
             }
             let mut hash = StableHasher::default();
             hash.write(b"mate-contig\0");
@@ -2127,6 +2127,14 @@ fn pair_color_token(
             AlignmentBodyColorToken::Category(Some(hash.finish()))
         }
     }
+}
+
+/// One of IGV's read colours as IGV draws it: at three-quarters opacity on white.
+const fn igv_drawn(rgb: [u8; 3]) -> [u8; 3] {
+    const fn channel(value: u8) -> u8 {
+        ((value as u16 * 3 + 255 + 2) / 4) as u8
+    }
+    [channel(rgb[0]), channel(rgb[1]), channel(rgb[2])]
 }
 
 /// Ranks of the pair-orientation palette: after the expected orientation at 0, the reads facing
@@ -6664,11 +6672,11 @@ mod tests {
         let order = bodies(AlignmentColorMode::ReadOrder);
         assert_eq!(
             order[0],
-            AlignmentBodyColorToken::Rgb(rgv_model::IGV_READ_ORDER_COLORS[0])
+            AlignmentBodyColorToken::Rgb(igv_drawn(rgv_model::IGV_READ_ORDER_COLORS[0]))
         );
         assert_eq!(
             order[1],
-            AlignmentBodyColorToken::Rgb(rgv_model::IGV_READ_ORDER_COLORS[1])
+            AlignmentBodyColorToken::Rgb(igv_drawn(rgv_model::IGV_READ_ORDER_COLORS[1]))
         );
         assert_eq!(order[2], AlignmentBodyColorToken::Neutral);
         // No read here has an SA tag, a read group or a YC tag.

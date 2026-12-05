@@ -868,7 +868,7 @@ fn neutral_hover_selection_and_highlight_have_distinct_read_colours() {
         PaletteColor::Token(PaletteToken::READ_NEUTRAL)
     );
     let neutral = palette.resolve(style_color(semantic.style));
-    assert_eq!(neutral, [0.73, 0.73, 0.73, 1.0]);
+    assert_eq!(neutral, crate::palette::READ_NEUTRAL_COLOR);
     let hovered = reference_interaction_color(
         neutral,
         rgv_alignment_scene::AlignmentInteractionToken {
@@ -3590,7 +3590,7 @@ pub(crate) fn legacy_semantic_alignment_color(
 ) -> [f32; 4] {
     fn style_color(style: AlignmentStyleToken) -> [f32; 4] {
         match style.body {
-            AlignmentBodyColorToken::Neutral => [0.73, 0.73, 0.73, 1.0],
+            AlignmentBodyColorToken::Neutral => crate::palette::READ_NEUTRAL_COLOR,
             // Newer than the legacy colours: a read's own colour is drawn as given.
             AlignmentBodyColorToken::Rgb([red, green, blue])
             | AlignmentBodyColorToken::EventOverride([red, green, blue]) => [
@@ -3600,10 +3600,10 @@ pub(crate) fn legacy_semantic_alignment_color(
                 1.0,
             ],
             AlignmentBodyColorToken::Strand { reverse: false } => {
-                [230.0 / 255.0, 150.0 / 255.0, 150.0 / 255.0, 1.0]
+                crate::palette::igv_drawn([230, 150, 150])
             }
             AlignmentBodyColorToken::Strand { reverse: true } => {
-                [150.0 / 255.0, 150.0 / 255.0, 230.0 / 255.0, 1.0]
+                crate::palette::igv_drawn([150, 150, 230])
             }
             AlignmentBodyColorToken::MappingQuality(quality) => {
                 let fraction = f32::from(quality.unwrap_or(0)) / 60.0;
@@ -3626,9 +3626,9 @@ pub(crate) fn legacy_semantic_alignment_color(
                 crate::palette::pair_classification_color(status)
             }
             AlignmentBodyColorToken::FirstOfPairStrand(reverse) => match reverse {
-                Some(false) => [230.0 / 255.0, 150.0 / 255.0, 150.0 / 255.0, 1.0],
-                Some(true) => [150.0 / 255.0, 150.0 / 255.0, 230.0 / 255.0, 1.0],
-                None => [0.73, 0.73, 0.73, 1.0],
+                Some(false) => crate::palette::igv_drawn([230, 150, 150]),
+                Some(true) => crate::palette::igv_drawn([150, 150, 230]),
+                None => crate::palette::READ_NEUTRAL_COLOR,
             },
             AlignmentBodyColorToken::Specialist { mode, reverse } => {
                 crate::palette::specialist_body_color(mode, reverse)

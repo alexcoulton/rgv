@@ -40,14 +40,29 @@ pub const fn base_color(base: u8) -> [f32; 4] {
 /// Body colour for a read whose category is unavailable or outside a closed table.
 pub const UNCATEGORIZED_COLOR: [f32; 4] = [0.48, 0.48, 0.52, 1.0];
 
+/// One of IGV's read colours as IGV draws it. IGV paints a read at three-quarters opacity, so
+/// what is on its white canvas is a quarter of the way from the colour it names to white:
+/// its grey (185, 185, 185) is seen as (203, 203, 203).
+#[must_use]
+pub const fn igv_drawn(rgb: [u8; 3]) -> [f32; 4] {
+    const fn channel(value: u8) -> f32 {
+        (0.75 * value as f32 + 0.25 * 255.0) / 255.0
+    }
+    [channel(rgb[0]), channel(rgb[1]), channel(rgb[2]), 1.0]
+}
+
+/// The colour of a read no mode colours: IGV's track grey, as drawn.
+pub const READ_NEUTRAL_COLOR: [f32; 4] = igv_drawn([185, 185, 185]);
+
 /// Pair-orientation palette indexed by the semantic page's pair colour rank (expected, facing
-/// away, both forward, both reverse). These are IGV's own colours: the expected orientation
-/// stays quiet grey, RL is (0, 150, 0), LL (0, 150, 150) and RR (20, 50, 200).
+/// away, both forward, both reverse). These are IGV's own colours as it draws them: the
+/// expected orientation stays quiet grey, RL is (0, 150, 0), LL (0, 150, 150) and RR
+/// (20, 50, 200).
 pub const PAIR_ORIENTATION_COLORS: [[f32; 4]; 4] = [
-    [0.73, 0.73, 0.73, 1.0],
-    [0.0, 150.0 / 255.0, 0.0, 1.0],
-    [0.0, 150.0 / 255.0, 150.0 / 255.0, 1.0],
-    [20.0 / 255.0, 50.0 / 255.0, 200.0 / 255.0, 1.0],
+    READ_NEUTRAL_COLOR,
+    igv_drawn([0, 150, 0]),
+    igv_drawn([0, 150, 150]),
+    igv_drawn([20, 50, 200]),
 ];
 
 /// Pair-classification palette indexed by the semantic page's classification rank (proper,
@@ -56,10 +71,10 @@ pub const PAIR_ORIENTATION_COLORS: [[f32; 4]; 4] = [
 /// table. A shorter-than-expected template is IGV's blue (0, 0, 150) and a longer one its red
 /// (200, 0, 0).
 pub const PAIR_CLASSIFICATION_COLORS: [[f32; 4]; 10] = [
-    [0.73, 0.73, 0.73, 1.0],
+    READ_NEUTRAL_COLOR,
     [0.50, 0.58, 0.76, 1.0],
-    [0.0, 0.0, 150.0 / 255.0, 1.0],
-    [200.0 / 255.0, 0.0, 0.0, 1.0],
+    igv_drawn([0, 0, 150]),
+    igv_drawn([200, 0, 0]),
     [0.05, 0.60, 0.60, 1.0],
     [0.60, 0.25, 0.75, 1.0],
     [0.93, 0.55, 0.10, 1.0],
@@ -555,10 +570,10 @@ impl AlignmentPalette {
         };
         palette.set_run(T::BASE_A, BASE_COLORS);
         palette.set(T::UNCATEGORIZED, UNCATEGORIZED_COLOR);
-        palette.set(T::READ_NEUTRAL, [0.73, 0.73, 0.73, 1.0]);
+        palette.set(T::READ_NEUTRAL, READ_NEUTRAL_COLOR);
         // IGV's strand colours: forward (230, 150, 150), reverse (150, 150, 230).
-        let igv_forward = [230.0 / 255.0, 150.0 / 255.0, 150.0 / 255.0, 1.0];
-        let igv_reverse = [150.0 / 255.0, 150.0 / 255.0, 230.0 / 255.0, 1.0];
+        let igv_forward = igv_drawn([230, 150, 150]);
+        let igv_reverse = igv_drawn([150, 150, 230]);
         palette.set(T::STRAND_FORWARD, igv_forward);
         palette.set(T::STRAND_REVERSE, igv_reverse);
         palette.set(T::MAPPING_QUALITY_LOW, [0.25, 0.30, 0.40, 1.0]);
@@ -567,7 +582,7 @@ impl AlignmentPalette {
         // strand is undefined in the track's own colour.
         palette.set(T::FIRST_OF_PAIR_FORWARD, igv_forward);
         palette.set(T::FIRST_OF_PAIR_REVERSE, igv_reverse);
-        palette.set(T::FIRST_OF_PAIR_UNKNOWN, [0.73, 0.73, 0.73, 1.0]);
+        palette.set(T::FIRST_OF_PAIR_UNKNOWN, READ_NEUTRAL_COLOR);
         palette.set_run(T::PAIR_ORIENTATION_FIRST, PAIR_ORIENTATION_COLORS);
         palette.set_run(T::PAIR_CLASSIFICATION_FIRST, PAIR_CLASSIFICATION_COLORS);
         palette.set_specialist_bodies(SPECIALIST_BODY_COLORS);
