@@ -33,6 +33,7 @@ pub(crate) use diagnostics::{
 pub use menu::{SEARCHABLE_COMMANDS, UiCommand, command_matches};
 pub use navigation::{GenomeOverviewData, OverviewInteraction, paint_named_genome_context};
 pub use status::status_bar_with_badge;
+pub(crate) use tracks::set_focused_track;
 pub(crate) use tracks::{ANNOTATION_PANE_GUTTER_COLOR, HAIRLINE_COLOR, READ_PANE_GUTTER_COLOR};
 pub use tracks::{
     AlignmentSubtrack, PaneItemLayout, PaneLayoutSnapshot, ScrollbarInteraction, ScrollbarOverview,

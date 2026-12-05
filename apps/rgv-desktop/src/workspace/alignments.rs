@@ -135,6 +135,7 @@ impl Viewer {
             return;
         }
         self.focused_alignment_track = track_id;
+        crate::ui::set_focused_track(&self.egui_context, track_id);
         self.invalidate_navigation_contract("alignment track focus changed");
         self.rebuild_all_panel_displays();
         self.mark_display_dirty("alignment track focus changed");

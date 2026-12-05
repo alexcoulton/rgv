@@ -18,6 +18,23 @@ use egui::{Color32, FontId, Rect, Sense, Stroke, Ui, pos2};
 use rgv_core::{PresentationNodeId, TrackId};
 
 #[allow(clippy::too_many_arguments)]
+/// Where the viewer says which alignment track has the focus, for the gutter to mark it.
+fn focused_track_id() -> egui::Id {
+    egui::Id::new("rgv-focused-alignment-track")
+}
+
+/// Tells the gutter which alignment track has the focus, if any.
+pub(crate) fn set_focused_track(context: &egui::Context, track: Option<rgv_core::TrackId>) {
+    context.data_mut(|data| data.insert_temp(focused_track_id(), track));
+}
+
+fn focused_track(context: &egui::Context) -> Option<rgv_core::TrackId> {
+    context.data(|data| {
+        data.get_temp::<Option<rgv_core::TrackId>>(focused_track_id())
+            .flatten()
+    })
+}
+
 pub(super) fn paint_track_section_header(
     ui: &mut Ui,
     painter: &egui::Painter,
@@ -555,13 +572,26 @@ impl GutterChromePass<'_> {
         } else {
             Vec::new()
         };
+        // A file's track has a focus button beside its settings: show only this file, or bring
+        // the others back. It is on the track's header in both panes.
+        let focus_track = match frame.key {
+            TrackFrameKey::Alignment(track_id) if !group_header => Some(track_id),
+            _ => None,
+        };
+        let focus_rect = focus_track.map(|_| {
+            Rect::from_center_size(
+                pos2(settings_rect.left() - 10.0, raw_header_rect.center().y),
+                egui::vec2(18.0, 18.0),
+            )
+        });
+        let controls_left = focus_rect.map_or(settings_rect.left(), |focus| focus.left());
         let hidden_chip_rect = (!hidden_lanes.is_empty()).then(|| {
             Rect::from_center_size(
-                pos2(settings_rect.left() - 13.0, raw_header_rect.center().y),
+                pos2(controls_left - 13.0, raw_header_rect.center().y),
                 egui::vec2(22.0, 15.0),
             )
         });
-        let label_limit = hidden_chip_rect.map_or(settings_rect.left(), |chip| chip.left() - 2.0);
+        let label_limit = hidden_chip_rect.map_or(controls_left, |chip| chip.left() - 2.0);
         let response = ui.interact(
             Rect::from_min_max(
                 pos2(
@@ -1098,6 +1128,51 @@ impl GutterChromePass<'_> {
             for segment in group_chevron_segments(group_toggle_rect, group.collapsed) {
                 label_painter.line_segment(segment, Stroke::new(1.5, chevron_color));
             }
+        }
+        if let (Some(focus_rect), Some(track_id)) = (focus_rect, focus_track) {
+            let focused = focused_track(ui.ctx()) == Some(track_id);
+            let focus = ui.interact(
+                focus_rect.intersect(header_rect),
+                egui::Id::new(("track-focus", frame.key, read_pane_frame)),
+                Sense::click(),
+            );
+            focus.widget_info(|| {
+                egui::WidgetInfo::selected(
+                    egui::WidgetType::Checkbox,
+                    true,
+                    focused,
+                    format!("Focus on {display_name}"),
+                )
+            });
+            if focus.clicked() {
+                result.actions.push(TrackUiAction::FocusTrack(track_id));
+            }
+            let hovered = focus.hovered();
+            focus.on_hover_text(if focused {
+                "Only this file is shown. Click to bring the others back (Esc)."
+            } else {
+                "Focus: show only this file (.)"
+            });
+            let accent = crate::theme::adapt(Color32::from_rgb(45, 92, 175));
+            if focused {
+                label_painter.rect_filled(focus_rect.shrink(1.0), 3.0, accent);
+            } else if hovered {
+                label_painter.rect_filled(
+                    focus_rect,
+                    3.0,
+                    crate::theme::adapt(Color32::from_rgba_unmultiplied(45, 92, 175, 24)),
+                );
+            }
+            // A target: a ring about a dot.
+            let mark = if focused {
+                Color32::WHITE
+            } else if hovered {
+                accent
+            } else {
+                crate::theme::adapt(Color32::from_gray(95))
+            };
+            label_painter.circle_stroke(focus_rect.center(), 5.0, Stroke::new(1.2, mark));
+            label_painter.circle_filled(focus_rect.center(), 1.8, mark);
         }
         if let (Some(chip_rect), TrackFrameKey::Alignment(track_id)) = (hidden_chip_rect, frame.key)
         {
