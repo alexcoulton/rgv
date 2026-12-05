@@ -137,13 +137,17 @@ impl Viewer {
         );
         match controller {
             Ok(controller) => {
-                let interval = self.session.panels.active().viewport.interval();
-                self.session.panels.active_mut().requested_locus = Some(format!(
-                    "{}:{}-{}",
-                    self.session.panels.active().contig_name,
-                    interval.start() + 1,
-                    interval.end()
-                ));
+                // The built-in demo's contig is a placeholder: nothing is carried over from it,
+                // and the file opens at its default locus.
+                if !self.session.synthetic {
+                    let interval = self.session.panels.active().viewport.interval();
+                    self.session.panels.active_mut().requested_locus = Some(format!(
+                        "{}:{}-{}",
+                        self.session.panels.active().contig_name,
+                        interval.start() + 1,
+                        interval.end()
+                    ));
+                }
                 self.session.panels.active().generation_clock.advance();
                 crate::workspace::alignments::connect_reference_slice_sinks(
                     self.session.reference_engine.as_ref(),

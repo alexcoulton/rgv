@@ -15,10 +15,16 @@ Windows builds use the MinGW target (`x86_64-pc-windows-gnu`) because HTSlib doe
 MSVC; see [`.github/actions/windows-mingw`](../.github/actions/windows-mingw/action.yml) for the
 toolchain and [`vendor/README.md`](../vendor/README.md) for the patched HTSlib crates.
 
-Run the synthetic GPU workload:
+Run the viewer with nothing open (it shows the "Open a genome" screen):
 
 ```sh
 cargo run -p rgv-desktop
+```
+
+Run the synthetic GPU workload, a development aid that draws generated reads with no files:
+
+```sh
+cargo run -p rgv-desktop -- --synthetic-workload
 ```
 
 Open an indexed BAM at an IGV-style one-based locus:

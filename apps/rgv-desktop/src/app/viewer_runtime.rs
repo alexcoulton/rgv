@@ -491,6 +491,7 @@ impl Viewer {
             && options.reference.is_none()
             && track_specifications.is_empty()
             && !session_workspace;
+        let synthetic_workload = options.synthetic_workload;
         let (initial_interval, initial_contig_name, initial_contig_length) = if track_only {
             standalone_locus(options.locus.as_deref().unwrap_or("chr1:1-100000"))?
         } else {
@@ -611,12 +612,17 @@ impl Viewer {
             panel.content_bottom_points = canvas_geometry.viewport.top();
         }
         let active_interval = panels.active().viewport.interval();
-        let locus_editor = format!(
-            "{}:{}-{}",
-            panels.active().contig_name,
-            active_interval.start().saturating_add(1),
-            active_interval.end()
-        );
+        // With no genome there is no locus to show: the panel stands on a placeholder.
+        let locus_editor = if synthetic && !synthetic_workload {
+            String::new()
+        } else {
+            format!(
+                "{}:{}-{}",
+                panels.active().contig_name,
+                active_interval.start().saturating_add(1),
+                active_interval.end()
+            )
+        };
         let panel_ids = panels.iter().map(|panel| panel.id).collect::<Vec<_>>();
         let track_engine = (!track_specifications.is_empty())
             .then(|| spawn_track_engine_without_aliases(track_specifications));
@@ -659,7 +665,7 @@ impl Viewer {
             track_presentation =
                 WorkspacePresentation::from_legacy(&alignment_track_configs, tracks.tracks());
         }
-        if synthetic {
+        if synthetic && synthetic_workload {
             track_presentation.pane_tracks.extend([
                 SessionPaneTrackState {
                     channel: ui::TrackPane::Annotation,
@@ -1097,6 +1103,7 @@ impl Viewer {
             workspace_list_import_tasks: Vec::new(),
             alignment_actions_apply_to_all: false,
             alignment_preset_suggested: std::collections::HashSet::new(),
+            synthetic_workload,
             marked_reads: app::marked_reads::MarkedReads::default(),
             sampling_inspection: None,
             splice_counts: crate::splicing::counts::SpliceCountsLoader::default(),

@@ -118,6 +118,10 @@ impl Viewer {
                             format!("Genome assembly; {}", st.nav.assembly_label),
                         )
                     });
+                    // Until a genome is open there is nowhere to go: the rest of the bar waits.
+                    if self.awaiting_genome() {
+                        ui.disable();
+                    }
                     // Where the view is: the chromosome and the position share one field, as
                     // they are one answer.
                     let field = egui::Frame::new()

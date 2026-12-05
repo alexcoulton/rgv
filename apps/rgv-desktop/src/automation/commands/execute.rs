@@ -285,6 +285,15 @@ impl Viewer {
                     Err(error) => automation_failure(AutomationErrorCode::ResourceNotFound, error),
                 }
             }
+            AutomationCommand::NewWorkspace if self.session.synthetic => {
+                // No genome is open, so the workspace is already empty. Rebuilding it from the
+                // built-in placeholder would record the placeholder's contig as a position the
+                // next genome is then asked for and does not have.
+                AutomationExecution::Complete {
+                    message: "The workspace is already new: no genome is open".to_owned(),
+                    data: serde_json::json!({"panel_id": self.session.panels.active_mut().id.get()}),
+                }
+            }
             AutomationCommand::NewWorkspace => {
                 let interval = self.session.panels.active().viewport.interval();
                 let mut session = SessionDocument::new(SessionLocus {

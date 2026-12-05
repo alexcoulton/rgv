@@ -1578,6 +1578,9 @@ struct Viewer {
     alignment_actions_apply_to_all: bool,
     /// Tracks whose header has already been looked at for a matching preset.
     alignment_preset_suggested: std::collections::HashSet<TrackId>,
+    /// Started with `--synthetic-workload`: with nothing open, the built-in synthetic reads
+    /// are shown instead of the "Open a genome" screen.
+    synthetic_workload: bool,
     /// Reads marked alongside the selected one, by name, per alignment track.
     marked_reads: app::marked_reads::MarkedReads,
     /// The stretch of a Downsampled strip clicked for its details, which Properties shows

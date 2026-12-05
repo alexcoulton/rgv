@@ -454,10 +454,12 @@ impl<P: Panel> Session<P> {
     }
 
     /// Every panel forgets its reference slice and asks again for its current locus under a
-    /// new generation.
+    /// new generation. Not from the built-in demo: its contig is a placeholder no genome has,
+    /// so carrying a position over from it would fail the first genome a user opens.
     pub fn rerequest_panel_references(&mut self) {
+        let carry_position = !self.synthetic;
         for panel in self.panels.iter_mut() {
-            panel.state_mut().rerequest_reference();
+            panel.state_mut().rerequest_reference(carry_position);
         }
     }
 
@@ -797,6 +799,26 @@ mod tests {
                 path: format!("{name}.bed"),
             },
         )
+    }
+
+    #[test]
+    fn a_reference_opened_from_the_built_in_demo_does_not_ask_for_the_placeholder_locus() {
+        let mut session = headless_session();
+        session.synthetic = true;
+        session.panels.active_mut().reference_slice_generation = Some(3);
+        session.rerequest_panel_references();
+        let panel = session.panels.active();
+        // No locus is asked for, so the genome opens at its default one.
+        assert_eq!(panel.requested_locus, None);
+        assert!(panel.reference_slice_generation.is_none());
+
+        // A locus that was asked for before the genome was chosen is kept.
+        session.panels.active_mut().requested_locus = Some("chr7:100-200".to_owned());
+        session.rerequest_panel_references();
+        assert_eq!(
+            session.panels.active().requested_locus.as_deref(),
+            Some("chr7:100-200")
+        );
     }
 
     #[test]

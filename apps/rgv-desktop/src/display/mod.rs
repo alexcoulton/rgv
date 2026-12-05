@@ -1502,7 +1502,8 @@ impl Viewer {
             let annotation_section_expanded =
                 self.session.track_presentation.annotation_section_expanded;
             let read_section_expanded = self.session.track_presentation.read_section_expanded;
-            let track_visible = self.primary_alignment_visible();
+            // Only the synthetic workload draws tracks here; with no genome there are none.
+            let track_visible = self.primary_alignment_visible() && self.synthetic_workload;
             let annotation_content_visible = track_visible
                 && !self.primary_alignment_collapsed()
                 && annotation_section_expanded

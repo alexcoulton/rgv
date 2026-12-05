@@ -34,9 +34,13 @@ pub(super) struct LaunchOptions {
     /// the name it was given.
     #[arg(skip)]
     pub(super) launch_files: Vec<(PathBuf, Option<String>)>,
-    /// Indexed BAM or CRAM file to open. If omitted, the synthetic GPU demo is shown.
+    /// Indexed BAM or CRAM file to open.
     #[arg(long)]
     pub(super) bam: Option<PathBuf>,
+    /// With nothing to open, show the synthetic GPU workload (a development aid) instead of
+    /// the "Open a genome" screen.
+    #[arg(long)]
+    pub(super) synthetic_workload: bool,
     /// Reference FASTA used for CRAM decoding and future base-level comparison.
     #[arg(long)]
     pub(super) reference: Option<PathBuf>,

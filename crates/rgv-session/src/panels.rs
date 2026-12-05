@@ -231,15 +231,19 @@ impl PanelState {
     }
 
     /// The reference source changed: drops the slice and every reference request in flight,
-    /// and asks again for the current locus under a new generation.
-    pub fn rerequest_reference(&mut self) {
-        let interval = self.viewport.interval();
-        self.requested_locus = Some(format!(
-            "{}:{}-{}",
-            self.contig_name,
-            interval.start().saturating_add(1),
-            interval.end()
-        ));
+    /// and asks again under a new generation. With `carry_position` the panel asks for the
+    /// locus it is on; without it, it keeps whatever locus was already asked for, and a panel
+    /// with none opens at the new genome's default locus.
+    pub fn rerequest_reference(&mut self, carry_position: bool) {
+        if carry_position {
+            let interval = self.viewport.interval();
+            self.requested_locus = Some(format!(
+                "{}:{}-{}",
+                self.contig_name,
+                interval.start().saturating_add(1),
+                interval.end()
+            ));
+        }
         self.generation_clock.advance();
         self.reference_slice = None;
         self.reference_slice_revision = None;

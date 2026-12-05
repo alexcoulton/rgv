@@ -98,7 +98,17 @@ impl Viewer {
             ManualDiagnosticFramePhase::ShellInspectors,
             inspectors_started.elapsed(),
         );
-        let status_locus = format!("{contig_name}:{}-{}", interval.start() + 1, interval.end());
+        let status_locus = if self.awaiting_genome() {
+            String::new()
+        } else {
+            format!("{contig_name}:{}-{}", interval.start() + 1, interval.end())
+        };
+        // The chromosome selector is empty until there is a genome to choose from.
+        let contig_name = if self.awaiting_genome() {
+            String::new()
+        } else {
+            contig_name
+        };
         let selection_summary = inspectors
             .inspector
             .as_ref()
@@ -1113,7 +1123,11 @@ impl Viewer {
     pub(super) fn prepare_navigation_draft(&self) -> NavigationDraft {
         let locus_editor = self.locus_editor.clone();
         let navigate_requested = false;
-        let assembly_label = self.session.assembly.context_label();
+        let assembly_label = if self.awaiting_genome() {
+            "None".to_owned()
+        } else {
+            self.session.assembly.context_label()
+        };
         let requested_contig = None;
         let previous_feature_requested = false;
         let next_feature_requested = false;

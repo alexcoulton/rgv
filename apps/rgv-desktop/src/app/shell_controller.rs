@@ -346,6 +346,12 @@ impl Viewer {
 
     // ----- Notifications (APP-7) -------------------------------------------------------------
 
+    /// Nothing is open and no genome has been chosen: the window shows the "Open a genome"
+    /// screen. The panel stands on a placeholder contig that is never shown.
+    pub(crate) fn awaiting_genome(&self) -> bool {
+        self.session.synthetic && !self.synthetic_workload
+    }
+
     /// Reports a failure: shown on the status line and kept in the notification log, where a
     /// later progress message cannot overwrite it.
     pub(crate) fn report_error(&mut self, message: impl Into<String>) {

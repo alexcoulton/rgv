@@ -23,6 +23,9 @@ impl Viewer {
                 .read_response(egui::Id::new("properties-panel").with("__resize"))
                 .is_some_and(|response| response.dragged());
         self.show_workspace_canvas(ui, st, properties_rect, displayed_properties_expanded);
+        if self.awaiting_genome() {
+            self.show_open_a_genome(ui, st, properties_rect);
+        }
         self.show_track_settings_window(ui, st);
         Self::show_workspace_dialogs(ui, st);
         ui::help::show(ui.ctx());
@@ -56,6 +59,80 @@ impl Viewer {
             &mut st.variant_context_menu,
             &mut st.variant_context_action,
         );
+    }
+
+    /// What the workspace shows before any genome or file is open: what to do first, and the
+    /// commands that do it. These are the menu's own commands, so they behave identically.
+    fn show_open_a_genome(
+        &self,
+        ui: &mut egui::Ui,
+        st: &mut ShellFrame,
+        properties_rect: egui::Rect,
+    ) {
+        let content = ui.ctx().content_rect();
+        let rect = egui::Rect::from_min_max(
+            egui::pos2(
+                content.left(),
+                content.top() + ui::MENU_HEIGHT + ui::NAVIGATION_HEIGHT,
+            ),
+            egui::pos2(
+                properties_rect.left().min(content.right()),
+                content.bottom() - ui::STATUS_HEIGHT,
+            ),
+        );
+        if rect.width() < 1.0 || rect.height() < 1.0 {
+            return;
+        }
+        egui::Area::new(egui::Id::new("open-a-genome"))
+            .order(egui::Order::Background)
+            .fixed_pos(rect.min)
+            .show(ui.ctx(), |ui| {
+                // Covers the empty workspace and takes its pointer input.
+                let (_, _) = ui.allocate_exact_size(egui::Vec2::ZERO, egui::Sense::hover());
+                ui.painter().rect_filled(rect, 0.0, ui.visuals().panel_fill);
+                ui.interact(rect, egui::Id::new("open-a-genome-ground"), egui::Sense::click_and_drag());
+                let card = egui::Rect::from_center_size(
+                    rect.center(),
+                    egui::vec2(rect.width().min(460.0), rect.height().min(260.0)),
+                );
+                ui.scope_builder(egui::UiBuilder::new().max_rect(card), |ui| {
+                    ui.vertical_centered(|ui| {
+                        ui.add_space(8.0);
+                        ui.label(egui::RichText::new("Open a genome").size(22.0).strong());
+                        ui.add_space(6.0);
+                        ui.label(
+                            egui::RichText::new(
+                                "Choose a reference genome to begin, or open an alignment file or a session.",
+                            )
+                            .color(ui.visuals().weak_text_color()),
+                        );
+                        ui.add_space(16.0);
+                        ui.spacing_mut().button_padding = egui::vec2(14.0, 6.0);
+                        ui.menu_button("Hosted genomes", |ui| self.hosted_genomes_menu_ui(ui, st));
+                        ui.add_space(4.0);
+                        if ui.button("Open FASTA…").clicked() {
+                            st.commands.open_reference_requested = true;
+                        }
+                        ui.add_space(4.0);
+                        if ui.button("Open genome configuration…").clicked() {
+                            st.commands.open_genome_config_requested = true;
+                        }
+                        ui.add_space(14.0);
+                        ui.separator();
+                        ui.add_space(10.0);
+                        ui.horizontal(|ui| {
+                            let width = ui.available_width();
+                            ui.add_space((width - 260.0).max(0.0) / 2.0);
+                            if ui.button("Open BAM/CRAM…").clicked() {
+                                st.commands.open_alignment_requested = true;
+                            }
+                            if ui.button("Open session…").clicked() {
+                                st.commands.open_session_requested = true;
+                            }
+                        });
+                    });
+                });
+            });
     }
 
     /// Round-trips the workspace list state through the metadata, regions and review dialogs.
