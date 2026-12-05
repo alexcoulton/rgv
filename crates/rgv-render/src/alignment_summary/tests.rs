@@ -1242,6 +1242,87 @@ fn modification_pages_fit_their_planned_capacity_with_and_without_calls() {
     assert!(pages_with_calls > 0);
 }
 
+/// An allele page must fit the capacity planned for it where every base is observed at a
+/// cytosine. Such a position packs four alternate-allele instances and two bisulfite ones; the
+/// plan allowed four, so an Illumina whole-genome view of chrM was refused with "retained
+/// 4712256 bytes, above planned maximum 4241664" once its reads were allowed to load.
+#[test]
+fn an_allele_page_with_every_base_at_a_cytosine_fits_its_planned_capacity() {
+    let ledger = AllocationLedger::new_with_transient_budget(64 << 20, 8 << 20, 16 << 20);
+    let records = [b'A', b'C', b'G', b'T', b'N'].map(|base| {
+        let mut record = cpg_record(&[b'r', base], "C+m?,0;", vec![255]);
+        record.auxiliary_fields.clear();
+        record.sequence = SequenceData::Present {
+            bases: vec![base; 10],
+            qualities: Some(vec![35; 10]),
+        };
+        record
+    });
+    let scene = test_snapshot_from_authority(
+        &ledger,
+        None,
+        exact_authority_with_records(&ledger, NonZeroU64::new(64).unwrap(), 0, &records),
+        Some(vec![b'C'; 100]),
+    );
+    let mut over_four = false;
+    for page in scene
+        .summary_pages()
+        .iter()
+        .filter(|page| page.key().family() == SummaryPageFamily::Alleles)
+    {
+        let depth_page = scene
+            .summary_pages()
+            .iter()
+            .find(|depth| {
+                depth.key().family() == SummaryPageFamily::Depth
+                    && depth.interval() == page.interval()
+            })
+            .unwrap();
+        let request = AlignmentSummaryGpuPageRequest::alleles(page, depth_page);
+        let key = request.key().unwrap();
+        let packed = PackedAlignmentSummaryPage::from_request(request).unwrap();
+        let PackedAlignmentSummaryPage::Alleles { instances } = &packed else {
+            unreachable!();
+        };
+        over_four |= instances.len() > page.primitives().len() * 4;
+        let charged = packed_buffer_capacity(&packed).unwrap() + packed.range_index_bytes();
+        let planned = summary_page_maximum_retained_bytes(&OwnedSummaryPageRequest {
+            key,
+            page: Arc::clone(page),
+            companion_depth: Some(Arc::clone(depth_page)),
+            junction_presentation: None,
+        })
+        .unwrap();
+        assert!(charged <= planned, "charged {charged} > planned {planned}");
+    }
+    assert!(over_four, "the case that failed live must be covered");
+}
+
+/// The plan for a modification page is bounded by the bins that fit in the page, not only by
+/// its primitives. An ONT read set with all-context calls puts about 100,000 primitives in one
+/// 32,768-base page; three instances per primitive at all six levels planned 86 MiB for it.
+#[test]
+fn a_dense_modification_page_is_planned_by_the_bins_that_fit_in_it() {
+    let levels = rgv_alignment_scene::MODIFICATION_LANE_BIN_LEVELS.len();
+    // Sparse pages keep the old plan: every call may be alone in its bin at every level.
+    assert_eq!(modification_page_maximum_instances(0, 0, 32_768), Some(0));
+    assert_eq!(
+        modification_page_maximum_instances(1, 1, 32_768),
+        Some(3 * levels)
+    );
+    assert_eq!(
+        modification_page_maximum_instances(20, 2, 32_768),
+        Some(20 * 3 * levels)
+    );
+
+    // Three codes called at every base of the page.
+    let dense = modification_page_maximum_instances(98_304, 3, 32_768).unwrap();
+    let per_bin = 1 + 2 * 3;
+    let bins = [32_768, 8_192, 2_048, 512, 128, 32];
+    assert_eq!(dense, bins.iter().sum::<usize>() * per_bin);
+    assert!(dense * 5 < 98_304 * 3 * levels);
+}
+
 /// A lane projection case: camera, weighted, hidden codes, shown code, and the plotted
 /// `(code, fraction)` of each bar left to right.
 type LaneCase = (

@@ -4943,18 +4943,30 @@ fn summary_page_maximum_retained_bytes(
                 .ok_or(AlignmentSummaryGpuReplacementError::CapacityOverflow)
         }
         SummaryPageFamily::Alleles => {
-            let maximum_instances = primitive_count
-                .checked_mul(4)
+            let maximum_instances = allele_page_maximum_instances(&request.page)
                 .ok_or(AlignmentSummaryGpuReplacementError::CapacityOverflow)?;
             Ok(summary_gpu_buffer_capacity::<
                 AlignmentSummaryGpuAlleleInstance,
             >(maximum_instances)?)
         }
         SummaryPageFamily::Modifications => {
-            // Per bin level: at most a band and two candidate bars per primitive.
-            let maximum_instances = primitive_count
-                .checked_mul(3 * rgv_alignment_scene::MODIFICATION_LANE_BIN_LEVELS.len())
-                .ok_or(AlignmentSummaryGpuReplacementError::CapacityOverflow)?;
+            // The packer skips primitives without observations and merges the rest by code.
+            let mut called = 0_usize;
+            let mut codes = std::collections::BTreeSet::new();
+            for primitive in request.page.primitives() {
+                if let SummarySemanticComponent::Modification { series, bin } = primitive.component
+                    && bin.canonical_observations != 0
+                {
+                    called += 1;
+                    codes.insert(series.code);
+                }
+            }
+            let maximum_instances = modification_page_maximum_instances(
+                called,
+                codes.len(),
+                request.page.interval().len(),
+            )
+            .ok_or(AlignmentSummaryGpuReplacementError::CapacityOverflow)?;
             let buffer = summary_gpu_buffer_capacity::<AlignmentSummaryGpuModificationInstance>(
                 maximum_instances,
             )?;
@@ -5001,6 +5013,58 @@ fn summary_page_maximum_retained_bytes(
         }
         family => Err(AlignmentSummaryGpuPageError::UnsupportedFamily(family).into()),
     }
+}
+
+/// The most instances `pack_allele_page` can emit for a page. A position carries one instance
+/// per base that is not its reference base, and two more per strand whose reference context
+/// supports a bisulfite reading. Four per position, the earlier plan, is exceeded wherever
+/// coverage is deep enough for every base to be observed at a cytosine or guanine: all of chrM
+/// in a whole-genome sample.
+fn allele_page_maximum_instances(page: &SummarySemanticPage) -> Option<usize> {
+    let primitives = page.primitives();
+    let contexts = page
+        .allele_reference_contexts()
+        .filter(|contexts| contexts.len() == primitives.len());
+    let mut instances = 0_usize;
+    for (index, primitive) in primitives.iter().enumerate() {
+        let alternates = match primitive.component {
+            SummarySemanticComponent::Alleles {
+                reference_base: Some(base),
+                ..
+            } if matches!(base.to_ascii_uppercase(), b'A' | b'C' | b'G' | b'T' | b'N') => 4,
+            _ => 5,
+        };
+        let strands = contexts.map_or(2, |contexts| {
+            let forward = contexts[index].context_mask(false);
+            let reverse = contexts[index].context_mask(true) & !forward;
+            usize::from(forward != 0) + usize::from(reverse != 0)
+        });
+        instances = instances.checked_add(alternates + 2 * strands)?;
+    }
+    Some(instances)
+}
+
+/// The most instances the modification packer can emit for a page of `page_length` bases with
+/// `called` observed primitives over `codes` distinct codes.
+///
+/// At each bin level a bin gets one band and, per code called in it, a raw and a weighted bar.
+/// A primitive adds to one bin and one code, so no level exceeds three instances per primitive.
+/// Nor can a level hold more bins than fit in the page, and that is what bounds the coarse
+/// levels: a page with a call at every base has a 1,024th as many bins at the last level as
+/// at the first. Planning three per primitive at every level instead refused dense methylation
+/// pages outright, for six times the memory they go on to use.
+fn modification_page_maximum_instances(
+    called: usize,
+    codes: usize,
+    page_length: u64,
+) -> Option<usize> {
+    let mut instances = 0_usize;
+    for bases in rgv_alignment_scene::MODIFICATION_LANE_BIN_LEVELS {
+        let bins = called.min(usize::try_from(page_length.div_ceil(bases)).ok()?);
+        let bars = called.min(bins.checked_mul(codes)?);
+        instances = instances.checked_add(bins.checked_add(bars.checked_mul(2)?)?)?;
+    }
+    Some(instances)
 }
 
 fn summary_page_maximum_packing_bytes(
