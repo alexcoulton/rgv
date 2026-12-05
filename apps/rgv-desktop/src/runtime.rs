@@ -131,6 +131,19 @@ impl ApplicationHandler for Application {
             }
             WindowEvent::KeyboardInput { event, .. }
                 if event.state == ElementState::Pressed
+                    && tab_step_shortcut(&event.logical_key, viewer.modifiers).is_some() =>
+            {
+                // egui-winit reports every Tab press as consumed, whatever the modifiers, so
+                // this chord never reaches the shortcuts below and has to be taken here. egui
+                // itself only moves focus on Tab and Shift-Tab.
+                Viewer::mark_native_input_handled(&mut recording_observation);
+                if let Some(forward) = tab_step_shortcut(&event.logical_key, viewer.modifiers) {
+                    viewer.step_tab(forward);
+                }
+                viewer.window.request_redraw();
+            }
+            WindowEvent::KeyboardInput { event, .. }
+                if event.state == ElementState::Pressed
                     && event.logical_key == Key::Named(NamedKey::Escape) =>
             {
                 // Escape only ever dismisses the topmost transient surface; it never exits.
@@ -598,6 +611,12 @@ const fn should_request_egui_redraw(event: &WindowEvent, repaint: bool) -> bool 
     repaint && !matches!(event, WindowEvent::RedrawRequested)
 }
 
+/// Ctrl-Tab shows the next tab (`Some(true)`) and Ctrl-Shift-Tab the one before. Control on
+/// every platform, macOS included, as in browsers and editors; Cmd-Tab belongs to the system.
+fn tab_step_shortcut(key: &Key, modifiers: ModifiersState) -> Option<bool> {
+    (modifiers.control_key() && *key == Key::Named(NamedKey::Tab)).then(|| !modifiers.shift_key())
+}
+
 fn is_exit_shortcut(key: &Key, modifiers: ModifiersState) -> bool {
     (modifiers.control_key() || modifiers.super_key())
         && matches!(key, Key::Character(character) if character.eq_ignore_ascii_case("w"))
@@ -666,6 +685,26 @@ mod tests {
             egui::pos2(400.0, 300.0),
             Some(divider),
         ));
+    }
+
+    /// Ctrl-Tab steps forward and Ctrl-Shift-Tab back. Plain Tab and Shift-Tab are egui's focus
+    /// keys and Cmd-Tab is the system's application switcher, so none of those step.
+    #[test]
+    fn control_tab_steps_through_tabs_and_shift_reverses_it() {
+        let tab = Key::Named(NamedKey::Tab);
+
+        assert_eq!(tab_step_shortcut(&tab, ModifiersState::CONTROL), Some(true));
+        assert_eq!(
+            tab_step_shortcut(&tab, ModifiersState::CONTROL | ModifiersState::SHIFT),
+            Some(false)
+        );
+        assert_eq!(tab_step_shortcut(&tab, ModifiersState::empty()), None);
+        assert_eq!(tab_step_shortcut(&tab, ModifiersState::SHIFT), None);
+        assert_eq!(tab_step_shortcut(&tab, ModifiersState::SUPER), None);
+        assert_eq!(
+            tab_step_shortcut(&Key::Character("t".into()), ModifiersState::CONTROL),
+            None
+        );
     }
 
     #[test]

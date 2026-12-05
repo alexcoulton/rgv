@@ -665,9 +665,6 @@ impl Viewer {
                 (false, "[") => self.select_loaded_track_evidence(false),
                 _ => {}
             },
-            Key::Named(NamedKey::Tab) if self.modifiers.control_key() => {
-                self.step_tab(!self.modifiers.shift_key());
-            }
             Key::Named(NamedKey::ArrowLeft) => self.keyboard_pan(-0.1),
             Key::Named(NamedKey::ArrowRight) => self.keyboard_pan(0.1),
             Key::Named(NamedKey::ArrowUp) => self.keyboard_scroll_reads(-80.0),
