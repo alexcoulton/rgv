@@ -122,17 +122,22 @@ struct AlignmentAnnotationGeometry {
     modification_height: f32,
 }
 
+/// The line of gutter text a track's name takes.
+const TRACK_NAME_LINE_HEIGHT: f32 = 22.0;
+/// The least a lane can be for its own label to fit in the gutter beneath the track's name.
+const LANE_HEIGHT_BESIDE_TRACK_NAME: f32 = 40.0;
+
 fn apply_alignment_annotation_height(
     options: &mut AlignmentAnnotationGeometry,
     frame_top: f32,
+    content_top: f32,
     natural_bottom: f32,
     requested_height: Option<f32>,
 ) -> f32 {
     let Some(requested_height) = requested_height else {
         return natural_bottom;
     };
-    let header_height = 22.0;
-    let content_top = frame_top + header_height;
+    let header_height = content_top - frame_top;
     let natural_content_height = (natural_bottom - content_top).max(1.0);
     let target_height = requested_height.clamp(80.0, 600.0);
     let target_content_height = (target_height - header_height).max(1.0);
@@ -199,7 +204,24 @@ pub(crate) fn alignment_scene_annotation_frame_for(
     let modification_data = data.modifications;
     let filters = &config.filters;
     let heights = alignment_annotation_lane_heights(filters);
-    let content_top = frame_top + 22.0;
+    // The track's name needs a line in the gutter but nothing in the data area, so the first
+    // lane starts at the top of the track and the name sits beside it. Only a first lane too
+    // short to have its own label beneath the name keeps a line clear above it.
+    let first_lane_height = if filters.show_coverage {
+        heights.coverage
+    } else if filters.show_junctions && data.junctions {
+        heights.junction
+    } else if modification_data && filters.show_modification_frequency {
+        heights.modification
+    } else {
+        0.0
+    };
+    let content_top = frame_top
+        + if first_lane_height >= LANE_HEIGHT_BESIDE_TRACK_NAME {
+            2.0
+        } else {
+            TRACK_NAME_LINE_HEIGHT
+        };
     let mut lane_top = content_top;
     let mut options = AlignmentAnnotationGeometry {
         coverage_top: lane_top,
@@ -233,6 +255,7 @@ pub(crate) fn alignment_scene_annotation_frame_for(
     let frame_bottom = apply_alignment_annotation_height(
         &mut options,
         frame_top,
+        content_top,
         lane_top.max(content_top),
         requested_height,
     );
@@ -298,7 +321,7 @@ pub(crate) fn alignment_scene_annotation_frame_for(
         kind: TrackKind::Alignment,
         source_label: Some(config.source.redacted_label()),
         top: frame_top,
-        bottom: frame_bottom.max(frame_top + 22.0),
+        bottom: frame_bottom.max(frame_top + TRACK_NAME_LINE_HEIGHT),
         visible: true,
         collapsed: false,
         frozen_bottom: None,

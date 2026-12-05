@@ -1274,7 +1274,8 @@ impl GutterChromePass<'_> {
                 });
                 orientation.on_hover_text(tooltip);
             }
-            let y = (raw_subtrack_top + 9.0).min(raw_subtrack_bottom - 2.0);
+            // A lane that starts beside the track's name has its label on the line below it.
+            let y = (raw_subtrack_top.max(header_top + 19.0) + 9.0).min(raw_subtrack_bottom - 2.0);
             if y < subtrack_top || y >= subtrack_bottom {
                 continue;
             }
