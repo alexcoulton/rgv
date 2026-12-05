@@ -1079,6 +1079,7 @@ fn shifted_macos_wheel_uses_horizontal_fallback_for_vertical_scroll() {
     let shift = ScrollModifiers {
         shift: true,
         primary: false,
+        alt: false,
     };
     let points = |delta| match interpret_scroll(delta, 1.0, shift, true) {
         ScrollIntent::ScrollTracks { points } => points,

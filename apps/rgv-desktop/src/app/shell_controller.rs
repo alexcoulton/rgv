@@ -297,6 +297,7 @@ impl Viewer {
             ScrollModifiers {
                 shift: self.modifiers.shift_key(),
                 primary: self.modifiers.control_key() || self.modifiers.super_key(),
+                alt: self.modifiers.alt_key(),
             },
             self.cursor_in_genomic_canvas(),
         );
@@ -323,6 +324,10 @@ impl Viewer {
             }
             ScrollIntent::ScrollTracks { points } => {
                 self.scroll_tracks_points(points);
+                false
+            }
+            ScrollIntent::ZoomRows { factor } => {
+                self.zoom_read_rows_at_cursor(factor);
                 false
             }
             ScrollIntent::Ignore => false,

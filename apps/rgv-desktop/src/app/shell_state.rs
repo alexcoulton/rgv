@@ -231,6 +231,11 @@ pub(crate) enum ScrollIntent {
     ScrollTracks {
         points: f32,
     },
+    /// Multiply the height of the read rows under the cursor by this factor, keeping the row
+    /// under the cursor where it is.
+    ZoomRows {
+        factor: f32,
+    },
     Ignore,
 }
 
@@ -239,6 +244,8 @@ pub(crate) struct ScrollModifiers {
     pub(crate) shift: bool,
     /// Ctrl or Cmd.
     pub(crate) primary: bool,
+    /// Alt or Option.
+    pub(crate) alt: bool,
 }
 
 /// Scroll delta in logical points. `PixelDelta` is physical and is divided by the scale factor.
@@ -268,6 +275,7 @@ fn zoom_steps(delta: MouseScrollDelta, points: f64) -> f64 {
 
 /// Decides what one wheel or two-finger scroll event does.
 ///
+/// * Alt/Option + scroll over the canvas zooms the read rows: the vertical zoom.
 /// * Ctrl/Cmd + scroll always zooms at the cursor.
 /// * Shift + scroll, or any scroll outside the genomic canvas, scrolls the track stack.
 /// * Over the canvas a predominantly horizontal delta pans; otherwise vertical scroll zooms.
@@ -282,6 +290,12 @@ pub(crate) fn interpret_scroll(
         return ScrollIntent::Ignore;
     }
     let primary_axis = if y.abs() > f64::EPSILON { y } else { x };
+    if modifiers.alt && over_genomic_canvas {
+        // The direction that zooms in along the genome makes the rows taller.
+        return ScrollIntent::ZoomRows {
+            factor: ZOOM_STEP_FACTOR.powf(-zoom_steps(delta, primary_axis)) as f32,
+        };
+    }
     if modifiers.primary {
         return ScrollIntent::Zoom {
             factor: ZOOM_STEP_FACTOR.powf(zoom_steps(delta, primary_axis)),
@@ -672,6 +686,7 @@ mod tests {
     const NONE: ScrollModifiers = ScrollModifiers {
         shift: false,
         primary: false,
+        alt: false,
     };
 
     fn pixels(x: f64, y: f64) -> MouseScrollDelta {
@@ -729,15 +744,45 @@ mod tests {
         );
     }
 
+    /// Alt/Option + scroll over the canvas changes the height of the read rows, taller in the
+    /// direction that zooms in along the genome. Off the canvas it scrolls the stack as before.
+    #[test]
+    fn alt_scroll_zooms_the_read_rows() {
+        let alt = ScrollModifiers {
+            shift: false,
+            primary: false,
+            alt: true,
+        };
+        let rows = |y: f32, over_canvas| {
+            interpret_scroll(MouseScrollDelta::LineDelta(0.0, y), 1.0, alt, over_canvas)
+        };
+        let along = |y: f32| interpret_scroll(MouseScrollDelta::LineDelta(0.0, y), 1.0, NONE, true);
+        for y in [1.0_f32, -1.0, 3.0] {
+            let (ScrollIntent::ZoomRows { factor }, ScrollIntent::Zoom { factor: span }) =
+                (rows(y, true), along(y))
+            else {
+                panic!("alt scroll over the canvas zooms rows");
+            };
+            // A smaller span is zoomed in; the same scroll makes the rows taller.
+            assert_eq!(span < 1.0, factor > 1.0, "scroll {y}");
+        }
+        assert!(matches!(
+            rows(1.0, false),
+            ScrollIntent::ScrollTracks { .. }
+        ));
+    }
+
     #[test]
     fn modifiers_and_pointer_location_select_zoom_or_track_scrolling() {
         let primary = ScrollModifiers {
             shift: false,
             primary: true,
+            alt: false,
         };
         let shift = ScrollModifiers {
             shift: true,
             primary: false,
+            alt: false,
         };
         // Ctrl/Cmd zooms even for a horizontal delta and outside the canvas.
         assert!(matches!(

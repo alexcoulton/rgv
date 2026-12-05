@@ -369,6 +369,43 @@ impl Viewer {
         }
     }
 
+    /// Makes the rows of the read panel under the cursor taller or shorter by `factor`, keeping
+    /// the row under the cursor where it is: the vertical counterpart of zooming at the cursor.
+    pub(crate) fn zoom_read_rows_at_cursor(&mut self, factor: f32) {
+        if !factor.is_finite() || factor <= 0.0 {
+            return;
+        }
+        let cursor_y = (self.cursor.y / self.window.scale_factor()) as f32;
+        let panel_id = self.session.panels.active().id;
+        let Some(track_id) = self.read_panel_at_screen_y(panel_id, cursor_y) else {
+            return;
+        };
+        let Some((top, _, _)) = self.read_panel_metrics(panel_id, track_id) else {
+            return;
+        };
+        let previous = self.alignment_density_for_panel_track(panel_id, track_id);
+        let density =
+            (previous * factor).clamp(crate::MIN_VERTICAL_DENSITY, crate::MAX_VERTICAL_DENSITY);
+        if (density - previous).abs() <= 1.0e-4 {
+            return;
+        }
+        let scroll = self
+            .session
+            .panels
+            .panel(panel_id)
+            .read_panel_scroll_state(track_id)
+            .scroll_points;
+        // The rows start beneath the panel's header line.
+        let anchor = (cursor_y - top - crate::display::READ_PANE_HEADER_HEIGHT).max(0.0);
+        let anchored =
+            ((scroll + anchor) * (density / previous.max(f32::EPSILON)) - anchor).max(0.0);
+        if self.set_read_panel_density(panel_id, track_id, density) {
+            self.mark_display_dirty("scroll changed read-panel density");
+        }
+        self.set_read_panel_scroll(panel_id, track_id, anchored);
+        self.window.request_redraw();
+    }
+
     /// Up/Down/PageUp/PageDown scroll the read stack the user is working in, not always the
     /// primary alignment.
     fn keyboard_scroll_reads(&mut self, points: f32) {
