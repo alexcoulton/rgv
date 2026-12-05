@@ -40,26 +40,26 @@ pub const fn base_color(base: u8) -> [f32; 4] {
 /// Body colour for a read whose category is unavailable or outside a closed table.
 pub const UNCATEGORIZED_COLOR: [f32; 4] = [0.48, 0.48, 0.52, 1.0];
 
-/// Pair-orientation palette indexed by the semantic page's orientation rank
-/// (inward, outward, same strand, unknown). The hues follow the IGV convention: the expected
-/// inward (LR) orientation stays quiet grey, outward (RL) pairs are green and same-strand
-/// (LL/RR) pairs are blue-teal.
+/// Pair-orientation palette indexed by the semantic page's pair colour rank (expected, facing
+/// away, both forward, both reverse). These are IGV's own colours: the expected orientation
+/// stays quiet grey, RL is (0, 150, 0), LL (0, 150, 150) and RR (20, 50, 200).
 pub const PAIR_ORIENTATION_COLORS: [[f32; 4]; 4] = [
     [0.73, 0.73, 0.73, 1.0],
-    [0.14, 0.62, 0.20, 1.0],
-    [0.05, 0.50, 0.78, 1.0],
-    [0.40, 0.32, 0.26, 1.0],
+    [0.0, 150.0 / 255.0, 0.0, 1.0],
+    [0.0, 150.0 / 255.0, 150.0 / 255.0, 1.0],
+    [20.0 / 255.0, 50.0 / 255.0, 200.0 / 255.0, 1.0],
 ];
 
 /// Pair-classification palette indexed by the semantic page's classification rank (proper,
 /// concordant, short template, long template, discordant orientation, inter-contig, mate
 /// unmapped, mate missing, read unmapped, unpaired). Template-length colouring uses the same
-/// table. Following IGV, a shorter-than-expected template is blue and a longer one red.
+/// table. A shorter-than-expected template is IGV's blue (0, 0, 150) and a longer one its red
+/// (200, 0, 0).
 pub const PAIR_CLASSIFICATION_COLORS: [[f32; 4]; 10] = [
     [0.73, 0.73, 0.73, 1.0],
     [0.50, 0.58, 0.76, 1.0],
-    [0.16, 0.30, 0.85, 1.0],
-    [0.85, 0.16, 0.16, 1.0],
+    [0.0, 0.0, 150.0 / 255.0, 1.0],
+    [200.0 / 255.0, 0.0, 0.0, 1.0],
     [0.05, 0.60, 0.60, 1.0],
     [0.60, 0.25, 0.75, 1.0],
     [0.93, 0.55, 0.10, 1.0],
@@ -679,8 +679,8 @@ impl AlignmentPalette {
             [
                 neutral,
                 [0.22, 0.70, 0.30, 1.0],
-                [0.16, 0.60, 0.88, 1.0],
-                [0.62, 0.50, 0.40, 1.0],
+                [0.10, 0.70, 0.70, 1.0],
+                [0.36, 0.48, 0.96, 1.0],
             ],
         );
         palette.set_run(
@@ -771,8 +771,8 @@ impl AlignmentPalette {
             [
                 neutral,
                 okabe_ito::BLUISH_GREEN,
+                okabe_ito::SKY_BLUE,
                 okabe_ito::BLUE,
-                okabe_ito::VERMILLION,
             ],
         );
         self.set_run(

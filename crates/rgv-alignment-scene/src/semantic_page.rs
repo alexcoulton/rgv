@@ -12,12 +12,12 @@ use rgv_core::{
 };
 use rgv_model::{
     AlignedBaseClassification, AuxValue, CigarOpKind, ImplicitModificationMode, PairClassification,
-    PairOrientation, ReferenceSlice, SbxInsertionState, SbxTailBounds, SequenceView,
+    PairColorClass, PairColorRule, ReferenceSlice, SbxInsertionState, SbxTailBounds, SequenceView,
     TemplateLengthBounds, UltimaEventUnavailable, UltimaIndelKind, UltimaQualitySource,
     aligned_position_for_sequencer_position, analyze_ultima_record, bisulfite_strand_is_reverse,
     classify_aligned_base, classify_bisulfite_observation, classify_sbx_insertion,
     decode_modified_bases_parts_checked, decode_smrt_kinetics, modified_bases_resolvable,
-    pair_evidence_view, sbx_tail_bounds, sequencer_base_matches, smrt_kinetics_tag,
+    sbx_tail_bounds, sequencer_base_matches, smrt_kinetics_tag,
 };
 use thiserror::Error;
 
@@ -1934,7 +1934,7 @@ fn tag_value_list_category(
     Ok(AlignmentBodyColorToken::Category(Some(hash.finish())))
 }
 
-fn body_color_token(
+pub(crate) fn body_color_token(
     selection: &crate::EvidenceSelection,
     index: usize,
     record: rgv_model::AlignmentRecordView<'_>,
@@ -1942,7 +1942,8 @@ fn body_color_token(
     visible_interval: GenomicInterval,
     pair_bounds: TemplateLengthBounds,
 ) -> Result<AlignmentBodyColorToken, SemanticPageError> {
-    let pair = || pair_evidence_view(record, visible_interval, pair_bounds);
+    // The pair modes draw IGV's classes, none of which depends on what is in view.
+    let _ = visible_interval;
     Ok(match mode {
         AlignmentColorMode::None | AlignmentColorMode::MolecularAnnotations => {
             AlignmentBodyColorToken::Neutral
@@ -1959,15 +1960,14 @@ fn body_color_token(
         AlignmentColorMode::Haplotype => {
             AlignmentBodyColorToken::Category(auxiliary_category(selection, index, *b"HP")?)
         }
-        AlignmentColorMode::TemplateLength => AlignmentBodyColorToken::TemplateLength {
-            absolute: record.template_length().unsigned_abs(),
-            status: classification_rank(pair().classification),
-        },
+        AlignmentColorMode::TemplateLength => {
+            pair_color_token(record, pair_bounds, PairColorRule::TemplateLength)
+        }
         AlignmentColorMode::PairOrientation => {
-            AlignmentBodyColorToken::PairOrientation(orientation_rank(pair().orientation))
+            pair_color_token(record, pair_bounds, PairColorRule::Orientation)
         }
         AlignmentColorMode::UnexpectedPair => {
-            AlignmentBodyColorToken::PairStatus(classification_rank(pair().classification))
+            pair_color_token(record, pair_bounds, PairColorRule::Unexpected)
         }
         AlignmentColorMode::MateContig => {
             let category = record.mate_contig().map(|contig| {
@@ -2073,23 +2073,45 @@ fn auxiliary_category(
     Ok(supported.then(|| hash.finish()))
 }
 
-fn first_of_pair_reverse(flags: rgv_model::AlignmentFlags) -> Option<bool> {
-    if flags.is_first_in_template() {
-        Some(flags.is_reverse())
-    } else if flags.is_last_in_template() {
-        Some(flags.is_mate_reverse())
-    } else {
-        None
+/// The body colour of a read under one of the pair colour modes, which draw IGV's classes:
+/// a read IGV leaves in the track's colour is neutral here.
+fn pair_color_token(
+    record: rgv_model::AlignmentRecordView<'_>,
+    bounds: TemplateLengthBounds,
+    rule: PairColorRule,
+) -> AlignmentBodyColorToken {
+    match rgv_model::pair_color_class_view(record, bounds, rule) {
+        PairColorClass::Expected => AlignmentBodyColorToken::Neutral,
+        PairColorClass::ShortTemplate => AlignmentBodyColorToken::PairStatus(classification_rank(
+            PairClassification::DiscordantTemplateLengthShort,
+        )),
+        PairColorClass::LongTemplate => AlignmentBodyColorToken::PairStatus(classification_rank(
+            PairClassification::DiscordantTemplateLengthLong,
+        )),
+        PairColorClass::RightLeft => {
+            AlignmentBodyColorToken::PairOrientation(PAIR_COLOR_RIGHT_LEFT)
+        }
+        PairColorClass::LeftLeft => AlignmentBodyColorToken::PairOrientation(PAIR_COLOR_LEFT_LEFT),
+        PairColorClass::RightRight => {
+            AlignmentBodyColorToken::PairOrientation(PAIR_COLOR_RIGHT_RIGHT)
+        }
+        PairColorClass::MateContig(contig) => {
+            let mut hash = StableHasher::default();
+            hash.write(b"mate-contig\0");
+            hash.write(&contig.get().to_le_bytes());
+            AlignmentBodyColorToken::Category(Some(hash.finish()))
+        }
     }
 }
 
-const fn orientation_rank(value: PairOrientation) -> u8 {
-    match value {
-        PairOrientation::Inward => 0,
-        PairOrientation::Outward => 1,
-        PairOrientation::SameStrand => 2,
-        PairOrientation::Unknown => 3,
-    }
+/// Ranks of the pair-orientation palette: after the expected orientation at 0, the reads facing
+/// away from each other, both forward, and both reverse.
+pub const PAIR_COLOR_RIGHT_LEFT: u8 = 1;
+pub const PAIR_COLOR_LEFT_LEFT: u8 = 2;
+pub const PAIR_COLOR_RIGHT_RIGHT: u8 = 3;
+
+fn first_of_pair_reverse(flags: rgv_model::AlignmentFlags) -> Option<bool> {
+    rgv_model::first_of_pair_reverse(flags)
 }
 
 const fn classification_rank(value: PairClassification) -> u8 {
@@ -6701,17 +6723,25 @@ mod tests {
                             | AlignmentColorMode::Tag(_),
                         AlignmentBodyColorToken::Category(_),
                     )
+                    // The pair modes draw IGV's classes: neutral for the expected pair, a
+                    // template-length or orientation colour, or the mate's contig.
                     | (
                         AlignmentColorMode::TemplateLength,
-                        AlignmentBodyColorToken::TemplateLength { .. },
+                        AlignmentBodyColorToken::Neutral
+                            | AlignmentBodyColorToken::PairStatus(_)
+                            | AlignmentBodyColorToken::Category(_),
                     )
                     | (
                         AlignmentColorMode::PairOrientation,
-                        AlignmentBodyColorToken::PairOrientation(_),
+                        AlignmentBodyColorToken::Neutral
+                            | AlignmentBodyColorToken::PairOrientation(_),
                     )
                     | (
                         AlignmentColorMode::UnexpectedPair,
-                        AlignmentBodyColorToken::PairStatus(_)
+                        AlignmentBodyColorToken::Neutral
+                            | AlignmentBodyColorToken::PairStatus(_)
+                            | AlignmentBodyColorToken::PairOrientation(_)
+                            | AlignmentBodyColorToken::Category(_),
                     )
                     | (
                         AlignmentColorMode::FirstOfPairStrand,

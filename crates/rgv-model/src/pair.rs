@@ -318,7 +318,14 @@ fn classify_pair(
         (true, true) => ReadOrder::Ambiguous,
     };
     let absolute_template_length = template_length.unsigned_abs();
-    let orientation = pair_orientation(flags, start, mate_start);
+    let orientation = pair_orientation(
+        flags,
+        contig,
+        start,
+        mate_contig,
+        mate_start,
+        template_length,
+    );
     let mate_visibility = if !flags.is_paired() || mate_contig.is_none() || mate_start.is_none() {
         MateVisibility::Missing
     } else if flags.is_mate_unmapped() {
@@ -367,22 +374,176 @@ fn classify_pair(
     }
 }
 
-fn pair_orientation(flags: AlignmentFlags, start: u64, mate_start: Option<u64>) -> PairOrientation {
-    let Some(mate_start) = mate_start else {
-        return PairOrientation::Unknown;
-    };
-    if flags.is_reverse() == flags.is_mate_reverse() {
-        return PairOrientation::SameStrand;
+/// The strands of the left and the right read of a pair, as `(left is reverse, right is
+/// reverse)`, by IGV's rule (`SAMAlignment.setPairOrientation`). A pair has an orientation only
+/// when both reads are mapped to one contig. Which read is the left one is told by the sign of
+/// the template length, not by comparing starts, so the two mates of a pair always agree: with
+/// starts compared, two mates starting at one base each called itself the right one. Where the
+/// file records no template length, the starts decide.
+fn pair_strands(
+    flags: AlignmentFlags,
+    contig: rgv_core::ContigId,
+    start: u64,
+    mate_contig: Option<rgv_core::ContigId>,
+    mate_start: Option<u64>,
+    template_length: i64,
+) -> Option<(bool, bool)> {
+    let mate_start = mate_start?;
+    if !flags.is_paired()
+        || flags.is_unmapped()
+        || flags.is_mate_unmapped()
+        || mate_contig != Some(contig)
+    {
+        return None;
     }
-    let inward = if start <= mate_start {
-        !flags.is_reverse() && flags.is_mate_reverse()
+    let this_is_left = if template_length == 0 {
+        start < mate_start
     } else {
-        flags.is_reverse() && !flags.is_mate_reverse()
+        template_length > 0
     };
-    if inward {
-        PairOrientation::Inward
+    Some(if this_is_left {
+        (flags.is_reverse(), flags.is_mate_reverse())
     } else {
-        PairOrientation::Outward
+        (flags.is_mate_reverse(), flags.is_reverse())
+    })
+}
+
+fn pair_orientation(
+    flags: AlignmentFlags,
+    contig: rgv_core::ContigId,
+    start: u64,
+    mate_contig: Option<rgv_core::ContigId>,
+    mate_start: Option<u64>,
+    template_length: i64,
+) -> PairOrientation {
+    match pair_strands(
+        flags,
+        contig,
+        start,
+        mate_contig,
+        mate_start,
+        template_length,
+    ) {
+        None => PairOrientation::Unknown,
+        Some((false, true)) => PairOrientation::Inward,
+        Some((true, false)) => PairOrientation::Outward,
+        Some(_) => PairOrientation::SameStrand,
+    }
+}
+
+/// Which of IGV's pair colour-by options is asked about.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PairColorRule {
+    /// IGV's "insert size": the template length against the expected bounds.
+    TemplateLength,
+    /// IGV's "pair orientation".
+    Orientation,
+    /// IGV's default, "insert size and pair orientation": the orientation where it is
+    /// unexpected, otherwise the template length.
+    Unexpected,
+}
+
+/// What one of IGV's pair colour-by options draws a read as. Everything IGV leaves in the
+/// track's own colour is `Expected`: proper pairs, and also unpaired reads and reads whose mate
+/// is unmapped, which IGV does not colour.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PairColorClass {
+    Expected,
+    ShortTemplate,
+    LongTemplate,
+    /// Both reads forward.
+    LeftLeft,
+    /// Both reads reverse.
+    RightRight,
+    /// The left read reverse and the right forward: the reads face away from each other.
+    RightLeft,
+    /// The mate is mapped to another contig; IGV colours the read by that contig.
+    MateContig(rgv_core::ContigId),
+}
+
+/// The colour class of a read under one of IGV's pair colour-by options, by IGV's rules
+/// (`AlignmentRenderer.getAlignmentColor`) for a library whose pairs face each other.
+#[must_use]
+pub fn pair_color_class_view(
+    record: AlignmentRecordView<'_>,
+    bounds: TemplateLengthBounds,
+    rule: PairColorRule,
+) -> PairColorClass {
+    pair_color_class(
+        record.flags(),
+        record.contig(),
+        record.start(),
+        record.mate_contig(),
+        record.mate_start(),
+        record.template_length(),
+        bounds,
+        rule,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn pair_color_class(
+    flags: AlignmentFlags,
+    contig: rgv_core::ContigId,
+    start: u64,
+    mate_contig: Option<rgv_core::ContigId>,
+    mate_start: Option<u64>,
+    template_length: i64,
+    bounds: TemplateLengthBounds,
+    rule: PairColorRule,
+) -> PairColorClass {
+    if !matches!(rule, PairColorRule::TemplateLength) {
+        let strands = pair_strands(
+            flags,
+            contig,
+            start,
+            mate_contig,
+            mate_start,
+            template_length,
+        );
+        match strands {
+            Some((false, false)) => return PairColorClass::LeftLeft,
+            Some((true, true)) => return PairColorClass::RightRight,
+            Some((true, false)) => return PairColorClass::RightLeft,
+            Some((false, true)) | None => {}
+        }
+        if matches!(rule, PairColorRule::Orientation) {
+            return PairColorClass::Expected;
+        }
+    }
+    // IGV colours by template length only a paired read whose mate is mapped.
+    if !flags.is_paired() || flags.is_mate_unmapped() {
+        return PairColorClass::Expected;
+    }
+    let Some(mate_contig) = mate_contig else {
+        return PairColorClass::Expected;
+    };
+    if mate_contig != contig {
+        return PairColorClass::MateContig(mate_contig);
+    }
+    let length = template_length.unsigned_abs();
+    if length == 0 {
+        PairColorClass::Expected
+    } else if bounds.minimum.is_some_and(|minimum| length < minimum) {
+        PairColorClass::ShortTemplate
+    } else if bounds.maximum.is_some_and(|maximum| length > maximum) {
+        PairColorClass::LongTemplate
+    } else {
+        PairColorClass::Expected
+    }
+}
+
+/// The strand of the first read of a read's pair, as `Some(is reverse)`, by IGV's rule
+/// (`SAMAlignment.setPairStrands`): the read's own strand when it is the first read or is not
+/// paired at all, otherwise its mate's, which is undefined when the mate is not mapped.
+#[must_use]
+pub const fn first_of_pair_reverse(flags: AlignmentFlags) -> Option<bool> {
+    if !flags.is_paired() || flags.is_first_in_template() {
+        Some(flags.is_reverse())
+    } else if flags.is_mate_unmapped() {
+        None
+    } else {
+        Some(flags.is_mate_reverse())
     }
 }
 
@@ -426,6 +587,128 @@ mod tests {
         );
         left.read_name = b"different".to_vec();
         assert_ne!(template_id(&left.read_name), template_id(&right.read_name));
+    }
+
+    fn color(record: &AlignmentRecord, rule: PairColorRule) -> PairColorClass {
+        pair_color_class(
+            record.flags,
+            record.contig,
+            record.start,
+            record.mate_contig,
+            record.mate_start,
+            record.template_length,
+            TemplateLengthBounds {
+                minimum: Some(155),
+                maximum: Some(983),
+            },
+            rule,
+        )
+    }
+
+    /// Two mates that overlap completely start at one base. Comparing starts made each call
+    /// itself the right-hand read, so one was drawn as facing away; IGV tells them apart by the
+    /// sign of the template length and draws both as a short template.
+    #[test]
+    fn mates_starting_at_one_base_agree_on_their_orientation() {
+        let mut forward = record(0x63); // first, forward, mate reverse
+        forward.mate_start = Some(100);
+        forward.template_length = 134;
+        let mut reverse = record(0x93); // second, reverse, mate forward
+        reverse.mate_start = Some(100);
+        reverse.template_length = -134;
+        for mate in [&forward, &reverse] {
+            let evidence = pair_evidence(mate, visible(), TemplateLengthBounds::default());
+            assert_eq!(evidence.orientation, PairOrientation::Inward);
+            assert_eq!(
+                color(mate, PairColorRule::Unexpected),
+                PairColorClass::ShortTemplate
+            );
+            assert_eq!(
+                color(mate, PairColorRule::Orientation),
+                PairColorClass::Expected
+            );
+        }
+    }
+
+    /// IGV's three unexpected orientations, each seen from the left read and from the right.
+    #[test]
+    fn unexpected_orientations_are_told_apart_as_igv_does() {
+        // (flags of the left read, flags of the right read, class)
+        let cases = [
+            (0x41_u16, 0x81_u16, PairColorClass::LeftLeft), // both forward
+            (0x71, 0xB1, PairColorClass::RightRight),       // both reverse
+            (0x51, 0xA1, PairColorClass::RightLeft),        // left reverse, right forward
+        ];
+        for (left_flags, right_flags, class) in cases {
+            let left = record(left_flags);
+            let mut right = record(right_flags);
+            right.start = 300;
+            right.mate_start = Some(100);
+            right.template_length = -250;
+            for (mate, rule) in [
+                (&left, PairColorRule::Unexpected),
+                (&right, PairColorRule::Unexpected),
+                (&left, PairColorRule::Orientation),
+                (&right, PairColorRule::Orientation),
+            ] {
+                assert_eq!(color(mate, rule), class, "{left_flags:#x} {right_flags:#x}");
+            }
+            // The insert-size option does not look at orientation.
+            assert_eq!(
+                color(&left, PairColorRule::TemplateLength),
+                PairColorClass::Expected
+            );
+        }
+    }
+
+    /// What IGV leaves in the track's own colour: an unpaired read, a read whose mate is
+    /// unmapped, and a pair with no recorded template length. A mate on another contig is
+    /// coloured by that contig, except under the orientation option.
+    #[test]
+    fn only_the_classes_igv_colours_are_coloured() {
+        let unpaired = record(0x0);
+        let mut mate_unmapped = record(0x49);
+        mate_unmapped.mate_start = Some(100);
+        let mut no_length = record(0x63);
+        no_length.template_length = 0;
+        for read in [&unpaired, &mate_unmapped, &no_length] {
+            for rule in [
+                PairColorRule::Unexpected,
+                PairColorRule::TemplateLength,
+                PairColorRule::Orientation,
+            ] {
+                assert_eq!(color(read, rule), PairColorClass::Expected);
+            }
+        }
+        let mut elsewhere = record(0x61);
+        elsewhere.mate_contig = Some(ContigId::new(7));
+        assert_eq!(
+            color(&elsewhere, PairColorRule::Unexpected),
+            PairColorClass::MateContig(ContigId::new(7))
+        );
+        assert_eq!(
+            color(&elsewhere, PairColorRule::Orientation),
+            PairColorClass::Expected
+        );
+        let mut long = record(0x63);
+        long.template_length = 994;
+        assert_eq!(
+            color(&long, PairColorRule::TemplateLength),
+            PairColorClass::LongTemplate
+        );
+    }
+
+    /// IGV's first-of-pair strand: the read's own when it is first or unpaired, else its
+    /// mate's, and undefined when that mate is not mapped.
+    #[test]
+    fn first_of_pair_strand_follows_igv() {
+        let flags = AlignmentFlags::from_bits;
+        assert_eq!(first_of_pair_reverse(flags(0x10)), Some(true)); // unpaired, reverse
+        assert_eq!(first_of_pair_reverse(flags(0x0)), Some(false));
+        assert_eq!(first_of_pair_reverse(flags(0x53)), Some(true)); // first, reverse
+        assert_eq!(first_of_pair_reverse(flags(0xA3)), Some(true)); // second, mate reverse
+        assert_eq!(first_of_pair_reverse(flags(0x83)), Some(false));
+        assert_eq!(first_of_pair_reverse(flags(0x89)), None); // second, mate unmapped
     }
 
     #[test]

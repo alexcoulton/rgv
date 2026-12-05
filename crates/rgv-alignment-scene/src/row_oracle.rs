@@ -1483,13 +1483,7 @@ fn right_clip(cigar: &[CigarOp]) -> u32 {
 }
 
 fn first_of_pair_reverse(flags: AlignmentFlags) -> Option<bool> {
-    if flags.is_first_in_template() {
-        Some(flags.is_reverse())
-    } else if flags.is_last_in_template() {
-        Some(flags.is_mate_reverse())
-    } else {
-        None
-    }
+    rgv_model::first_of_pair_reverse(flags)
 }
 
 const fn orientation_rank(value: PairOrientation) -> u8 {
