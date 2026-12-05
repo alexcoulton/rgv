@@ -57,7 +57,14 @@ impl Viewer {
                 .is_some_and(|panel| panel != UiPanel::CommandPalette),
         });
         match action {
-            EscapeAction::Nothing => return self.clear_active_sashimi_filters(),
+            EscapeAction::Nothing => {
+                // With nothing else to dismiss, Escape leaves the focus on one track.
+                if self.focused_alignment_track.is_some() {
+                    self.set_alignment_focus(None);
+                    return true;
+                }
+                return self.clear_active_sashimi_filters();
+            }
             EscapeAction::CloseContextMenu => {
                 self.close_alignment_context_menu("escape");
                 self.feature_context_menu = None;

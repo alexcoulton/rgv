@@ -718,6 +718,21 @@ impl Viewer {
                 (false, "-" | "_") => self.keyboard_zoom(1.25),
                 // IGV's Ctrl-S; that chord saves the session here.
                 (false, "s") => self.sort_alignments_by_base_at_view_center(),
+                // Focus: "." shows only one file or brings them all back; ">" and "<" step.
+                (false, ".") => {
+                    let focus = if self.focused_alignment_track.is_some() {
+                        None
+                    } else {
+                        let cursor_y = (self.cursor.y / self.window.scale_factor()) as f32;
+                        let panel = self.session.panels.active();
+                        self.read_panel_at_screen_y(panel.id, cursor_y)
+                            .or(panel.selected_alignment_track)
+                            .or_else(|| Some(self.primary_alignment_track_id()))
+                    };
+                    self.set_alignment_focus(focus);
+                }
+                (false, ">") => self.step_alignment_focus(true),
+                (false, "<") => self.step_alignment_focus(false),
                 (false, "n") => self.select_visible_read(true),
                 (false, "p") => self.select_visible_read(false),
                 (false, "]") => self.select_loaded_track_evidence(true),

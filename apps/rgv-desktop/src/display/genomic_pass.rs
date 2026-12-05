@@ -157,6 +157,10 @@ impl Viewer {
             .collect::<Vec<_>>();
         let mut read_panel_specs = Vec::new();
         for track_id in read_track_order {
+            // A track put aside by the focus has no read panel, not even a header.
+            if self.focus_hides_track(track_id) {
+                continue;
+            }
             if !self
                 .session
                 .alignment_tracks
@@ -413,6 +417,14 @@ impl Viewer {
             }
         }));
         if annotation_section_expanded {
+            // Nor does a track put aside by the focus get a header to be restored from.
+            let annotation_fallback_frames = annotation_fallback_frames
+                .into_iter()
+                .filter(|frame| match frame.key {
+                    TrackFrameKey::Alignment(track_id) => !self.focus_hides_track(track_id),
+                    _ => true,
+                })
+                .collect::<Vec<_>>();
             let _fallback_bottom = ensure_annotation_presentation_frames(
                 &self.session.track_presentation,
                 &mut self.session.panels.panel_mut(panel_id).track_frames,

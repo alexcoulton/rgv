@@ -111,6 +111,73 @@ impl Viewer {
             .alignment_density_for_panel_track(panel_id, track_id)
     }
 
+    /// Whether `track_id` is put aside because another alignment track has the focus.
+    pub(crate) fn focus_hides_track(&self, track_id: TrackId) -> bool {
+        self.focused_alignment_track.is_some_and(|focused| {
+            focused != track_id
+                && self
+                    .session
+                    .alignment_tracks
+                    .iter()
+                    .any(|track| track.config.id == focused)
+        })
+    }
+
+    /// Shows only `track_id`'s coverage and reads, or with `None` brings every track back.
+    pub(crate) fn set_alignment_focus(&mut self, track_id: Option<TrackId>) {
+        let track_id = track_id.filter(|id| {
+            self.session
+                .alignment_tracks
+                .iter()
+                .any(|track| track.config.id == *id)
+        });
+        if self.focused_alignment_track == track_id {
+            return;
+        }
+        self.focused_alignment_track = track_id;
+        self.invalidate_navigation_contract("alignment track focus changed");
+        self.rebuild_all_panel_displays();
+        self.mark_display_dirty("alignment track focus changed");
+        self.session.data_status = match track_id {
+            Some(id) => {
+                let tracks = &self.session.alignment_tracks;
+                let place = tracks.iter().position(|track| track.config.id == id);
+                let name = place.map_or("", |place| tracks[place].config.name.as_str());
+                format!(
+                    "Focused on {name} ({} of {}) · > and < step through the files, Esc shows all",
+                    place.map_or(0, |place| place + 1),
+                    tracks.len()
+                )
+            }
+            None => "Showing all alignment tracks".to_owned(),
+        };
+        self.window.request_redraw();
+    }
+
+    /// Focuses on the alignment track after the focused one (`forward`) or before it, going
+    /// round at the ends; with none focused, on the first or the last.
+    pub(crate) fn step_alignment_focus(&mut self, forward: bool) {
+        let ids = self
+            .session
+            .alignment_tracks
+            .iter()
+            .map(|track| track.config.id)
+            .collect::<Vec<_>>();
+        if ids.len() < 2 {
+            return;
+        }
+        let current = self
+            .focused_alignment_track
+            .and_then(|focused| ids.iter().position(|id| *id == focused));
+        let next = match (current, forward) {
+            (Some(index), true) => (index + 1) % ids.len(),
+            (Some(index), false) => (index + ids.len() - 1) % ids.len(),
+            (None, true) => 0,
+            (None, false) => ids.len() - 1,
+        };
+        self.set_alignment_focus(Some(ids[next]));
+    }
+
     /// Links or unlinks the alignment tracks. Linking brings them to one row height at once,
     /// the first read panel's, so that they start out comparable.
     pub(crate) fn set_tracks_linked(&mut self, linked: bool) {

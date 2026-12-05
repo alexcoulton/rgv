@@ -1711,6 +1711,9 @@ struct Viewer {
     /// Set while a change to one linked track is being carried to the others, so that carrying
     /// it does not itself ask to be carried.
     linking_tracks: bool,
+    /// The one alignment track shown while the others are put aside, if any. Not saved, and
+    /// not a change to which tracks are hidden: leaving it brings back exactly what was there.
+    focused_alignment_track: Option<rgv_core::TrackId>,
     /// Heights the annotation lanes are held to for the pass being built, when the annotation
     /// pane is too short for them all: each shrinks in proportion towards its minimum so that
     /// every lane stays in view. Empty when they fit.

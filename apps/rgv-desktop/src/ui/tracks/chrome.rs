@@ -650,7 +650,14 @@ impl GutterChromePass<'_> {
             )
         });
         if eye.clicked() {
-            result.actions.push(frame_eye_action.clone());
+            // Option-click shows only this file, as it does a layer in a drawing program.
+            if let (true, TrackFrameKey::Alignment(track_id)) =
+                (ui.input(|input| input.modifiers.alt), frame.key)
+            {
+                result.actions.push(TrackUiAction::FocusTrack(track_id));
+            } else {
+                result.actions.push(frame_eye_action.clone());
+            }
         }
         if let (Some(toggle), Some(group)) = (&group_toggle, track_group.filter(|_| group_header)) {
             toggle.widget_info(|| {
@@ -886,6 +893,14 @@ impl GutterChromePass<'_> {
             }
             if !group_header && ui.button("Track settings…").clicked() {
                 result.actions.push(TrackUiAction::OpenSettings(frame.key));
+                ui.close();
+            }
+            if let TrackFrameKey::Alignment(track_id) = frame.key
+                && ui
+                    .button("Focus on this file (show or hide the others)")
+                    .clicked()
+            {
+                result.actions.push(TrackUiAction::FocusTrack(track_id));
                 ui.close();
             }
             // The track's lanes, ticked when shown: the complete list, hidden ones included.

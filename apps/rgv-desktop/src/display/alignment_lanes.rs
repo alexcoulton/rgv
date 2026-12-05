@@ -30,6 +30,10 @@ impl Viewer {
         primary_source_label: Option<String>,
     ) {
         let primary_alignment_id = pass.primary_alignment_id;
+        // A track put aside by the focus has no coverage lanes either.
+        if self.focus_hides_track(primary_alignment_id) {
+            return;
+        }
         let primary_annotation_desired = pass.primary_annotation_desired;
         let primary_annotation_effective = pass.primary_annotation_effective;
         let collapsed_annotation_group_members = &pass.collapsed_annotation_group_members;
@@ -146,6 +150,9 @@ impl Viewer {
             .collect::<Vec<_>>();
         for (config, lifecycle, scene_backed) in secondary_tracks {
             let track_id = config.id;
+            if self.focus_hides_track(track_id) {
+                continue;
+            }
             let annotation_group_collapsed = collapsed_annotation_group_members.contains(&track_id);
             let annotation_desired = self
                 .session

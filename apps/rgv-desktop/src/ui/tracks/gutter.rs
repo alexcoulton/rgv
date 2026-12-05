@@ -124,6 +124,8 @@ impl TrackGroupChrome {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum TrackUiAction {
+    /// Show only this alignment track, or bring the others back if it already has the focus.
+    FocusTrack(rgv_core::TrackId),
     ToggleSection(TrackPane),
     SetPaneRowsExpanded(TrackPane, bool),
     ResetPaneRowHeights(TrackPane),
