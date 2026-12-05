@@ -1187,6 +1187,7 @@ impl Viewer {
             resizing_annotation_track: None,
             resizing_read_track: None,
             resizing_read_pane: None,
+            linking_tracks: false,
             annotation_squish: Vec::new(),
             annotation_minimum_content_height: 0.0,
             active_stack_scrollbar_gesture: None,

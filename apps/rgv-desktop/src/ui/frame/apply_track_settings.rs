@@ -310,10 +310,25 @@ impl Viewer {
                 }
             }
         }
-        if next != current
-            && let Err(error) = self.set_alignment_settings(vec![(track_id, next)])
-        {
+        let changed = next != current;
+        if changed && let Err(error) = self.set_alignment_settings(vec![(track_id, next)]) {
             self.report_error(error.to_string());
+        }
+        // Linked tracks are set alike: the others take this track's appearance, each keeping
+        // its own filters.
+        if changed && self.session.track_presentation.tracks_linked {
+            let others = self
+                .session
+                .alignment_tracks
+                .iter()
+                .map(|track| track.config.id)
+                .filter(|id| *id != track_id)
+                .collect::<Vec<_>>();
+            if !others.is_empty()
+                && let Err(error) = self.apply_bulk_alignment_appearance(track_id, &others)
+            {
+                self.report_error(error.to_string());
+            }
         }
         if track_id == st.align.primary_alignment_id {
             self.style_tag_editor.clone_from(&st.align.style_tag_editor);

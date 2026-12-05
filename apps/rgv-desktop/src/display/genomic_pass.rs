@@ -178,14 +178,19 @@ impl Viewer {
                     .track_content_exposed(ui::TrackPane::Reads, track_id)
                     .unwrap_or(false);
                 if effective_visible {
-                    read_panel_specs.push(alignment::ReadPanelSpec::expanded(
-                        key,
+                    // Linked tracks take equal shares of the pane, whatever height each was
+                    // last given, so that each shows the same number of rows.
+                    let preferred_height = if self.session.track_presentation.tracks_linked {
+                        None
+                    } else {
                         self.session
                             .track_presentation
                             .pane_track_state(ui::TrackPane::Reads, track_id)
                             .and_then(|node| node.preferred_height)
-                            .or_else(|| previous_read_heights.get(&track_id).copied()),
-                    ));
+                            .or_else(|| previous_read_heights.get(&track_id).copied())
+                    };
+                    read_panel_specs
+                        .push(alignment::ReadPanelSpec::expanded(key, preferred_height));
                 } else {
                     read_panel_specs.push(alignment::ReadPanelSpec::header(key));
                 }

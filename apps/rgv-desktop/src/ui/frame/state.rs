@@ -383,6 +383,8 @@ pub(super) struct NavigationDraft {
     pub(super) navigate_home_requested: bool,
     /// The toolbar asked for the view to be tightened to its data.
     pub(super) fit_data_requested: bool,
+    /// The Linked button was pressed: link the alignment tracks if they are not, else unlink.
+    pub(super) toggle_tracks_linked_requested: bool,
     pub(super) zoom_in_requested: bool,
     pub(super) zoom_out_requested: bool,
     pub(super) requested_span: Option<u64>,

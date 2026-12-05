@@ -111,12 +111,61 @@ impl Viewer {
             .alignment_density_for_panel_track(panel_id, track_id)
     }
 
+    /// Links or unlinks the alignment tracks. Linking brings them to one row height at once,
+    /// the first read panel's, so that they start out comparable.
+    pub(crate) fn set_tracks_linked(&mut self, linked: bool) {
+        if self.session.track_presentation.tracks_linked == linked {
+            return;
+        }
+        if let Err(error) =
+            self.apply_track_intents(&[rgv_core::TrackIntent::SetTracksLinked { linked }])
+        {
+            self.report_error(error.to_string());
+            return;
+        }
+        if linked {
+            let panel = self.session.panels.active();
+            let first = panel.live_read_panel_allocations().next().map(|(id, _)| id);
+            if let Some(track_id) = first {
+                let density = self.alignment_density_for_panel_track(panel.id, track_id);
+                self.set_active_panel_read_density(density);
+            }
+        }
+        self.invalidate_navigation_contract("alignment tracks linked or unlinked");
+        self.rebuild_all_panel_displays();
+        self.mark_display_dirty("alignment tracks linked or unlinked");
+        self.session.data_status = if linked {
+            "Alignment tracks linked".to_owned()
+        } else {
+            "Alignment tracks unlinked".to_owned()
+        };
+    }
+
     pub(crate) fn set_read_panel_density(
         &mut self,
         panel_id: PanelId,
         track_id: TrackId,
         density: f32,
     ) -> bool {
+        // Linked tracks have one row height: a change to one panel is a change to them all.
+        if self.session.track_presentation.tracks_linked && !self.linking_tracks {
+            self.linking_tracks = true;
+            let others = self
+                .session
+                .panels
+                .get(panel_id)
+                .map_or_else(Vec::new, |panel| {
+                    panel
+                        .live_read_panel_allocations()
+                        .map(|(id, _)| id)
+                        .filter(|id| *id != track_id)
+                        .collect()
+                });
+            for other in others {
+                self.set_read_panel_density(panel_id, other, density);
+            }
+            self.linking_tracks = false;
+        }
         let density = density.clamp(MIN_VERTICAL_DENSITY, MAX_VERTICAL_DENSITY);
         let default_density = self.alignment_filters_for_track(track_id).alignment_density;
         let Some(panel) = self.session.panels.get_mut(panel_id) else {

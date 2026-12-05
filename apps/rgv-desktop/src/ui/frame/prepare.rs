@@ -1153,6 +1153,7 @@ impl Viewer {
         let navigate_forward_requested = false;
         let navigate_home_requested = false;
         let fit_data_requested = false;
+        let toggle_tracks_linked_requested = false;
         let zoom_in_requested = false;
         let zoom_out_requested = false;
         let requested_span = None;
@@ -1205,6 +1206,7 @@ impl Viewer {
             navigate_forward_requested,
             navigate_home_requested,
             fit_data_requested,
+            toggle_tracks_linked_requested,
             zoom_in_requested,
             zoom_out_requested,
             requested_span,

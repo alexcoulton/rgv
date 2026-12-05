@@ -72,6 +72,7 @@ pub(crate) fn stateless_track_intent(action: &TrackUiAction) -> Option<TrackInte
 
 fn intent_channel(intent: &TrackIntent) -> ui::TrackPane {
     match intent {
+        TrackIntent::SetTracksLinked { .. } => ui::TrackPane::Reads,
         TrackIntent::SetSectionExpanded { channel, .. }
         | TrackIntent::SetPaneRowsExpanded { channel, .. }
         | TrackIntent::ResetPaneRowHeights { channel } => *channel,

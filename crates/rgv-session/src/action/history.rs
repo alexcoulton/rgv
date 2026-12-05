@@ -122,6 +122,7 @@ pub fn track_intents_coalesce_key(intents: &[TrackIntent]) -> Option<String> {
             }
             TrackIntent::ResizeReadPane { .. } => key.push_str("resize-read-pane;"),
             TrackIntent::SetSectionExpanded { .. }
+            | TrackIntent::SetTracksLinked { .. }
             | TrackIntent::SetPaneRowsExpanded { .. }
             | TrackIntent::ResetPaneRowHeights { .. }
             | TrackIntent::SetNodeVisibility { .. }

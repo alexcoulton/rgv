@@ -434,6 +434,28 @@ impl Viewer {
             .read_panel_scroll_state(track_id)
             .scroll_points;
         self.set_read_panel_scroll(panel_id, track_id, current + points);
+        // Linked tracks scroll together: each of the others moves by the same amount.
+        if self.session.track_presentation.tracks_linked && !self.linking_tracks {
+            self.linking_tracks = true;
+            let others = self
+                .session
+                .panels
+                .panel(panel_id)
+                .live_read_panel_allocations()
+                .map(|(id, _)| id)
+                .filter(|id| *id != track_id)
+                .collect::<Vec<_>>();
+            for other in others {
+                let current = self
+                    .session
+                    .panels
+                    .panel(panel_id)
+                    .read_panel_scroll_state(other)
+                    .scroll_points;
+                self.set_read_panel_scroll(panel_id, other, current + points);
+            }
+            self.linking_tracks = false;
+        }
     }
 
     /// Draws the active panel's reads at `density`, holding the row at the middle of each

@@ -1708,6 +1708,9 @@ struct Viewer {
     resizing_annotation_track: Option<(TrackFrameKey, f32)>,
     resizing_read_track: Option<(TrackId, f32)>,
     resizing_read_pane: Option<f32>,
+    /// Set while a change to one linked track is being carried to the others, so that carrying
+    /// it does not itself ask to be carried.
+    linking_tracks: bool,
     /// Heights the annotation lanes are held to for the pass being built, when the annotation
     /// pane is too short for them all: each shrinks in proportion towards its minimum so that
     /// every lane stays in view. Empty when they fit.

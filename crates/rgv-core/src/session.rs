@@ -1757,6 +1757,11 @@ pub struct WorkspacePresentation {
     /// allocates pane height with the shared divider.
     #[serde(default = "default_true")]
     pub annotation_pane_auto_fit: bool,
+    /// The alignment tracks are compared as one: they share a row height, an equal share of
+    /// the read pane, their scrolling and their display settings. Off for a workspace saved
+    /// before this existed.
+    #[serde(default)]
+    pub tracks_linked: bool,
     /// Non-destructive workspace gate for the complete annotation section.
     /// Child visibility, grouping, heights, and cameras remain authoritative
     /// while the section is folded.
@@ -1819,6 +1824,10 @@ impl PresentationNodeId {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum TrackIntent {
+    /// Link or unlink the alignment tracks; see [`WorkspacePresentation::tracks_linked`].
+    SetTracksLinked {
+        linked: bool,
+    },
     SetSectionExpanded {
         channel: TrackChannel,
         expanded: bool,
@@ -1897,6 +1906,7 @@ impl Default for WorkspacePresentation {
         Self {
             read_pane_height: default_alignment_track_height(),
             annotation_pane_auto_fit: true,
+            tracks_linked: false,
             annotation_section_expanded: true,
             read_section_expanded: true,
             reference_content_visible: true,
@@ -2098,6 +2108,7 @@ impl WorkspacePresentation {
                     track.height.clamp(100.0, 1_200.0)
                 }),
             annotation_pane_auto_fit: true,
+            tracks_linked: false,
             annotation_section_expanded: true,
             read_section_expanded: true,
             reference_content_visible: true,
@@ -2402,6 +2413,10 @@ impl WorkspacePresentation {
         changes: &mut TrackChangeSet,
     ) -> Result<(), TrackIntentError> {
         match intent {
+            TrackIntent::SetTracksLinked { linked } => {
+                changes.presentation_changed |= self.tracks_linked != *linked;
+                self.tracks_linked = *linked;
+            }
             TrackIntent::SetSectionExpanded { channel, expanded } => {
                 let current = match channel {
                     TrackChannel::Annotation => &mut self.annotation_section_expanded,

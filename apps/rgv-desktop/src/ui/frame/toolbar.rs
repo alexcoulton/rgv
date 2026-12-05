@@ -524,6 +524,32 @@ impl Viewer {
             st.nav.zoom_in_requested = true;
         }
         self.read_height_ui(ui, st);
+        self.linked_tracks_ui(ui, st);
+    }
+
+    /// The Linked toggle, shown once there are two files to compare: the alignment tracks then
+    /// share a row height, an equal share of the read pane, their scrolling and their display
+    /// settings.
+    fn linked_tracks_ui(&self, ui: &mut egui::Ui, st: &mut ShellFrame) {
+        if self.session.alignment_tracks.len() < 2 {
+            return;
+        }
+        let linked = self.session.track_presentation.tracks_linked;
+        let button = ui
+            .add(egui::Button::selectable(linked, "Linked"))
+            .on_hover_text(if linked {
+                "The alignment tracks move together: one row height, equal panels, shared \
+                 scrolling and display settings. Press to unlink them."
+            } else {
+                "Link the alignment tracks: one row height, equal panels, shared scrolling and \
+                 display settings."
+            });
+        button.widget_info(|| {
+            egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, linked, "Linked tracks")
+        });
+        if button.clicked() {
+            st.nav.toggle_tracks_linked_requested = true;
+        }
     }
 
     /// The same three controls for the other axis: how tall each read is drawn.

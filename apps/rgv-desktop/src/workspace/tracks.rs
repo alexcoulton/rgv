@@ -362,6 +362,7 @@ impl Viewer {
                     changes.selection_changed = true;
                 }
                 TrackIntent::SetSectionExpanded { .. }
+                | TrackIntent::SetTracksLinked { .. }
                 | TrackIntent::SetPaneRowsExpanded { .. }
                 | TrackIntent::ResetPaneRowHeights { .. }
                 | TrackIntent::SetNodeVisibility { .. }

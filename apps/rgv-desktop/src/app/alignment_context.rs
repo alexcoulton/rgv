@@ -1478,7 +1478,8 @@ impl Viewer {
                 // The same choice for every other alignment track when asked for: each takes
                 // the value the clicked track ended with, so a toggle cannot leave them apart.
                 let mut changed = vec![target.track_id];
-                if self.alignment_actions_apply_to_all
+                if (self.alignment_actions_apply_to_all
+                    || self.session.track_presentation.tracks_linked)
                     && matches!(
                         action.effect(),
                         AlignmentContextEffect::Appearance | AlignmentContextEffect::Arrangement
