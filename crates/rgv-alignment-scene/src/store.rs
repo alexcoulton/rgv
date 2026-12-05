@@ -843,11 +843,12 @@ impl EvidenceStore {
         ),
         EvidenceStoreError,
     > {
+        // The summaries answer for the prepared interval and the rows for the whole evidence
+        // target. Those are the same stretch except in IGV stacking, where the evidence and its
+        // rows cover what IGV loads and that can reach past the prepared summary tiles. So the
+        // summaries must be of this evidence and lie within its target, not cover all of it.
         if summaries.root.evidence_revision() != evidence.root.revision()
-            || !summaries
-                .root
-                .prepared_interval()
-                .contains_interval(evidence.target)
+            || !evidence.target.contains_interval(summaries.target)
             || !summaries
                 .root
                 .prepared_interval()
@@ -4092,6 +4093,66 @@ mod tests {
             Some(Arc::as_ptr(&published_rows))
         );
         assert_eq!(store.current_row_atlas_target(), Some(target));
+        assert!(store.current_summaries().is_some());
+    }
+
+    /// In IGV stacking the reads and their rows cover the stretch IGV loads, which can reach
+    /// past the summary tiles under the prepared interval. A view filter is evaluated over that
+    /// whole stretch, so the filtered evidence is wider than the summaries by design.
+    #[test]
+    fn filtered_evidence_wider_than_its_summaries_publishes() {
+        let ledger = AllocationLedger::new(4 << 20, 1 << 20);
+        let mut store = EvidenceStore::new(source_revision(), ContractFingerprint::new(9), ledger);
+        store.admit(empty_acquisition(0, 200)).unwrap();
+        let prepared = GenomicInterval::new(ContigId::new(0), 0, 100).unwrap();
+        let horizon = GenomicInterval::new(ContigId::new(0), 0, 150).unwrap();
+        let canonical = store
+            .prepare(prepared, junction_payload(), ReservationKind::Normal)
+            .unwrap();
+        let filter = crate::AlignmentViewFilterContract::new(
+            1,
+            [crate::AlignmentFilterPredicate::MappingQuality {
+                minimum: Some(0),
+                maximum: None,
+            }],
+        );
+        let evidence = store
+            .prepare_filtered(
+                canonical,
+                horizon,
+                &filter,
+                filter.evaluation_fingerprint(None),
+                None,
+                ReservationKind::Transition,
+            )
+            .unwrap();
+        let summaries = store
+            .prepare_exact_summaries(
+                evidence.root(),
+                prepared,
+                NonZeroU64::new(100).unwrap(),
+                200,
+                summary_contract(),
+                None,
+                ReservationKind::Transition,
+            )
+            .unwrap();
+        assert_eq!(summaries.root().prepared_interval(), prepared);
+        let rows = store
+            .prepare_row_atlas(
+                evidence.root(),
+                horizon,
+                layout_contract(),
+                ReservationKind::Transition,
+            )
+            .unwrap();
+
+        store
+            .publish_complete_authority(evidence, summaries, rows)
+            .unwrap();
+
+        assert_eq!(store.current_target(), Some(horizon));
+        assert_eq!(store.current_row_atlas_target(), Some(horizon));
         assert!(store.current_summaries().is_some());
     }
 
