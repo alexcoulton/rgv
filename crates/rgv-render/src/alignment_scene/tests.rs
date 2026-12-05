@@ -3615,7 +3615,7 @@ pub(crate) fn legacy_semantic_alignment_color(
                 ]
             }
             AlignmentBodyColorToken::Category(category) => category
-                .map_or(crate::palette::UNCATEGORIZED_COLOR, |category| {
+                .map_or(crate::palette::READ_NEUTRAL_COLOR, |category| {
                     crate::palette::categorical_hash_color(category.get())
                 }),
             AlignmentBodyColorToken::PairOrientation(rank) => {

@@ -4451,7 +4451,9 @@ fn opaque_style_color(style: AlignmentStyleToken) -> PaletteColor {
         AlignmentBodyColorToken::Category(Some(category)) => {
             return PaletteColor::inline(crate::palette::categorical_hash_color(category.get()));
         }
-        AlignmentBodyColorToken::Category(None) => T::UNCATEGORIZED,
+        // A read with no value for the mode (no read group, say) keeps the neutral colour, as
+        // IGV leaves it in the track's own.
+        AlignmentBodyColorToken::Category(None) => T::READ_NEUTRAL,
         // Closed categories use explicit tables: hashing their small ranks put every member
         // within a few degrees of red.
         AlignmentBodyColorToken::PairOrientation(rank) => T::pair_orientation(rank),
