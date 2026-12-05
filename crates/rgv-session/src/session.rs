@@ -92,6 +92,11 @@ pub struct Session<P: Panel = PanelState> {
     pub synthetic: bool,
     pub navigation_contract_revision: u64,
     pub navigation_stale_result_rejections: u64,
+    /// The coverage maximum every alignment track is drawn to while the tracks are linked: the
+    /// deepest any of them is in view, so that their depths can be compared by eye. `None`
+    /// when they are not linked, or nothing is loaded to take it from. A track given a fixed
+    /// scale of its own keeps it.
+    pub linked_coverage_maximum: Option<u32>,
     pub current_session_path: Option<PathBuf>,
     /// Where the open document came from when that is not a native project file: an imported
     /// IGV session or a session fetched from a URL. Reload re-reads it; Save never writes to it.
@@ -230,6 +235,7 @@ impl<P: Panel> Session<P> {
             synthetic: false,
             navigation_contract_revision: 0,
             navigation_stale_result_rejections: 0,
+            linked_coverage_maximum: None,
             current_session_path: None,
             imported_session_origin: None,
             unresolved_session_sources: Vec::new(),

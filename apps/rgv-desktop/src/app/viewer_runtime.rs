@@ -904,6 +904,7 @@ impl Viewer {
                 workspace_revision: 1,
                 document_state: app::document_state::DocumentState::default(),
                 navigation_stale_result_rejections: 0,
+                linked_coverage_maximum: None,
                 panels,
                 tabs,
                 engine_retirement_tasks: Vec::new(),

@@ -1537,7 +1537,41 @@ impl Viewer {
         display.texts.append(&mut pinned_display.texts);
     }
 
+    /// Sets the coverage maximum the linked tracks share: the deepest any of them is in the
+    /// active panel's view, from the reads each has loaded. Returns whether it changed.
+    fn refresh_linked_coverage_maximum(&mut self) -> bool {
+        let shared = if self.session.track_presentation.tracks_linked {
+            let panel = self.session.panels.active();
+            let interval = panel.viewport.interval();
+            self.session
+                .alignment_tracks
+                .iter()
+                .map(|track| track.config.id)
+                .filter(|track_id| !self.focus_hides_track(*track_id))
+                .filter_map(|track_id| {
+                    self.presented_alignment_lane(panel.id, track_id)?
+                        .lane
+                        .snapshot
+                        .as_ref()?
+                        .summaries()
+                        .maximum_depth(interval)
+                        .ok()
+                })
+                .max()
+                .filter(|maximum| *maximum > 0)
+        } else {
+            None
+        };
+        let changed = self.session.linked_coverage_maximum != shared;
+        self.session.linked_coverage_maximum = shared;
+        changed
+    }
+
     pub(crate) fn rebuild_all_panel_displays(&mut self) {
+        if self.refresh_linked_coverage_maximum() {
+            // The lanes are captured with the scale they are drawn to.
+            self.invalidate_navigation_contract("linked coverage scale changed");
+        }
         // Before layout, so a sort anchor or colour range fixed here is what gets drawn.
         self.latch_variant_track_state();
         self.latch_alignment_template_length_bounds();

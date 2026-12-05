@@ -218,7 +218,11 @@ impl<P: Panel> Session<P> {
         else {
             return Ok(None);
         };
-        let filters = self.alignment_filters_for_track(track_id);
+        let mut filters = self.alignment_filters_for_track(track_id);
+        // Linked tracks share one coverage scale, unless a track has a fixed one of its own.
+        if filters.coverage_scale_maximum.is_none() {
+            filters.coverage_scale_maximum = self.linked_coverage_maximum;
+        }
         let sashimi_group = alignment_scene_sashimi_group(&filters);
         let selected_track = panel.selected_alignment_track();
         let selected_pileup_position = alignment_scene_selected_position(

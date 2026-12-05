@@ -558,7 +558,9 @@ impl Viewer {
                 let filters = self.alignment_filters_for_track(track_id);
                 let interval = viewport.interval();
                 let scale_maximum = alignment_coverage_pyramid_scale_maximum(
-                    filters.coverage_scale_maximum,
+                    filters
+                        .coverage_scale_maximum
+                        .or(self.session.linked_coverage_maximum),
                     lane.maximum_depth(interval.start(), interval.end()),
                 );
                 let exact_clip = exact_interval
