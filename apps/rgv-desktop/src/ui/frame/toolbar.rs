@@ -252,17 +252,32 @@ impl Viewer {
                         "{:.3} bases per pixel · drawing {:?}",
                         st.snapshot.bases_per_pixel, st.snapshot.detail
                     ));
-                    ui.allocate_ui_with_layout(
-                        egui::vec2(18.0, 18.0),
-                        egui::Layout::left_to_right(egui::Align::Center),
-                        |ui| {
-                            if !st.commands.reduced_motion
-                                && st.snapshot.status_activity == StatusActivity::Busy
-                            {
-                                ui.spinner();
-                            }
-                        },
-                    );
+                    // A load long enough to have a progress bar shows how far it has got; any
+                    // other background work keeps the spinner, which can only say "busy".
+                    if let Some(fraction) = st.snapshot.load_progress {
+                        ui.add(
+                            egui::ProgressBar::new(fraction)
+                                .desired_width(90.0)
+                                .desired_height(8.0),
+                        )
+                        .on_hover_text(format!(
+                            "Loading reads: {}% done across the files still loading. This is \
+                             how much is done, not how long is left.",
+                            (fraction * 100.0).round() as u32
+                        ));
+                    } else {
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(18.0, 18.0),
+                            egui::Layout::left_to_right(egui::Align::Center),
+                            |ui| {
+                                if !st.commands.reduced_motion
+                                    && st.snapshot.status_activity == StatusActivity::Busy
+                                {
+                                    ui.spinner();
+                                }
+                            },
+                        );
+                    }
                 });
             });
     }

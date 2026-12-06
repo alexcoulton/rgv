@@ -377,11 +377,22 @@ impl AlignmentSceneSourceLane {
                     SUMMARY_STAGE_SLICE,
                 )?
                 else {
+                    // Summaries are most of the building, and the only part with steps of its
+                    // own: they take the bar to four fifths, the layout and pages the rest.
+                    let (passed, total) = actor.store().summary_build_progress();
+                    self.load_progress = Some(crate::AlignmentLoadProgress {
+                        stage: crate::AlignmentLoadStage::Building,
+                        fraction: 0.8 * passed as f32 / total.max(1) as f32,
+                    });
                     return Ok(next(
                         filter_reference_horizon,
                         SceneBuildStage::Summaries { evidence },
                     ));
                 };
+                self.load_progress = Some(crate::AlignmentLoadProgress {
+                    stage: crate::AlignmentLoadStage::Building,
+                    fraction: 0.8,
+                });
                 self.telemetry.exact_summary_candidates =
                     self.telemetry.exact_summary_candidates.saturating_add(1);
                 Ok(next(
@@ -405,6 +416,10 @@ impl AlignmentSceneSourceLane {
                 )?;
                 self.telemetry.row_atlas_candidates =
                     self.telemetry.row_atlas_candidates.saturating_add(1);
+                self.load_progress = Some(crate::AlignmentLoadProgress {
+                    stage: crate::AlignmentLoadStage::Building,
+                    fraction: 0.9,
+                });
                 Ok(next(
                     filter_reference_horizon,
                     SceneBuildStage::Publish {

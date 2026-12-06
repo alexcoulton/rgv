@@ -51,6 +51,9 @@ where
     pub(crate) last_scene_build_owner: Option<SourceOwnerId>,
 }
 
+/// How often a lane's load progress is sent on while it is moving.
+const LOAD_PROGRESS_INTERVAL: std::time::Duration = std::time::Duration::from_millis(100);
+
 impl<B> AlignmentSceneSourceCoordinator<B>
 where
     B: CanonicalAlignmentSourceBackend,
@@ -104,6 +107,8 @@ where
                 refused_while_others_needed: 0,
                 refused_contract_epoch: 0,
                 retrying_since: None,
+                load_progress: None,
+                load_progress_reported: None,
                 vertical_residency_budget_limited: false,
                 vertical_residency_failed: false,
                 vertical_read_residency: None,
@@ -770,6 +775,66 @@ where
             .then_some(lane.foreground_pressure)
             .flatten()
             .map(|pressure| (horizon, pressure))
+    }
+
+    /// Progress worth sending on since the last call: for each lane whose load has moved by a
+    /// hundredth or changed stage, at most every [`LOAD_PROGRESS_INTERVAL`], and at once when
+    /// it ends. A lane with nothing left to do reports `None`, which takes its bar away.
+    pub fn take_load_progress(
+        &mut self,
+    ) -> Vec<(SourceOwnerId, Option<crate::AlignmentLoadProgress>)> {
+        let mut reports = Vec::new();
+        // The loader reads in genome order, so where the active load has reached along the
+        // region asked for is how much of the reading is done. It never moves backwards.
+        if let Some(work) = self.actor.schedule().active()
+            && work.kind() == crate::SourceIntentKind::Foreground
+            && let Some(reached) = self.actor.last_progress()
+            && let Some(lane) = self.lanes.get_mut(&work.intent().owner())
+            && let Some(progress) = lane
+                .load_progress
+                .filter(|progress| progress.stage == crate::AlignmentLoadStage::Reading)
+        {
+            let target = work.intent().spec().target();
+            if reached.overlaps(target) || reached.end() >= target.start() {
+                let end = reached.end().clamp(target.start(), target.end());
+                let fraction =
+                    (end - target.start()) as f32 / (target.end() - target.start()).max(1) as f32;
+                lane.load_progress = Some(crate::AlignmentLoadProgress {
+                    stage: crate::AlignmentLoadStage::Reading,
+                    fraction: fraction.max(progress.fraction),
+                });
+            }
+        }
+        let owners = self.lanes.keys().copied().collect::<Vec<_>>();
+        for owner in owners {
+            let working = self
+                .owner_work_state(owner)
+                .is_ok_and(|work| work.source_pending || work.presentation_pending);
+            let lane = self
+                .lanes
+                .get_mut(&owner)
+                .expect("the owner was just listed");
+            if !working {
+                lane.load_progress = None;
+            }
+            let current = lane.load_progress;
+            let due = match lane.load_progress_reported {
+                None => current.is_some(),
+                Some((reported, at)) => {
+                    reported != current
+                        && (current.is_none()
+                            || reported.is_none()
+                            || reported.map(|progress| progress.stage)
+                                != current.map(|progress| progress.stage)
+                            || at.elapsed() >= LOAD_PROGRESS_INTERVAL)
+                }
+            };
+            if due {
+                lane.load_progress_reported = Some((current, std::time::Instant::now()));
+                reports.push((owner, current));
+            }
+        }
+        reports
     }
 
     /// Why this owner has nothing left to run, in words, for the log. It is asked for only when a

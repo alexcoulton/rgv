@@ -426,7 +426,10 @@ impl AlignmentSceneSourceLane {
 }
 
 pub(crate) const fn supports_full_vertical_residency(lod: GeometryLod) -> bool {
-    matches!(lod, GeometryLod::Span | GeometryLod::Read)
+    matches!(
+        lod,
+        GeometryLod::Region | GeometryLod::Span | GeometryLod::Read
+    )
 }
 
 /// Chooses one independently keyed row block nearest the live camera. Previously warmed blocks

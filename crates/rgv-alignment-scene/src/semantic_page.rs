@@ -3351,7 +3351,25 @@ fn emit_record_primitives(
             );
         }
     }
-    for (index, operation) in cigar.iter().copied().enumerate() {
+    // Where small indels are hidden and no bases are drawn, a read is drawn as the runs between
+    // the indels which are shown, not as one piece per CIGAR operation. A long noisy read has
+    // thousands of operations; kept apart they were thousands of primitives for a bar a few
+    // pixels wide (about 290 KB a read for long reads), and a hidden deletion left a gap.
+    let hidden_below = lod.minimum_indel_size(style_contract.minimum_indel_size);
+    let coalesce = matches!(lod, GeometryLod::Region | GeometryLod::Span)
+        && hidden_below > 1
+        && hidden_sbx_tail.is_none();
+    let mut every_operation = cigar.iter().copied().enumerate();
+    let mut kept_operations = coalesce
+        .then(|| coalesce_hidden_indels(cigar, hidden_below))
+        .into_iter()
+        .flatten();
+    let operations: &mut dyn Iterator<Item = (usize, rgv_model::CigarOp)> = if coalesce {
+        &mut kept_operations
+    } else {
+        &mut every_operation
+    };
+    for (index, operation) in operations {
         let cigar_index =
             u32::try_from(index).map_err(|_| SemanticPageError::CigarIndexOverflow)?;
         let operation_style = AlignmentStyleToken {
@@ -4999,6 +5017,52 @@ struct RecordPrimitiveBound {
     event_labels: usize,
 }
 
+/// The operations of `cigar` with every insertion and deletion shorter than `minimum` taken
+/// out: such an insertion is dropped, such a deletion is bridged, and the aligned blocks on
+/// either side become one block. Each kept operation carries the index of the first CIGAR
+/// operation it stands for. Reference positions are preserved; read positions are not, so this
+/// is only for detail levels which draw no bases.
+fn coalesce_hidden_indels(
+    cigar: &[rgv_model::CigarOp],
+    minimum: u32,
+) -> Vec<(usize, rgv_model::CigarOp)> {
+    let mut kept = Vec::new();
+    let mut run: Option<(usize, u32)> = None;
+    let flush = |run: &mut Option<(usize, u32)>, kept: &mut Vec<_>| {
+        if let Some((index, len)) = run.take() {
+            kept.push((
+                index,
+                rgv_model::CigarOp {
+                    kind: CigarOpKind::Match,
+                    len,
+                },
+            ));
+        }
+    };
+    for (index, operation) in cigar.iter().copied().enumerate() {
+        match operation.kind {
+            CigarOpKind::Match | CigarOpKind::SequenceMatch | CigarOpKind::SequenceMismatch => {
+                run = Some(match run {
+                    Some((first, len)) => (first, len.saturating_add(operation.len)),
+                    None => (index, operation.len),
+                });
+            }
+            CigarOpKind::Deletion if operation.len < minimum && run.is_some() => {
+                run = run.map(|(first, len)| (first, len.saturating_add(operation.len)));
+            }
+            CigarOpKind::Insertion if operation.len < minimum => {}
+            _ => {
+                // A shown insertion sits between two aligned blocks without separating them on
+                // the reference, but it is emitted in order, so the run before it ends here.
+                flush(&mut run, &mut kept);
+                kept.push((index, operation));
+            }
+        }
+    }
+    flush(&mut run, &mut kept);
+    kept
+}
+
 /// One CIGAR walk which counts only the operations able to intersect `tile`, mirroring the
 /// clipping `push_span`, `push_point` and `emit_bases` apply. Display filters (minimum indel
 /// size, hidden tails, base display mode) can only emit fewer primitives than counted here.
@@ -5173,6 +5237,58 @@ pub enum SemanticPageError {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn hidden_indels_join_the_blocks_around_them_and_shown_ones_keep_their_place() {
+        use rgv_model::{CigarOp, CigarOpKind as Kind};
+        let op = |kind, len| CigarOp { kind, len };
+        // 10M 1D 5M 2I 5M 200D 10M 150I 5M 3S, with nothing under a hundred bases drawn.
+        let cigar = [
+            op(Kind::Match, 10),
+            op(Kind::Deletion, 1),
+            op(Kind::SequenceMismatch, 5),
+            op(Kind::Insertion, 2),
+            op(Kind::SequenceMatch, 5),
+            op(Kind::Deletion, 200),
+            op(Kind::Match, 10),
+            op(Kind::Insertion, 150),
+            op(Kind::Match, 5),
+            op(Kind::SoftClip, 3),
+        ];
+        let kept = super::coalesce_hidden_indels(&cigar, 100);
+        assert_eq!(
+            kept,
+            [
+                // One block for the first three aligned blocks, across the one-base deletion
+                // (which keeps its base on the reference) and without the two-base insertion.
+                (0, op(Kind::Match, 21)),
+                (5, op(Kind::Deletion, 200)),
+                (6, op(Kind::Match, 10)),
+                (7, op(Kind::Insertion, 150)),
+                (8, op(Kind::Match, 5)),
+                (9, op(Kind::SoftClip, 3)),
+            ]
+        );
+        // The reference span is what it was: only read positions are given up.
+        let span = |ops: &[CigarOp]| {
+            ops.iter()
+                .filter(|op| {
+                    matches!(
+                        op.kind,
+                        Kind::Match | Kind::SequenceMatch | Kind::SequenceMismatch | Kind::Deletion
+                    )
+                })
+                .map(|op| u64::from(op.len))
+                .sum::<u64>()
+        };
+        let kept_ops = kept.iter().map(|(_, op)| *op).collect::<Vec<_>>();
+        assert_eq!(span(&kept_ops), span(&cigar));
+        // With every indel shown, nothing is joined: each operation stands for itself.
+        let untouched = super::coalesce_hidden_indels(&cigar, 1);
+        assert_eq!(untouched.len(), cigar.len());
+        assert_eq!(untouched[0], (0, op(Kind::Match, 10)));
+        assert_eq!(untouched[1], (1, op(Kind::Deletion, 1)));
+    }
+
     use std::{num::NonZeroU32, num::NonZeroU64, sync::Arc};
 
     use rgv_core::{

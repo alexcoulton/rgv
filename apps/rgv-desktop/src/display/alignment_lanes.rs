@@ -462,6 +462,24 @@ impl Viewer {
                     clip_bottom: bottom.min(scroll_clip_bottom),
                     content_top,
                     notice: read_notice,
+                    load_progress: projection
+                        .filter(|projection| projection.scene_is_checking())
+                        .filter(|projection| {
+                            projection.checking_started.is_some_and(|(_, started)| {
+                                started.elapsed()
+                                    >= crate::workspace::panels::LOAD_PROGRESS_SHOWN_AFTER
+                            })
+                        })
+                        .and_then(|projection| projection.load_progress)
+                        .map(|progress| {
+                            (
+                                match progress.stage {
+                                    rgv_engine::AlignmentLoadStage::Reading => "Reading",
+                                    rgv_engine::AlignmentLoadStage::Building => "Building",
+                                },
+                                progress.fraction.clamp(0.0, 1.0),
+                            )
+                        }),
                     sampling_shortfalls: presented
                         .filter(|presented| presented.lane.scene_contracts_current)
                         .and_then(|presented| presented.lane.snapshot.as_ref())

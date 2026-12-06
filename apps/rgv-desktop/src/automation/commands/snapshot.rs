@@ -668,6 +668,19 @@ impl Viewer {
                         scene_history: projection.map_or_else(Vec::new, |projection| {
                             projection.navigation.journal_lines()
                         }),
+                        load_progress: projection
+                            .filter(|projection| projection.scene_is_checking())
+                            .and_then(|projection| projection.load_progress)
+                            .map(|progress| {
+                                format!(
+                                    "{} {}%",
+                                    match progress.stage {
+                                        rgv_engine::AlignmentLoadStage::Reading => "reading",
+                                        rgv_engine::AlignmentLoadStage::Building => "building",
+                                    },
+                                    (progress.fraction.clamp(0.0, 1.0) * 100.0).round() as u32
+                                )
+                            }),
                         scene_revision: presented_scene
                             .and_then(|presented| presented.lane.scene_revision())
                             .map(|revision| format!("{:?}", revision.fingerprint())),
@@ -1152,13 +1165,20 @@ impl Viewer {
             .into_iter()
             .filter_map(|owner| self.session.alignment_scene_ledger.owner_usage(owner).ok())
             .map(|usage| {
+                let (needed, holders) = self
+                    .session
+                    .alignment_scene_ledger
+                    .published_need(usage.owner)
+                    .unwrap_or((0, 0));
                 format!(
-                    "{:?}: charged {} MiB, pinned {} MiB, share {} MiB, cap {} MiB",
+                    "{:?}: charged {} MiB, pinned {} MiB, share {} MiB, cap {} MiB, needed {} MiB by {} holders",
                     usage.owner,
                     usage.charged >> 20,
                     usage.pinned >> 20,
                     usage.soft_budget >> 20,
                     usage.hard_cap >> 20,
+                    needed >> 20,
+                    holders,
                 )
             })
             .collect(),

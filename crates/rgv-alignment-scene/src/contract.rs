@@ -707,11 +707,45 @@ fn write_sort_mode(hash: &mut StableHasher, mode: AlignmentSortMode) {
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
 #[repr(u8)]
 pub enum GeometryLod {
-    Overview,
-    Span,
+    Overview = 0,
+    /// A pixel covers [`REGION_BASES_PER_PIXEL`] bases or more. Reads keep their extent, their
+    /// clips and every insertion, deletion and skip wide enough to see, and nothing narrower:
+    /// an indel under that many bases is less than a pixel at every zoom this level serves.
+    /// Coverage is drawn in bins narrower than a pixel. Its number follows the others so that
+    /// their page identities are unchanged; the derived ordering follows the numbers and means
+    /// nothing, and nothing compares levels by it.
+    Region = 4,
+    Span = 1,
     #[default]
-    Read,
-    Base,
+    Read = 2,
+    Base = 3,
+}
+
+/// From this many bases per pixel, reads are drawn at [`GeometryLod::Region`].
+pub const REGION_BASES_PER_PIXEL: u32 = 100;
+
+/// The width of one coverage bin at [`GeometryLod::Region`]: narrower than a pixel there.
+pub const REGION_DEPTH_BIN_BASES: u32 = 64;
+const _: () = assert!(REGION_DEPTH_BIN_BASES < REGION_BASES_PER_PIXEL);
+
+impl GeometryLod {
+    /// The smallest insertion or deletion this level draws, given the user's own setting.
+    #[must_use]
+    pub const fn minimum_indel_size(self, configured: u32) -> u32 {
+        match self {
+            Self::Region if configured < REGION_BASES_PER_PIXEL => REGION_BASES_PER_PIXEL,
+            _ => configured,
+        }
+    }
+
+    /// The width of the bins coverage is drawn in: one base, except at [`Self::Region`].
+    #[must_use]
+    pub const fn depth_bin_bases(self) -> u32 {
+        match self {
+            Self::Region => REGION_DEPTH_BIN_BASES,
+            _ => 1,
+        }
+    }
 }
 
 /// Independently cached read-page families. Interaction overlays are live handle state and are
@@ -876,7 +910,9 @@ impl AlignmentStyleContract {
                             | AlignmentColorMode::MolecularAnnotations
                     )
             }
-            GeometryLod::Span => self.color_mode == AlignmentColorMode::MolecularAnnotations,
+            GeometryLod::Span | GeometryLod::Region => {
+                self.color_mode == AlignmentColorMode::MolecularAnnotations
+            }
             GeometryLod::Overview => false,
         }
     }
@@ -1285,6 +1321,42 @@ impl AdmissionPolicy {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_region_level_hides_what_is_narrower_than_a_pixel_and_no_other_level_does() {
+        use super::{GeometryLod, REGION_BASES_PER_PIXEL, REGION_DEPTH_BIN_BASES};
+        // An indel under a hundred bases is under a pixel wherever this level is used; the
+        // user's own larger setting still stands.
+        assert_eq!(
+            GeometryLod::Region.minimum_indel_size(1),
+            REGION_BASES_PER_PIXEL
+        );
+        assert_eq!(GeometryLod::Region.minimum_indel_size(500), 500);
+        assert_eq!(
+            GeometryLod::Region.depth_bin_bases(),
+            REGION_DEPTH_BIN_BASES
+        );
+        for lod in [
+            GeometryLod::Overview,
+            GeometryLod::Span,
+            GeometryLod::Read,
+            GeometryLod::Base,
+        ] {
+            assert_eq!(lod.minimum_indel_size(1), 1, "{lod:?}");
+            assert_eq!(lod.depth_bin_bases(), 1, "{lod:?}");
+        }
+        // The level took a new number, so the identities of pages at the other levels are
+        // what they were. Nothing orders the levels by it.
+        assert_eq!(
+            [
+                GeometryLod::Overview as u8,
+                GeometryLod::Span as u8,
+                GeometryLod::Read as u8,
+                GeometryLod::Base as u8,
+            ],
+            [0, 1, 2, 3]
+        );
+    }
+
     use super::*;
 
     #[test]

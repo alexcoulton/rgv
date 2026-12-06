@@ -1003,6 +1003,9 @@ pub struct AlignmentPanelProjection {
     /// Last exact pressure resume admitted for this request at a specific shared-ledger epoch.
     /// It is scheduling state only and never authorizes scene publication.
     pub scene_pressure_retry: Option<AlignmentScenePressureRetry>,
+    /// How far the reads of the current request have got, as the worker last reported it.
+    /// Meaningful only while that request is still running.
+    pub load_progress: Option<rgv_engine::AlignmentLoadProgress>,
     /// Last optional-preparation foreground state accepted by the source worker mailbox.
     pub scene_optional_work_paused: bool,
     pub scene_frame: Option<AlignmentCoordinatorFrame>,
@@ -1110,6 +1113,7 @@ impl AlignmentPanelProjection {
 
     pub fn finish_checking(&mut self) {
         self.checking_started = None;
+        self.load_progress = None;
         self.checking_notice_visible = false;
     }
 
@@ -1752,7 +1756,12 @@ pub fn alignment_scene_build_contract(
             minimum_base_quality: filters.minimum_base_quality,
             minimum_junction_flank: filters.minimum_junction_flank,
             allele_detail,
-            collect_modifications: filters.show_modification_frequency,
+            // Modification frequency is counted for every base, in every series: some hundreds
+            // of bytes a base. Over a megabase-wide view that was most of a gigabyte a file and
+            // minutes of counting, for a lane in which each pixel then stood for a thousand
+            // bases. It is counted where a base is wider than a hundredth of a pixel.
+            collect_modifications: filters.show_modification_frequency
+                && geometry_lod != GeometryLod::Region,
         },
         layout: LayoutContract {
             stacking: filters.read_stacking_mode,
@@ -1879,6 +1888,14 @@ pub const fn alignment_scene_geometry_lod(
     } else {
         match detail {
             DetailLevel::Overview => GeometryLod::Overview,
+            // Regional detail runs from ten bases per pixel to a thousand. Across its coarser
+            // part nothing under a hundred bases can be seen, and drawing it anyway is what
+            // made wide views of long reads cost gigabytes.
+            DetailLevel::Regional
+                if bases_per_pixel >= rgv_alignment_scene::REGION_BASES_PER_PIXEL as f64 =>
+            {
+                GeometryLod::Region
+            }
             DetailLevel::Regional => GeometryLod::Span,
             DetailLevel::Reads => GeometryLod::Read,
             // A caller-provided `Bases` detail remains authoritative even if its floating-point
@@ -2355,6 +2372,41 @@ mod lifecycle_tests {
         assert_eq!(
             igv_loaded_interval(loaded, (11_501, 12_501)),
             (10_001, 14_001)
+        );
+    }
+}
+
+#[cfg(test)]
+mod zoomed_out_detail_tests {
+    use super::{DetailLevel, GeometryLod, alignment_scene_geometry_lod};
+
+    #[test]
+    fn regional_detail_splits_where_a_pixel_covers_a_hundred_bases() {
+        // Up to thirty kilobases across a typical window (the widest view IGV shows reads at)
+        // a pixel covers under twenty bases, and reads are drawn as they always were.
+        assert_eq!(
+            alignment_scene_geometry_lod(DetailLevel::Regional, 17.6),
+            GeometryLod::Span
+        );
+        assert_eq!(
+            alignment_scene_geometry_lod(DetailLevel::Regional, 99.9),
+            GeometryLod::Span
+        );
+        // From a hundred bases a pixel, nothing narrower than that is drawn.
+        for bases_per_pixel in [100.0, 250.0, 999.0] {
+            assert_eq!(
+                alignment_scene_geometry_lod(DetailLevel::Regional, bases_per_pixel),
+                GeometryLod::Region,
+                "{bases_per_pixel}"
+            );
+        }
+        assert_eq!(
+            alignment_scene_geometry_lod(DetailLevel::Overview, 5_000.0),
+            GeometryLod::Overview
+        );
+        assert_eq!(
+            alignment_scene_geometry_lod(DetailLevel::Reads, 2.0),
+            GeometryLod::Read
         );
     }
 }

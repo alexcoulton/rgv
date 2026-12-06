@@ -741,6 +741,13 @@ where
         Ok(())
     }
 
+    /// The span of the unit the active work last finished, or `None` before its first. The
+    /// stream runs in genome order, so its end is how far along the target the work has read.
+    #[must_use]
+    pub const fn last_progress(&self) -> Option<GenomicInterval> {
+        self.last_progress
+    }
+
     fn checkpoint_without_chunk(
         &mut self,
         genomic_span: GenomicInterval,

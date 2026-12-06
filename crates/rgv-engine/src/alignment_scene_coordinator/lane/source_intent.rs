@@ -114,9 +114,15 @@ impl AlignmentSceneSourceLane {
     pub(crate) fn observe_source_event(&mut self, event: &AlignmentSourceActorEvent) {
         self.telemetry.source_checkpoints = self.telemetry.source_checkpoints.saturating_add(1);
         match event {
-            AlignmentSourceActorEvent::WorkStarted(_) => {
+            AlignmentSourceActorEvent::WorkStarted(work) => {
                 self.telemetry.source_work_started =
                     self.telemetry.source_work_started.saturating_add(1);
+                if work.kind() == crate::SourceIntentKind::Foreground {
+                    self.load_progress = Some(crate::AlignmentLoadProgress {
+                        stage: crate::AlignmentLoadStage::Reading,
+                        fraction: 0.0,
+                    });
+                }
             }
             AlignmentSourceActorEvent::WorkRetargeted { .. } => {
                 self.telemetry.source_retargets = self.telemetry.source_retargets.saturating_add(1);
@@ -124,17 +130,40 @@ impl AlignmentSceneSourceLane {
             AlignmentSourceActorEvent::WorkYielded { .. } => {
                 self.telemetry.source_yields = self.telemetry.source_yields.saturating_add(1);
             }
-            AlignmentSourceActorEvent::AcquisitionCompleted { .. } => {
+            AlignmentSourceActorEvent::AcquisitionCompleted { work, .. } => {
                 self.telemetry.source_acquisitions =
                     self.telemetry.source_acquisitions.saturating_add(1);
+                if work.kind() == crate::SourceIntentKind::Foreground {
+                    self.load_progress = Some(crate::AlignmentLoadProgress {
+                        stage: crate::AlignmentLoadStage::Building,
+                        fraction: 0.0,
+                    });
+                }
             }
             AlignmentSourceActorEvent::AcquisitionRefused { .. } => {
                 self.telemetry.source_refusals = self.telemetry.source_refusals.saturating_add(1);
             }
+            AlignmentSourceActorEvent::SourceProgressed { work, genomic_span } => {
+                // The loader reads in genome order, so where it has reached along the region
+                // asked for is how much of the reading is done. It never moves backwards.
+                if work.kind() == crate::SourceIntentKind::Foreground {
+                    let target = work.intent().spec().target();
+                    let reached = genomic_span.end().clamp(target.start(), target.end());
+                    let fraction = (reached - target.start()) as f32
+                        / (target.end() - target.start()).max(1) as f32;
+                    let before = self
+                        .load_progress
+                        .filter(|progress| progress.stage == crate::AlignmentLoadStage::Reading)
+                        .map_or(0.0, |progress| progress.fraction);
+                    self.load_progress = Some(crate::AlignmentLoadProgress {
+                        stage: crate::AlignmentLoadStage::Reading,
+                        fraction: fraction.max(before),
+                    });
+                }
+            }
             AlignmentSourceActorEvent::ControlApplied
             | AlignmentSourceActorEvent::ChunkAdmitted { .. }
-            | AlignmentSourceActorEvent::SourceWaiting { .. }
-            | AlignmentSourceActorEvent::SourceProgressed { .. } => {}
+            | AlignmentSourceActorEvent::SourceWaiting { .. } => {}
         }
     }
 }

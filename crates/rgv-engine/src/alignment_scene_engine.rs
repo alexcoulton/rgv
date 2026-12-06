@@ -211,6 +211,13 @@ pub enum AlignmentSceneEngineEvent {
         owner: SourceOwnerId,
         existed: bool,
     },
+    /// How far the reads for `request_token` have got, or `None` once there is nothing left to
+    /// do for them. Sent at a steady pace while a load is moving, never per chunk.
+    LoadProgressed {
+        owner: SourceOwnerId,
+        request_token: AlignmentSceneRequestToken,
+        progress: Option<crate::AlignmentLoadProgress>,
+    },
     /// The memory refusal last reported for `request_token` no longer stands: the other tracks
     /// sharing the budget need clearly less than when it was made. The request is worth asking
     /// again; nothing is loaded until it is.
@@ -1521,6 +1528,20 @@ where
     B: CanonicalAlignmentSourceBackend,
     B::Error: Error + Send + Sync + 'static,
 {
+    // Progress goes out before whatever this pump settled, so that a refusal or a finished
+    // scene is the last word on its request and nothing trails after it.
+    for (owner, progress) in coordinator.take_load_progress() {
+        if !send_control(
+            output,
+            AlignmentSceneEngineEvent::LoadProgressed {
+                owner,
+                request_token: current_request_token(request_tokens, owner),
+                progress,
+            },
+        ) {
+            return false;
+        }
+    }
     for publication in pump.publications {
         let Ok(Some(frame)) = coordinator.frame(publication.owner) else {
             continue;

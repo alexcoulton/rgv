@@ -300,8 +300,13 @@ pub(crate) fn alignment_scene_annotation_frame_for(
             subtracks.push(TrackSubtrack {
                 alignment_subtrack: Some(AlignmentSubtrack::Modifications),
                 label: "Modifications".to_owned(),
-                // The summary is built from loaded reads, which an overview does not load.
-                detail: overview.then(|| "Zoom in to see methylation".to_owned()),
+                // The summary is built from loaded reads, which an overview does not load, and
+                // is counted for every base, which is not done once a pixel covers a hundred
+                // or more of them (see `alignment_scene_build_contract`).
+                detail: (overview
+                    || viewport.bases_per_pixel()
+                        >= f64::from(rgv_alignment_scene::REGION_BASES_PER_PIXEL))
+                .then(|| "Zoom in to see methylation".to_owned()),
                 top: options.modification_top,
                 bottom: options.modification_top + options.modification_height,
                 collapsed: false,

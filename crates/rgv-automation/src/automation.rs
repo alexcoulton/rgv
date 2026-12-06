@@ -3122,6 +3122,10 @@ pub struct AutomationAlignmentTrackSnapshot {
     /// last 64: each with its request, the phase change, who owed the next step and why.
     #[serde(default)]
     pub scene_history: Vec<String>,
+    /// How far this track's reads have got while they load, as the worker last reported it:
+    /// the stage (`reading` or `building`) and the percentage of it done. Absent when idle.
+    #[serde(default)]
+    pub load_progress: Option<String>,
     /// Immutable scene revision rendered by the committed panel epoch.
     #[serde(default)]
     pub scene_revision: Option<String>,

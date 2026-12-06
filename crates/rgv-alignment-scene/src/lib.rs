@@ -63,7 +63,8 @@ pub use contract::{
     DepthSummaryContract, DrawnReadsRule, FilterSummaryContract, GeometryLod,
     JunctionSummaryContract, LayoutContract, MAXIMUM_HIDDEN_MODIFICATION_CODES,
     ModificationSummaryContract, PairSummaryContract, PayloadContract, PayloadScope,
-    PresentationContract, RecordContract, SummaryContract,
+    PresentationContract, REGION_BASES_PER_PIXEL, REGION_DEPTH_BIN_BASES, RecordContract,
+    SummaryContract,
 };
 pub use coverage::{
     CertifiedCoverageSet, CompleteCoverage, CoverageError, FilteredRecordProvenance,

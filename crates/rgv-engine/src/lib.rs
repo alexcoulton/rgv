@@ -24,13 +24,13 @@ pub use alignment_coverage_engine::{
 pub use alignment_scene_coordinator::{
     AlignmentCoordinatorEviction, AlignmentCoordinatorFrame, AlignmentCoordinatorPressure,
     AlignmentCoordinatorPump, AlignmentCoordinatorUpdate, AlignmentIndividualReadCapability,
-    AlignmentPresentationPump, AlignmentReferenceAuthority, AlignmentReferenceInstallOutcome,
-    AlignmentReferenceRequirement, AlignmentSceneBuildContract, AlignmentSceneCoordinator,
-    AlignmentSceneCoordinatorConfigError, AlignmentSceneCoordinatorError,
-    AlignmentSceneCoordinatorTelemetry, AlignmentSceneOwnerFailure, AlignmentSceneOwnerPressure,
-    AlignmentSceneOwnerPublication, AlignmentSceneOwnerRefusal, AlignmentSceneOwnerRetry,
-    AlignmentSceneOwnerWorkState, AlignmentScenePreparationPolicy, AlignmentSceneSourceCoordinator,
-    AlignmentSceneSourcePump, AlignmentVerticalResidency,
+    AlignmentLoadProgress, AlignmentLoadStage, AlignmentPresentationPump,
+    AlignmentReferenceAuthority, AlignmentReferenceInstallOutcome, AlignmentReferenceRequirement,
+    AlignmentSceneBuildContract, AlignmentSceneCoordinator, AlignmentSceneCoordinatorConfigError,
+    AlignmentSceneCoordinatorError, AlignmentSceneCoordinatorTelemetry, AlignmentSceneOwnerFailure,
+    AlignmentSceneOwnerPressure, AlignmentSceneOwnerPublication, AlignmentSceneOwnerRefusal,
+    AlignmentSceneOwnerRetry, AlignmentSceneOwnerWorkState, AlignmentScenePreparationPolicy,
+    AlignmentSceneSourceCoordinator, AlignmentSceneSourcePump, AlignmentVerticalResidency,
     alignment_row_activity_satisfies_contract,
 };
 pub use alignment_scene_engine::{

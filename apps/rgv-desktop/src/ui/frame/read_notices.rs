@@ -316,6 +316,21 @@ impl Viewer {
                     }
                     continue;
                 }
+                if let Some((stage, fraction)) = read_panel.load_progress {
+                    paint_load_progress(
+                        ui,
+                        egui::Rect::from_min_max(
+                            egui::pos2(
+                                column.left(),
+                                read_panel.content_top.max(read_panel.clip_top),
+                            ),
+                            egui::pos2(column.right(), read_panel.clip_bottom),
+                        )
+                        .intersect(genomic),
+                        stage,
+                        fraction,
+                    );
+                }
                 let Some(notice) = read_panel
                     .notice
                     .as_ref()
@@ -383,8 +398,81 @@ impl Viewer {
     }
 }
 
+/// How tall the progress bar across the top of a read panel is.
+const LOAD_PROGRESS_HEIGHT: f32 = 3.0;
+
+/// Where the progress bar of a read panel sits and how much of it is filled: a strip across
+/// the top of the panel's rows, filled from the left. `None` when the panel has no room.
+pub(crate) fn load_progress_rects(
+    rows: egui::Rect,
+    fraction: f32,
+) -> Option<(egui::Rect, egui::Rect)> {
+    if !rows.is_positive() || rows.height() < LOAD_PROGRESS_HEIGHT * 2.0 {
+        return None;
+    }
+    let track = egui::Rect::from_min_size(rows.min, egui::vec2(rows.width(), LOAD_PROGRESS_HEIGHT));
+    let filled = egui::Rect::from_min_size(
+        rows.min,
+        egui::vec2(
+            rows.width() * fraction.clamp(0.0, 1.0),
+            LOAD_PROGRESS_HEIGHT,
+        ),
+    );
+    Some((track, filled))
+}
+
+/// Paints a file's load progress across the top of its read panel, with the stage and the
+/// percentage beside it. It says how much is done, not how long is left.
+fn paint_load_progress(ui: &egui::Ui, rows: egui::Rect, stage: &str, fraction: f32) {
+    let Some((track, filled)) = load_progress_rects(rows, fraction) else {
+        return;
+    };
+    let painter = ui.painter().with_clip_rect(rows);
+    let visuals = ui.visuals();
+    painter.rect_filled(track, 0.0, visuals.widgets.noninteractive.bg_stroke.color);
+    painter.rect_filled(filled, 0.0, visuals.hyperlink_color);
+    let text = format!(
+        "{stage} {}%",
+        (fraction.clamp(0.0, 1.0) * 100.0).round() as u32
+    );
+    let font = egui::FontId::proportional(11.0);
+    let galley = painter.layout_no_wrap(text, font, visuals.weak_text_color());
+    let position = egui::pos2(track.right() - galley.size().x - 6.0, track.bottom() + 2.0);
+    if position.y + galley.size().y <= rows.bottom() {
+        painter.rect_filled(
+            egui::Rect::from_min_size(position, galley.size()).expand(2.0),
+            2.0,
+            visuals.extreme_bg_color.gamma_multiply(0.85),
+        );
+        painter.galley(position, galley, visuals.weak_text_color());
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_load_progress_bar_fills_from_the_left_and_needs_room() {
+        let rows = egui::Rect::from_min_size(egui::pos2(100.0, 50.0), egui::vec2(400.0, 80.0));
+        let (track, filled) = super::load_progress_rects(rows, 0.25).unwrap();
+        assert_eq!(track.min, rows.min);
+        assert_eq!(track.width(), 400.0);
+        assert_eq!(filled.min, rows.min);
+        assert_eq!(filled.width(), 100.0);
+        assert_eq!(filled.height(), track.height());
+        // Out-of-range fractions cannot overrun or underrun the track.
+        assert_eq!(
+            super::load_progress_rects(rows, 1.7).unwrap().1.width(),
+            400.0
+        );
+        assert_eq!(
+            super::load_progress_rects(rows, -0.3).unwrap().1.width(),
+            0.0
+        );
+        // A panel squeezed almost shut shows no bar.
+        let squeezed = egui::Rect::from_min_size(rows.min, egui::vec2(400.0, 4.0));
+        assert!(super::load_progress_rects(squeezed, 0.5).is_none());
+    }
+
     use super::*;
 
     fn failure() -> ReadPanelNotice {

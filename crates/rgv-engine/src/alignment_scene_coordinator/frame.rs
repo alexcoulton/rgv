@@ -80,6 +80,25 @@ pub struct AlignmentCoordinatorFrame {
     pub vertical_residency: AlignmentVerticalResidency,
 }
 
+/// Which part of loading a view's reads is under way.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AlignmentLoadStage {
+    /// Reading reads from the file.
+    Reading,
+    /// Building what is drawn from them: summaries, the row layout, the pages.
+    Building,
+}
+
+/// How far a view's reads have got: the stage, and the fraction of that stage done.
+///
+/// A measure of work done, not of time left. Reading is judged by how far along the region the
+/// loader has reached, and reads are not evenly spread, so it moves unevenly.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AlignmentLoadProgress {
+    pub stage: AlignmentLoadStage,
+    pub fraction: f32,
+}
+
 /// Constant-size proof of which worker queue can still advance one owner. A frame which is not
 /// terminal and reports both fields false is ownerless rather than merely "still updating".
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]

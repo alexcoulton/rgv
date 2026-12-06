@@ -29,6 +29,11 @@ pub(crate) struct PanelScrollDisplayCache {
     pub(crate) read_panels: Vec<ReadPanelDisplayCache>,
 }
 
+/// How long a load runs before its progress is shown. Most views load faster than this, and a
+/// bar that flashed up for each of them would be noise.
+pub(crate) const LOAD_PROGRESS_SHOWN_AFTER: std::time::Duration =
+    std::time::Duration::from_millis(500);
+
 pub(crate) struct ReadPanelDisplayCache {
     pub(crate) track_id: TrackId,
     /// Target revision of the committed native epoch which supplied unified row authority. Zero
@@ -60,6 +65,9 @@ pub(crate) struct ReadPanelDisplayCache {
     /// What the panel says instead of, or over, its reads. A banner notice is painted by the UI
     /// over the GPU reads; any other is part of `scrollable`.
     pub(crate) notice: Option<ReadPanelNotice>,
+    /// How far this file's reads have got while they load: the stage, and the fraction of it
+    /// done. Absent for a load too short to be worth showing.
+    pub(crate) load_progress: Option<(&'static str, f32)>,
     /// The sampling windows of the drawn reads in which reads were left out.
     pub(crate) sampling_shortfalls: Arc<[rgv_alignment_scene::SamplingShortfall]>,
     /// How many reads the loaded stretch holds, where sampling drew fewer than that.

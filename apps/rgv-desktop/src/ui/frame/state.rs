@@ -43,6 +43,9 @@ pub(super) struct FrameSnapshot {
     pub(super) data_status: String,
     /// Whether `data_status` describes background work; drives the toolbar spinner.
     pub(super) status_activity: StatusActivity,
+    /// How far the reads being loaded have got, across every file showing a progress bar:
+    /// the mean of their fractions. `None` when no load has run long enough to show one.
+    pub(super) load_progress: Option<f32>,
     pub(super) announce_status: bool,
     pub(super) active_panel_id: PanelId,
     pub(super) diagnostics: ui::diagnostics::DiagnosticsSnapshot,

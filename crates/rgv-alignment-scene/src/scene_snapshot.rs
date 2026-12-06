@@ -642,6 +642,7 @@ fn validate_authority(
                 reads.presentation().reference,
                 annotation,
             )
+            .with_depth_bin(key.depth_bin_bases())
         {
             return Err(AlignmentSceneSnapshotError::SummaryPageAuthorityMismatch(
                 key,
@@ -653,6 +654,7 @@ fn validate_authority(
         reads.prepared_interval(),
         reads.presentation().reference,
         annotation,
+        reads.presentation().geometry_lod,
     ) {
         if !actual.contains(&expected) {
             return Err(AlignmentSceneSnapshotError::MissingMandatorySummaryPage(

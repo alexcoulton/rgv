@@ -1289,6 +1289,19 @@ impl AllocationLedger {
         }
     }
 
+    /// What the holders sharing this ledger have published for `owner`, summed, and how many of
+    /// them published anything: the figure a refusal is judged on, for diagnostics.
+    pub fn published_need(&self, owner: AllocationOwner) -> Result<(usize, usize), LedgerError> {
+        let inner = self.inner.lock().map_err(|_| LedgerError::Poisoned)?;
+        Ok(inner
+            .published_needs
+            .iter()
+            .filter(|((_, published), bytes)| *published == owner && **bytes > 0)
+            .fold((0_usize, 0_usize), |(total, holders), (_, bytes)| {
+                (total.saturating_add(*bytes), holders + 1)
+            }))
+    }
+
     /// What every holder other than `holder` has published for `owner`.
     pub fn published_need_of_others(
         &self,

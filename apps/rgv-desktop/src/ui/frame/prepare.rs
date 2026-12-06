@@ -124,6 +124,25 @@ impl Viewer {
             contig_name,
             data_status,
             status_activity,
+            load_progress: {
+                let shown = self
+                    .session
+                    .panels
+                    .iter()
+                    .filter_map(|panel| panel.scroll_display_cache.as_ref())
+                    .flat_map(|cache| cache.read_panels.iter())
+                    .filter_map(|read_panel| read_panel.load_progress)
+                    // Reading is the first half of a load and building the second.
+                    .map(|(stage, fraction)| {
+                        if stage == "Reading" {
+                            fraction * 0.5
+                        } else {
+                            0.5 + fraction * 0.5
+                        }
+                    })
+                    .collect::<Vec<_>>();
+                (!shown.is_empty()).then(|| shown.iter().sum::<f32>() / shown.len() as f32)
+            },
             announce_status,
             active_panel_id,
             diagnostics,

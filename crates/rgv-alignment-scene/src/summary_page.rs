@@ -64,6 +64,9 @@ pub struct SummaryPageKey {
     annotation_revision: Option<AnnotationRevision>,
     tile: CanonicalGenomicTile,
     family: SummaryPageFamily,
+    /// The width of the bins a depth page is drawn in: one base, or more where a pixel covers
+    /// many (see `GeometryLod::depth_bin_bases`). Always one for the other families.
+    depth_bin_bases: u32,
 }
 
 impl SummaryPageKey {
@@ -134,7 +137,22 @@ impl SummaryPageKey {
                 .flatten(),
             tile,
             family,
+            depth_bin_bases: 1,
         }
+    }
+
+    /// This key for a depth page drawn in bins of `bases`; unchanged for another family.
+    #[must_use]
+    pub fn with_depth_bin(mut self, bases: u32) -> Self {
+        if self.family == SummaryPageFamily::Depth {
+            self.depth_bin_bases = bases.max(1);
+        }
+        self
+    }
+
+    #[must_use]
+    pub const fn depth_bin_bases(&self) -> u32 {
+        self.depth_bin_bases
     }
 
     #[must_use]
@@ -444,7 +462,13 @@ impl SummarySemanticPage {
         )?;
         let mut primitives = Vec::with_capacity(maximum_primitives);
         match key.family {
-            SummaryPageFamily::Depth => emit_depth(root, key.tile, interval, &mut primitives),
+            SummaryPageFamily::Depth => emit_depth(
+                root,
+                key.tile,
+                interval,
+                key.depth_bin_bases,
+                &mut primitives,
+            ),
             SummaryPageFamily::Alleles => emit_alleles(
                 root,
                 key.tile,
@@ -555,6 +579,7 @@ fn validate_key(
             reference.map(|(revision, _, _)| revision),
             annotation,
         )
+        .with_depth_bin(key.depth_bin_bases)
     {
         return Err(SummarySemanticPageError::AuthorityMismatch);
     }
@@ -627,10 +652,16 @@ fn maximum_primitives(
     })
 }
 
+/// Depth as drawn. Exact runs when `bin_bases` is one. Otherwise runs lying inside the same
+/// bin are drawn as one primitive, at the depth of the deepest of them: with long noisy reads
+/// depth changes at nearly every base, and a megabase of single-base primitives was over a
+/// gigabyte for a view in which each pixel covers a thousand bases. The deepest run is what a
+/// column of pixels shows, so the picture is the same; a run wider than a bin is kept as it is.
 fn emit_depth(
     root: &ExactSummaryRoot,
     tile: CanonicalGenomicTile,
     interval: GenomicInterval,
+    bin_bases: u32,
     output: &mut Vec<SummarySemanticPrimitive>,
 ) {
     let Some(summary) = root
@@ -640,23 +671,56 @@ fn emit_depth(
     else {
         return;
     };
-    output.extend(
-        summary
-            .depth()
-            .runs()
-            .iter()
-            .map(|run| SummarySemanticPrimitive {
-                start_offset: run.start - interval.start(),
-                end_offset: run.end - interval.start(),
-                component: SummarySemanticComponent::Depth {
-                    depth: run.depth,
-                    forward_depth: run.forward_depth,
-                    reverse_depth: run.reverse_depth,
-                    mapping_quality_sum: run.mapping_quality_sum,
-                    mapping_quality_observations: run.mapping_quality_observations,
-                },
-            }),
-    );
+    let primitive =
+        |start: u64, end: u64, run: &rgv_model::ExactDepthRun| SummarySemanticPrimitive {
+            start_offset: start - interval.start(),
+            end_offset: end - interval.start(),
+            component: SummarySemanticComponent::Depth {
+                depth: run.depth,
+                forward_depth: run.forward_depth,
+                reverse_depth: run.reverse_depth,
+                mapping_quality_sum: run.mapping_quality_sum,
+                mapping_quality_observations: run.mapping_quality_observations,
+            },
+        };
+    let runs = summary.depth().runs();
+    if bin_bases <= 1 {
+        output.extend(runs.iter().map(|run| primitive(run.start, run.end, run)));
+        return;
+    }
+    let bin = u64::from(bin_bases);
+    let bin_of = |position: u64| (position - interval.start()) / bin;
+    // The runs gathered for the bin in hand: their extent, and the deepest of them.
+    let mut gathered: Option<(u64, u64, &rgv_model::ExactDepthRun)> = None;
+    for run in runs {
+        let within_one_bin = bin_of(run.start) == bin_of(run.end.saturating_sub(1).max(run.start));
+        match gathered {
+            Some((start, _, deepest)) if within_one_bin && bin_of(start) == bin_of(run.start) => {
+                gathered = Some((
+                    start,
+                    run.end,
+                    if run.depth > deepest.depth {
+                        run
+                    } else {
+                        deepest
+                    },
+                ));
+            }
+            _ => {
+                if let Some((start, end, deepest)) = gathered.take() {
+                    output.push(primitive(start, end, deepest));
+                }
+                if within_one_bin {
+                    gathered = Some((run.start, run.end, run));
+                } else {
+                    output.push(primitive(run.start, run.end, run));
+                }
+            }
+        }
+    }
+    if let Some((start, end, deepest)) = gathered {
+        output.push(primitive(start, end, deepest));
+    }
 }
 
 fn emit_alleles(
@@ -832,6 +896,7 @@ pub(crate) fn required_summary_page_keys(
     interval: GenomicInterval,
     reference_revision: Option<ReferenceRevision>,
     annotation: Option<&JunctionAnnotationIndex>,
+    lod: crate::GeometryLod,
 ) -> Vec<SummaryPageKey> {
     let families = required_summary_families(root);
     let mut keys = Vec::new();
@@ -842,13 +907,16 @@ pub(crate) fn required_summary_page_keys(
         .map(|tile| tile.tile())
     {
         for family in families.iter().copied() {
-            keys.push(SummaryPageKey::new_with_dependencies(
-                root,
-                tile,
-                family,
-                reference_revision,
-                annotation,
-            ));
+            keys.push(
+                SummaryPageKey::new_with_dependencies(
+                    root,
+                    tile,
+                    family,
+                    reference_revision,
+                    annotation,
+                )
+                .with_depth_bin(lod.depth_bin_bases()),
+            );
         }
     }
     for tile in root.junction_tiles().iter().filter(|tile| {
@@ -2165,6 +2233,62 @@ mod tests {
         )
         .unwrap();
         assert!(validate_key(original_page.key(), &republished, None, None).is_ok());
+    }
+
+    #[test]
+    fn depth_drawn_in_bins_keeps_its_extent_and_its_deepest_value() {
+        let ledger = AllocationLedger::new(64 << 20, 0);
+        let (_evidence, root) = exact_authority(&ledger);
+        let tile = root.depth_tiles()[0].tile();
+        let exact_key = SummaryPageKey::new(&root, tile, SummaryPageFamily::Depth);
+        let binned_key = exact_key.with_depth_bin(64);
+        assert_ne!(
+            exact_key, binned_key,
+            "a binned page shared the exact page's identity"
+        );
+        assert_eq!(exact_key.with_depth_bin(1), exact_key);
+        // Only depth pages are drawn in bins.
+        let alleles = SummaryPageKey::new(&root, tile, SummaryPageFamily::Junctions);
+        assert_eq!(alleles.with_depth_bin(64), alleles);
+        let page = |key| {
+            SummarySemanticPage::build(key, &root, None, &ledger, ReservationKind::Normal, 6)
+                .unwrap()
+        };
+        let (exact, binned) = (page(exact_key), page(binned_key));
+        let depth = |primitive: &SummarySemanticPrimitive| match primitive.component {
+            SummarySemanticComponent::Depth { depth, .. } => depth,
+            _ => panic!("a depth page holds only depth"),
+        };
+        assert!(!exact.primitives().is_empty());
+        assert!(binned.primitives().len() <= exact.primitives().len());
+        // The same stretch is covered, in order and without overlap, and the deepest value
+        // (what a column of pixels shows, and what the scale is set from) is kept.
+        let extent = |page: &SummarySemanticPage| {
+            (
+                page.primitives().first().unwrap().start_offset,
+                page.primitives().last().unwrap().end_offset,
+            )
+        };
+        assert_eq!(extent(&binned), extent(&exact));
+        assert!(
+            binned
+                .primitives()
+                .windows(2)
+                .all(|pair| pair[0].end_offset <= pair[1].start_offset)
+        );
+        assert_eq!(
+            binned.primitives().iter().map(depth).max(),
+            exact.primitives().iter().map(depth).max()
+        );
+        // A run wider than a bin is not cut up or changed.
+        for run in exact
+            .primitives()
+            .iter()
+            .filter(|run| run.end_offset - run.start_offset > 64)
+        {
+            assert!(binned.primitives().contains(run), "{run:?}");
+        }
+        assert!(validate_key(binned.key(), &root, None, None).is_ok());
     }
 
     #[test]

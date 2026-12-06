@@ -359,18 +359,19 @@ where
             return Ok(outcome);
         }
         // A refusal stands only while its reason does. It was made because every track's needs
-        // together passed the cap; once the scenes being shown need clearly less (a track moved
-        // to a smaller view, or closed), the refused request is asked again. Scenes shown, not
-        // loads in flight: tracks refused together each let go of what they had loaded, and
-        // counting that as room made them all load again beside whichever had been shown,
-        // until nothing fitted and nothing was shown. Without this it stayed refused until the user
+        // together passed the cap; once the other tracks need clearly less (they moved to a
+        // smaller view, closed, or were refused themselves and let go of what they had loaded),
+        // the refused request is asked again. That last case is what shows as many files as
+        // fit: files refused together retry in turn, each loads if there is room beside those
+        // already shown, and the rest are refused once more against a need which no longer
+        // changes. Without this it stayed refused until the user
         // moved the view, however much room had appeared.
         //
         // One track retries at a time. Tracks refused together see each other release what they
         // had loaded, and would all retry at once, pass the cap at once and be refused again
         // without end. In turn, the first that fits stays, and each of the rest is refused once
         // more against a need that no longer changes.
-        let others_need = self.actor.store().scenes_needed_by_all();
+        let others_need = self.actor.store().evidence_needed_by_others();
         let relief = REFUSAL_RELIEF_BYTES.max(
             self.actor
                 .store()
@@ -457,7 +458,7 @@ where
         let Some(pressure) = pressure else {
             return Ok(outcome);
         };
-        let others_need = self.actor.store().scenes_needed_by_all();
+        let others_need = self.actor.store().evidence_needed_by_others();
         // Only evidence pressure is relieved by stopping a decode; derived owners give way at
         // the scene build which is producing their content.
         if (evidence_pressure || summary_pressure)

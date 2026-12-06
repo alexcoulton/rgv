@@ -68,11 +68,16 @@ pub(crate) struct AlignmentSceneSourceLane {
     /// The pressure that refusal was reported with. A later camera inside the same horizon is
     /// a new request which decodes nothing, and must be answered with this, not with silence.
     pub(crate) foreground_pressure: Option<rgv_alignment_scene::LedgerError>,
-    /// What the scenes being shown across every track needed when that refusal was made. Once
+    /// What the other tracks needed of the evidence budget when that refusal was made. Once
     /// they need clearly less, the refusal no longer stands and the request is asked again.
     pub(crate) refused_while_others_needed: usize,
     /// The contract epoch that refusal was made under.
     pub(crate) refused_contract_epoch: u64,
+    /// How far the view's reads have got, while they are loading or being built.
+    pub(crate) load_progress: Option<crate::AlignmentLoadProgress>,
+    /// What was last sent on, and when: progress is reported at a steady pace, not per chunk.
+    pub(crate) load_progress_reported:
+        Option<(Option<crate::AlignmentLoadProgress>, std::time::Instant)>,
     /// Set while this lane holds the track's turn to retry a lifted refusal.
     pub(crate) retrying_since: Option<std::time::Instant>,
     pub(crate) vertical_residency_budget_limited: bool,

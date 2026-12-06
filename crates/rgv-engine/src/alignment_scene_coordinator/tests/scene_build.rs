@@ -457,3 +457,67 @@ fn igv_stacking_builds_over_evidence_an_earlier_view_cached_beyond_the_prepared_
     // Prepared interval inside the next tile; IGV's stretch starts 100 bases before it.
     visit(boundary + 500);
 }
+
+#[test]
+fn a_load_reports_reading_then_building_then_nothing() {
+    use crate::AlignmentLoadStage;
+    let (mut coordinator, camera) = test_coordinator();
+    coordinator.source.set_staged_scene_builds(true);
+    coordinator.update_camera(camera).unwrap();
+    let owner = coordinator.owner();
+    let mut seen = Vec::new();
+    for _ in 0..4_096 {
+        let source = coordinator.source.pump_once().unwrap();
+        let build = coordinator.source.pump_scene_build_once().unwrap();
+        seen.extend(
+            coordinator
+                .source
+                .take_load_progress()
+                .into_iter()
+                .filter(|(reported, _)| *reported == owner)
+                .map(|(_, progress)| progress),
+        );
+        if source.source_event.is_none() && build.is_none() {
+            break;
+        }
+    }
+    assert!(coordinator.frame().unwrap().visible_complete());
+    // Reading comes first and never goes backwards; building follows; the last word is that
+    // there is nothing left, which takes the bar away.
+    let stages = seen
+        .iter()
+        .flatten()
+        .map(|progress| progress.stage)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        stages.first(),
+        Some(&AlignmentLoadStage::Reading),
+        "{seen:?}"
+    );
+    assert!(stages.contains(&AlignmentLoadStage::Building), "{seen:?}");
+    assert!(
+        stages
+            .windows(2)
+            .all(|pair| !(pair[0] == AlignmentLoadStage::Building
+                && pair[1] == AlignmentLoadStage::Reading)),
+        "{seen:?}"
+    );
+    let reading = seen
+        .iter()
+        .flatten()
+        .filter(|progress| progress.stage == AlignmentLoadStage::Reading)
+        .map(|progress| progress.fraction)
+        .collect::<Vec<_>>();
+    assert!(
+        reading.windows(2).all(|pair| pair[0] <= pair[1]),
+        "{reading:?}"
+    );
+    assert!(
+        seen.iter()
+            .flatten()
+            .all(|progress| (0.0..=1.0).contains(&progress.fraction))
+    );
+    assert_eq!(seen.last(), Some(&None), "{seen:?}");
+    // Idle, nothing more is reported.
+    assert!(coordinator.source.take_load_progress().is_empty());
+}

@@ -49,6 +49,8 @@ pub struct EvidenceStore {
     /// it did.
     summary_deadline: Option<std::time::Instant>,
     summary_interrupted: bool,
+    /// Tiles passed, and tiles in all, in the summary build last run: its progress.
+    summary_tiles: (usize, usize),
     chunks: Vec<CachedEvidenceChunk>,
     acquisitions: Vec<CachedAcquisition>,
     depth_summaries: Vec<CachedDepthSummary>,
@@ -159,6 +161,7 @@ const NEED_REMEASURE_INTERVAL: std::time::Duration = std::time::Duration::from_m
 /// What a measured need depends on. While it is unchanged the measurement is reused.
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct NeedSignature {
+    published: Option<GenomicInterval>,
     shielded: Vec<GenomicInterval>,
     live_horizons: Vec<GenomicInterval>,
     passing: bool,
@@ -310,6 +313,7 @@ impl EvidenceStore {
             need_cache: None,
             summary_deadline: None,
             summary_interrupted: false,
+            summary_tiles: (0, 0),
             ledger,
             chunks: Vec::new(),
             acquisitions: Vec::new(),
@@ -373,17 +377,6 @@ impl EvidenceStore {
     pub fn evidence_needed_by_others(&self) -> usize {
         self.ledger
             .published_need_of_others(self.need_holder, AllocationOwner::Evidence)
-            .unwrap_or(usize::MAX)
-    }
-
-    /// What the scenes now prepared across every track need of the presentation owner. Unlike
-    /// the evidence figure this counts only scenes which were built and are being shown, never
-    /// a load still in flight: it falls when a track moves to a smaller view or closes, and
-    /// not when a track which was itself refused lets go of what it had loaded.
-    #[must_use]
-    pub fn scenes_needed_by_all(&self) -> usize {
-        self.ledger
-            .published_need_of_others(self.need_holder, AllocationOwner::Presentation)
             .unwrap_or(usize::MAX)
     }
 
@@ -1551,6 +1544,12 @@ impl EvidenceStore {
         candidate.map(Some)
     }
 
+    /// How far the summary build last run had got: tiles passed, of how many.
+    #[must_use]
+    pub const fn summary_build_progress(&self) -> (usize, usize) {
+        self.summary_tiles
+    }
+
     /// Selects `interval` once for the tile being prepared, unless a family already did.
     /// Outside `prepare_exact_summaries` this does nothing and each tile selects for itself.
     fn share_tile_selection(
@@ -1692,6 +1691,7 @@ impl EvidenceStore {
         };
         let cached_at_start = summaries_cached(self);
         for (built, tile) in tiles.into_iter().enumerate() {
+            self.summary_tiles = (built, tile_total);
             depth.push(self.exact_depth_summary(
                 evidence,
                 tile,
@@ -1819,6 +1819,10 @@ impl EvidenceStore {
         self.validate_summary_evidence(evidence)?;
         let revision_number = self.take_revision()?;
         let current_atlas = self.current_row_atlas().cloned();
+        // A row layout far wider than what is wanted is passed over with the reads it was laid
+        // out from (see `oversized`): reusing it kept a megabase of rows, and the reads behind
+        // them, for a view of a few kilobases.
+        let passing = self.passes_over_oversized();
 
         let containing = self
             .row_atlases
@@ -1827,6 +1831,7 @@ impl EvidenceStore {
             .filter(|(_, cached)| {
                 atlas_compatible(&cached.atlas, evidence, layout_contract)
                     && cached.atlas.interval().contains_interval(target)
+                    && !(passing && self.oversized(cached.atlas.interval()))
             })
             // Prefer the published atlas, then the widest, then the newest. Choosing the
             // smallest container flipped a contained camera back to the superseded atlas (and
@@ -2316,6 +2321,7 @@ impl EvidenceStore {
     ) -> Result<[usize; 2], EvidenceStoreError> {
         let passing = self.passes_over_oversized();
         let signature = NeedSignature {
+            published: self.current.as_ref().map(|current| current.target),
             shielded: shielded.to_vec(),
             live_horizons: self.live_horizons.values().copied().collect(),
             passing,
@@ -2345,6 +2351,7 @@ impl EvidenceStore {
             // admitted chunks made loading several times slower. A change in what is wanted
             // is always measured at once.
             let wanted_unchanged = measured.shielded == signature.shielded
+                && measured.published == signature.published
                 && measured.live_horizons == signature.live_horizons
                 && measured.passing == signature.passing;
             if *measured == signature
@@ -2400,6 +2407,27 @@ impl EvidenceStore {
                         held.push((inside, payload.allocation()));
                     }
                 }
+                // What is published and on screen is needed as well, whether or not the cache
+                // still lists it: once a root is published its regions can leave the cache's
+                // own lists, and counting only those made a track's need fall to almost nothing
+                // the moment its reads appeared, so the next track loaded beside it unopposed.
+                if let Some(current) = &self.current {
+                    let inside = needed(&|shield| current.target.overlaps(shield))
+                        && !(passing
+                            && current
+                                .root
+                                .coverage()
+                                .intervals()
+                                .iter()
+                                .any(|interval| self.oversized(*interval)));
+                    for chunk in current.root.chunks() {
+                        held.push((inside, chunk.core_allocation()));
+                        held.push((inside, chunk.overlap_allocation()));
+                        if let Some(payload) = chunk.payload() {
+                            held.push((inside, payload.allocation()));
+                        }
+                    }
+                }
                 for cached in &self.row_atlases {
                     let inside = needed(&|interval| cached.atlas.interval().overlaps(interval));
                     held.extend(
@@ -2411,6 +2439,29 @@ impl EvidenceStore {
                 }
             }
             AllocationOwner::Summary => {
+                if let Some(summaries) = self
+                    .current
+                    .as_ref()
+                    .and_then(|current| current.summaries.as_ref())
+                {
+                    let inside = needed(&|shield| summaries.target.overlaps(shield));
+                    let root = &summaries.root;
+                    held.extend(
+                        root.depth_tiles()
+                            .iter()
+                            .map(|tile| tile.allocation())
+                            .chain(root.allele_tiles().iter().map(|tile| tile.allocation()))
+                            .chain(root.junction_tiles().iter().map(|tile| tile.allocation()))
+                            .chain(root.pair_tiles().iter().map(|tile| tile.allocation()))
+                            .chain(root.filter_tiles().iter().map(|tile| tile.allocation()))
+                            .chain(
+                                root.modification_tiles()
+                                    .iter()
+                                    .map(|tile| tile.allocation()),
+                            )
+                            .map(|allocation| (inside, allocation)),
+                    );
+                }
                 macro_rules! observe_summaries {
                     ($($entries:ident),+) => {
                         $(for cached in &self.$entries {

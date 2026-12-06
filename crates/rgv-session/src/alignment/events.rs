@@ -1009,6 +1009,25 @@ pub fn poll_alignment_events<H: PresentationHost>(host: &mut H) {
                 }
                 rebuild_display = true;
             }
+            AlignmentSceneEngineEvent::LoadProgressed {
+                owner,
+                request_token,
+                progress,
+            } => {
+                if let Some((_, projection)) = session.alignment_tracks[track_index]
+                    .projections
+                    .iter_mut()
+                    .find(|(_, projection)| projection.scene_owner == Some(owner))
+                    && alignment_scene_event_token_is_current(
+                        projection.navigation.request_token(),
+                        Some(request_token),
+                    )
+                    && projection.load_progress != progress
+                {
+                    projection.load_progress = progress;
+                    rebuild_display = true;
+                }
+            }
             AlignmentSceneEngineEvent::RefusalLifted {
                 owner,
                 request_token,

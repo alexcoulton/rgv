@@ -368,6 +368,7 @@ impl AlignmentPresentationStore {
             prepared_interval,
             presentation.reference,
             annotation.map(Arc::as_ref),
+            presentation.geometry_lod,
         );
         let mut summary_pages = Vec::with_capacity(summary_keys.len());
         for key in summary_keys {

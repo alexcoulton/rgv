@@ -136,7 +136,7 @@ where
                         lane.foreground_pressure_refusal = Some(target);
                         lane.foreground_pressure = Some(pressure);
                         lane.refused_while_others_needed =
-                            self.actor.store().scenes_needed_by_all();
+                            self.actor.store().evidence_needed_by_others();
                         lane.refused_contract_epoch = lane.contract_epoch;
                         lane.retrying_since = None;
                         scene_too_large = Some((target, pressure));
