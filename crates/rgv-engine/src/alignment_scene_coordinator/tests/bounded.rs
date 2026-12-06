@@ -132,6 +132,21 @@ fn evidence_which_cannot_fit_its_cap_is_reported_once_and_not_decoded_again() {
             .foreground_submitted
             .is_none()
     );
+    // That later camera is a new request, though, and it is owed an answer. It has no work and
+    // no result, which on its own the session can only call an internal failure ("the worker
+    // became idle before completing this target"); the refusal it inherits is that answer.
+    let work = coordinator
+        .source
+        .owner_work_state(coordinator.owner())
+        .unwrap();
+    assert!(!work.source_pending && !work.presentation_pending);
+    assert!(!coordinator.frame().unwrap().visible_complete());
+    let (horizon, inherited) = coordinator
+        .source
+        .latched_foreground_pressure(coordinator.owner())
+        .expect("a camera inside a refused horizon inherits the refusal");
+    assert!(horizon.contains_interval(camera.interval()));
+    assert_eq!(inherited, pressure.pressure);
     for _ in 0..16 {
         let pump = coordinator.pump_once().unwrap();
         assert!(pump.source_event.is_none());
@@ -146,6 +161,27 @@ fn evidence_which_cannot_fit_its_cap_is_reported_once_and_not_decoded_again() {
     let progress = coordinator.actor().store().ledger().progress().unwrap();
     assert_eq!((progress.reserved, progress.transient), (0, 0));
 
+    // The workspace sends the budget again whenever it rebalances, usually unchanged (a pane
+    // changing height is enough). That is not more room, and the refusal stands: clearing it
+    // made every refused track load its whole view again each time a pane moved.
+    coordinator.reduce_budget(1).unwrap();
+    assert!(
+        coordinator
+            .update_camera(camera)
+            .unwrap()
+            .foreground_submitted
+            .is_none()
+    );
+    assert!(
+        coordinator
+            .source
+            .latched_foreground_pressure(coordinator.owner())
+            .is_some()
+    );
+    // What was decoded before the refusal is not held for a view which shows no reads.
+    coordinator.trim_bounded_caches(usize::MAX).unwrap();
+    assert_eq!(coordinator.actor().store().acquisition_count(), 0);
+
     // A larger budget is a new admission decision, and the same camera then loads.
     coordinator.reduce_budget(64 << 20).unwrap();
     assert!(
@@ -154,6 +190,12 @@ fn evidence_which_cannot_fit_its_cap_is_reported_once_and_not_decoded_again() {
             .unwrap()
             .foreground_submitted
             .is_some()
+    );
+    assert_eq!(
+        coordinator
+            .source
+            .latched_foreground_pressure(coordinator.owner()),
+        None
     );
     pump_until_publication(&mut coordinator);
     assert!(coordinator.frame().unwrap().visible_complete());

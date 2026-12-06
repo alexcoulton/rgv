@@ -211,6 +211,13 @@ pub enum AlignmentSceneEngineEvent {
         owner: SourceOwnerId,
         existed: bool,
     },
+    /// The memory refusal last reported for `request_token` no longer stands: the other tracks
+    /// sharing the budget need clearly less than when it was made. The request is worth asking
+    /// again; nothing is loaded until it is.
+    RefusalLifted {
+        owner: SourceOwnerId,
+        request_token: AlignmentSceneRequestToken,
+    },
     FrameUpdated {
         owner: SourceOwnerId,
         request_token: AlignmentSceneRequestToken,
@@ -220,6 +227,12 @@ pub enum AlignmentSceneEngineEvent {
         frame: AlignmentCoordinatorFrame,
         /// Exact bounded liveness ownership after producing this frame.
         work: crate::AlignmentSceneOwnerWorkState,
+        /// Present only when the frame is unfinished and `work` owns nothing: the worker's own
+        /// account of every latch that could have stopped it, for the failure record.
+        idle: Option<Arc<str>>,
+        /// The worker has already queued a `ResourcePressure` for this same request: the frame
+        /// is unfinished and unowned because the request is refused, not because it was lost.
+        pressure_follows: bool,
         telemetry: AlignmentSceneCoordinatorTelemetry,
     },
     /// The current exact foreground target was counted completely, but individual-read evidence
@@ -1323,6 +1336,17 @@ where
 {
     match coordinator.trim_bounded_caches(MAXIMUM_RECLAIM_ENTRIES_PER_QUANTUM) {
         Ok(trim) => {
+            if let Some(owner) = trim.refusal_lifted
+                && !send_control(
+                    output,
+                    AlignmentSceneEngineEvent::RefusalLifted {
+                        owner,
+                        request_token: current_request_token(request_tokens, owner),
+                    },
+                )
+            {
+                return None;
+            }
             if let Some(pressure) = trim.pressure
                 && !send_resource_pressure(
                     output,
@@ -1516,6 +1540,8 @@ where
                     cause: AlignmentSceneFrameCause::SourcePublication,
                     update: None,
                     published_scene: Some(publication.revision),
+                    idle: idle_explanation(coordinator, publication.owner, &frame, work),
+                    pressure_follows: false,
                     frame,
                     work,
                     telemetry,
@@ -2146,15 +2172,7 @@ where
                     if let Some(target) = update.proactive_reclaim_target {
                         schedule_reclaim_target(pending_eviction, 0, target);
                     }
-                    send_frame(
-                        coordinator,
-                        output,
-                        owner,
-                        request_token,
-                        AlignmentSceneFrameCause::Camera,
-                        Some(update),
-                        update.published_scene,
-                    )
+                    send_camera_frame(coordinator, output, owner, request_token, update)
                 }
                 Err(error) => send_owner_operation_error(
                     coordinator,
@@ -2612,6 +2630,25 @@ where
     true
 }
 
+/// The worker's account of why an unfinished frame has no owner, or `None` for every ordinary
+/// frame. Building it costs a few map lookups and one string, and only in that state.
+fn idle_explanation<B>(
+    coordinator: &AlignmentSceneSourceCoordinator<B>,
+    owner: SourceOwnerId,
+    frame: &AlignmentCoordinatorFrame,
+    work: crate::AlignmentSceneOwnerWorkState,
+) -> Option<Arc<str>>
+where
+    B: CanonicalAlignmentSourceBackend,
+{
+    (!work.source_pending
+        && !work.presentation_pending
+        && !frame.visible_complete()
+        && !frame.individual_reads_refused_for_camera())
+    .then(|| coordinator.owner_idle_explanation(owner))
+    .flatten()
+}
+
 fn send_frame<B>(
     coordinator: &AlignmentSceneSourceCoordinator<B>,
     output: &CoalescingSender<AlignmentSceneEngineEvent>,
@@ -2620,6 +2657,74 @@ fn send_frame<B>(
     cause: AlignmentSceneFrameCause,
     update: Option<AlignmentCoordinatorUpdate>,
     published_scene: Option<SceneRevision>,
+) -> bool
+where
+    B: CanonicalAlignmentSourceBackend,
+{
+    send_frame_answering(
+        coordinator,
+        output,
+        owner,
+        request_token,
+        cause,
+        update,
+        published_scene,
+        false,
+    )
+}
+
+/// The frame which answers a camera update, followed by the refusal that update inherits when
+/// its source horizon was already refused for memory. Nothing is decoded for such a camera, so
+/// without the refusal the new request would have neither work nor a result.
+fn send_camera_frame<B>(
+    coordinator: &AlignmentSceneSourceCoordinator<B>,
+    output: &CoalescingSender<AlignmentSceneEngineEvent>,
+    owner: SourceOwnerId,
+    request_token: AlignmentSceneRequestToken,
+    update: AlignmentCoordinatorUpdate,
+) -> bool
+where
+    B: CanonicalAlignmentSourceBackend,
+{
+    let inherited = coordinator.latched_foreground_pressure(owner).filter(|_| {
+        let frame = coordinator.frame(owner).ok().flatten();
+        let work = coordinator.owner_work_state(owner).ok();
+        frame.zip(work).is_some_and(|(frame, work)| {
+            !work.source_pending && !work.presentation_pending && !frame.visible_complete()
+        })
+    });
+    send_frame_answering(
+        coordinator,
+        output,
+        owner,
+        request_token,
+        AlignmentSceneFrameCause::Camera,
+        Some(update),
+        update.published_scene,
+        inherited.is_some(),
+    ) && inherited.is_none_or(|(horizon, pressure)| {
+        send_resource_pressure(
+            output,
+            owner,
+            request_token,
+            horizon,
+            AlignmentSceneEngineOperation::PumpSource,
+            SourceIntentKind::Foreground,
+            pressure,
+        )
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn send_frame_answering<B>(
+    coordinator: &AlignmentSceneSourceCoordinator<B>,
+    output: &CoalescingSender<AlignmentSceneEngineEvent>,
+    owner: SourceOwnerId,
+    request_token: AlignmentSceneRequestToken,
+    cause: AlignmentSceneFrameCause,
+    update: Option<AlignmentCoordinatorUpdate>,
+    published_scene: Option<SceneRevision>,
+    pressure_follows: bool,
 ) -> bool
 where
     B: CanonicalAlignmentSourceBackend,
@@ -2661,6 +2766,8 @@ where
                 cause,
                 update,
                 published_scene,
+                idle: idle_explanation(coordinator, owner, &frame, work),
+                pressure_follows,
                 frame,
                 work,
                 telemetry,

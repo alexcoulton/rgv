@@ -2799,21 +2799,31 @@ fn accounting_is_exact_under_random_build_evict_abandon_sequences_in_both_polici
                     4 | 5 => {
                         if let Some(current) = &onscreen {
                             let rows = 0..u32::try_from(current.atlas.row_count()).unwrap();
-                            let candidate = pages
-                                .prepare(
-                                    &current.evidence,
-                                    &current.summaries,
-                                    &current.atlas,
-                                    presentation,
-                                    current.target,
-                                    rows,
-                                    world.contig_length,
-                                    world.tile_bases,
-                                    row_block_rows,
-                                    None,
-                                    ReservationKind::Normal,
-                                )
-                                .unwrap_or_else(|error| panic!("{context}: scene: {error}"));
+                            let candidate = match pages.prepare(
+                                &current.evidence,
+                                &current.summaries,
+                                &current.atlas,
+                                presentation,
+                                current.target,
+                                rows,
+                                world.contig_length,
+                                world.tile_bases,
+                                row_block_rows,
+                                None,
+                                ReservationKind::Normal,
+                            ) {
+                                Ok(candidate) => candidate,
+                                // The one budget refusal `Bounded` makes of a scene: its pages
+                                // alone are more than the presentation cap allows. Nothing was
+                                // staged, and what was built stays as unpinned cache.
+                                Err(crate::AlignmentPresentationStoreError::Ledger(pressure))
+                                    if pressure.intrinsically_exceeds_limit()
+                                        && ledger.is_bounded() =>
+                                {
+                                    continue;
+                                }
+                                Err(error) => panic!("{context}: scene: {error}"),
+                            };
                             // A page answered from cache, or rebuilt after a trim, is the page
                             // a clean build produces.
                             for page in candidate.snapshot().reads().pages().iter().take(6) {

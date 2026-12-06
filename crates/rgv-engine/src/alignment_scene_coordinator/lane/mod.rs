@@ -65,6 +65,16 @@ pub(crate) struct AlignmentSceneSourceLane {
     /// `Bounded` memory policy. The request was reported once; the same horizon is not decoded
     /// again until the horizon, the budget or an explicit retry changes the decision.
     pub(crate) foreground_pressure_refusal: Option<GenomicInterval>,
+    /// The pressure that refusal was reported with. A later camera inside the same horizon is
+    /// a new request which decodes nothing, and must be answered with this, not with silence.
+    pub(crate) foreground_pressure: Option<rgv_alignment_scene::LedgerError>,
+    /// What the scenes being shown across every track needed when that refusal was made. Once
+    /// they need clearly less, the refusal no longer stands and the request is asked again.
+    pub(crate) refused_while_others_needed: usize,
+    /// The contract epoch that refusal was made under.
+    pub(crate) refused_contract_epoch: u64,
+    /// Set while this lane holds the track's turn to retry a lifted refusal.
+    pub(crate) retrying_since: Option<std::time::Instant>,
     pub(crate) vertical_residency_budget_limited: bool,
     /// Terminal only for optional full-height warming under the current scene authority. This
     /// prevents a deterministic semantic-page failure from spinning in the worker and from

@@ -21,6 +21,9 @@ use rgv_render::{AlignmentSummaryGpuPageKey, GpuBudgetPressure, GpuReclaimGoal, 
 use std::collections::HashSet;
 use std::num::NonZeroUsize;
 
+/// How long a target settled as limited by the GPU budget is left before it is tried again.
+const GPU_BUDGET_LIMIT_SETTLED: std::time::Duration = std::time::Duration::from_secs(3);
+
 impl Viewer {
     /// Immediately releases every optional GPU pin when a foreground camera/navigation target
     /// begins. Renderer pages remain reusable and exact; only the speculative whole-stack
@@ -70,6 +73,18 @@ impl Viewer {
         }
     }
 
+    /// Whether `target_revision` was settled as limited by the GPU budget moments ago. Settling
+    /// redraws, the redraw attempts the same publication, and that used to start the whole
+    /// reclaim again: every frame, for as long as the view stayed put, at a full core and one
+    /// warning per frame. A settled target is left alone for [`GPU_BUDGET_LIMIT_SETTLED`]; any
+    /// capacity which appears is found by the next attempt after that.
+    pub(crate) fn alignment_gpu_budget_limit_is_settled(&self, target_revision: u64) -> bool {
+        self.alignment_gpu_budget_limited
+            .is_some_and(|(settled, at)| {
+                settled == target_revision && at.elapsed() < GPU_BUDGET_LIMIT_SETTLED
+            })
+    }
+
     /// Starts one aggregate foreground-reclaim cycle after the renderer-local owners have
     /// exhausted their legal eviction candidates. Each live source engine is asked exactly once
     /// to release inactive semantic/source ownership toward the same ledger target. The existing
@@ -80,6 +95,9 @@ impl Viewer {
         navigation_candidates: &[AlignmentCommittedLaneAuthority],
         pressure: GpuBudgetPressure,
     ) {
+        if self.alignment_gpu_budget_limit_is_settled(attempt.target_revision) {
+            return;
+        }
         let blocker = alignment_gpu_budget_pressure_blocker(pressure);
         self.wait_alignment_navigation_transactions_for_gpu(navigation_candidates);
         self.defer_alignment_gpu_publication(attempt, blocker);
@@ -232,6 +250,8 @@ impl Viewer {
             remaining_bytes.saturating_add((1 << 20) - 1) >> 20,
             cycle.pressure.limit_bytes >> 20,
         );
+        self.alignment_gpu_budget_limited =
+            Some((cycle.target_revision, std::time::Instant::now()));
         tracing::warn!(
             request_id = cycle.request_id,
             released_bytes = cycle.released_bytes,

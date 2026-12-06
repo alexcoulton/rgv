@@ -2498,6 +2498,10 @@ pub struct AutomationWorkspaceSnapshot {
     pub alignment_scene_pinned_bytes: usize,
     #[serde(default)]
     pub alignment_scene_pinned_overage_bytes: usize,
+    /// The cache by kind of content, across every track: for each of evidence, summary,
+    /// presentation and gpu, the mebibytes charged, pinned, its share and its cap.
+    #[serde(default)]
+    pub alignment_scene_usage_by_kind: Vec<String>,
     #[serde(default)]
     pub alignment_scene_active_replacement_bundle: Option<u64>,
     #[serde(default)]
@@ -3114,6 +3118,10 @@ pub struct AutomationAlignmentTrackSnapshot {
     /// Why the scene is in that phase, as the viewer recorded it: for `failed`, the error.
     #[serde(default)]
     pub scene_phase_detail: Option<String>,
+    /// The steps this track's scene went through to reach that phase, oldest first, up to the
+    /// last 64: each with its request, the phase change, who owed the next step and why.
+    #[serde(default)]
+    pub scene_history: Vec<String>,
     /// Immutable scene revision rendered by the committed panel epoch.
     #[serde(default)]
     pub scene_revision: Option<String>,
@@ -4478,6 +4486,7 @@ mod tests {
             alignment_scene_transient_high_water_bytes: 0,
             alignment_scene_pinned_bytes: 0,
             alignment_scene_pinned_overage_bytes: 0,
+            alignment_scene_usage_by_kind: Vec::new(),
             alignment_scene_active_replacement_bundle: None,
             alignment_scene_budget_refreshes: 0,
             alignment_scene_diagnostics: AutomationAlignmentSceneDiagnostics::default(),

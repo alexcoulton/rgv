@@ -24,6 +24,9 @@ use super::{
 /// Two cameras whose spans differ by less than this fraction are the same zoom level.
 const SAME_ZOOM_RELATIVE_TOLERANCE: f64 = 1e-6;
 
+/// How long the summaries stage runs before giving the worker a chance to hear a newer camera.
+const SUMMARY_STAGE_SLICE: std::time::Duration = std::time::Duration::from_millis(30);
+
 /// One in-flight scene build. It owns everything it has reserved so far.
 #[derive(Debug)]
 pub(crate) struct SceneBuild {
@@ -361,7 +364,9 @@ impl AlignmentSceneSourceLane {
             }
             SceneBuildStage::Summaries { evidence } => {
                 let root = Arc::clone(evidence.root());
-                let summaries = actor.store_mut().prepare_exact_summaries(
+                // A slice at a time: between slices the worker hears a newer camera and drops
+                // this build, instead of finishing summaries for a view already left.
+                let Some(summaries) = actor.store_mut().prepare_exact_summaries_within(
                     &root,
                     desired.prepared_interval,
                     self.contract.summary_tile_bases,
@@ -369,7 +374,14 @@ impl AlignmentSceneSourceLane {
                     self.contract.summaries,
                     self.contract.normalization_mapped_records,
                     ReservationKind::Transition,
-                )?;
+                    SUMMARY_STAGE_SLICE,
+                )?
+                else {
+                    return Ok(next(
+                        filter_reference_horizon,
+                        SceneBuildStage::Summaries { evidence },
+                    ));
+                };
                 self.telemetry.exact_summary_candidates =
                     self.telemetry.exact_summary_candidates.saturating_add(1);
                 Ok(next(

@@ -54,7 +54,20 @@ impl AlignmentSceneSourceLane {
         ) {
             self.foreground_row_pause = None;
         }
-        self.scene_build_failed = false;
+        // A refusal for memory was made under one contract. Under another (fewer lanes, another
+        // detail level) the same horizon may fit, so it is asked afresh.
+        if self.foreground_pressure_refusal.is_some()
+            && self.refused_contract_epoch != self.contract_epoch
+        {
+            self.foreground_pressure_refusal = None;
+            self.foreground_pressure = None;
+        }
+        // While that refusal stands, the scene it refused is not built again: a camera update
+        // inside the same horizon (a pane changing height is one) used to clear this, and the
+        // whole scene was then rebuilt for a minute or more only to be refused again.
+        if self.foreground_pressure_refusal.is_none() {
+            self.scene_build_failed = false;
+        }
         let camera_sequence = self.take_camera_sequence()?;
         let direction = camera_direction(self.previous_exact_start, camera.exact_start());
         self.previous_exact_start = Some(camera.exact_start());
@@ -102,12 +115,19 @@ impl AlignmentSceneSourceLane {
             }
         });
         let source_horizon = source_horizon(prepared_interval, &self.contract)?;
+        // The store judges what it holds against what is wanted now: before anything below
+        // consults it, it has to know the horizon moved.
+        actor
+            .store_mut()
+            .set_live_horizon(owner.get(), Some(source_horizon));
         if previous_source_horizon != Some(source_horizon) {
             self.vertical_residency_budget_limited = false;
             self.vertical_residency_failed = false;
             self.filter_reference_horizon = None;
             self.speculation_refusal = None;
             self.foreground_pressure_refusal = None;
+            self.foreground_pressure = None;
+            self.scene_build_failed = false;
         }
         if self
             .refusal

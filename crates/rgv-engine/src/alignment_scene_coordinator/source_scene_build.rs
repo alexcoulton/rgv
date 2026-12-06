@@ -79,6 +79,7 @@ where
         };
         let mut outcome =
             lane.advance_scene_build(owner, &mut self.actor, &mut self.presentation, build);
+        let mut scene_too_large = None;
         let mut published = None;
         if let Ok(SceneBuildProgress::Published(revision)) = &outcome {
             published = Some(*revision);
@@ -127,6 +128,19 @@ where
                 let pressure_target = coordinator_budget_pressure(&error)
                     .zip(lane.desired.as_ref().map(|desired| desired.source_horizon));
                 if let Some((pressure, target)) = pressure_target {
+                    if pressure.intrinsically_exceeds_limit() {
+                        // The scene itself is too large for the cap: building it again would
+                        // spend the same seconds to reach the same refusal. It stays refused
+                        // for this horizon, as a load refused for memory does.
+                        lane.scene_build_failed = true;
+                        lane.foreground_pressure_refusal = Some(target);
+                        lane.foreground_pressure = Some(pressure);
+                        lane.refused_while_others_needed =
+                            self.actor.store().scenes_needed_by_all();
+                        lane.refused_contract_epoch = lane.contract_epoch;
+                        lane.retrying_since = None;
+                        scene_too_large = Some((target, pressure));
+                    }
                     pump.pressures.push(AlignmentSceneOwnerPressure {
                         owner,
                         target,
@@ -144,6 +158,10 @@ where
                         .push(AlignmentSceneOwnerFailure { owner, message });
                 }
             }
+        }
+        if let Some((target, pressure)) = scene_too_large {
+            self.log_memory_refusal(owner, target, pressure);
+            self.actor.store_mut().withdraw_published_for(owner.get());
         }
         if !pump.publications.is_empty() {
             self.reclassify_presentation_cache(false);

@@ -11,7 +11,9 @@ use rgv_engine::{
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-const ALIGNMENT_NAVIGATION_JOURNAL_CAPACITY: usize = 64;
+/// Enough for several navigations during fast movement, where one jump alone records about
+/// fifty steps: the cause of a failure is often in the navigation before the one that failed.
+const ALIGNMENT_NAVIGATION_JOURNAL_CAPACITY: usize = 512;
 
 /// The component which currently owns forward progress for an alignment target.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -486,6 +488,29 @@ impl AlignmentNavigationTransaction {
         self.journal.iter()
     }
 
+    /// The journal as text, oldest step first: what the log and the control port report.
+    #[must_use]
+    pub fn journal_lines(&self) -> Vec<String> {
+        self.journal
+            .iter()
+            .map(|entry| {
+                format!(
+                    "generation {} token {} {:?} -> {:?} owner {:?} products {:?} camera {:?}: {}",
+                    entry.generation,
+                    entry
+                        .request_token
+                        .map_or(0, AlignmentSceneRequestToken::get),
+                    entry.from,
+                    entry.to,
+                    entry.owner,
+                    entry.products,
+                    entry.camera.map(|camera| camera.interval()),
+                    entry.reason,
+                )
+            })
+            .collect()
+    }
+
     fn record_transition(
         &mut self,
         from: AlignmentNavigationPhase,
@@ -703,6 +728,21 @@ mod tests {
 
     fn camera(start: u64) -> AlignmentSceneCamera {
         camera_on(0, start)
+    }
+
+    #[test]
+    fn the_journal_reads_as_the_steps_that_led_to_a_liveness_failure() {
+        let mut transaction = AlignmentNavigationTransaction::default();
+        transaction.begin(7, AlignmentSceneRequestToken::new(3), "camera moved");
+        transaction.transition(AlignmentNavigationPhase::Running, "source work is active");
+        assert!(transaction.fail_if_source_owner_is_idle(false, false));
+        let lines = transaction.journal_lines();
+        assert_eq!(lines.len(), transaction.journal().count());
+        assert!(lines.first().unwrap().contains("camera moved"), "{lines:?}");
+        let last = lines.last().unwrap();
+        assert!(last.contains("generation 7 token 3"), "{last}");
+        assert!(last.contains("Running -> Failed"), "{last}");
+        assert!(last.contains("the source worker owns no work"), "{last}");
     }
 
     #[test]

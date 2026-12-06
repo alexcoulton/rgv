@@ -38,6 +38,17 @@ pub struct EvidenceStore {
     read_groups: Arc<crate::ReadGroupLabels>,
     record_contract: crate::ContractFingerprint,
     ledger: AllocationLedger,
+    /// This store's identity among those sharing the ledger: see `publish_owner_need`.
+    need_holder: u64,
+    /// The source horizon each of this track's lanes currently wants, by lane. What is loaded is
+    /// judged against these: see [`Self::oversized`].
+    live_horizons: std::collections::BTreeMap<u64, GenomicInterval>,
+    /// The last need measured, with what it was measured from: see [`Self::measured_needs`].
+    need_cache: Option<(NeedSignature, [usize; 2], std::time::Instant)>,
+    /// Set while `prepare_exact_summaries_within` runs: when to stop between tiles, and whether
+    /// it did.
+    summary_deadline: Option<std::time::Instant>,
+    summary_interrupted: bool,
     chunks: Vec<CachedEvidenceChunk>,
     acquisitions: Vec<CachedAcquisition>,
     depth_summaries: Vec<CachedDepthSummary>,
@@ -133,6 +144,26 @@ struct ProtectedCacheEntries {
     modification_summaries: Vec<CachedModificationSummary>,
     filter_summaries: Vec<CachedFilterSummary>,
     row_atlases: Vec<CachedRowAtlas>,
+}
+
+/// How many times wider than what is wanted a loaded region may be before it is passed over
+/// when memory is short. Source horizons are tiled in powers of two, so this is two zoom steps.
+const OVERSIZE_FACTOR: u64 = 4;
+
+/// The smallest summary cap which is enforced while summaries are being built.
+const SUMMARY_BUILD_LIMIT_FLOOR: usize = 16 << 20;
+
+/// How stale a measured need may be while only the cache's contents are changing.
+const NEED_REMEASURE_INTERVAL: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// What a measured need depends on. While it is unchanged the measurement is reused.
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct NeedSignature {
+    shielded: Vec<GenomicInterval>,
+    live_horizons: Vec<GenomicInterval>,
+    passing: bool,
+    entries: [usize; 4],
+    admitted: [u64; 2],
 }
 
 #[derive(Debug)]
@@ -250,6 +281,12 @@ fn every_read(payload: &PayloadContract) -> PayloadContract {
     payload.clone().with_scope(crate::PayloadScope::EveryRead)
 }
 
+impl Drop for EvidenceStore {
+    fn drop(&mut self) {
+        self.ledger.retract_owner_need(self.need_holder, None);
+    }
+}
+
 impl EvidenceStore {
     /// Gives the store its source's read-group table (sample and library per read group).
     #[must_use]
@@ -268,6 +305,11 @@ impl EvidenceStore {
             source_revision,
             record_contract,
             read_groups: Arc::default(),
+            need_holder: ledger.register_need_holder(),
+            live_horizons: std::collections::BTreeMap::new(),
+            need_cache: None,
+            summary_deadline: None,
+            summary_interrupted: false,
             ledger,
             chunks: Vec::new(),
             acquisitions: Vec::new(),
@@ -310,6 +352,124 @@ impl EvidenceStore {
     #[must_use]
     pub const fn record_contract(&self) -> crate::ContractFingerprint {
         self.record_contract
+    }
+
+    /// Tells the store which source horizon a lane of this track now wants (`None` once the lane
+    /// has gone). Loaded regions are judged against these horizons.
+    pub fn set_live_horizon(&mut self, lane: u64, horizon: Option<GenomicInterval>) {
+        match horizon {
+            Some(horizon) => {
+                self.live_horizons.insert(lane, horizon);
+            }
+            None => {
+                self.live_horizons.remove(&lane);
+            }
+        }
+    }
+
+    /// What the other tracks sharing the budget have said their live requests need of the
+    /// evidence owner. A request refused for memory is worth asking again once this has fallen.
+    #[must_use]
+    pub fn evidence_needed_by_others(&self) -> usize {
+        self.ledger
+            .published_need_of_others(self.need_holder, AllocationOwner::Evidence)
+            .unwrap_or(usize::MAX)
+    }
+
+    /// What the scenes now prepared across every track need of the presentation owner. Unlike
+    /// the evidence figure this counts only scenes which were built and are being shown, never
+    /// a load still in flight: it falls when a track moves to a smaller view or closes, and
+    /// not when a track which was itself refused lets go of what it had loaded.
+    #[must_use]
+    pub fn scenes_needed_by_all(&self) -> usize {
+        self.ledger
+            .published_need_of_others(self.need_holder, AllocationOwner::Presentation)
+            .unwrap_or(usize::MAX)
+    }
+
+    /// Takes this track's turn to ask again for a request refused for memory: one track at a
+    /// time across the shared budget.
+    #[must_use]
+    pub fn take_retry_turn(&self) -> bool {
+        self.ledger.take_retry_turn(self.need_holder)
+    }
+
+    pub fn give_back_retry_turn(&self) {
+        self.ledger.give_back_retry_turn(self.need_holder);
+    }
+
+    /// Lets go of the published reads when the lane they were published for has had its scene
+    /// refused, and no other lane of this track wants any of them. The roots are published a
+    /// stage before the pages are built, so a scene refused at its pages left its whole read
+    /// set pinned behind a view which shows no reads, and other tracks then loaded beside it.
+    /// Returns whether anything was let go.
+    pub fn withdraw_published_for(&mut self, lane: u64) -> bool {
+        let Some(target) = self.current.as_ref().map(|current| current.target) else {
+            return false;
+        };
+        let wanted_elsewhere = self
+            .live_horizons
+            .iter()
+            .any(|(other, horizon)| *other != lane && horizon.overlaps(target));
+        let published_for_lane = self
+            .live_horizons
+            .get(&lane)
+            .is_some_and(|horizon| horizon.overlaps(target));
+        if wanted_elsewhere || !published_for_lane {
+            return false;
+        }
+        self.current = None;
+        self.eviction_order_dirty = true;
+        true
+    }
+
+    /// Whether a loaded region is far wider than everything now wanted from it: more than
+    /// [`OVERSIZE_FACTOR`] times the live horizons it overlaps. A region loaded for a wide view
+    /// stays in the cache when the view narrows, and a root built from it pins all of it, so a
+    /// four-kilobase view can hold megabases of reads. A region nobody wants any part of is
+    /// ordinary cache and is not judged here.
+    fn oversized(&self, interval: GenomicInterval) -> bool {
+        let wanted = self
+            .live_horizons
+            .values()
+            .filter(|horizon| horizon.overlaps(interval))
+            .fold(0_u64, |total, horizon| {
+                total.saturating_add(horizon.end() - horizon.start())
+            });
+        wanted > 0 && interval.end() - interval.start() > wanted.saturating_mul(OVERSIZE_FACTOR)
+    }
+
+    /// Whether memory is short enough that an oversized region is passed over: evidence is
+    /// over its share of the budget. Then the narrow stretch wanted is loaded on its own, the
+    /// next root is built from that, and the wide region is released when the root holding it
+    /// retires. With room to spare the wide region is simply reused, which is faster.
+    fn passes_over_oversized(&self) -> bool {
+        self.ledger.is_bounded()
+            && self
+                .ledger
+                .owner_usage(AllocationOwner::Evidence)
+                .is_ok_and(|usage| usage.overage() > 0)
+    }
+
+    /// The published root's coverage is no cover for a new request while it is being passed
+    /// over as oversized.
+    fn current_is_passed_over(&self, passing: bool) -> bool {
+        passing
+            && self.current.as_ref().is_some_and(|current| {
+                current
+                    .root
+                    .coverage()
+                    .intervals()
+                    .iter()
+                    .any(|interval| self.oversized(*interval))
+            })
+    }
+
+    /// The loaded regions a request may be served from.
+    fn usable_acquisitions(&self, passing: bool) -> impl Iterator<Item = &CachedAcquisition> {
+        self.acquisitions.iter().filter(move |cached| {
+            !(passing && self.oversized(cached.acquisition.coverage().interval()))
+        })
     }
 
     /// Allocation-free completeness probe used by the scene coordinator before attempting a
@@ -355,17 +515,19 @@ impl EvidenceStore {
     }
 
     fn cached_covers_reads(&self, target: GenomicInterval, payload: &PayloadContract) -> bool {
-        if self.current.as_ref().is_some_and(|current| {
-            current.root.payload().satisfies(payload)
-                && current.root.eligible_coverage().covers(target)
-        }) {
+        let passing = self.passes_over_oversized();
+        if !self.current_is_passed_over(passing)
+            && self.current.as_ref().is_some_and(|current| {
+                current.root.payload().satisfies(payload)
+                    && current.root.eligible_coverage().covers(target)
+            })
+        {
             return true;
         }
         let mut cursor = target.start();
         loop {
             let next = self
-                .acquisitions
-                .iter()
+                .usable_acquisitions(passing)
                 .filter(|cached| {
                     let interval = cached.acquisition.coverage().interval();
                     interval.contig() == target.contig()
@@ -416,18 +578,20 @@ impl EvidenceStore {
         payload: &PayloadContract,
         prefer_right: bool,
     ) -> Option<GenomicInterval> {
-        if self.current.as_ref().is_some_and(|current| {
-            current.root.payload().satisfies(payload)
-                && current.root.eligible_coverage().covers(target)
-        }) {
+        let passing = self.passes_over_oversized();
+        if !self.current_is_passed_over(passing)
+            && self.current.as_ref().is_some_and(|current| {
+                current.root.payload().satisfies(payload)
+                    && current.root.eligible_coverage().covers(target)
+            })
+        {
             return None;
         }
         if prefer_right {
             let mut cursor = target.end();
             loop {
                 let containing_start = self
-                    .acquisitions
-                    .iter()
+                    .usable_acquisitions(passing)
                     .filter(|cached| acquisition_satisfies(cached, target.contig(), payload))
                     .map(|cached| cached.acquisition.coverage().interval())
                     .filter(|interval| interval.start() < cursor && interval.end() >= cursor)
@@ -441,8 +605,7 @@ impl EvidenceStore {
                     continue;
                 }
                 let gap_start = self
-                    .acquisitions
-                    .iter()
+                    .usable_acquisitions(passing)
                     .filter(|cached| acquisition_satisfies(cached, target.contig(), payload))
                     .map(|cached| cached.acquisition.coverage().interval())
                     .filter(|interval| interval.end() < cursor)
@@ -457,8 +620,7 @@ impl EvidenceStore {
         let mut cursor = target.start();
         loop {
             let containing_end = self
-                .acquisitions
-                .iter()
+                .usable_acquisitions(passing)
                 .filter(|cached| acquisition_satisfies(cached, target.contig(), payload))
                 .map(|cached| cached.acquisition.coverage().interval())
                 .filter(|interval| interval.start() <= cursor && interval.end() > cursor)
@@ -472,8 +634,7 @@ impl EvidenceStore {
                 continue;
             }
             let gap_end = self
-                .acquisitions
-                .iter()
+                .usable_acquisitions(passing)
                 .filter(|cached| acquisition_satisfies(cached, target.contig(), payload))
                 .map(|cached| cached.acquisition.coverage().interval())
                 .filter(|interval| interval.start() > cursor)
@@ -661,20 +822,41 @@ impl EvidenceStore {
             && !payload.all_auxiliary_tags()
             && payload.auxiliary_tags().is_empty()
             && payload.decode_reference().is_none();
-        let selected = self
-            .acquisitions
-            .iter()
-            .filter(|cached| cached.acquisition.coverage().interval().overlaps(target))
-            .filter(|cached| {
-                no_payload_required
-                    || cached.acquisition.chunks().iter().all(|chunk| {
-                        chunk
-                            .payload()
-                            .is_some_and(|available| available.contract().satisfies(&payload))
-                    })
-            })
-            .map(|cached| Arc::clone(&cached.acquisition))
-            .collect::<Vec<_>>();
+        let select = |passing: bool| {
+            self.usable_acquisitions(passing)
+                .filter(|cached| cached.acquisition.coverage().interval().overlaps(target))
+                .filter(|cached| {
+                    no_payload_required
+                        || cached.acquisition.chunks().iter().all(|chunk| {
+                            chunk
+                                .payload()
+                                .is_some_and(|available| available.contract().satisfies(&payload))
+                        })
+                })
+                .map(|cached| Arc::clone(&cached.acquisition))
+                .collect::<Vec<_>>()
+        };
+        // An oversized region is left out of the root whenever the rest covers the target
+        // without it: a root pins every chunk of every region it is built from. Whether memory
+        // was short may have changed since the cover was checked, so the rest is tested here.
+        let narrow = select(true);
+        let narrow_covers = {
+            let mut cursor = target.start();
+            loop {
+                let next = narrow
+                    .iter()
+                    .map(|acquisition| acquisition.coverage().interval())
+                    .filter(|interval| interval.start() <= cursor && interval.end() > cursor)
+                    .map(GenomicInterval::end)
+                    .max();
+                match next {
+                    Some(end) if end >= target.end() => break true,
+                    Some(end) => cursor = end,
+                    None => break false,
+                }
+            }
+        };
+        let selected = if narrow_covers { narrow } else { select(false) };
         let expected_chunks = selected.iter().fold(0_usize, |total, cached| {
             total.saturating_add(cached.chunks().len())
         });
@@ -1331,6 +1513,44 @@ impl EvidenceStore {
         candidate
     }
 
+    /// As [`Self::prepare_exact_summaries`], but gives up between tiles once `budget` has passed
+    /// and returns `None`. Every tile built so far stays in the cache, so calling again carries
+    /// on from there, and at least one tile is built per call.
+    ///
+    /// Summaries over a wide interval of long reads take tens of seconds. Built in one call,
+    /// that is tens of seconds in which the worker cannot hear that the view has moved: a
+    /// three-hundred-base view then waited most of a minute behind summaries for somewhere the
+    /// user had already left.
+    #[allow(clippy::too_many_arguments)]
+    pub fn prepare_exact_summaries_within(
+        &mut self,
+        evidence: &Arc<EvidenceRoot>,
+        target: GenomicInterval,
+        tile_bases: NonZeroU64,
+        contig_length: u64,
+        contract: SummaryContract,
+        normalization_mapped_records: Option<u64>,
+        reservation_kind: ReservationKind,
+        budget: std::time::Duration,
+    ) -> Result<Option<ExactSummaryCandidate>, EvidenceStoreError> {
+        self.summary_deadline = Some(std::time::Instant::now() + budget);
+        self.summary_interrupted = false;
+        let candidate = self.prepare_exact_summaries(
+            evidence,
+            target,
+            tile_bases,
+            contig_length,
+            contract,
+            normalization_mapped_records,
+            reservation_kind,
+        );
+        self.summary_deadline = None;
+        if std::mem::take(&mut self.summary_interrupted) {
+            return Ok(None);
+        }
+        candidate.map(Some)
+    }
+
     /// Selects `interval` once for the tile being prepared, unless a family already did.
     /// Outside `prepare_exact_summaries` this does nothing and each tile selects for itself.
     fn share_tile_selection(
@@ -1438,7 +1658,40 @@ impl EvidenceStore {
                 .len()
                 .saturating_mul(usize::from(contract.collect_modifications)),
         );
-        for tile in tiles {
+        // Summaries are built here tile by tile, in one call which can run for minutes over a
+        // wide horizon, and the root pins them whole. Nothing trims while it runs, so the cap
+        // is held here, against what the other tracks need. A cap smaller than a few tiles is
+        // not enforced this way: there every build would be refused, and trimming afterwards
+        // is the rule.
+        let summary_limit = self
+            .ledger
+            .is_bounded()
+            .then(|| {
+                (
+                    self.ledger
+                        .owner_usage(AllocationOwner::Summary)
+                        .map_or(usize::MAX, |usage| usage.hard_cap),
+                    self.ledger
+                        .published_need_of_others(self.need_holder, AllocationOwner::Summary)
+                        .unwrap_or(0),
+                )
+            })
+            .filter(|(cap, _)| *cap >= SUMMARY_BUILD_LIMIT_FLOOR);
+        let mut summary_bytes = 0_usize;
+        let mut counted = HashSet::<AllocationId>::new();
+        let tile_total = tiles.len();
+        // A call which stops early must have built something new first: tiles already cached
+        // cost nothing to pass, and stopping on those alone would never reach the next one.
+        let summaries_cached = |store: &Self| {
+            store.depth_summaries.len()
+                + store.allele_summaries.len()
+                + store.junction_summaries.len()
+                + store.pair_summaries.len()
+                + store.filter_summaries.len()
+                + store.modification_summaries.len()
+        };
+        let cached_at_start = summaries_cached(self);
+        for (built, tile) in tiles.into_iter().enumerate() {
             depth.push(self.exact_depth_summary(
                 evidence,
                 tile,
@@ -1486,6 +1739,43 @@ impl EvidenceStore {
                     modification_contract,
                     reservation_kind,
                 )?);
+            }
+            if let Some((cap, others)) = summary_limit {
+                for allocation in depth
+                    .last()
+                    .map(|summary| summary.allocation())
+                    .into_iter()
+                    .chain(alleles.last().map(|summary| summary.allocation()))
+                    .chain(modifications.last().map(|summary| summary.allocation()))
+                {
+                    if counted.insert(allocation.id()) {
+                        summary_bytes =
+                            summary_bytes.saturating_add(allocation.snapshot()?.charged_capacity);
+                    }
+                }
+                let needed = others.saturating_add(summary_bytes);
+                if needed > cap {
+                    self.tile_selection = None;
+                    return Err(LedgerError::BudgetExceeded {
+                        requested: needed,
+                        charged: needed,
+                        reserved: 0,
+                        limit: cap,
+                    }
+                    .into());
+                }
+            }
+            if built + 1 < tile_total
+                && summaries_cached(self) > cached_at_start
+                && self
+                    .summary_deadline
+                    .is_some_and(|deadline| std::time::Instant::now() >= deadline)
+            {
+                // Out of time between tiles: what is built is cached, and the caller is told
+                // through `summary_interrupted`, not through this error.
+                self.summary_interrupted = true;
+                self.tile_selection = None;
+                return Err(EvidenceStoreError::UncoveredTarget(target));
             }
         }
         self.tile_selection = None;
@@ -1966,6 +2256,19 @@ impl EvidenceStore {
         if !self.ledger.is_bounded() {
             return Ok(trim);
         }
+        // What this track's live requests need is measured on every trim and kept current in the
+        // ledger, where every track's figure is added up. A figure left from a view this track
+        // has moved on from would be charged to the others.
+        let needs = self.measured_needs(shielded)?;
+        let mut totals = [0_usize; 2];
+        for (slot, owner) in [AllocationOwner::Evidence, AllocationOwner::Summary]
+            .into_iter()
+            .enumerate()
+        {
+            totals[slot] = self
+                .ledger
+                .publish_owner_need(self.need_holder, owner, needs[slot])?;
+        }
         for owner in [AllocationOwner::Summary, AllocationOwner::Evidence] {
             let usage = self.ledger.owner_usage(owner)?;
             if usage.overage() == 0 {
@@ -1989,7 +2292,12 @@ impl EvidenceStore {
                 // what a request for the shielded horizons needs: not the superseded authority,
                 // which is still pinned but retires when that request publishes. Evidence is
                 // trimmed last, so its pressure is the one reported when both owners are over.
-                let unevictable = self.unevictable_owner_bytes(owner, shielded, usage.pinned)?;
+                //
+                // The ledger is shared by every track, so the figure judged against the cap is
+                // the sum of what each track has measured for its own live horizons. Judging
+                // one track against everything pinned anywhere refused whichever track was
+                // loading when the others, between them, still held views they had left.
+                let unevictable = totals[usize::from(owner == AllocationOwner::Summary)];
                 if let Some(pressure) = self.ledger.owner_cap_pressure(owner, unevictable)? {
                     trim.pressure = Some(pressure);
                     trim.pressure_owner = Some(owner);
@@ -1999,15 +2307,69 @@ impl EvidenceStore {
         Ok(trim)
     }
 
-    /// The bytes of `owner` a request for the `shielded` horizons cannot do without: everything
-    /// pinned anywhere, less what this store pins only for content outside those horizons (the
-    /// superseded authority, which retires when the request publishes), plus whatever this
-    /// store's remaining entries hold unpinned.
-    fn unevictable_owner_bytes(
+    /// What this store's live requests need of the evidence and summary owners, in that order.
+    /// Measuring walks every cached entry, so the result is kept until what it depends on
+    /// changes: the horizons, what is cached, and whether oversized regions are passed over.
+    fn measured_needs(
+        &mut self,
+        shielded: &[GenomicInterval],
+    ) -> Result<[usize; 2], EvidenceStoreError> {
+        let passing = self.passes_over_oversized();
+        let signature = NeedSignature {
+            shielded: shielded.to_vec(),
+            live_horizons: self.live_horizons.values().copied().collect(),
+            passing,
+            entries: [
+                self.acquisitions.len(),
+                self.chunks.len(),
+                self.row_atlases.len(),
+                self.depth_summaries.len()
+                    + self.allele_summaries.len()
+                    + self.junction_summaries.len()
+                    + self.pair_summaries.len()
+                    + self.modification_summaries.len()
+                    + self.filter_summaries.len(),
+            ],
+            admitted: [
+                self.acquisitions.iter().fold(0_u64, |sum, cached| {
+                    sum.wrapping_add(cached.admitted_revision)
+                }),
+                self.chunks.iter().fold(0_u64, |sum, cached| {
+                    sum.wrapping_add(cached.admitted_revision)
+                }),
+            ],
+        };
+        if let Some((measured, needs, at)) = &self.need_cache {
+            // While a region is loading, what is cached changes on every worker turn. The
+            // figure may then be a moment old: measuring it afresh on each of thousands of
+            // admitted chunks made loading several times slower. A change in what is wanted
+            // is always measured at once.
+            let wanted_unchanged = measured.shielded == signature.shielded
+                && measured.live_horizons == signature.live_horizons
+                && measured.passing == signature.passing;
+            if *measured == signature
+                || (wanted_unchanged && at.elapsed() < NEED_REMEASURE_INTERVAL)
+            {
+                return Ok(*needs);
+            }
+        }
+        let needs = [
+            self.needed_owner_bytes(AllocationOwner::Evidence, shielded, passing)?,
+            self.needed_owner_bytes(AllocationOwner::Summary, shielded, passing)?,
+        ];
+        self.need_cache = Some((signature, needs, std::time::Instant::now()));
+        Ok(needs)
+    }
+
+    /// The bytes of `owner` this store's requests for the `shielded` horizons cannot do without:
+    /// every entry inside a horizon. What this store pins only for content outside the horizons
+    /// is the superseded authority, which retires when the request publishes, and is not
+    /// counted; nor is a region passed over as oversized, nor anything held by another store.
+    fn needed_owner_bytes(
         &self,
         owner: AllocationOwner,
         shielded: &[GenomicInterval],
-        owner_pinned: usize,
+        passing: bool,
     ) -> Result<usize, EvidenceStoreError> {
         let needed = |overlaps: &dyn Fn(GenomicInterval) -> bool| {
             shielded.iter().any(|interval| overlaps(*interval))
@@ -2021,7 +2383,9 @@ impl EvidenceStore {
                     .iter()
                     .map(|cached| (cached.interval, &cached.chunk))
                     .chain(self.acquisitions.iter().flat_map(|cached| {
-                        let interval = Some(cached.acquisition.coverage().interval());
+                        // A region passed over as oversized serves no live request.
+                        let interval = Some(cached.acquisition.coverage().interval())
+                            .filter(|interval| !(passing && self.oversized(*interval)));
                         cached
                             .acquisition
                             .chunks()
@@ -2070,8 +2434,7 @@ impl EvidenceStore {
         // An allocation shared by an entry inside a horizon is needed, whoever else holds it.
         held.sort_by_key(|(inside, _)| !inside);
         let mut seen = HashSet::<AllocationId>::new();
-        let mut unpinned = 0_usize;
-        let mut retiring = 0_usize;
+        let mut needed = 0_usize;
         for (inside, allocation) in held {
             if !seen.insert(allocation.id()) {
                 continue;
@@ -2080,15 +2443,164 @@ impl EvidenceStore {
             if record.class.owner() != owner {
                 continue;
             }
-            if record.pins == 0 {
-                unpinned = unpinned.saturating_add(record.charged_capacity);
-            } else if !inside {
-                retiring = retiring.saturating_add(record.charged_capacity);
+            if inside {
+                needed = needed.saturating_add(record.charged_capacity);
             }
         }
-        Ok(owner_pinned
-            .saturating_sub(retiring)
-            .saturating_add(unpinned))
+        Ok(needed)
+    }
+
+    /// What this store holds and why it cannot let go of it, in words, for the log. Written
+    /// when a request is refused for memory, so the refusal can be explained afterwards: each
+    /// loaded region with its size, how much of it is pinned, and whether a live request needs
+    /// it (`shielded` are the horizons of those requests).
+    #[must_use]
+    pub fn memory_report(&self, shielded: &[GenomicInterval]) -> String {
+        use std::fmt::Write as _;
+        let mebibytes = |bytes: usize| bytes.div_ceil(1 << 20);
+        let inside = |interval: Option<GenomicInterval>| {
+            interval.is_some_and(|own| shielded.iter().any(|shield| own.overlaps(*shield)))
+        };
+        // (bytes, pinned bytes) of a chunk's allocations not already counted.
+        let mut seen = HashSet::<AllocationId>::new();
+        let mut chunk_bytes = |chunk: &EvidenceChunk| {
+            let mut total = (0_usize, 0_usize);
+            let allocations = [
+                Some(chunk.core_allocation()),
+                Some(chunk.overlap_allocation()),
+            ]
+            .into_iter()
+            .flatten()
+            .chain(chunk.payload().map(|payload| payload.allocation()));
+            for allocation in allocations {
+                if !seen.insert(allocation.id()) {
+                    continue;
+                }
+                if let Ok(record) = allocation.snapshot() {
+                    total.0 = total.0.saturating_add(record.charged_capacity);
+                    if record.pins > 0 {
+                        total.1 = total.1.saturating_add(record.charged_capacity);
+                    }
+                }
+            }
+            total
+        };
+        let mut report = String::new();
+        for owner in [AllocationOwner::Evidence, AllocationOwner::Summary] {
+            if let Ok(usage) = self.ledger.owner_usage(owner) {
+                let _ = write!(
+                    report,
+                    "{owner:?} (all tracks): charged {} MiB, pinned {} MiB, share {} MiB, cap {} MiB. ",
+                    mebibytes(usage.charged),
+                    mebibytes(usage.pinned),
+                    mebibytes(usage.soft_budget),
+                    mebibytes(usage.hard_cap),
+                );
+            }
+        }
+        let _ = write!(
+            report,
+            "Live horizons {shielded:?}. Published {:?}. ",
+            self.current.as_ref().map(|current| current.target)
+        );
+        let mut regions = self
+            .acquisitions
+            .iter()
+            .map(|cached| {
+                let interval = cached.acquisition.coverage().interval();
+                let (bytes, pinned) = cached
+                    .acquisition
+                    .chunks()
+                    .iter()
+                    .map(|chunk| chunk_bytes(chunk))
+                    .fold((0_usize, 0_usize), |total, chunk| {
+                        (
+                            total.0.saturating_add(chunk.0),
+                            total.1.saturating_add(chunk.1),
+                        )
+                    });
+                (
+                    bytes,
+                    pinned,
+                    interval,
+                    cached.acquisition.chunks().len(),
+                    cached.residency,
+                )
+            })
+            .collect::<Vec<_>>();
+        let (needed, idle): (Vec<_>, Vec<_>) = regions
+            .iter()
+            .partition(|(_, _, interval, _, _)| inside(Some(*interval)));
+        let sum = |entries: &[&(
+            usize,
+            usize,
+            GenomicInterval,
+            usize,
+            AlignmentCacheResidencyClass,
+        )]| {
+            entries.iter().fold((0_usize, 0_usize), |total, entry| {
+                (
+                    total.0.saturating_add(entry.0),
+                    total.1.saturating_add(entry.1),
+                )
+            })
+        };
+        let _ = write!(
+            report,
+            "Loaded regions: {} overlapping a live horizon ({} MiB, {} MiB pinned), {} elsewhere ({} MiB, {} MiB pinned). ",
+            needed.len(),
+            mebibytes(sum(&needed).0),
+            mebibytes(sum(&needed).1),
+            idle.len(),
+            mebibytes(sum(&idle).0),
+            mebibytes(sum(&idle).1),
+        );
+        regions.sort_by_key(|entry| Reverse(entry.0));
+        for (bytes, pinned, interval, chunks, residency) in regions.iter().take(8) {
+            let _ = write!(
+                report,
+                "[{}:{}-{} ({} bp), {chunks} chunks, {} MiB, {} MiB pinned, {residency:?}, {}] ",
+                interval.contig().get(),
+                interval.start(),
+                interval.end(),
+                interval.end() - interval.start(),
+                mebibytes(*bytes),
+                mebibytes(*pinned),
+                if inside(Some(*interval)) {
+                    "needed"
+                } else {
+                    "not needed"
+                },
+            );
+        }
+        let loose = self
+            .chunks
+            .iter()
+            .map(|cached| (inside(cached.interval), chunk_bytes(&cached.chunk)))
+            .fold(
+                [(0_usize, 0_usize, 0_usize); 2],
+                |mut total, (inside, bytes)| {
+                    let slot = &mut total[usize::from(inside)];
+                    *slot = (
+                        slot.0 + 1,
+                        slot.1.saturating_add(bytes.0),
+                        slot.2.saturating_add(bytes.1),
+                    );
+                    total
+                },
+            );
+        let _ = write!(
+            report,
+            "Chunks not already counted: {} overlapping a live horizon ({} MiB, {} MiB pinned), {} elsewhere ({} MiB, {} MiB pinned). Row layouts cached {}.",
+            loose[1].0,
+            mebibytes(loose[1].1),
+            mebibytes(loose[1].2),
+            loose[0].0,
+            mebibytes(loose[0].1),
+            mebibytes(loose[0].2),
+            self.row_atlases.len(),
+        );
+        report
     }
 
     fn scope_charged(&self, scope: Option<AllocationOwner>) -> Result<usize, EvidenceStoreError> {
@@ -2152,6 +2664,9 @@ impl EvidenceStore {
             .as_ref()
             .filter(|_| under_pressure)
             .map(|current| current.target);
+        // A region far wider than what is wanted from it is passed over while memory is short
+        // (see `oversized`), so it is cache like any other once nothing pins it.
+        let passing = self.passes_over_oversized();
         let mut held = ProtectedCacheEntries::default();
         let mut candidates_inspected = 0_usize;
         let mut evicted_acquisitions = 0;
@@ -2258,11 +2773,13 @@ impl EvidenceStore {
                                 .coverage()
                                 .interval()
                                 .overlaps(target)))
-                        || shields(cached.residency, &|interval| cached
-                            .acquisition
-                            .coverage()
-                            .interval()
-                            .overlaps(interval)));
+                        || (!(passing
+                            && self.oversized(cached.acquisition.coverage().interval()))
+                            && shields(cached.residency, &|interval| cached
+                                .acquisition
+                                .coverage()
+                                .interval()
+                                .overlaps(interval))));
                 }
             }
             removed = removed.saturating_add(1);
@@ -3433,25 +3950,31 @@ mod tests {
         let both = store
             .trim_to_owner_budgets(&[locus(250, 260), locus(0, 100)], usize::MAX)
             .unwrap();
-        assert_eq!(
-            both.pressure,
-            Some(LedgerError::BudgetExceeded {
-                requested: usage.charged,
-                charged: usage.charged,
-                reserved: 0,
-                limit: 0,
-            })
+        let Some(LedgerError::BudgetExceeded {
+            requested: requested_for_both,
+            limit: 0,
+            ..
+        }) = both.pressure
+        else {
+            panic!("expected cap pressure, got {:?}", both.pressure);
+        };
+        assert!(
+            requested_for_both > requested,
+            "{requested_for_both} {requested}"
+        );
+        assert!(
+            requested_for_both <= usage.charged,
+            "{requested_for_both} {usage:?}"
         );
         // Without the shield the in-flight horizon is cache again; the published locus is not.
+        // No request needs anything now, so nothing is held against the cap: what is on screen
+        // stays, and there is no request to refuse.
         let trim = store.trim_to_owner_budgets(&[], usize::MAX).unwrap();
         assert_eq!(store.acquisition_count(), 1);
         assert!(store.cached_covers(locus(0, 100), &no_payload()));
         let usage = ledger.owner_usage(AllocationOwner::Evidence).unwrap();
         assert_eq!(usage.charged, usage.pinned);
-        assert_eq!(
-            trim.pressure.map(LedgerError::intrinsically_exceeds_limit),
-            Some(true)
-        );
+        assert_eq!(trim.pressure, None);
         // With room for the published content there is no pressure, however full the cache was.
         ledger.set_budget(1 << 20).unwrap();
         assert_eq!(
@@ -3460,6 +3983,174 @@ mod tests {
                 .unwrap()
                 .pressure,
             None
+        );
+    }
+
+    #[test]
+    fn a_region_far_wider_than_what_is_wanted_is_passed_over_when_memory_is_short() {
+        // One wide region is loaded, then the view narrows to a small part of it.
+        let ledger = bounded_ledger(1 << 20);
+        let mut store = EvidenceStore::new(
+            source_revision(),
+            ContractFingerprint::new(9),
+            ledger.clone(),
+        );
+        store
+            .admit(one_record_acquisition(&ledger, 0, 10_000, 1))
+            .unwrap();
+        let narrow = locus(100, 200);
+        store.set_live_horizon(7, Some(narrow));
+        // With room to spare the wide region simply serves the narrow view.
+        assert!(store.cached_covers(narrow, &no_payload()));
+        assert_eq!(
+            store.cached_missing_interval(narrow, &no_payload(), true),
+            None
+        );
+        // Short of memory, it is passed over: the narrow stretch is to be loaded on its own, so
+        // that the next root does not pin the whole wide region for a view of a hundred bases.
+        ledger.set_budget(1).unwrap();
+        assert!(!store.cached_covers(narrow, &no_payload()));
+        assert_eq!(
+            store.cached_missing_interval(narrow, &no_payload(), true),
+            Some(narrow)
+        );
+        // It is not counted as needed either, and with nothing pinning it the trim lets it go.
+        let trim = store.trim_to_owner_budgets(&[narrow], usize::MAX).unwrap();
+        assert_eq!(
+            trim.pressure, None,
+            "an oversized region was held against the view"
+        );
+        assert_eq!(store.acquisition_count(), 0);
+        // Once the narrow stretch has been loaded, that is what covers it, and what a root for
+        // it is built from.
+        ledger.set_budget(1 << 20).unwrap();
+        store
+            .admit(one_record_acquisition(&ledger, 0, 10_000, 1))
+            .unwrap();
+        store
+            .admit(one_record_acquisition(&ledger, 100, 200, 2))
+            .unwrap();
+        ledger.set_budget(1).unwrap();
+        assert!(store.cached_covers(narrow, &no_payload()));
+        let candidate = store
+            .prepare(narrow, no_payload(), ReservationKind::Normal)
+            .unwrap();
+        assert_eq!(candidate.root().coverage().intervals(), [narrow]);
+        // A region no live view wants any part of is ordinary cache, and is not judged.
+        store.set_live_horizon(7, Some(locus(50_000, 50_100)));
+        assert!(store.cached_covers(locus(0, 10_000), &no_payload()));
+    }
+
+    #[test]
+    fn a_refused_scene_lets_go_of_the_reads_published_for_it() {
+        let ledger = bounded_ledger(1 << 20);
+        let mut store = EvidenceStore::new(
+            source_revision(),
+            ContractFingerprint::new(9),
+            ledger.clone(),
+        );
+        store
+            .admit(one_record_acquisition(&ledger, 0, 100, 1))
+            .unwrap();
+        let candidate = store
+            .prepare(locus(0, 100), no_payload(), ReservationKind::Normal)
+            .unwrap();
+        store.publish(candidate);
+        store.set_live_horizon(1, Some(locus(0, 100)));
+        // Another lane of the same track wants those reads: they stay.
+        store.set_live_horizon(2, Some(locus(50, 150)));
+        assert!(!store.withdraw_published_for(1));
+        assert!(store.current().is_some());
+        // Once it does not, the refused lane's reads are let go and nothing stays pinned.
+        store.set_live_horizon(2, None);
+        assert!(store.withdraw_published_for(1));
+        assert!(store.current().is_none());
+        assert!(!store.withdraw_published_for(1));
+        assert_eq!(
+            ledger
+                .owner_usage(AllocationOwner::Evidence)
+                .unwrap()
+                .pinned,
+            0
+        );
+    }
+
+    #[test]
+    fn a_view_another_track_has_left_is_not_held_against_this_track() {
+        // Two tracks share one ledger, as every open file does.
+        let ledger = bounded_ledger(1 << 20);
+        let new_store = || {
+            EvidenceStore::new(
+                source_revision(),
+                ContractFingerprint::new(9),
+                ledger.clone(),
+            )
+        };
+        let (mut first, mut second) = (new_store(), new_store());
+        // The first track has a view on screen, and has moved on from it: its old locus is
+        // still pinned, and it now wants a small one elsewhere.
+        first
+            .admit(one_record_acquisition(&ledger, 0, 100, 1))
+            .unwrap();
+        let candidate = first
+            .prepare(locus(0, 100), no_payload(), ReservationKind::Normal)
+            .unwrap();
+        let left_behind = first.publish(candidate);
+        second
+            .admit(one_record_acquisition(&ledger, 5_000, 5_100, 2))
+            .unwrap();
+        // A cap which holds either track's locus but not both.
+        let charged = ledger
+            .owner_usage(AllocationOwner::Evidence)
+            .unwrap()
+            .charged;
+        ledger.set_budget((charged - 1) * 1_000 / 800).unwrap();
+        let usage = ledger.owner_usage(AllocationOwner::Evidence).unwrap();
+        assert!(usage.hard_cap < usage.charged && usage.pinned > 0);
+
+        // The second track's request fits on its own. What the first still pins for the view
+        // it left is not this track's to answer for.
+        let trim = second
+            .trim_to_owner_budgets(&[locus(5_000, 5_100)], usize::MAX)
+            .unwrap();
+        assert_eq!(
+            trim.pressure, None,
+            "another track's old view refused this one"
+        );
+        // The first track, asked about a horizon it holds nothing for, needs nothing either.
+        let trim = first
+            .trim_to_owner_budgets(&[locus(9_000, 9_100)], usize::MAX)
+            .unwrap();
+        assert_eq!(trim.pressure, None);
+        assert_eq!(left_behind.select(locus(1, 2)).unwrap().len(), 1);
+
+        // When both tracks need their locus at once, together they are over, and whichever
+        // asks second is told so: the cap is still a cap on what is needed in total.
+        ledger.set_budget(charged / 2).unwrap();
+        let alone = first
+            .trim_to_owner_budgets(&[locus(0, 100)], usize::MAX)
+            .unwrap();
+        let together = second
+            .trim_to_owner_budgets(&[locus(5_000, 5_100)], usize::MAX)
+            .unwrap();
+        let requested = |pressure: Option<LedgerError>| match pressure {
+            Some(LedgerError::BudgetExceeded { requested, .. }) => requested,
+            other => panic!("expected cap pressure, got {other:?}"),
+        };
+        // Each had already measured its own locus, so both see the same total.
+        let total = requested(together.pressure);
+        assert_eq!(total, requested(alone.pressure));
+        // A closed track's need goes with it: what is left is the second track's own, which is
+        // less than the total and may by itself fit.
+        drop(first);
+        let after_close = second
+            .trim_to_owner_budgets(&[locus(5_000, 5_100)], usize::MAX)
+            .unwrap();
+        assert!(
+            after_close
+                .pressure
+                .map_or(0, |pressure| requested(Some(pressure)))
+                < total
         );
     }
 
@@ -3502,7 +4193,9 @@ mod tests {
         // Nothing was released to get there: the old locus is pinned, the new one shielded.
         assert_eq!(store.acquisition_count(), 2);
         assert_eq!(published.select(locus(1, 2)).unwrap().len(), 1);
-        // Two panels which both need their locus are a different request, and that one is over.
+        // Two panels which both need their locus are a different request, and under a cap
+        // neither locus fits alone that one is over.
+        ledger.set_budget(charged / 4).unwrap();
         let both = store
             .trim_to_owner_budgets(&[locus(1_000, 1_100), locus(0, 100)], usize::MAX)
             .unwrap();
@@ -4052,6 +4745,60 @@ mod tests {
             .unwrap();
 
         assert!(warmed.page_occurrences > 0);
+    }
+
+    #[test]
+    fn summaries_built_a_slice_at_a_time_resume_and_equal_one_whole_build() {
+        let ledger = AllocationLedger::new(4 << 20, 1 << 20);
+        let mut store = EvidenceStore::new(source_revision(), ContractFingerprint::new(9), ledger);
+        store.admit(empty_acquisition(0, 100)).unwrap();
+        let target = GenomicInterval::new(ContigId::new(0), 0, 100).unwrap();
+        let evidence = store
+            .prepare(target, junction_payload(), ReservationKind::Normal)
+            .unwrap();
+        // Ten tiles and no time at all: each call builds one tile and stops, so the worker can
+        // hear that the view has moved between them.
+        let tile_bases = NonZeroU64::new(10).unwrap();
+        let mut calls = 0;
+        let sliced = loop {
+            calls += 1;
+            assert!(calls <= 10, "a sliced build made no progress");
+            if let Some(candidate) = store
+                .prepare_exact_summaries_within(
+                    evidence.root(),
+                    target,
+                    tile_bases,
+                    100,
+                    summary_contract(),
+                    None,
+                    ReservationKind::Transition,
+                    std::time::Duration::ZERO,
+                )
+                .unwrap()
+            {
+                break candidate;
+            }
+        };
+        assert_eq!(calls, 10);
+        // What the slices built is what one whole build finds already made.
+        let selections = store.exact_summary_selection_count();
+        let whole = store
+            .prepare_exact_summaries(
+                evidence.root(),
+                target,
+                tile_bases,
+                100,
+                summary_contract(),
+                None,
+                ReservationKind::Transition,
+            )
+            .unwrap();
+        assert_eq!(store.exact_summary_selection_count(), selections);
+        assert_eq!(
+            sliced.root().depth_tiles().len(),
+            whole.root().depth_tiles().len()
+        );
+        assert_eq!(whole.root().depth_tiles().len(), 10);
     }
 
     #[test]

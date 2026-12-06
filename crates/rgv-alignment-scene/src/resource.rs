@@ -975,6 +975,16 @@ struct LedgerInner {
     /// irrespective of its pin count, matching the historical full-snapshot definition.
     pinned: usize,
     pinned_by_class: [usize; AllocationClass::COUNT],
+    next_need_holder: u64,
+    /// What each store sharing this ledger has said its current requests cannot do without,
+    /// per owner. Several tracks share one ledger, and a hard cap is judged against all of
+    /// their needs together: never against memory another track still pins for a view it has
+    /// already left, which is released when that track's replacement is published.
+    published_needs: std::collections::BTreeMap<(u64, AllocationOwner), usize>,
+    /// The one holder allowed to ask again for a request refused for memory. Tracks refused
+    /// together would otherwise all retry together, pass the cap together and be refused
+    /// together, for ever; taking turns lets the first that fits stay and settles the rest.
+    retry_turn: Option<u64>,
     transient_resources: HashMap<TransientResourceClass, TransientUsage>,
     records: HashMap<AllocationId, AllocationRecord>,
 }
@@ -1165,6 +1175,9 @@ impl AllocationLedger {
                 transient_budget,
                 next_id: 1,
                 next_bundle_id: 1,
+                next_need_holder: 1,
+                published_needs: std::collections::BTreeMap::new(),
+                retry_turn: None,
                 active_replacement_bundle: None,
                 prepared_replacement_settlement: None,
                 charged: 0,
@@ -1226,6 +1239,87 @@ impl AllocationLedger {
             .lock()
             .map_err(|_| LedgerError::Poisoned)?
             .owner_usage(owner))
+    }
+
+    /// Identifies one store among those sharing this ledger, for [`Self::publish_owner_need`].
+    pub fn register_need_holder(&self) -> u64 {
+        self.inner.lock().map_or(0, |mut inner| {
+            let holder = inner.next_need_holder;
+            inner.next_need_holder = inner.next_need_holder.saturating_add(1);
+            holder
+        })
+    }
+
+    /// Records what `holder`'s current requests need of `owner`, and returns the total every
+    /// holder has published for that owner. A holder which has not published counts as nothing:
+    /// the total can understate what is needed, and never charges one holder for what another
+    /// is about to release.
+    pub fn publish_owner_need(
+        &self,
+        holder: u64,
+        owner: AllocationOwner,
+        bytes: usize,
+    ) -> Result<usize, LedgerError> {
+        let mut inner = self.inner.lock().map_err(|_| LedgerError::Poisoned)?;
+        inner.published_needs.insert((holder, owner), bytes);
+        Ok(inner
+            .published_needs
+            .iter()
+            .filter(|((_, published), _)| *published == owner)
+            .fold(0_usize, |total, (_, bytes)| total.saturating_add(*bytes)))
+    }
+
+    /// Takes the turn to retry a refused request, if no other holder has it.
+    pub fn take_retry_turn(&self, holder: u64) -> bool {
+        self.inner.lock().is_ok_and(|mut inner| {
+            let free = inner.retry_turn.is_none_or(|current| current == holder);
+            if free {
+                inner.retry_turn = Some(holder);
+            }
+            free
+        })
+    }
+
+    /// Gives the retry turn back, once the retry has loaded, been refused again or been dropped.
+    pub fn give_back_retry_turn(&self, holder: u64) {
+        if let Ok(mut inner) = self.inner.lock()
+            && inner.retry_turn == Some(holder)
+        {
+            inner.retry_turn = None;
+        }
+    }
+
+    /// What every holder other than `holder` has published for `owner`.
+    pub fn published_need_of_others(
+        &self,
+        holder: u64,
+        owner: AllocationOwner,
+    ) -> Result<usize, LedgerError> {
+        let inner = self.inner.lock().map_err(|_| LedgerError::Poisoned)?;
+        Ok(inner
+            .published_needs
+            .iter()
+            .filter(|((published_holder, published_owner), _)| {
+                *published_holder != holder && *published_owner == owner
+            })
+            .fold(0_usize, |total, (_, bytes)| total.saturating_add(*bytes)))
+    }
+
+    /// Withdraws what `holder` published for `owner` (or for every owner when `None`): the
+    /// figure is no longer known to be true, for example once the owner is back under its cap
+    /// and the holder stops measuring, or when the holder closes.
+    pub fn retract_owner_need(&self, holder: u64, owner: Option<AllocationOwner>) {
+        if let Ok(mut inner) = self.inner.lock() {
+            if owner.is_none() && inner.retry_turn == Some(holder) {
+                inner.retry_turn = None;
+            }
+            inner
+                .published_needs
+                .retain(|(published_holder, published_owner), _| {
+                    *published_holder != holder
+                        || owner.is_some_and(|owner| owner != *published_owner)
+                });
+        }
     }
 
     /// The pressure a build reports when `unevictable` bytes of `owner` cannot fit its hard cap.
@@ -3996,6 +4090,53 @@ mod tests {
         let allocations = committed.retire_and_settle(&mut token).unwrap();
         assert_eq!(allocations.len(), 1);
         assert_eq!(ledger.snapshot().unwrap().charged, 1_400);
+    }
+
+    #[test]
+    fn needs_are_summed_across_holders_and_one_holder_retries_at_a_time() {
+        let ledger = AllocationLedger::new(1_000, 0);
+        let (first, second) = (ledger.register_need_holder(), ledger.register_need_holder());
+        assert_ne!(first, second);
+        let evidence = AllocationOwner::Evidence;
+        assert_eq!(
+            ledger.publish_owner_need(first, evidence, 300).unwrap(),
+            300
+        );
+        assert_eq!(
+            ledger.publish_owner_need(second, evidence, 500).unwrap(),
+            800
+        );
+        // A figure replaces the holder's last one, and owners are kept apart.
+        assert_eq!(
+            ledger.publish_owner_need(first, evidence, 100).unwrap(),
+            600
+        );
+        assert_eq!(
+            ledger
+                .publish_owner_need(first, AllocationOwner::Summary, 40)
+                .unwrap(),
+            40
+        );
+        assert_eq!(
+            ledger.published_need_of_others(first, evidence).unwrap(),
+            500
+        );
+        assert_eq!(
+            ledger.published_need_of_others(second, evidence).unwrap(),
+            100
+        );
+        // One holder at a time may retry a refused request.
+        assert!(ledger.take_retry_turn(first));
+        assert!(ledger.take_retry_turn(first));
+        assert!(!ledger.take_retry_turn(second));
+        ledger.give_back_retry_turn(second);
+        assert!(!ledger.take_retry_turn(second));
+        ledger.give_back_retry_turn(first);
+        assert!(ledger.take_retry_turn(second));
+        // A holder which goes takes its figures and its turn with it.
+        ledger.retract_owner_need(second, None);
+        assert_eq!(ledger.published_need_of_others(first, evidence).unwrap(), 0);
+        assert!(ledger.take_retry_turn(first));
     }
 
     #[test]

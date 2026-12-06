@@ -100,6 +100,10 @@ where
                 refusal: None,
                 speculation_refusal: None,
                 foreground_pressure_refusal: None,
+                foreground_pressure: None,
+                refused_while_others_needed: 0,
+                refused_contract_epoch: 0,
+                retrying_since: None,
                 vertical_residency_budget_limited: false,
                 vertical_residency_failed: false,
                 vertical_read_residency: None,
@@ -122,6 +126,7 @@ where
         self.actor.cancel_speculation_for(owner);
         self.presentation.remove_owner(presentation_owner(owner));
         self.last_measured_scene_by_owner.remove(&owner);
+        self.actor.store_mut().set_live_horizon(owner.get(), None);
         let removed = self.lanes.remove(&owner).is_some();
         if removed {
             self.reclassify_presentation_cache(true);
@@ -747,6 +752,89 @@ where
                 // A staged scene build is worker-owned presentation work for this owner.
                 || lane.scene_build.is_some(),
         })
+    }
+
+    /// The refusal this owner's current camera inherits: its source horizon was already refused
+    /// for memory, so nothing is decoded for it again until the horizon, the budget or an
+    /// explicit retry changes that. A camera update which lands here must be told so. Left
+    /// unanswered, the request has no work and no result, which the session can only report as
+    /// an internal failure.
+    #[must_use]
+    pub fn latched_foreground_pressure(
+        &self,
+        owner: SourceOwnerId,
+    ) -> Option<(GenomicInterval, rgv_alignment_scene::LedgerError)> {
+        let lane = self.lanes.get(&owner)?;
+        let horizon = lane.desired.as_ref()?.source_horizon;
+        (lane.foreground_pressure_refusal == Some(horizon))
+            .then_some(lane.foreground_pressure)
+            .flatten()
+            .map(|pressure| (horizon, pressure))
+    }
+
+    /// Why this owner has nothing left to run, in words, for the log. It is asked for only when a
+    /// frame is about to be sent that is neither complete nor owned by any queue: the state the
+    /// session reports as a liveness failure. Every latch that can stop work is named, so the
+    /// record shows which one did.
+    #[must_use]
+    pub fn owner_idle_explanation(&self, owner: SourceOwnerId) -> Option<Arc<str>> {
+        let lane = self.lanes.get(&owner)?;
+        let schedule = self.actor.schedule();
+        let prepared = self.presentation.prepared_for(presentation_owner(owner));
+        let row_pause = lane
+            .foreground_row_pause
+            .as_ref()
+            .map(|pause| match &pause.cause {
+                super::lane::ForegroundRowPresentationPauseCause::Failed(message) => {
+                    format!("failed: {message}")
+                }
+                super::lane::ForegroundRowPresentationPauseCause::Pressure(_) => {
+                    "pressure".to_owned()
+                }
+            });
+        Some(Arc::from(format!(
+            "desired camera {:?}, source horizon {:?}, prepared interval {:?} |              prepared scene: interval {:?}, evidence covers horizon {:?}, atlas {:?} |              foreground intent {:?}, pending {}, queue slots {}, foreground work {} ,              speculation pending {} | prepared covers desired {}, roots cover desired except rows {},              needs row presentation {}, row pause {:?} (applies to current authority {}),              needs vertical residency {}, scene build in flight {}, scene build failed {} |              refusal {:?}, foreground pressure refusal {:?}, speculation refusal {:?},              vertical residency budget limited {}, vertical residency failed {},              optional work paused {}, filter reference horizon {:?}, contract epoch {}",
+            lane.desired
+                .as_ref()
+                .map(|desired| desired.camera.interval()),
+            lane.desired.as_ref().map(|desired| desired.source_horizon),
+            lane.desired
+                .as_ref()
+                .map(|desired| desired.prepared_interval),
+            prepared.map(|scene| scene.prepared_interval()),
+            prepared
+                .zip(lane.desired.as_ref())
+                .map(|(scene, desired)| scene
+                    .reads()
+                    .evidence()
+                    .coverage()
+                    .covers(desired.source_horizon)),
+            prepared.map(|scene| scene.reads().atlas().interval()),
+            schedule
+                .desired_foreground_for(owner)
+                .map(|intent| (intent.sequence(), intent.spec().target())),
+            schedule.foreground_pending_for(owner),
+            schedule.pending_slots(),
+            schedule.foreground_work_pending(),
+            schedule.speculation_pending_for(owner),
+            lane.prepared_covers_desired(owner, &self.presentation),
+            lane.current_roots_cover_desired_except_rows(owner, &self.presentation),
+            lane.needs_foreground_row_presentation(owner, &self.presentation),
+            row_pause,
+            lane.foreground_row_pause(owner, &self.presentation)
+                .is_some(),
+            lane.needs_vertical_residency(owner, &self.presentation),
+            lane.scene_build.is_some(),
+            lane.scene_build_failed,
+            lane.refusal,
+            lane.foreground_pressure_refusal,
+            lane.speculation_refusal,
+            lane.vertical_residency_budget_limited,
+            lane.vertical_residency_failed,
+            lane.optional_work_paused,
+            lane.filter_reference_horizon,
+            lane.contract_epoch,
+        )))
     }
 
     /// Whether user-visible source work (a control, an unserved foreground intent, or an active

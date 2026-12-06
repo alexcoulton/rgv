@@ -101,6 +101,9 @@ pub struct AlignmentBoundedTrim {
     /// The in-flight request which was abandoned because unevictable content alone exceeds an
     /// owner's hard cap. It is latched: the caller reports it once.
     pub pressure: Option<AlignmentSceneOwnerPressure>,
+    /// A lane whose memory refusal no longer stands: the other tracks need clearly less than
+    /// when it was made. It is to be asked again. One is lifted per trim.
+    pub refusal_lifted: Option<SourceOwnerId>,
 }
 
 /// Source-level coordinator event. A source actor is shared by all panel owners; publication is

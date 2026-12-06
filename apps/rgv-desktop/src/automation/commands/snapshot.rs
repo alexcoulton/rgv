@@ -665,6 +665,9 @@ impl Viewer {
                         scene_phase_detail: projection
                             .and_then(|projection| projection.navigation.detail())
                             .map(str::to_owned),
+                        scene_history: projection.map_or_else(Vec::new, |projection| {
+                            projection.navigation.journal_lines()
+                        }),
                         scene_revision: presented_scene
                             .and_then(|presented| presented.lane.scene_revision())
                             .map(|revision| format!("{:?}", revision.fingerprint())),
@@ -1140,6 +1143,25 @@ impl Viewer {
             alignment_scene_transient_high_water_bytes: scene_budget.transient_high_water_bytes,
             alignment_scene_pinned_bytes: scene_budget.pinned_bytes,
             alignment_scene_pinned_overage_bytes: scene_budget.pinned_overage_bytes,
+            alignment_scene_usage_by_kind: [
+                rgv_alignment_scene::AllocationOwner::Evidence,
+                rgv_alignment_scene::AllocationOwner::Summary,
+                rgv_alignment_scene::AllocationOwner::Presentation,
+                rgv_alignment_scene::AllocationOwner::Gpu,
+            ]
+            .into_iter()
+            .filter_map(|owner| self.session.alignment_scene_ledger.owner_usage(owner).ok())
+            .map(|usage| {
+                format!(
+                    "{:?}: charged {} MiB, pinned {} MiB, share {} MiB, cap {} MiB",
+                    usage.owner,
+                    usage.charged >> 20,
+                    usage.pinned >> 20,
+                    usage.soft_budget >> 20,
+                    usage.hard_cap >> 20,
+                )
+            })
+            .collect(),
             alignment_scene_active_replacement_bundle: scene_budget.active_replacement_bundle,
             alignment_scene_budget_refreshes: scene_budget.refreshes,
             alignment_scene_diagnostics,

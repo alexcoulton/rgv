@@ -51,6 +51,21 @@ fn a_staged_build_publishes_exactly_what_the_single_call_build_publishes() {
     assert_eq!(signature, scene_signature(&monolithic));
     let work = staged.source.owner_work_state(staged.owner()).unwrap();
     assert!(!work.source_pending && !work.presentation_pending);
+    // The failure record relies on this account naming each latch that can stop work.
+    let explanation = staged
+        .source
+        .owner_idle_explanation(staged.owner())
+        .unwrap();
+    for latch in [
+        "desired camera",
+        "foreground intent",
+        "prepared covers desired true",
+        "row pause",
+        "scene build failed false",
+        "foreground pressure refusal",
+    ] {
+        assert!(explanation.contains(latch), "{latch}: {explanation}");
+    }
 }
 
 #[test]

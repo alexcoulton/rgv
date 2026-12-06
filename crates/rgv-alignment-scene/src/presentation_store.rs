@@ -81,6 +81,10 @@ struct CachedSummaryPage {
 #[derive(Debug)]
 pub struct AlignmentPresentationStore {
     ledger: AllocationLedger,
+    /// This store's identity among those sharing the ledger: see `publish_owner_need`.
+    need_holder: u64,
+    /// The prepared scenes last measured (by revision), and the bytes of their pages.
+    prepared_need: Option<(Vec<SceneRevision>, usize)>,
     read_pages: HashMap<AlignmentPageKey, CachedReadPage>,
     summary_pages: HashMap<SummaryPageKey, CachedSummaryPage>,
     /// Ordered LRU ownership directory. Page maps remain the identity lookup; this index makes
@@ -126,10 +130,18 @@ pub struct AlignmentReadPageReuseStats {
     pub builds: u64,
 }
 
+impl Drop for AlignmentPresentationStore {
+    fn drop(&mut self) {
+        self.ledger.retract_owner_need(self.need_holder, None);
+    }
+}
+
 impl AlignmentPresentationStore {
     #[must_use]
     pub fn new(ledger: AllocationLedger) -> Self {
         Self {
+            need_holder: ledger.register_need_holder(),
+            prepared_need: None,
             ledger,
             read_pages: HashMap::new(),
             summary_pages: HashMap::new(),
@@ -143,6 +155,49 @@ impl AlignmentPresentationStore {
             read_page_reuse: AlignmentReadPageReuseStats::default(),
             next_revision: 1,
         }
+    }
+
+    /// Tells the ledger what this track's prepared scenes need of the presentation owner: the
+    /// bytes of their pages. Other tracks' scene builds are held to the cap less this. Measured
+    /// again only when the set of prepared scenes changes.
+    fn publish_prepared_need(&mut self) -> Result<(), AlignmentPresentationStoreError> {
+        let mut revisions = self
+            .prepared_by_owner
+            .values()
+            .map(|snapshot| snapshot.revision())
+            .collect::<Vec<_>>();
+        revisions.sort_unstable();
+        if self
+            .prepared_need
+            .as_ref()
+            .is_none_or(|(measured, _)| *measured != revisions)
+        {
+            let mut seen = HashSet::<AllocationId>::new();
+            let mut bytes = 0_usize;
+            for snapshot in self.prepared_by_owner.values() {
+                let pages = snapshot
+                    .reads()
+                    .pages()
+                    .iter()
+                    .map(|page| page.allocation())
+                    .chain(
+                        snapshot
+                            .summary_pages()
+                            .iter()
+                            .map(|page| page.allocation()),
+                    );
+                for allocation in pages {
+                    if seen.insert(allocation.id()) {
+                        bytes = bytes.saturating_add(allocation.snapshot()?.charged_capacity);
+                    }
+                }
+            }
+            self.prepared_need = Some((revisions, bytes));
+        }
+        let bytes = self.prepared_need.as_ref().map_or(0, |(_, bytes)| *bytes);
+        self.ledger
+            .publish_owner_need(self.need_holder, AllocationOwner::Presentation, bytes)?;
+        Ok(())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -222,6 +277,24 @@ impl AlignmentPresentationStore {
         let mut read_pages = Vec::with_capacity(page_capacity);
         let mut read_identities = Vec::with_capacity(page_capacity);
         let reference_stamp = reference_slice_stamp(reference);
+        // A scene's pages are built here one after another, and a scene is pinned whole once
+        // published. Trimming afterwards cannot release it, so the cap is enforced while it is
+        // being built: against what every other track's prepared scenes already need. Without
+        // this one wide view of long reads built several gigabytes of pages under a budget
+        // which allowed two, and stayed.
+        let page_limit = self.ledger.is_bounded().then(|| {
+            let cap = self
+                .ledger
+                .owner_usage(AllocationOwner::Presentation)
+                .map_or(usize::MAX, |usage| usage.hard_cap);
+            let others = self
+                .ledger
+                .published_need_of_others(self.need_holder, AllocationOwner::Presentation)
+                .unwrap_or(0);
+            (cap, others)
+        });
+        let mut scene_page_bytes = 0_usize;
+        let mut counted_pages = HashSet::<AllocationId>::new();
         for row_block in row_blocks {
             for genomic_tile in genomic_tiles.iter().copied() {
                 for family in read_families.iter().copied() {
@@ -248,6 +321,27 @@ impl AlignmentPresentationStore {
                         reservation_kind,
                         revision_number,
                     )?;
+                    if let Some((cap, others)) = page_limit
+                        && counted_pages.insert(page.allocation().id())
+                    {
+                        scene_page_bytes = scene_page_bytes
+                            .saturating_add(page.allocation().snapshot()?.charged_capacity);
+                        let needed = others.saturating_add(scene_page_bytes);
+                        if needed > cap {
+                            // The pages built so far stay in the cache unpinned, where the next
+                            // trim releases them.
+                            return Err(LedgerError::BudgetExceeded {
+                                requested: needed,
+                                charged: self
+                                    .ledger
+                                    .owner_usage(AllocationOwner::Presentation)?
+                                    .charged,
+                                reserved: 0,
+                                limit: cap,
+                            }
+                            .into());
+                        }
+                    }
                     // The page was either built from these roots or resolved by reproducing
                     // its identity from them; the scene re-checks that binding per page.
                     read_identities.push(page.identity());
@@ -292,6 +386,28 @@ impl AlignmentPresentationStore {
                     revision_number,
                 )?,
             );
+            // The scene's summary pages count towards the same limit as its read pages.
+            if let Some((cap, others)) = page_limit
+                && let Some(page) = summary_pages.last()
+            {
+                if counted_pages.insert(page.allocation().id()) {
+                    scene_page_bytes = scene_page_bytes
+                        .saturating_add(page.allocation().snapshot()?.charged_capacity);
+                }
+                let needed = others.saturating_add(scene_page_bytes);
+                if needed > cap {
+                    return Err(LedgerError::BudgetExceeded {
+                        requested: needed,
+                        charged: self
+                            .ledger
+                            .owner_usage(AllocationOwner::Presentation)?
+                            .charged,
+                        reserved: 0,
+                        limit: cap,
+                    }
+                    .into());
+                }
+            }
         }
         let snapshot = AlignmentSceneSnapshot::new_with_annotation(
             revision,
@@ -759,6 +875,7 @@ impl AlignmentPresentationStore {
             return Ok(trim);
         }
         let owner = AllocationOwner::Presentation;
+        self.publish_prepared_need()?;
         let usage = self.ledger.owner_usage(owner)?;
         if usage.overage() == 0 {
             return Ok(trim);

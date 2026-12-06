@@ -144,6 +144,7 @@ pub fn poll_alignment_events<H: PresentationHost>(host: &mut H) {
     let mut reference_panels_to_request = BTreeSet::new();
     let mut highlight_panels_to_synchronize = BTreeSet::new();
     let mut ownerless_progress_frames = Vec::new();
+    let mut refusals_lifted = Vec::new();
     for (track_id, event) in events {
         let session = host.session_mut();
         let Some(track_index) = session
@@ -188,6 +189,8 @@ pub fn poll_alignment_events<H: PresentationHost>(host: &mut H) {
                 published_scene,
                 frame,
                 work,
+                idle,
+                pressure_follows,
                 telemetry,
                 update,
             } => {
@@ -385,16 +388,47 @@ pub fn poll_alignment_events<H: PresentationHost>(host: &mut H) {
                                 );
                             }
                             ownerless_progress_frames.retain(
-                                |(candidate_track, candidate_panel, _, _)| {
+                                |(candidate_track, candidate_panel, _, _, _)| {
                                     *candidate_track != track_id || *candidate_panel != panel_id
                                 },
                             );
-                            if !work.source_pending && !work.presentation_pending {
+                            // A frame the worker has already answered with a refusal is
+                            // unowned by design; that refusal settles the request.
+                            if !work.source_pending
+                                && !work.presentation_pending
+                                && !pressure_follows
+                            {
+                                // Everything the failure record will need is taken now, while
+                                // the frame that proves the state is in hand.
+                                let evidence = format!(
+                                    "frame cause {cause:?}, camera sequence {}, camera {:?}, covered {:?}, \
+                                     rows requested {:?} covered {:?}, scene contracts current {}, \
+                                     reference products current {}, reference {:?}, individual reads {:?}, \
+                                     vertical residency {:?}, snapshot prepared {:?}, published scene {:?} | \
+                                     worker: {}",
+                                    frame.camera_sequence,
+                                    frame.camera.interval(),
+                                    frame.covered_interval,
+                                    frame.requested_rows,
+                                    frame.covered_rows,
+                                    frame.scene_contracts_current,
+                                    frame.reference_products_current,
+                                    frame.reference_requirement,
+                                    frame.individual_reads,
+                                    frame.vertical_residency,
+                                    frame
+                                        .snapshot
+                                        .as_ref()
+                                        .map(|snapshot| snapshot.prepared_interval()),
+                                    published_scene,
+                                    idle.as_deref().unwrap_or("no explanation was sent"),
+                                );
                                 ownerless_progress_frames.push((
                                     track_id,
                                     panel_id,
                                     request_token,
                                     frame.camera,
+                                    evidence,
                                 ));
                             }
                         }
@@ -975,6 +1009,28 @@ pub fn poll_alignment_events<H: PresentationHost>(host: &mut H) {
                 }
                 rebuild_display = true;
             }
+            AlignmentSceneEngineEvent::RefusalLifted {
+                owner,
+                request_token,
+            } => {
+                // Asked again only if this is still the refused request: a newer navigation has
+                // its own answer on the way.
+                let lifted = session.alignment_tracks[track_index]
+                    .projections
+                    .iter()
+                    .find(|(_, projection)| projection.scene_owner == Some(owner))
+                    .filter(|(_, projection)| {
+                        projection.navigation.phase() == AlignmentNavigationPhase::Unavailable
+                            && alignment_scene_event_token_is_current(
+                                projection.navigation.request_token(),
+                                Some(request_token),
+                            )
+                    })
+                    .map(|(panel_id, _)| *panel_id);
+                if let Some(panel_id) = lifted {
+                    refusals_lifted.push((panel_id, track_id));
+                }
+            }
             AlignmentSceneEngineEvent::LaneInserted { .. }
             | AlignmentSceneEngineEvent::LaneRemoved { .. }
             | AlignmentSceneEngineEvent::PresentationPrewarmed { .. }
@@ -987,7 +1043,7 @@ pub fn poll_alignment_events<H: PresentationHost>(host: &mut H) {
     // otherwise an earlier progress frame can replace the real terminal error with a
     // synthetic liveness failure. A later frame for the same lane supersedes the candidate
     // above, and a terminal event makes it inadmissible here.
-    for (track_id, panel_id, request_token, camera) in ownerless_progress_frames {
+    for (track_id, panel_id, request_token, camera, evidence) in ownerless_progress_frames {
         let session = host.session_mut();
         let Some(track_index) = session
             .alignment_tracks
@@ -1007,6 +1063,25 @@ pub fn poll_alignment_events<H: PresentationHost>(host: &mut H) {
             .navigation
             .fail_if_source_owner_is_idle(false, false)
         {
+            // This failure means the worker and the session disagree about who owes the next
+            // step, so it is written out in full where it happens: the frame that proved it,
+            // the worker's account of every latch, and the steps that led here. Without this
+            // the only trace is the one-line message, which cannot be diagnosed afterwards.
+            let track = &session.alignment_tracks[track_index];
+            tracing::error!(
+                track_id = track_id.get(),
+                track = %track.config.name,
+                panel_id = panel_id.get(),
+                request_token = request_token.get(),
+                %evidence,
+                history = %track
+                    .projections
+                    .get(&panel_id)
+                    .map(|projection| projection.navigation.journal_lines().join("\n    "))
+                    .unwrap_or_default(),
+                "alignment liveness failure: the worker went idle before this target was complete"
+            );
+            let projection = session.alignment_tracks[track_index].projection_mut(panel_id);
             projection.finish_checking();
             projection.unavailable = Some(
                     "Internal liveness failure: the alignment worker became idle before completing this target"
@@ -1017,6 +1092,17 @@ pub fn poll_alignment_events<H: PresentationHost>(host: &mut H) {
             }
             rebuild_display = true;
         }
+    }
+
+    // Memory the other tracks held has been released: a track refused for want of it loads now,
+    // without the user having to move the view.
+    for (panel_id, track_id) in refusals_lifted {
+        tracing::warn!(
+            track_id = track_id.get(),
+            panel_id = panel_id.get(),
+            "reads refused for memory are being asked for again: other tracks released memory"
+        );
+        super::dispatch::request_alignment_scene_camera_update(host, panel_id, track_id);
     }
 
     if !reference_panels_to_request.is_empty() {
@@ -1161,7 +1247,7 @@ pub fn poll_alignment_events<H: PresentationHost>(host: &mut H) {
     host.request_redraw();
 }
 
-const REFUSAL_OPENING: &str = "Too many reads to show here: they need ";
+const REFUSAL_OPENING: &str = "Too many reads to show here: they need more than ";
 const REFUSAL_MIDDLE: &str = " MiB and the cache allows ";
 
 /// The sizes a refusal notice names, in MiB: what the reads need and what the cache allows.
@@ -1213,10 +1299,13 @@ fn reads_refused_message(pressure: &str) -> String {
     };
     let mebibytes = |bytes: u64| bytes.div_ceil(1 << 20);
     match (bytes_after("requested"), bytes_after("limit")) {
+        // Loading stops as soon as the limit is passed, so the size asked for is where it gave
+        // up: a lower bound, often only a little over the limit. It is worded as one, and never
+        // as the limit itself, which read as "they need what the cache allows".
         (Some(needed), Some(limit)) => format!(
             "{REFUSAL_OPENING}{}{REFUSAL_MIDDLE}{} MiB. Coverage is shown without them. Raise \
              the cache budget in Settings; a track set to Complete can be set to Downsampled.",
-            mebibytes(needed),
+            mebibytes(needed.saturating_sub(1)).max(mebibytes(limit)),
             mebibytes(limit)
         ),
         _ => format!(
@@ -1238,7 +1327,7 @@ mod reads_refused_message_tests {
              limit 429491122",
         );
         assert!(message.starts_with(
-            "Too many reads to show here: they need 410 MiB and the cache allows 410 MiB."
+            "Too many reads to show here: they need more than 410 MiB and the cache allows 410 MiB."
         ));
         assert!(message.ends_with("a track set to Complete can be set to Downsampled."));
         // The window reads the sizes back to offer a budget that fits.

@@ -646,10 +646,16 @@ impl Viewer {
                                     "Complete alignment presentation is cache-budget limited: the minimum exact presentation exceeds the configured capacity by {} MiB",
                                     required_bytes.saturating_add((1 << 20) - 1) >> 20,
                                 );
-                                self.settle_alignment_navigation_gpu_budget_limited(&message);
-                                self.report_warning(message);
-                                self.mark_display_dirty("explicit display invalidation");
-                                self.window.request_redraw();
+                                // Settling redraws, and the redraw comes straight back
+                                // here: once is enough for a target which has not changed.
+                                if !self.alignment_gpu_budget_limit_is_settled(target_revision) {
+                                    self.alignment_gpu_budget_limited =
+                                        Some((target_revision, std::time::Instant::now()));
+                                    self.settle_alignment_navigation_gpu_budget_limited(&message);
+                                    self.report_warning(message);
+                                    self.mark_display_dirty("explicit display invalidation");
+                                    self.window.request_redraw();
+                                }
                                 return;
                             } else {
                                 self.defer_alignment_gpu_publication_for_cross_owner_reclaim(

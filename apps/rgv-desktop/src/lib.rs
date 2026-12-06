@@ -248,14 +248,95 @@ fn install_crash_log() {
     }));
 }
 
+/// The file warnings and errors are also written to: `rgv.log` beside the settings. Standard
+/// error is lost when RGV is opened from the Finder or the Dock, and a failure is usually
+/// noticed only after the fact, so its record has to outlive the window it happened in.
+fn failure_log_path() -> Option<std::path::PathBuf> {
+    Some(
+        launch::default_landmark_user_directory()?
+            .parent()?
+            .join("rgv.log"),
+    )
+}
+
+/// Once the failure log is larger than this it is moved aside to `rgv.log.1` (replacing the
+/// previous one) and started again, so the two files together never hold more than twice
+/// this. The check is made on every write, not only at launch: a warning repeated in a loop
+/// must not be able to fill the disk.
+const FAILURE_LOG_ROTATE_BYTES: u64 = 4 * 1024 * 1024;
+
+/// The failure log as a writer which rotates itself.
+struct FailureLog {
+    path: std::path::PathBuf,
+    file: std::fs::File,
+    written: u64,
+}
+
+impl FailureLog {
+    fn open() -> Option<Self> {
+        let path = failure_log_path()?;
+        std::fs::create_dir_all(path.parent()?).ok()?;
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+            .ok()?;
+        let written = file.metadata().map_or(0, |metadata| metadata.len());
+        Some(Self {
+            path,
+            file,
+            written,
+        })
+    }
+}
+
+impl std::io::Write for FailureLog {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if self.written > FAILURE_LOG_ROTATE_BYTES {
+            let _ = std::fs::rename(&self.path, self.path.with_extension("log.1"));
+            self.file = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&self.path)?;
+            self.written = 0;
+        }
+        let count = self.file.write(bytes)?;
+        self.written = self.written.saturating_add(count as u64);
+        Ok(count)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.file.flush()
+    }
+}
+
+/// Logging goes to standard error as before (level set by `RUST_LOG`, `rgv=info` by default),
+/// and every warning and error from RGV's own code also goes to the failure log.
+fn install_logging() {
+    use tracing_subscriber::{Layer as _, layer::SubscriberExt as _, util::SubscriberInitExt as _};
+    let console = tracing_subscriber::fmt::layer().with_filter(
+        tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "rgv=info".into()),
+    );
+    let file = FailureLog::open().map(|file| {
+        tracing_subscriber::fmt::layer()
+            .with_ansi(false)
+            .with_writer(std::sync::Mutex::new(file))
+            .with_filter(tracing_subscriber::EnvFilter::new("rgv=warn"))
+    });
+    tracing_subscriber::registry()
+        .with(console)
+        .with(file)
+        .init();
+    tracing::warn!(
+        version = env!("CARGO_PKG_VERSION"),
+        process = std::process::id(),
+        "RGV started; warnings and errors from this run follow"
+    );
+}
+
 pub fn run() -> Result<()> {
     let process_started = Instant::now();
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "rgv=info".into()),
-        )
-        .init();
+    install_logging();
     install_crash_log();
     install_served_sources();
 
@@ -1459,6 +1540,10 @@ struct Viewer {
     alignment_gpu_top_up_in_progress: bool,
     alignment_capacity_reclaim: Option<AlignmentCapacityReclaimCycle>,
     alignment_capacity_reclaim_clock: u64,
+    /// The alignment target last settled as limited by the GPU budget, and when. The same
+    /// target is not put through reclaim again straight away: see
+    /// `alignment_gpu_budget_limit_is_settled`.
+    alignment_gpu_budget_limited: Option<(u64, std::time::Instant)>,
     alignment_gpu_speculation_gate: AlignmentGpuSpeculationGate,
     alignment_panel_scene_stores: HashMap<PanelId, AlignmentPanelSceneStore>,
     alignment_scene_publication_authority: AlignmentScenePublicationAuthority,

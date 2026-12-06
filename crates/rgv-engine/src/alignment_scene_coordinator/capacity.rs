@@ -26,6 +26,12 @@ pub(crate) struct ForegroundWorkingSetSample {
     pub(crate) bytes: usize,
 }
 
+/// The least the other tracks' need must fall by before a refused request is asked again.
+const REFUSAL_RELIEF_BYTES: usize = 64 << 20;
+/// How long a lifted refusal may wait for the view to be asked for again before its turn
+/// passes to another track.
+const RETRY_START_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
+
 impl<B> AlignmentSceneSourceCoordinator<B>
 where
     B: CanonicalAlignmentSourceBackend,
@@ -175,12 +181,19 @@ where
         &mut self,
         budget: usize,
     ) -> Result<AlignmentCoordinatorPressure, AlignmentSceneCoordinatorError<B::Error>> {
+        // The budget is sent again whenever the workspace rebalances it, which is often and
+        // usually with the same number (a pane changing height is enough). Only more room is a
+        // new admission decision. Clearing refusals on every message made each refused track
+        // load its whole view again, be refused again, and so on for as long as panes moved.
+        let cap_before = self
+            .actor
+            .store()
+            .ledger()
+            .owner_usage(AllocationOwner::Evidence)
+            .map_or(0, |usage| usage.hard_cap);
         for lane in self.lanes.values_mut() {
-            // A budget change is an explicit new admission decision. A prior background refusal
-            // must not permanently suppress work after the user grants more room.
             lane.vertical_residency_budget_limited = false;
             lane.vertical_residency_failed = false;
-            lane.foreground_pressure_refusal = None;
             lane.speculation_refusal = None;
         }
         let speculation_was_pending = self.actor.schedule().desired_speculation().is_some()
@@ -203,6 +216,18 @@ where
             self.reconcile_vertical_residency_after_reclaim();
         }
         let evidence = self.actor.store_mut().reduce_budget(budget)?;
+        let ledger = self.actor.store().ledger();
+        let more_room = !ledger.is_bounded()
+            || ledger
+                .owner_usage(AllocationOwner::Evidence)
+                .is_ok_and(|usage| usage.hard_cap > cap_before);
+        if more_room {
+            // A prior refusal must not suppress work after the user grants more room.
+            for lane in self.lanes.values_mut() {
+                lane.foreground_pressure_refusal = None;
+                lane.foreground_pressure = None;
+            }
+        }
         let progress = self
             .actor
             .store()
@@ -333,6 +358,65 @@ where
         if !self.actor.store().ledger().is_bounded() {
             return Ok(outcome);
         }
+        // A refusal stands only while its reason does. It was made because every track's needs
+        // together passed the cap; once the scenes being shown need clearly less (a track moved
+        // to a smaller view, or closed), the refused request is asked again. Scenes shown, not
+        // loads in flight: tracks refused together each let go of what they had loaded, and
+        // counting that as room made them all load again beside whichever had been shown,
+        // until nothing fitted and nothing was shown. Without this it stayed refused until the user
+        // moved the view, however much room had appeared.
+        //
+        // One track retries at a time. Tracks refused together see each other release what they
+        // had loaded, and would all retry at once, pass the cap at once and be refused again
+        // without end. In turn, the first that fits stays, and each of the rest is refused once
+        // more against a need that no longer changes.
+        let others_need = self.actor.store().scenes_needed_by_all();
+        let relief = REFUSAL_RELIEF_BYTES.max(
+            self.actor
+                .store()
+                .ledger()
+                .owner_usage(AllocationOwner::Evidence)
+                .map_or(usize::MAX, |usage| usage.hard_cap / 32),
+        );
+        let mut retrying = false;
+        let owners = self.lanes.keys().copied().collect::<Vec<_>>();
+        for owner in owners {
+            let pending = self.actor.schedule().foreground_pending_for(owner);
+            let complete = self.lanes[&owner]
+                .frame(owner, &self.presentation)
+                .is_some_and(|frame| frame.visible_complete());
+            let lane = self
+                .lanes
+                .get_mut(&owner)
+                .expect("the owner was just listed");
+            let horizon = lane.desired.as_ref().map(|desired| desired.source_horizon);
+            let refused = lane.foreground_pressure_refusal.is_some()
+                && lane.foreground_pressure_refusal == horizon;
+            if let Some(since) = lane.retrying_since {
+                // The turn ends when the retry loads, is refused again, or was never taken up.
+                let waiting_to_start = !pending && since.elapsed() < RETRY_START_GRACE;
+                if !refused && !complete && (pending || waiting_to_start) {
+                    retrying = true;
+                } else {
+                    lane.retrying_since = None;
+                }
+            } else if refused
+                && outcome.refusal_lifted.is_none()
+                && !retrying
+                && others_need.saturating_add(relief) <= lane.refused_while_others_needed
+                && self.actor.store().take_retry_turn()
+            {
+                lane.foreground_pressure_refusal = None;
+                lane.foreground_pressure = None;
+                lane.scene_build_failed = false;
+                lane.retrying_since = Some(std::time::Instant::now());
+                outcome.refusal_lifted = Some(owner);
+                retrying = true;
+            }
+        }
+        if !retrying {
+            self.actor.store().give_back_retry_turn();
+        }
         let presentation = self.presentation.trim_to_owner_budget(maximum_entries)?;
         if presentation.evicted_read_pages > 0 {
             self.reconcile_vertical_residency_after_reclaim();
@@ -341,6 +425,7 @@ where
         outcome.complete = presentation.complete;
         let mut pressure = presentation.pressure;
         let mut evidence_pressure = false;
+        let mut summary_pressure = false;
         // The second pass runs only after read-ahead was withdrawn from the shield.
         for _ in 0..2 {
             let shielded = self.bounded_trim_shield();
@@ -356,6 +441,9 @@ where
                 .saturating_add(evidence.evicted_entries);
             outcome.complete &= evidence.complete;
             if evidence.pressure_owner != Some(AllocationOwner::Evidence) {
+                // Summaries are counted as reads load, so a load can pass the summary cap as
+                // well as the evidence cap. It is the same load which has to stop.
+                summary_pressure = evidence.pressure_owner == Some(AllocationOwner::Summary);
                 pressure = pressure.or(evidence.pressure);
                 break;
             }
@@ -369,14 +457,21 @@ where
         let Some(pressure) = pressure else {
             return Ok(outcome);
         };
+        let others_need = self.actor.store().scenes_needed_by_all();
         // Only evidence pressure is relieved by stopping a decode; derived owners give way at
         // the scene build which is producing their content.
-        if evidence_pressure && let Some(work) = self.actor.abort_active_foreground() {
+        if (evidence_pressure || summary_pressure)
+            && let Some(work) = self.actor.abort_active_foreground()
+        {
             let owner = work.intent().owner();
             if let Some(lane) = self.lanes.get_mut(&owner) {
                 lane.foreground_pressure_refusal =
                     lane.desired.as_ref().map(|desired| desired.source_horizon);
+                lane.foreground_pressure = Some(pressure);
+                lane.refused_while_others_needed = others_need;
+                lane.refused_contract_epoch = lane.contract_epoch;
             }
+            self.log_memory_refusal(owner, work.intent().spec().target(), pressure);
             outcome.pressure = Some(AlignmentSceneOwnerPressure {
                 owner,
                 target: work.intent().spec().target(),
@@ -414,8 +509,12 @@ where
             lane.scene_build = None;
             lane.scene_build_failed = true;
             lane.foreground_pressure_refusal = Some(target);
+            lane.foreground_pressure = Some(pressure);
+            lane.refused_while_others_needed = others_need;
+            lane.refused_contract_epoch = lane.contract_epoch;
             self.actor.cancel_foreground_for(owner);
             self.actor.cancel_speculation_for(owner);
+            self.log_memory_refusal(owner, target, pressure);
             outcome.pressure = Some(AlignmentSceneOwnerPressure {
                 owner,
                 target,
@@ -426,6 +525,66 @@ where
         Ok(outcome)
     }
 
+    /// Writes why a request was refused for memory: the refusal, what each lane of this track
+    /// wants and holds, and the cache's own account of every loaded region. A refusal is the
+    /// one event a user sees as "too many reads", and it has to be explainable from the log.
+    pub(crate) fn log_memory_refusal(
+        &self,
+        owner: SourceOwnerId,
+        target: GenomicInterval,
+        pressure: rgv_alignment_scene::LedgerError,
+    ) {
+        let lanes = self
+            .lanes
+            .iter()
+            .map(|(lane_owner, lane)| {
+                let prepared = self
+                    .presentation
+                    .prepared_for(presentation_owner(*lane_owner));
+                format!(
+                    "lane {}: camera {:?}, source horizon {:?}, holds scene {:?} with {} reads",
+                    lane_owner.get(),
+                    lane.desired
+                        .as_ref()
+                        .map(|desired| desired.camera.interval()),
+                    lane.desired.as_ref().map(|desired| desired.source_horizon),
+                    prepared.map(|scene| scene.prepared_interval()),
+                    prepared.map_or(0, |scene| scene.reads().evidence().record_count()),
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("; ");
+        let ledger = self.actor.store().ledger();
+        let by_kind = [
+            AllocationOwner::Evidence,
+            AllocationOwner::Summary,
+            AllocationOwner::Presentation,
+            AllocationOwner::Gpu,
+        ]
+        .into_iter()
+        .filter_map(|kind| ledger.owner_usage(kind).ok())
+        .map(|usage| {
+            format!(
+                "{:?} charged {} MiB, pinned {} MiB, cap {} MiB",
+                usage.owner,
+                usage.charged >> 20,
+                usage.pinned >> 20,
+                usage.hard_cap >> 20
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("; ");
+        tracing::warn!(
+            owner = owner.get(),
+            ?target,
+            %pressure,
+            %by_kind,
+            %lanes,
+            cache = %self.actor.store().memory_report(&self.bounded_trim_shield()),
+            "reads refused for memory"
+        );
+    }
+
     /// Evidence the `Bounded` trim must leave alone: every live source horizon, less a read-ahead
     /// target which was already refused for it.
     fn bounded_trim_shield(&self) -> Vec<GenomicInterval> {
@@ -434,6 +593,12 @@ where
             let Some(horizon) = lane.desired.as_ref().map(|desired| desired.source_horizon) else {
                 continue;
             };
+            // A horizon refused for memory is not being loaded, so what was decoded for it
+            // before the refusal is ordinary cache. Keeping it shielded held the very memory
+            // whose shortage caused the refusal, for a view that shows no reads.
+            if lane.foreground_pressure_refusal == Some(horizon) {
+                continue;
+            }
             match lane
                 .speculation_refusal
                 .filter(|refused| refused.overlaps(horizon))
