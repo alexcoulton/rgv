@@ -2554,6 +2554,8 @@ impl EvidenceStore {
             "Live horizons {shielded:?}. Published {:?}. ",
             self.current.as_ref().map(|current| current.target)
         );
+        let published = self.published_allocations();
+        let mut kept_because = Vec::new();
         let mut regions = self
             .acquisitions
             .iter()
@@ -2570,6 +2572,15 @@ impl EvidenceStore {
                             total.1.saturating_add(chunk.1),
                         )
                     });
+                // Why a trim would keep it: it shares a chunk with the published root, or it is
+                // not being passed over as far wider than what is wanted from it.
+                let shared = cached
+                    .acquisition
+                    .chunks()
+                    .iter()
+                    .filter(|chunk| published.contains(&chunk.core_allocation().id()))
+                    .count();
+                kept_because.push((interval, shared, self.oversized(interval)));
                 (
                     bytes,
                     pinned,
@@ -2579,6 +2590,19 @@ impl EvidenceStore {
                 )
             })
             .collect::<Vec<_>>();
+        let _ = write!(
+            report,
+            "Passing over oversized regions: {}. ",
+            self.passes_over_oversized()
+        );
+        for (interval, shared, oversized) in &kept_because {
+            let _ = write!(
+                report,
+                "<{}-{}: {shared} chunks shared with the published root, oversized {oversized}> ",
+                interval.start(),
+                interval.end()
+            );
+        }
         let (needed, idle): (Vec<_>, Vec<_>) = regions
             .iter()
             .partition(|(_, _, interval, _, _)| inside(Some(*interval)));
@@ -2812,12 +2836,23 @@ impl EvidenceStore {
                 }
                 // A certificate is what lets the visible locus be extended from cache; it backs
                 // the published root as soon as any of its chunks does.
+                //
+                // Not so a region far wider than what is wanted from it. Chunks are shared, so
+                // a megabase region loaded for an earlier view holds the few dozen chunks the
+                // close-up now on screen is built from, and sharing those kept every one of its
+                // thousands of others: gigabytes over the cap that no trim released. Letting
+                // the region go costs the view nothing, because the root pins the chunks it
+                // uses and its own narrow region still certifies them. Regions go oldest first
+                // and only until the owner is back inside its share, so the widest recent view
+                // that fits is still there to zoom back out to.
                 EvidenceCacheLocation::Acquisition => {
-                    relinquish!(acquisitions, evicted_acquisitions, |cached| cached
-                        .acquisition
-                        .chunks()
-                        .iter()
-                        .any(|chunk| protected.contains(&chunk.core_allocation().id()))
+                    relinquish!(acquisitions, evicted_acquisitions, |cached| (!(passing
+                        && self.oversized(cached.acquisition.coverage().interval()))
+                        && cached
+                            .acquisition
+                            .chunks()
+                            .iter()
+                            .any(|chunk| protected.contains(&chunk.core_allocation().id())))
                         || (cached.acquisition.chunks().is_empty()
                             && published_target.is_some_and(|target| cached
                                 .acquisition

@@ -456,6 +456,7 @@ where
             outcome.speculation_aborted = true;
         }
         let Some(pressure) = pressure else {
+            self.report_reads_held_over_cap(outcome.complete);
             return Ok(outcome);
         };
         let others_need = self.actor.store().evidence_needed_by_others();
@@ -588,6 +589,45 @@ where
 
     /// Evidence the `Bounded` trim must leave alone: every live source horizon, less a read-ahead
     /// target which was already refused for it.
+    /// Records, at most once every few seconds for the whole program, that reads are held over
+    /// their hard cap after a trim that refused nothing: memory the policy says cannot be
+    /// there. The record names what this track's store still holds and whether it is pinned,
+    /// which is what tells a cache nothing trims from an allocation something else keeps alive.
+    fn report_reads_held_over_cap(&self, trim_complete: bool) {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static LAST_REPORT_SECONDS: AtomicU64 = AtomicU64::new(0);
+        const INTERVAL_SECONDS: u64 = 5;
+        let Ok(usage) = self
+            .actor
+            .store()
+            .ledger()
+            .owner_usage(AllocationOwner::Evidence)
+        else {
+            return;
+        };
+        if usage.charged <= usage.hard_cap {
+            return;
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_secs());
+        let last = LAST_REPORT_SECONDS.load(Ordering::Relaxed);
+        if now < last.saturating_add(INTERVAL_SECONDS)
+            || LAST_REPORT_SECONDS
+                .compare_exchange(last, now, Ordering::Relaxed, Ordering::Relaxed)
+                .is_err()
+        {
+            return;
+        }
+        let shielded = self.bounded_trim_shield();
+        tracing::warn!(
+            trim_complete,
+            source = ?self.actor.store().source_revision(),
+            report = %self.actor.store().memory_report(&shielded),
+            "reads held over their cap after a trim that refused nothing"
+        );
+    }
+
     fn bounded_trim_shield(&self) -> Vec<GenomicInterval> {
         let mut shielded = Vec::new();
         for lane in self.lanes.values() {

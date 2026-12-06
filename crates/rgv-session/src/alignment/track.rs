@@ -1920,12 +1920,19 @@ pub const fn alignment_scene_reference_revision(
     }
 }
 
+/// The most reads are loaded beyond each edge of the view, in bases, whatever the view's width.
+pub const MAXIMUM_SIDE_MARGIN_BASES: f64 = 250_000.0;
+
 pub fn alignment_scene_preparation_policy(
     buffer_percent: u16,
     camera: impl Into<AlignmentSceneCamera>,
 ) -> AlignmentScenePreparationPolicy {
     let camera = camera.into();
-    let side_viewports = f64::from(buffer_percent) / 100.0;
+    // The margin loaded each side of the view for panning is a share of the view's width, but
+    // never more than `MAXIMUM_SIDE_MARGIN_BASES`. A whole view each side is a few kilobases
+    // zoomed in; at the widest view which still draws reads it tripled a request of megabases.
+    let side_viewports =
+        (f64::from(buffer_percent) / 100.0).min(MAXIMUM_SIDE_MARGIN_BASES / camera.span().max(1.0));
     let has_visible_rows = camera.has_visible_rows();
     let visible_rows = camera.visible_rows().len();
     let visible_rows = u32::try_from(visible_rows).unwrap_or(u32::MAX);
