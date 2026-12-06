@@ -240,7 +240,7 @@ impl PageDigest {
 }
 
 /// Whether a page of this family reads the reference slice at all. This is the exact gate the
-/// builder applies: base cells in read geometry, the bisulfite and Ultima overlays, and the
+/// builder applies: base cells and mismatch marks in read geometry, the bisulfite and Ultima overlays, and the
 /// modification overlay at base detail (where a mismatch takes priority over a modification).
 pub(crate) fn page_reads_reference(
     family: AlignmentPageFamily,
@@ -248,7 +248,9 @@ pub(crate) fn page_reads_reference(
     style: AlignmentStyleContract,
 ) -> bool {
     match family {
-        AlignmentPageFamily::ReadGeometry => lod == GeometryLod::Base,
+        // Base cells at base detail, and mismatch marks at every other level which draws a
+        // read's own shape.
+        AlignmentPageFamily::ReadGeometry => lod.reads_reference(),
         AlignmentPageFamily::SpecialistOverlay => style.specialist_overlay_reads_reference(lod),
         AlignmentPageFamily::Labels => false,
     }

@@ -1342,7 +1342,24 @@ impl AlignmentSemanticPage {
                 .saturating_add(event_labels)
                 .saturating_add(usize::from(read_label.is_some()))
                 .saturating_add(if key.family == AlignmentPageFamily::ReadGeometry {
-                    bound.geometry
+                    bound.geometry.saturating_add(
+                        reference
+                            .filter(|reference| {
+                                mismatch_marks_drawn(
+                                    key.lod,
+                                    presentation.style.base_display,
+                                    Some(*reference),
+                                )
+                            })
+                            .map_or(0, |reference| {
+                                mismatch_marks_in_tile(
+                                    record,
+                                    selection.sequence(selection_index),
+                                    reference,
+                                    interval,
+                                )
+                            }),
+                    )
                 } else {
                     0
                 });
@@ -3752,6 +3769,75 @@ fn emit_record_primitives(
             }
         }
     }
+    // Mismatches on the read at every zoom reads are drawn at, not only where a base is a pixel
+    // wide. Zoomed out, what they show is the texture of the data: how noisy a file or a read
+    // is, where reads disagree with the reference together, which reads share a pattern. Each
+    // is one mark here whatever the zoom; the renderer keeps a mark at least a point wide.
+    //
+    // This walks the read's own CIGAR, not the runs joined above, because a mismatch is found
+    // by its position in the read.
+    // A read whose bases were not kept has nothing to compare, and is drawn without marks.
+    if emit_geometry
+        && mismatch_marks_drawn(lod, style_contract.base_display, reference)
+        && matches!(sequence, Some(SequenceView::Present { .. }))
+    {
+        let mut reference_position = record.start();
+        let mut read_position = 0_u32;
+        for (index, operation) in cigar.iter().copied().enumerate() {
+            match operation.kind {
+                CigarOpKind::Match | CigarOpKind::SequenceMatch | CigarOpKind::SequenceMismatch => {
+                    let end = reference_position.saturating_add(u64::from(operation.len));
+                    if reference_position < tile.end() && end > tile.start() {
+                        // Only the part of the block inside the tile is looked at.
+                        let skip = u32::try_from(tile.start().saturating_sub(reference_position))
+                            .unwrap_or(u32::MAX)
+                            .min(operation.len);
+                        let take = u32::try_from(
+                            end.min(tile.end())
+                                .saturating_sub(reference_position.saturating_add(u64::from(skip))),
+                        )
+                        .unwrap_or(u32::MAX);
+                        emit_bases(
+                            output,
+                            handle,
+                            row_offset,
+                            u32::try_from(index)
+                                .map_err(|_| SemanticPageError::CigarIndexOverflow)?,
+                            operation.kind,
+                            reference_position.saturating_add(u64::from(skip)),
+                            read_position.saturating_add(skip),
+                            take,
+                            sequence,
+                            tile,
+                            tile_start,
+                            reference,
+                            ReadBaseDisplayMode::Mismatches,
+                            style_contract
+                                .shade_bases_by_quality
+                                .then_some(style_contract.base_quality_shading),
+                            hidden_sbx_tail,
+                            consensus,
+                            AlignmentStyleToken {
+                                operation: Some(operation.kind.into()),
+                                ..style
+                            },
+                            &mut draw_order,
+                        )?;
+                    }
+                    reference_position = end;
+                    read_position = read_position.saturating_add(operation.len);
+                }
+                CigarOpKind::Deletion | CigarOpKind::ReferenceSkip => {
+                    reference_position =
+                        reference_position.saturating_add(u64::from(operation.len));
+                }
+                CigarOpKind::Insertion | CigarOpKind::SoftClip => {
+                    read_position = read_position.saturating_add(operation.len);
+                }
+                CigarOpKind::HardClip | CigarOpKind::Padding => {}
+            }
+        }
+    }
     if let Some((visible_start, visible_end)) = arrow_bounds {
         let terminal = if reverse {
             visible_start
@@ -5015,6 +5101,66 @@ struct RecordPrimitiveBound {
     geometry: usize,
     /// CIGAR event labels at or above the minimum labelled size.
     event_labels: usize,
+}
+
+/// Whether mismatch marks are drawn on reads at `lod` outside base detail, where each aligned
+/// base is drawn anyway. They need the reference to compare against and are off when the user
+/// hides read bases.
+fn mismatch_marks_drawn(
+    lod: GeometryLod,
+    base_display: ReadBaseDisplayMode,
+    reference: Option<&ReferenceSlice>,
+) -> bool {
+    lod.draws_mismatch_marks() && base_display != ReadBaseDisplayMode::Hidden && reference.is_some()
+}
+
+/// How many of `record`'s aligned bases inside `tile` differ from the reference: the number of
+/// mismatch marks [`emit_record_primitives`] draws for it there, so a page reserves exactly
+/// what it will hold. Counted the way the marks are found.
+fn mismatch_marks_in_tile(
+    record: rgv_model::AlignmentRecordView<'_>,
+    sequence: Option<SequenceView<'_>>,
+    reference: &ReferenceSlice,
+    tile: GenomicInterval,
+) -> usize {
+    let Some(SequenceView::Present { bases, .. }) = sequence else {
+        return 0;
+    };
+    let mut count = 0_usize;
+    let mut reference_position = record.start();
+    let mut read_position = 0_usize;
+    for operation in record.cigar() {
+        let length = operation.len as usize;
+        match operation.kind {
+            CigarOpKind::Match | CigarOpKind::SequenceMatch | CigarOpKind::SequenceMismatch => {
+                let end = reference_position.saturating_add(u64::from(operation.len));
+                let from = reference_position.max(tile.start());
+                let to = end.min(tile.end());
+                let mut position = from;
+                while position < to {
+                    let index = read_position + (position - reference_position) as usize;
+                    let classification = rgv_model::classify_aligned_base(
+                        operation.kind,
+                        bases.get(index).copied(),
+                        reference.base_at(position),
+                    );
+                    count += usize::from(!matches!(
+                        classification,
+                        AlignedBaseClassification::Match | AlignedBaseClassification::Unknown
+                    ));
+                    position += 1;
+                }
+                reference_position = end;
+                read_position += length;
+            }
+            CigarOpKind::Deletion | CigarOpKind::ReferenceSkip => {
+                reference_position = reference_position.saturating_add(u64::from(operation.len));
+            }
+            CigarOpKind::Insertion | CigarOpKind::SoftClip => read_position += length,
+            CigarOpKind::HardClip | CigarOpKind::Padding => {}
+        }
+    }
+    count
 }
 
 /// The operations of `cigar` with every insertion and deletion shorter than `minimum` taken

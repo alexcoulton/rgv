@@ -11,11 +11,11 @@ use crate::workspace::context_lanes::{
     ContextLaneDraft, ContextLaneKey, buffered_context_interval, prepared_context_viewport,
 };
 use crate::{Viewer, ui};
-use rgv_core::PanelId;
 use rgv_core::{
     GeneticCode, MAXIMUM_BASE_MARK_BASES_PER_PIXEL, ReferenceTranslationFrame, TrackKind,
     TrackSource, Viewport,
 };
+use rgv_core::{GenomicInterval, PanelId};
 use rgv_engine::{MAX_REFERENCE_QUERY_BASES, TrackSnapshot, TrackSnapshotData};
 use rgv_hts::ReferenceSlice;
 use rgv_layout::{
@@ -150,8 +150,14 @@ impl Viewer {
                     })
                     .filter(|slice| retained_data_overlaps(slice.interval, viewport_interval))
             {
-                let source_viewport =
-                    prepared_context_viewport(reference.interval, target_viewport);
+                // Only the stretch around the view is laid out, never the whole retained slice.
+                // The slice is as wide as the read tracks need for marking mismatches, which
+                // zoomed out is hundreds of kilobases; laying that out, a rectangle a base, on
+                // every redraw made close-up panning crawl after any wide view.
+                let source_viewport = prepared_context_viewport(
+                    reference_layout_interval(reference.interval, reference_context_interval),
+                    target_viewport,
+                );
                 let reference_display = layout_reference_slice_with_options(
                     reference,
                     source_viewport,
@@ -456,5 +462,58 @@ mod reference_zoom_tests {
         assert!(!reference_sequence_is_drawn(
             MAXIMUM_BASE_MARK_BASES_PER_PIXEL * 1.0001
         ));
+    }
+}
+
+/// The part of a retained reference `slice` the lane lays out for a view whose buffered
+/// surroundings are `context`: `context` widened to whole blocks of a power-of-two length no
+/// shorter than itself, so the stretch holds still while the view pans within a block, then
+/// clipped to the slice. It always covers what of `context` the slice holds.
+fn reference_layout_interval(slice: GenomicInterval, context: GenomicInterval) -> GenomicInterval {
+    let block = context.len().max(1).next_power_of_two();
+    let start = (context.start() / block * block).max(slice.start());
+    let end = context
+        .end()
+        .div_ceil(block)
+        .saturating_mul(block)
+        .min(slice.end());
+    GenomicInterval::new(slice.contig(), start, end)
+        .ok()
+        .filter(|_| start < end)
+        .unwrap_or(slice)
+}
+
+#[cfg(test)]
+mod reference_layout_interval_tests {
+    use super::reference_layout_interval;
+    use rgv_core::{ContigId, GenomicInterval};
+
+    fn interval(start: u64, end: u64) -> GenomicInterval {
+        GenomicInterval::new(ContigId::new(0), start, end).unwrap()
+    }
+
+    #[test]
+    fn a_wide_slice_is_laid_out_only_around_the_view() {
+        // A megabase slice retained for the read tracks, viewed 36 bases wide.
+        let laid = reference_layout_interval(
+            interval(19_000_000, 20_000_000),
+            interval(19_373_450, 19_373_520),
+        );
+        assert!(laid.start() <= 19_373_450 && laid.end() >= 19_373_520);
+        assert!(laid.len() <= 4 * 128, "{laid:?}");
+    }
+
+    #[test]
+    fn the_stretch_holds_still_while_the_view_pans_within_a_block() {
+        let slice = interval(19_000_000, 20_000_000);
+        let first = reference_layout_interval(slice, interval(19_373_450, 19_373_520));
+        let panned = reference_layout_interval(slice, interval(19_373_453, 19_373_523));
+        assert_eq!(first, panned);
+    }
+
+    #[test]
+    fn a_slice_no_wider_than_the_view_is_laid_out_whole() {
+        let slice = interval(100, 160);
+        assert_eq!(reference_layout_interval(slice, interval(0, 1_000)), slice);
     }
 }

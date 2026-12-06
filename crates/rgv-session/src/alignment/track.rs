@@ -1905,14 +1905,15 @@ pub const fn alignment_scene_geometry_lod(
     }
 }
 
-/// Base geometry compares retained read sequence against an immutable FASTA authority. Coarser
-/// geometry stays reference-independent so opening or replacing a FASTA cannot invalidate the
-/// resident Span/Read stack.
+/// Read geometry compares retained read sequence against an immutable FASTA authority wherever
+/// it marks mismatches, which is every level that draws a read's own shape. Only the overview
+/// stays reference-independent. A scene whose reference has not arrived is shown without the
+/// marks and upgraded when it does.
 pub const fn alignment_scene_reference_revision(
     geometry_lod: GeometryLod,
     reference_revision: Option<ReferenceRevision>,
 ) -> Option<ReferenceRevision> {
-    if matches!(geometry_lod, GeometryLod::Base) {
+    if geometry_lod.reads_reference() {
         reference_revision
     } else {
         None

@@ -1644,21 +1644,26 @@ fn read_substitution_cells_begin_before_base_letters_are_legible() {
 }
 
 #[test]
-fn only_base_scene_geometry_depends_on_the_current_fasta_revision() {
+fn every_scene_which_draws_a_reads_shape_depends_on_the_current_fasta_revision() {
     let revision = ReferenceRevision::new(rgv_alignment_scene::RevisionFingerprint::new(7, 11));
 
-    assert_eq!(
-        alignment_scene_reference_revision(GeometryLod::Base, Some(revision)),
-        Some(revision)
-    );
-    for lod in [GeometryLod::Overview, GeometryLod::Span, GeometryLod::Read] {
+    // Mismatches are marked on reads at every level which draws a read's own shape, so each of
+    // those is built from the reference. Only the overview, a bar per read, is not.
+    for lod in [
+        GeometryLod::Base,
+        GeometryLod::Read,
+        GeometryLod::Span,
+        GeometryLod::Region,
+    ] {
         assert_eq!(
             alignment_scene_reference_revision(lod, Some(revision)),
-            None
+            Some(revision),
+            "{lod:?}"
         );
+        assert_eq!(alignment_scene_reference_revision(lod, None), None);
     }
     assert_eq!(
-        alignment_scene_reference_revision(GeometryLod::Base, None),
+        alignment_scene_reference_revision(GeometryLod::Overview, Some(revision)),
         None
     );
 }

@@ -646,6 +646,10 @@ pub(crate) fn region_bar_span(left: f32, right: f32) -> (f32, f32) {
     }
 }
 
+/// The least the reference and annotation lanes may hold on the graphics card, whatever the read
+/// caches occupy. Far more than they use, and small beside any cache budget.
+const CONTEXT_LANE_GPU_FLOOR_BYTES: usize = 32 * 1024 * 1024;
+
 impl Viewer {
     /// The height an annotation lane is held to while the pane is too short for all of them.
     pub(super) fn squished_annotation_height(&self, key: ui::TrackFrameKey) -> Option<f32> {
@@ -1882,10 +1886,14 @@ impl Viewer {
         let surface_width = self.surface_config.width;
         let surface_height = self.surface_config.height;
         let rectangle_resident_bytes = self.rectangle_renderer.resident_bytes();
+        // What the read caches leave of the budget, but never less than a floor. The reference
+        // and annotation lanes are a few kilobytes; with only the remainder, read caches filled
+        // to the budget left them nothing and the reference sequence went blank.
         let context_budget_bytes = self
             .aggregate_cache_budget_bytes()
             .saturating_sub(self.alignment_ledger_occupied_bytes())
-            .saturating_sub(rectangle_resident_bytes);
+            .saturating_sub(rectangle_resident_bytes)
+            .max(CONTEXT_LANE_GPU_FLOOR_BYTES);
         let requests = self
             .session
             .panels

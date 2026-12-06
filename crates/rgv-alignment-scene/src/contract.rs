@@ -738,6 +738,20 @@ impl GeometryLod {
         }
     }
 
+    /// Whether reads at this level carry a mark for each base that differs from the reference,
+    /// beyond base detail, which draws its bases one by one. Every level which draws a read's
+    /// own shape does; the overview draws a bar per read and nothing on it.
+    #[must_use]
+    pub const fn draws_mismatch_marks(self) -> bool {
+        matches!(self, Self::Region | Self::Span | Self::Read)
+    }
+
+    /// Whether read geometry at this level is built from the reference sequence.
+    #[must_use]
+    pub const fn reads_reference(self) -> bool {
+        matches!(self, Self::Base) || self.draws_mismatch_marks()
+    }
+
     /// The width of the bins coverage is drawn in: one base, except at [`Self::Region`].
     #[must_use]
     pub const fn depth_bin_bases(self) -> u32 {
@@ -1160,7 +1174,7 @@ impl PresentationContract {
                 {
                     rule.write_fingerprint(&mut hash);
                 }
-                if self.geometry_lod == GeometryLod::Base {
+                if self.geometry_lod.reads_reference() {
                     write_optional_revision(
                         &mut hash,
                         self.reference.map(ReferenceRevision::fingerprint),
