@@ -105,7 +105,7 @@ tar xzf RGV-linux-x86_64.tar.gz
 ~/rgv/RGV-linux-x86_64/bin/rgv-serve --check /path/to/one/of/your/files.bam
 ```
 
-The last line should end with `rgv-serve 0.1.5 can serve this file.` (with the current version).
+The last line should end with `rgv-serve 0.1.6 can serve this file.` (with the current version).
 If the cluster cannot reach GitHub, run the `curl` line on your Mac and copy the file over with
 `scp RGV-linux-x86_64.tar.gz you@cluster.example.org:~/rgv/`. Your `rgv-serve` is now at
 `~/rgv/RGV-linux-x86_64/bin/rgv-serve`; RGV needs its full path, which this prints on the

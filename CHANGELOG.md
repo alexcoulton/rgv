@@ -5,6 +5,44 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+## 0.1.6 — 2026-12-06
+
+RGV 0.1.6 needs `rgv-serve` 0.1.6 on the server: the two must match.
+
+- **Track settings are the Display tab of the right-hand panel**, beside Properties, in place of
+  a floating window; the view changes as each setting does. An alignment file's two entries
+  open different settings: its summaries under Annotations (coverage, modification summary,
+  splice junctions) and its reads under Read data. Filters are set once, with the reads, and
+  the summaries follow them. Settings fold into sections that show their state while folded,
+  and a section for something the file has not been seen to hold (pairs, base modifications,
+  splice junctions) is left out and named. Every other track type has the same shape. A read
+  track's menu turns mismatches, base modifications and soft-clipped bases on and off.
+- **Other windows are tabs.** Settings (now **File › Settings…**, with its categories down the
+  left), Sample metadata, Gene lists, the user guide and Diagnostics open beside the tabs of
+  tracks. Regions, Review and Messages are tabs of the right-hand panel. Command search is a
+  list, and the Regions and Review lists say what they are for when empty.
+- **The splicing comparison zooms and pans** within its gene (scroll or pinch, drag, or the
+  bar's buttons). Zoomed in it draws the reference sequence with the bases at each end of a
+  junction outlined, and an arc's card gives its splice motif. The reference may be a local
+  file, a URL or a file on a paired server.
+- **Mismatches are drawn on reads at every zoom where reads have a shape**, not only once a
+  base is a pixel wide, so a zoomed-out view shows how noisy a file or a read is and where
+  reads disagree with the reference together. Beyond roughly 300 bases per pixel the marks
+  run together.
+- Zoomed-out views of long reads draw only what can be seen, which took a 155 kb view of five
+  long-read files from several gigabytes of drawn content to tens of megabytes; loads show a
+  progress bar in place of a spinner.
+- Memory: a refusal for want of memory is counted fairly across tracks, explained on screen and
+  in the log, and no longer loops or stalls; wide regions loaded for an earlier view are
+  released once zoomed in, keeping the most recent that fits; the margin loaded each side of
+  the view is at most 250 kb, so the widest views that draw reads load where they were
+  refused; the reference and annotation lanes keep a small allowance however full the read
+  caches are, so the reference sequence no longer goes blank.
+- Close-up panning after a wide view no longer crawls: the reference lane lays out only the
+  stretch around the view.
+- Each file's track has a focus button, and linked tracks share one coverage scale.
+- The coverage autoscale figure in settings was always the first track's.
+
 - A selected junction's count is always written on its arc in the Sashimi lane. Where two
   counts would overlap, the junction with more reads used to keep its count, so a weak
   junction that was selected could go unlabelled beside a strong one.
