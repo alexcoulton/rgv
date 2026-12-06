@@ -122,8 +122,47 @@ impl TrackGroupChrome {
     }
 }
 
+/// Which of an alignment file's two entries in the track list the Display tab is showing: its
+/// summaries under Annotations (coverage, modification summary, splice junctions) or its reads
+/// under Read data. They are one track with one set of settings, shown a side at a time.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum AlignmentDisplaySide {
+    Summaries,
+    #[default]
+    Reads,
+}
+
+/// Where the Display tab's [`AlignmentDisplaySide`] is kept between frames.
+pub fn alignment_display_side_id() -> egui::Id {
+    egui::Id::new("alignment-display-side")
+}
+
+/// The things drawn on reads that a track's menu turns on and off without opening its settings.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AlignmentQuickToggle {
+    Mismatches,
+    Modifications,
+    SoftClippedBases,
+}
+
+/// What a track's menu ticks: whether each [`AlignmentQuickToggle`] is on for each alignment
+/// track, and whether the track has modifications at all. Published once a frame.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct AlignmentQuickState {
+    pub mismatches: bool,
+    pub modifications: bool,
+    pub has_modifications: bool,
+    pub soft_clipped_bases: bool,
+}
+
+/// Where the per-track [`AlignmentQuickState`] is published for the track menus.
+pub fn alignment_quick_state_id() -> egui::Id {
+    egui::Id::new("alignment-quick-toggle-state")
+}
 #[derive(Clone, Debug, PartialEq)]
 pub enum TrackUiAction {
+    /// Turn one thing drawn on an alignment track's reads on or off, from the track's menu.
+    QuickToggle(rgv_core::TrackId, AlignmentQuickToggle),
     /// Show only this alignment track, or bring the others back if it already has the focus.
     FocusTrack(rgv_core::TrackId),
     ToggleSection(TrackPane),

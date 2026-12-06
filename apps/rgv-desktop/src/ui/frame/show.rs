@@ -12,9 +12,41 @@ impl Viewer {
     pub(super) fn show_shell_ui(&self, ui: &mut egui::Ui, st: &mut ShellFrame) {
         self.show_application_menu(ui, st);
         Self::show_tab_strip(ui, st);
+        // Where a page is drawn this frame: the window below the menu and the tab strip.
+        {
+            let screen = ui.ctx().content_rect();
+            let top = ui::MENU_HEIGHT
+                + if Self::tab_strip_shown(ui.ctx(), st) {
+                    crate::ui::frame::tab_strip::TAB_STRIP_HEIGHT
+                } else {
+                    0.0
+                };
+            ui::docked::set_page_rect(
+                ui.ctx(),
+                egui::Rect::from_min_max(
+                    egui::pos2(screen.left(), screen.top() + top),
+                    egui::pos2(screen.right(), screen.bottom() - ui::STATUS_HEIGHT),
+                ),
+            );
+        }
         Self::show_status_bar(ui, st);
         self.show_navigation_toolbar(ui, st);
         Self::show_annotation_search_results(ui, st);
+        ui.data_mut(|data| {
+            data.insert_temp(
+                ui::alignment_quick_state_id(),
+                std::sync::Arc::new(self.alignment_quick_states()),
+            );
+        });
+        // Display settings, regions, the review queue and the messages are tabs of this panel,
+        // so showing any of them opens it.
+        if st.tracks.rendered_track_settings_panel.is_some()
+            || st.lists.regions_open
+            || st.lists.review_open
+            || st.commands.shell.notifications_open
+        {
+            st.properties_expanded = true;
+        }
         let displayed_properties_expanded = st.properties_expanded;
         let properties_rect = self.show_properties_panel(ui, st, displayed_properties_expanded);
         st.layout.native_properties_resize_active = displayed_properties_expanded
@@ -26,17 +58,29 @@ impl Viewer {
         if self.awaiting_genome() {
             self.show_open_a_genome(ui, st, properties_rect);
         }
-        self.show_track_settings_window(ui, st);
         Self::show_workspace_dialogs(ui, st);
         ui::help::show(ui.ctx());
+        // A page is drawn while its tab is on screen; the flag its window was opened with is
+        // now only the request to open it.
+        st.gene_lists.open = ui::docked::page_requested(
+            ui.ctx(),
+            ui::docked::AppPage::GeneLists,
+            &mut st.gene_lists.open,
+        );
         ui::gene_lists::show_gene_lists(
             ui.ctx(),
             &mut st.gene_lists,
             &self.session.settings.gene_lists,
         );
+        st.gene_lists.open = false;
+        let mut diagnostics_shown = ui::docked::page_requested(
+            ui.ctx(),
+            ui::docked::AppPage::Diagnostics,
+            &mut st.commands.diagnostics_open,
+        );
         st.commands.manual_trace_action = ui::show_diagnostics(
             ui.ctx(),
-            &mut st.commands.diagnostics_open,
+            &mut diagnostics_shown,
             &st.snapshot.diagnostics,
             &st.snapshot.manual_trace,
         );
@@ -59,6 +103,12 @@ impl Viewer {
             &mut st.variant_context_menu,
             &mut st.variant_context_action,
         );
+    }
+
+    /// Whether the tab strip is on screen: there is more than one tab to choose between, counting
+    /// the pages open as tabs.
+    pub(super) fn tab_strip_shown(context: &egui::Context, st: &ShellFrame) -> bool {
+        st.tab_strip.tabs.len() + ui::docked::AppPages::load(context).open.len() > 1
     }
 
     /// What the workspace shows before any genome or file is open: what to do first, and the
@@ -139,7 +189,11 @@ impl Viewer {
     #[allow(clippy::too_many_lines)]
     pub(super) fn show_workspace_dialogs(ui: &mut egui::Ui, st: &mut ShellFrame) {
         let mut workspace_dialogs = ui::workspace_dialogs::WorkspaceDialogDraft {
-            metadata_open: st.lists.metadata_open,
+            metadata_open: ui::docked::page_requested(
+                ui.ctx(),
+                ui::docked::AppPage::SampleMetadata,
+                &mut st.lists.metadata_open,
+            ),
             regions_open: st.lists.regions_open,
             review_open: st.lists.review_open,
             regions: std::mem::take(&mut st.lists.regions),
@@ -192,7 +246,6 @@ impl Viewer {
             metadata_track_rows: std::mem::take(&mut st.lists.metadata_track_rows),
         };
         ui::workspace_dialogs::show_workspace_dialogs(ui, &mut workspace_dialogs);
-        st.lists.metadata_open = workspace_dialogs.metadata_open;
         st.lists.regions_open = workspace_dialogs.regions_open;
         st.lists.review_open = workspace_dialogs.review_open;
         st.lists.regions = workspace_dialogs.regions;
@@ -298,6 +351,10 @@ impl Viewer {
 
     /// Round-trips the command and settings state through the system dialogs.
     pub(super) fn show_system_dialogs(&self, ui: &mut egui::Ui, st: &mut ShellFrame) {
+        // The menu and the shortcut ask for Settings with this flag; it opens the Settings tab.
+        if st.commands.settings_requested {
+            st.commands.settings_open = true;
+        }
         let mut system_dialogs = ui::system_dialogs::SystemDialogDraft {
             exit_confirmation_open: st.commands.exit_confirmation_open,
             exit_requested: false,
@@ -308,7 +365,11 @@ impl Viewer {
             remote_source_editor: st.commands.remote_source_editor.clone(),
             remote_source_request: st.commands.remote_source_request.clone(),
             settings_requested: st.commands.settings_requested,
-            settings_open: st.commands.settings_open,
+            settings_open: ui::docked::page_requested(
+                ui.ctx(),
+                ui::docked::AppPage::Settings,
+                &mut st.commands.settings_open,
+            ),
             cache_budget_mib: st.commands.cache_budget_mib,
             read_browsing_buffer_percent: st.commands.read_browsing_buffer_percent,
             served_read_browsing_buffer_percent: st.commands.served_read_browsing_buffer_percent,
@@ -350,7 +411,6 @@ impl Viewer {
         st.commands.remote_source_editor = system_dialogs.remote_source_editor;
         st.commands.remote_source_request = system_dialogs.remote_source_request;
         st.commands.settings_requested = system_dialogs.settings_requested;
-        st.commands.settings_open = system_dialogs.settings_open;
         st.commands.cache_budget_mib = system_dialogs.cache_budget_mib;
         st.commands.read_browsing_buffer_percent = system_dialogs.read_browsing_buffer_percent;
         st.commands.served_read_browsing_buffer_percent =
@@ -387,8 +447,11 @@ impl Viewer {
         self.show_find_read(ui.ctx(), st);
         // Last, over the track area: a splicing comparison takes the place of the tracks.
         if let Some(frame) = st.splicing.clone()
-            && let Some(request) =
-                crate::splicing::tab::show_splicing_tab(ui, &frame, st.tab_strip.tabs.len() > 1)
+            && let Some(request) = crate::splicing::tab::show_splicing_tab(
+                ui,
+                &frame,
+                Self::tab_strip_shown(ui.ctx(), st),
+            )
         {
             st.splicing_request = Some(request);
         }

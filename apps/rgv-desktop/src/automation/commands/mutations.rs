@@ -813,6 +813,22 @@ impl Viewer {
             // Shows or hides the gene lists window, with a list of that name selected.
             // Opens one of the dialogs the menus and shortcuts open, so its contents can be
             // seen and captured.
+            // Looks at the splicing comparison on screen magnified `zoom` times, with `along`
+            // (0 to 1) of the way through the gene at the middle of the plot.
+            AutomationOptionScope::Workspace if key == "splicing_zoom" => {
+                let number = |name: &str| value.get(name).and_then(serde_json::Value::as_f64);
+                let zoom = number("zoom")
+                    .ok_or_else(|| anyhow::anyhow!("{key} needs a zoom of 1 or more"))?;
+                anyhow::ensure!(zoom >= 1.0, "{key}: zoom is 1 or more");
+                let along = number("along").unwrap_or(0.5).clamp(0.0, 1.0);
+                self.egui_context.data_mut(|data| {
+                    data.insert_temp(
+                        crate::splicing::tab::camera_request_id(),
+                        (zoom as f32, along as f32),
+                    );
+                });
+                self.window.request_redraw();
+            }
             AutomationOptionScope::Workspace if key == "open_dialog" => {
                 use crate::ui::TrackFrameKey;
                 let track = |name: &str| {
@@ -834,7 +850,21 @@ impl Viewer {
                     "open_url" => crate::UiPanel::RemoteSource,
                     "track_settings" => crate::UiPanel::TrackSettings(
                         match (track("alignment_track_id"), track("track_id")) {
-                            (Some(id), _) => TrackFrameKey::Alignment(id),
+                            (Some(id), _) => {
+                                // `side` picks the file's summaries or its reads; reads when
+                                // not given.
+                                let side = match value.get("side").and_then(|side| side.as_str()) {
+                                    Some("summaries") => crate::ui::AlignmentDisplaySide::Summaries,
+                                    Some("reads") | None => crate::ui::AlignmentDisplaySide::Reads,
+                                    Some(other) => anyhow::bail!(
+                                        "{key}: side is summaries or reads, not {other}"
+                                    ),
+                                };
+                                self.egui_context.data_mut(|data| {
+                                    data.insert_temp(crate::ui::alignment_display_side_id(), side);
+                                });
+                                TrackFrameKey::Alignment(id)
+                            }
                             (None, Some(id)) => TrackFrameKey::Auxiliary(id),
                             (None, None) => anyhow::bail!(
                                 "{key}: track_settings needs track_id or alignment_track_id"

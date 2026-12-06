@@ -740,6 +740,9 @@ impl Viewer {
                     outcome.read_geometry_changed = true;
                 }
                 TrackUiAction::Select(key, pane) => self.select_track_key(key, pane),
+                TrackUiAction::QuickToggle(track_id, toggle) => {
+                    self.toggle_alignment_quick_setting(track_id, toggle);
+                }
                 TrackUiAction::FocusTrack(track_id) => {
                     let focus =
                         (self.focused_alignment_track != Some(track_id)).then_some(track_id);

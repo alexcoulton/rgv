@@ -49,7 +49,10 @@ pub const SEARCHABLE_COMMANDS: &[(&str, UiCommand)] = &[
     ("Clear caches", UiCommand::ClearCache),
     ("Open settings", UiCommand::Settings),
     ("Focus locus field", UiCommand::FocusLocus),
-    ("Open selected track settings", UiCommand::OpenTrackSettings),
+    (
+        "Open display settings for the selected track",
+        UiCommand::OpenTrackSettings,
+    ),
     (
         "Toggle selected track visibility",
         UiCommand::ToggleTrackVisibility,

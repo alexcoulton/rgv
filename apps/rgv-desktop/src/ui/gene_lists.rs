@@ -79,174 +79,170 @@ pub(crate) fn show_gene_lists(
         state.editor_list = state.selected;
         state.page = 0;
     }
-    let mut open = state.open;
-    egui::Window::new("Gene lists")
-        .open(&mut open)
-        .default_width(640.0)
-        .default_height(420.0)
-        .show(context, |ui| {
+    let open = state.open;
+    crate::ui::docked::show_page(context, crate::ui::docked::AppPage::GeneLists, |ui| {
+        ui.horizontal(|ui| {
+            if ui
+                .button("Import…")
+                .on_hover_text(
+                    "A .gmt file (one list to a line), a .grp file (one gene to a line), \
+                         a BED file of loci, or any text of names and loci.",
+                )
+                .clicked()
+            {
+                state.import_requested = true;
+            }
+            ui.separator();
+            let name = ui.add(
+                egui::TextEdit::singleline(&mut state.new_name)
+                    .hint_text("New list name")
+                    .desired_width(160.0),
+            );
+            let entered =
+                name.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+            if (ui
+                .add_enabled(
+                    !state.new_name.trim().is_empty(),
+                    egui::Button::new("New list"),
+                )
+                .clicked()
+                || entered)
+                && !state.new_name.trim().is_empty()
+            {
+                state.new_list_requested = true;
+            }
+        });
+        ui.separator();
+        ui.columns(2, |columns| {
+            let ui = &mut columns[0];
+            ui.add(
+                egui::TextEdit::singleline(&mut state.filter)
+                    .hint_text("Filter lists")
+                    .desired_width(f32::INFINITY),
+            );
+            let filter = state.filter.trim().to_lowercase();
+            egui::ScrollArea::vertical()
+                .id_salt("gene-lists")
+                .auto_shrink(false)
+                .show(ui, |ui| {
+                    if lists.is_empty() {
+                        ui.weak("No gene lists yet. Import a file or make a new list.");
+                    }
+                    for (index, list) in lists.iter().enumerate() {
+                        if !filter.is_empty()
+                            && !list.name.to_lowercase().contains(&filter)
+                            && !list.group.to_lowercase().contains(&filter)
+                        {
+                            continue;
+                        }
+                        let label = if list.group.is_empty() {
+                            format!("{} · {}", list.name, list.entries.len())
+                        } else {
+                            format!("{} · {} · {}", list.name, list.entries.len(), list.group)
+                        };
+                        if ui
+                            .selectable_label(state.selected == Some(index), label)
+                            .on_hover_text(&list.description)
+                            .clicked()
+                        {
+                            state.selected = Some(index);
+                        }
+                    }
+                });
+            let ui = &mut columns[1];
+            let Some((index, list)) = state
+                .selected
+                .and_then(|index| lists.get(index).map(|list| (index, list)))
+            else {
+                ui.weak("Choose a list to open or edit it.");
+                return;
+            };
+            ui.strong(&list.name);
+            if !list.description.is_empty() {
+                ui.label(&list.description);
+            }
+            let page_size = state.page_size();
+            let pages = gene_list_page_count(list.entries.len(), page_size);
+            state.page = state.page.min(pages - 1);
+            ui.horizontal(|ui| {
+                ui.label("Panels to a page");
+                let mut size = page_size;
+                if ui
+                    .add(egui::DragValue::new(&mut size).range(1..=MAXIMUM_VIEW_PANELS))
+                    .changed()
+                {
+                    state.page_size = size;
+                    state.page = 0;
+                }
+            });
             ui.horizontal(|ui| {
                 if ui
-                    .button("Import…")
-                    .on_hover_text(
-                        "A .gmt file (one list to a line), a .grp file (one gene to a line), \
-                         a BED file of loci, or any text of names and loci.",
-                    )
-                    .clicked()
-                {
-                    state.import_requested = true;
-                }
-                ui.separator();
-                let name = ui.add(
-                    egui::TextEdit::singleline(&mut state.new_name)
-                        .hint_text("New list name")
-                        .desired_width(160.0),
-                );
-                let entered =
-                    name.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
-                if (ui
                     .add_enabled(
-                        !state.new_name.trim().is_empty(),
-                        egui::Button::new("New list"),
+                        state.page > 0,
+                        crate::ui::icons::IconButton::new(
+                            crate::ui::icons::AppIcon::Previous,
+                            "Open the previous page",
+                        ),
+                    )
+                    .on_hover_text("Open the previous page")
+                    .clicked()
+                {
+                    state.page -= 1;
+                    state.open_page_requested = true;
+                }
+                if ui
+                    .add_enabled(
+                        !list.entries.is_empty(),
+                        egui::Button::new("Open as panels"),
                     )
                     .clicked()
-                    || entered)
-                    && !state.new_name.trim().is_empty()
                 {
-                    state.new_list_requested = true;
+                    state.open_page_requested = true;
+                }
+                if ui
+                    .add_enabled(
+                        state.page + 1 < pages,
+                        crate::ui::icons::IconButton::new(
+                            crate::ui::icons::AppIcon::Next,
+                            "Open the next page",
+                        ),
+                    )
+                    .on_hover_text("Open the next page")
+                    .clicked()
+                {
+                    state.page += 1;
+                    state.open_page_requested = true;
                 }
             });
+            ui.label(page_summary(&list.entries, state.page, state.page_size()));
             ui.separator();
-            ui.columns(2, |columns| {
-                let ui = &mut columns[0];
-                ui.add(
-                    egui::TextEdit::singleline(&mut state.filter)
-                        .hint_text("Filter lists")
-                        .desired_width(f32::INFINITY),
-                );
-                let filter = state.filter.trim().to_lowercase();
-                egui::ScrollArea::vertical()
-                    .id_salt("gene-lists")
-                    .auto_shrink(false)
-                    .show(ui, |ui| {
-                        if lists.is_empty() {
-                            ui.weak("No gene lists yet. Import a file or make a new list.");
-                        }
-                        for (index, list) in lists.iter().enumerate() {
-                            if !filter.is_empty()
-                                && !list.name.to_lowercase().contains(&filter)
-                                && !list.group.to_lowercase().contains(&filter)
-                            {
-                                continue;
-                            }
-                            let label = if list.group.is_empty() {
-                                format!("{} · {}", list.name, list.entries.len())
-                            } else {
-                                format!("{} · {} · {}", list.name, list.entries.len(), list.group)
-                            };
-                            if ui
-                                .selectable_label(state.selected == Some(index), label)
-                                .on_hover_text(&list.description)
-                                .clicked()
-                            {
-                                state.selected = Some(index);
-                            }
-                        }
-                    });
-                let ui = &mut columns[1];
-                let Some((index, list)) = state
-                    .selected
-                    .and_then(|index| lists.get(index).map(|list| (index, list)))
-                else {
-                    ui.weak("Choose a list to open or edit it.");
-                    return;
-                };
-                ui.strong(&list.name);
-                if !list.description.is_empty() {
-                    ui.label(&list.description);
+            ui.label("Gene names and loci, one to a line");
+            egui::ScrollArea::vertical()
+                .id_salt("gene-list-entries")
+                .max_height((ui.available_height() - 36.0).max(60.0))
+                .show(ui, |ui| {
+                    ui.add(
+                        egui::TextEdit::multiline(&mut state.editor)
+                            .desired_width(f32::INFINITY)
+                            .desired_rows(8),
+                    );
+                });
+            ui.horizontal(|ui| {
+                if ui
+                    .add_enabled(
+                        state.editor != list.entries_text(),
+                        egui::Button::new("Save changes"),
+                    )
+                    .clicked()
+                {
+                    state.save_editor_requested = true;
                 }
-                let page_size = state.page_size();
-                let pages = gene_list_page_count(list.entries.len(), page_size);
-                state.page = state.page.min(pages - 1);
-                ui.horizontal(|ui| {
-                    ui.label("Panels to a page");
-                    let mut size = page_size;
-                    if ui
-                        .add(egui::DragValue::new(&mut size).range(1..=MAXIMUM_VIEW_PANELS))
-                        .changed()
-                    {
-                        state.page_size = size;
-                        state.page = 0;
-                    }
-                });
-                ui.horizontal(|ui| {
-                    if ui
-                        .add_enabled(
-                            state.page > 0,
-                            crate::ui::icons::IconButton::new(
-                                crate::ui::icons::AppIcon::Previous,
-                                "Open the previous page",
-                            ),
-                        )
-                        .on_hover_text("Open the previous page")
-                        .clicked()
-                    {
-                        state.page -= 1;
-                        state.open_page_requested = true;
-                    }
-                    if ui
-                        .add_enabled(
-                            !list.entries.is_empty(),
-                            egui::Button::new("Open as panels"),
-                        )
-                        .clicked()
-                    {
-                        state.open_page_requested = true;
-                    }
-                    if ui
-                        .add_enabled(
-                            state.page + 1 < pages,
-                            crate::ui::icons::IconButton::new(
-                                crate::ui::icons::AppIcon::Next,
-                                "Open the next page",
-                            ),
-                        )
-                        .on_hover_text("Open the next page")
-                        .clicked()
-                    {
-                        state.page += 1;
-                        state.open_page_requested = true;
-                    }
-                });
-                ui.label(page_summary(&list.entries, state.page, state.page_size()));
-                ui.separator();
-                ui.label("Gene names and loci, one to a line");
-                egui::ScrollArea::vertical()
-                    .id_salt("gene-list-entries")
-                    .max_height((ui.available_height() - 36.0).max(60.0))
-                    .show(ui, |ui| {
-                        ui.add(
-                            egui::TextEdit::multiline(&mut state.editor)
-                                .desired_width(f32::INFINITY)
-                                .desired_rows(8),
-                        );
-                    });
-                ui.horizontal(|ui| {
-                    if ui
-                        .add_enabled(
-                            state.editor != list.entries_text(),
-                            egui::Button::new("Save changes"),
-                        )
-                        .clicked()
-                    {
-                        state.save_editor_requested = true;
-                    }
-                    if ui.button("Delete list").clicked() {
-                        state.delete_requested = Some(index);
-                    }
-                });
+                if ui.button("Delete list").clicked() {
+                    state.delete_requested = Some(index);
+                }
             });
         });
+    });
     state.open = open;
 }
 

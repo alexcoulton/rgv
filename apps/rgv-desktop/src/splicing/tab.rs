@@ -8,8 +8,9 @@
 use super::{
     counts::{CountsKey, CountsRequest, CountsState},
     scene::{
-        Anchor, GeneModel, MODEL_LINE, Palette, Rgb, Row, RowData, SAMPLE_COLORS, SceneOptions,
-        SceneTarget, Shape, SplicingScene, build_scene, grouped,
+        Anchor, GUTTER_WIDTH, GeneModel, MODEL_LINE, PLOT_MARGIN, Palette, Rgb, Row, RowData,
+        SAMPLE_COLORS, SceneOptions, SceneTarget, Shape, SplicingScene, build_scene, grouped,
+        scene_axis,
     },
 };
 use crate::Viewer;
@@ -29,6 +30,141 @@ pub(crate) struct SplicingRowFrame {
 pub(crate) struct SplicingFrame {
     pub(crate) view: SplicingView,
     pub(crate) rows: Vec<SplicingRowFrame>,
+    /// The reference bases of the gene's span, forward strand, when the reference is a local
+    /// file: for the sequence drawn when zoomed in and the motif at each end of a junction.
+    pub(crate) reference: Option<std::sync::Arc<Vec<u8>>>,
+}
+
+/// The longest gene whose reference sequence is read for the comparison.
+const MAXIMUM_REFERENCE_SPAN: u64 = 5_000_000;
+
+/// How far the comparison zooms in: this many points to a base, enough to read the letters.
+const MAXIMUM_POINTS_PER_BASE: f32 = 14.0;
+/// The widest the zoomed drawing may be, in points, which keeps positions exact.
+const MAXIMUM_ZOOMED_WIDTH: f32 = 4_000_000.0;
+/// Points to a base from which the reference sequence is drawn, and from which its letters are.
+const SEQUENCE_POINTS_PER_BASE: f32 = 1.0;
+const LETTER_POINTS_PER_BASE: f32 = 9.0;
+
+/// How the comparison is looked at: magnified `zoom` times along the gene, and moved `pan`
+/// points from its start. One for each gene, kept while the tab is open.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Camera {
+    zoom: f32,
+    pan: f32,
+}
+
+impl Camera {
+    const WHOLE_GENE: Self = Self {
+        zoom: 1.0,
+        pan: 0.0,
+    };
+
+    /// Keeps the view inside the gene.
+    fn clamped(self, axis_width: f32, view_width: f32, maximum_zoom: f32) -> Self {
+        let zoom = self.zoom.clamp(1.0, maximum_zoom.max(1.0));
+        let content = 2.0 * PLOT_MARGIN + axis_width * zoom;
+        Self {
+            zoom,
+            pan: self.pan.clamp(0.0, (content - view_width).max(0.0)),
+        }
+    }
+
+    /// Magnifies by `factor` keeping the place `anchor` points from the plot's left edge where
+    /// it is on screen.
+    fn zoomed(
+        self,
+        factor: f32,
+        anchor: f32,
+        axis_width: f32,
+        view_width: f32,
+        maximum_zoom: f32,
+    ) -> Self {
+        let zoom = (self.zoom * factor).clamp(1.0, maximum_zoom.max(1.0));
+        let along = (self.pan + anchor - PLOT_MARGIN) / (axis_width * self.zoom);
+        Self {
+            zoom,
+            pan: PLOT_MARGIN + along * axis_width * zoom - anchor,
+        }
+        .clamped(axis_width, view_width, maximum_zoom)
+    }
+}
+
+/// The gene whose reference is held, and its bases once they have been read.
+struct HeldReference {
+    key: (std::path::PathBuf, String, u64, u64),
+    bases: std::sync::Mutex<Option<std::sync::Arc<Vec<u8>>>>,
+}
+
+/// Reads the forward-strand bases of `contig:start..end` from the reference at `path`: a local
+/// file, a URL, or a file on a paired server. The contig is found by name, since the reference
+/// need not number its sequences as the alignments do.
+fn read_gene_reference(
+    path: &std::path::Path,
+    options: &rgv_hts::FastaOpenOptions,
+    contig: &str,
+    start: u64,
+    end: u64,
+) -> Result<Vec<u8>, String> {
+    let reference = rgv_hts::FastaReference::open_with_options(path, options)
+        .map_err(|error| error.to_string())?;
+    let id = reference
+        .reference_dictionary()
+        .id_by_name(contig)
+        .ok_or_else(|| format!("the reference has no sequence named {contig}"))?;
+    let interval =
+        rgv_core::GenomicInterval::new(id, start, end).map_err(|error| error.to_string())?;
+    reference.fetch(interval).map_err(|error| error.to_string())
+}
+
+/// Where a script's request to zoom the comparison waits for the next frame.
+pub(crate) fn camera_request_id() -> egui::Id {
+    egui::Id::new("splicing-camera-request")
+}
+
+/// The two bases at each end of the intron `start..end`, read along the transcript: `GT–AG`
+/// for nearly every real junction. `reference` holds the forward strand from `origin`.
+fn splice_motif(
+    reference: &[u8],
+    origin: u64,
+    start: u64,
+    end: u64,
+    forward: Option<bool>,
+) -> Option<String> {
+    let at = |position: u64| -> Option<u8> {
+        let offset = usize::try_from(position.checked_sub(origin)?).ok()?;
+        reference.get(offset).map(u8::to_ascii_uppercase)
+    };
+    if end < start + 4 {
+        return None;
+    }
+    let left = [at(start)?, at(start + 1)?];
+    let right = [at(end - 2)?, at(end - 1)?];
+    let complement = |base: u8| match base {
+        b'A' => b'T',
+        b'C' => b'G',
+        b'G' => b'C',
+        b'T' => b'A',
+        other => other,
+    };
+    let (donor, acceptor) = if forward == Some(false) {
+        (
+            [complement(right[1]), complement(right[0])],
+            [complement(left[1]), complement(left[0])],
+        )
+    } else {
+        (left, right)
+    };
+    Some(format!(
+        "{}–{}",
+        String::from_utf8_lossy(&donor),
+        String::from_utf8_lossy(&acceptor)
+    ))
+}
+
+/// Whether a motif is one the spliceosome uses: the common `GT–AG` or its two rarer kin.
+fn usual_splice_motif(motif: &str) -> bool {
+    matches!(motif, "GT–AG" | "GC–AG" | "AT–AC")
 }
 
 /// What the comparison's controls asked for this frame. Applied after the frame.
@@ -304,7 +440,89 @@ impl Viewer {
                     .unwrap_or(CountsState::Loading),
             });
         }
-        Some(SplicingFrame { view, rows })
+        let reference = self.splicing_reference(
+            &view,
+            reference_path.as_deref(),
+            remote_reference_index_url.as_deref(),
+        );
+        Some(SplicingFrame {
+            view,
+            rows,
+            reference,
+        })
+    }
+
+    /// The reference bases of the gene's span, read once and kept while that gene is compared.
+    ///
+    /// They are read on a thread of their own, as the counts are: a reference on a paired server
+    /// or at a URL can take seconds, and the window does not wait for it. Until they arrive
+    /// (and if they cannot be read) the comparison is drawn without its sequence and motifs.
+    fn splicing_reference(
+        &self,
+        view: &SplicingView,
+        reference_path: Option<&std::path::Path>,
+        remote_index_url: Option<&str>,
+    ) -> Option<std::sync::Arc<Vec<u8>>> {
+        let path = reference_path?;
+        let id = egui::Id::new("splicing-comparison-reference");
+        let key = (
+            path.to_path_buf(),
+            view.contig.clone(),
+            view.start,
+            view.end,
+        );
+        if let Some(held) = self
+            .egui_context
+            .data(|data| data.get_temp::<std::sync::Arc<HeldReference>>(id))
+            && held.key == key
+        {
+            return held
+                .bases
+                .lock()
+                .ok()
+                .and_then(|bases| bases.as_ref().cloned());
+        }
+        let held = std::sync::Arc::new(HeldReference {
+            key,
+            bases: std::sync::Mutex::new(None),
+        });
+        self.egui_context.data_mut(|data| {
+            data.insert_temp(id, std::sync::Arc::clone(&held));
+        });
+        if view.end.saturating_sub(view.start) > MAXIMUM_REFERENCE_SPAN {
+            return None;
+        }
+        let options = rgv_hts::FastaOpenOptions {
+            remote_index_url: remote_index_url.map(str::to_owned),
+            remote_range: crate::sources::remote_range_config(),
+            ..rgv_hts::FastaOpenOptions::default()
+        };
+        let context = self.egui_context.clone();
+        let (path, contig, start, end) = held.key.clone();
+        let spawned = std::thread::Builder::new()
+            .name("rgv-splicing-reference".to_owned())
+            .spawn(
+                move || match read_gene_reference(&path, &options, &contig, start, end) {
+                    Ok(bases) => {
+                        if let Ok(mut slot) = held.bases.lock() {
+                            *slot = Some(std::sync::Arc::new(bases));
+                        }
+                        context.request_repaint();
+                    }
+                    Err(error) => tracing::warn!(
+                        reference = %path.display(),
+                        %contig,
+                        start,
+                        end,
+                        %error,
+                        "the splicing comparison is shown without its reference sequence"
+                    ),
+                },
+            );
+        if let Err(error) = spawned {
+            tracing::warn!(%error, "could not start reading the splicing comparison's reference");
+        }
+        None
     }
 
     pub(crate) fn apply_splicing_request(&mut self, request: SplicingRequest) {
@@ -829,6 +1047,50 @@ pub(crate) fn show_splicing_tab(
                     bar_ui.add(egui::Spinner::new().size(14.0));
                     bar_ui.label(egui::RichText::new("Counting reads…").weak());
                 }
+                // Zoom and pan along the gene. Scroll or pinch over the plot to zoom about the
+                // pointer, drag to move; these buttons do the same about the middle.
+                let camera_id = egui::Id::new((
+                    "splicing-camera",
+                    frame.view.gene.as_str(),
+                    frame.view.start,
+                    frame.view.end,
+                ));
+                let mut camera = ui
+                    .ctx()
+                    .data(|data| data.get_temp::<Camera>(camera_id))
+                    .unwrap_or(Camera::WHOLE_GENE);
+                let mut button_zoom = 1.0_f32;
+                bar_ui.separator();
+                if bar_ui
+                    .add_enabled(
+                        camera.zoom > 1.0,
+                        crate::ui::icons::IconButton::new(
+                            crate::ui::icons::AppIcon::ZoomOut,
+                            "Zoom out",
+                        ),
+                    )
+                    .on_hover_text("Zoom out")
+                    .clicked()
+                {
+                    button_zoom = 1.0 / 1.6;
+                }
+                if bar_ui
+                    .add(crate::ui::icons::IconButton::new(
+                        crate::ui::icons::AppIcon::ZoomIn,
+                        "Zoom in",
+                    ))
+                    .on_hover_text("Zoom in")
+                    .clicked()
+                {
+                    button_zoom = 1.6;
+                }
+                if bar_ui
+                    .add_enabled(camera.zoom > 1.0, egui::Button::new("Whole gene"))
+                    .on_hover_text("Show the whole gene again")
+                    .clicked()
+                {
+                    camera = Camera::WHOLE_GENE;
+                }
                 let export = bar_ui
                     .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.add_enabled(!loading, egui::Button::new("Export SVG…"))
@@ -843,7 +1105,49 @@ pub(crate) fn show_splicing_tab(
                     egui::Stroke::new(1.0, ui.visuals().widgets.noninteractive.bg_stroke.color),
                 );
                 let wanted = [plot.width(), plot.height()];
-                let scene = build_scene(&gene, &rows, wanted, options, palette);
+                // Zoomed in, the same scene is laid out wider and looked at through the plot:
+                // the gutter of names stays put and the rest moves under it.
+                let axis_width = (plot.width() - GUTTER_WIDTH - 2.0 * PLOT_MARGIN).max(100.0);
+                let view_width = (plot.width() - GUTTER_WIDTH).max(1.0);
+                // How many points a base has before any zoom, where the axis is to scale. With
+                // introns squeezed the exons have more room than the gene's length suggests.
+                let unzoomed = scene_axis(&gene, plot.width(), options);
+                let points_per_base = unzoomed
+                    .pieces()
+                    .iter()
+                    .filter(|piece| !piece.squeezed)
+                    .map(|piece| (piece.right - piece.left) / piece.bases().max(1) as f32)
+                    .fold(0.0_f32, f32::max)
+                    .max(f32::EPSILON);
+                let maximum_zoom = (MAXIMUM_POINTS_PER_BASE / points_per_base)
+                    .min(MAXIMUM_ZOOMED_WIDTH / axis_width)
+                    .max(1.0);
+                camera = camera
+                    .zoomed(
+                        button_zoom,
+                        view_width * 0.5,
+                        axis_width,
+                        view_width,
+                        maximum_zoom,
+                    )
+                    .clamped(axis_width, view_width, maximum_zoom);
+                // A script asked for a zoom: that much, with that part of the gene in the middle.
+                if let Some((zoom, along)) = ui
+                    .ctx()
+                    .data_mut(|data| data.remove_temp::<(f32, f32)>(camera_request_id()))
+                {
+                    let zoom = zoom.clamp(1.0, maximum_zoom);
+                    camera = Camera {
+                        zoom,
+                        pan: PLOT_MARGIN + along * axis_width * zoom - view_width * 0.5,
+                    }
+                    .clamped(axis_width, view_width, maximum_zoom);
+                }
+                let zoomed = [
+                    GUTTER_WIDTH + 2.0 * PLOT_MARGIN + axis_width * camera.zoom,
+                    plot.height(),
+                ];
+                let scene = build_scene(&gene, &rows, zoomed, options, palette);
                 if export.clicked() {
                     // The exported figure is the one on screen, on a light ground.
                     let figure = build_scene(&gene, &rows, wanted, options, Palette::LIGHT);
@@ -856,19 +1160,83 @@ pub(crate) fn show_splicing_tab(
                     .show(&mut plot_ui, |ui| {
                         let (rect, response) = ui.allocate_exact_size(
                             egui::vec2(scene.size[0].min(plot.width()), scene.size[1]),
-                            egui::Sense::click(),
+                            egui::Sense::click_and_drag(),
                         );
-                        let painter = ui.painter_at(rect.intersect(plot));
+                        let plot_left_edge = rect.left() + GUTTER_WIDTH;
+                        let gutter_painter = ui.painter_at(
+                            egui::Rect::from_min_max(
+                                rect.min,
+                                egui::pos2(plot_left_edge, rect.bottom()),
+                            )
+                            .intersect(plot),
+                        );
+                        let painter = ui.painter_at(
+                            egui::Rect::from_min_max(
+                                egui::pos2(plot_left_edge, rect.top()),
+                                rect.max,
+                            )
+                            .intersect(plot),
+                        );
                         let pointer = response.hover_pos();
+                        let over_plot = pointer.is_some_and(|pointer| pointer.x >= plot_left_edge);
+                        // Scroll or pinch zooms about the pointer, a sideways scroll or a drag
+                        // moves along the gene. The wheel is taken here so the rows do not
+                        // scroll as well; over the names it scrolls the rows as before.
+                        let mut next_camera = camera;
+                        if over_plot && let Some(pointer) = pointer {
+                            let (pinch, scroll) =
+                                ui.input(|input| (input.zoom_delta(), input.smooth_scroll_delta));
+                            let factor = pinch * (scroll.y * 0.006).exp();
+                            if scroll != egui::Vec2::ZERO {
+                                ui.input_mut(|input| input.smooth_scroll_delta = egui::Vec2::ZERO);
+                            }
+                            next_camera.pan -= scroll.x;
+                            if (factor - 1.0).abs() > f32::EPSILON {
+                                next_camera = next_camera.zoomed(
+                                    factor,
+                                    pointer.x - plot_left_edge,
+                                    axis_width,
+                                    view_width,
+                                    maximum_zoom,
+                                );
+                            }
+                        }
+                        if response.dragged() {
+                            next_camera.pan -= response.drag_delta().x;
+                            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                        }
+                        next_camera = next_camera.clamped(axis_width, view_width, maximum_zoom);
+                        // A move shows at once; a change of zoom needs the scene laid out again.
+                        if (next_camera.zoom - camera.zoom).abs() <= f32::EPSILON {
+                            camera = next_camera;
+                        } else {
+                            ui.ctx().request_repaint();
+                        }
+                        ui.ctx().data_mut(|data| {
+                            data.insert_temp(camera_id, next_camera);
+                        });
+                        let pan = camera.pan;
                         let target = pointer.and_then(|pointer| {
                             let local = pointer - rect.min;
-                            scene.target_at([local.x, local.y], frame.view.forward)
+                            let x = if over_plot { local.x + pan } else { local.x };
+                            scene.target_at([x, local.y], frame.view.forward)
                         });
                         let picked = match target {
                             Some(SceneTarget::Junction(arc)) => Some((arc.start, arc.end)),
                             _ => None,
                         };
-                        paint_scene(&painter, rect.min, &scene, picked);
+                        paint_scene(&gutter_painter, rect.min, &scene, picked);
+                        let origin = rect.min - egui::vec2(pan, 0.0);
+                        paint_scene(&painter, origin, &scene, picked);
+                        if let Some(reference) = frame.reference.as_deref() {
+                            paint_reference_sequence(
+                                &painter,
+                                origin,
+                                &scene,
+                                reference,
+                                frame.view.start,
+                            );
+                        }
                         let (Some(pointer), Some(target)) = (pointer, target) else {
                             return;
                         };
@@ -883,7 +1251,24 @@ pub(crate) fn show_splicing_tab(
                                         reads: arc.depth,
                                     });
                                 }
-                                junction_card(ui, pointer, plot, frame, arc.start, arc.end);
+                                let motif = frame.reference.as_deref().and_then(|reference| {
+                                    splice_motif(
+                                        reference,
+                                        frame.view.start,
+                                        arc.start,
+                                        arc.end,
+                                        frame.view.forward,
+                                    )
+                                });
+                                junction_card(
+                                    ui,
+                                    pointer,
+                                    plot,
+                                    frame,
+                                    arc.start,
+                                    arc.end,
+                                    motif.as_deref(),
+                                );
                             }
                             SceneTarget::Depth {
                                 position, piece, ..
@@ -901,7 +1286,7 @@ pub(crate) fn show_splicing_tab(
                                 );
                                 // What one point across the plot covers: a base where the
                                 // axis is to scale, many where it is squeezed.
-                                let local_x = pointer.x - rect.min.x - scene.plot_left;
+                                let local_x = pointer.x - rect.min.x - scene.plot_left + pan;
                                 let (span_start, span_end) = match (
                                     scene.axis.position(local_x),
                                     scene.axis.position(local_x + 1.0),
@@ -928,11 +1313,11 @@ pub(crate) fn show_splicing_tab(
                                 let half = if piece.exon { 15.0 } else { 9.0 };
                                 let part = egui::Rect::from_min_max(
                                     egui::pos2(
-                                        rect.left() + scene.plot_left + piece.left - 2.0,
+                                        rect.left() + scene.plot_left + piece.left - 2.0 - pan,
                                         centre - half,
                                     ),
                                     egui::pos2(
-                                        rect.left() + scene.plot_left + piece.right + 2.0,
+                                        rect.left() + scene.plot_left + piece.right + 2.0 - pan,
                                         centre + half,
                                     ),
                                 );
@@ -953,6 +1338,93 @@ pub(crate) fn show_splicing_tab(
         }
     }
     request
+}
+
+/// The reference sequence along the top of the gene's row, where the comparison is zoomed in far
+/// enough to tell bases apart: a coloured cell a base, with its letter once that fits. The two
+/// bases at each end of every junction drawn are outlined, so an arc's exact landing is read
+/// off the sequence. Squeezed introns show none; their bases share too few points.
+fn paint_reference_sequence(
+    painter: &egui::Painter,
+    origin: egui::Pos2,
+    scene: &SplicingScene,
+    reference: &[u8],
+    reference_start: u64,
+) {
+    let clip = painter.clip_rect();
+    let top = origin.y + scene.model[0] + 6.0;
+    let cell = egui::vec2(0.0, 13.0);
+    let left = origin.x + scene.plot_left;
+    let colour = |base: u8| match base.to_ascii_uppercase() {
+        b'A' => egui::Color32::from_rgb(26, 150, 65),
+        b'C' => egui::Color32::from_rgb(43, 108, 212),
+        b'G' => egui::Color32::from_rgb(224, 138, 0),
+        b'T' => egui::Color32::from_rgb(215, 25, 28),
+        _ => egui::Color32::from_gray(150),
+    };
+    for piece in scene.axis.pieces() {
+        let per_base = (piece.right - piece.left) / piece.bases().max(1) as f32;
+        if piece.squeezed || per_base < SEQUENCE_POINTS_PER_BASE {
+            continue;
+        }
+        // Only the bases on screen are drawn.
+        let first = (((clip.left() - left - piece.left) / per_base)
+            .floor()
+            .max(0.0) as u64)
+            .min(piece.bases());
+        let last = (((clip.right() - left - piece.left) / per_base)
+            .ceil()
+            .max(0.0) as u64)
+            .min(piece.bases());
+        for offset in first..last {
+            let position = piece.start + offset;
+            let Some(base) = position
+                .checked_sub(reference_start)
+                .and_then(|index| reference.get(usize::try_from(index).ok()?))
+                .copied()
+            else {
+                continue;
+            };
+            let x = left + piece.left + offset as f32 * per_base;
+            let rect = egui::Rect::from_min_size(
+                egui::pos2(x, top),
+                egui::vec2(per_base.max(1.0), cell.y),
+            );
+            painter.rect_filled(rect, 0.0, colour(base).gamma_multiply(0.55));
+            if per_base >= LETTER_POINTS_PER_BASE {
+                painter.text(
+                    rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    char::from(base.to_ascii_uppercase()),
+                    egui::FontId::monospace(10.0),
+                    egui::Color32::BLACK,
+                );
+            }
+        }
+        // The splice sites of the junctions drawn: the intron's first two and last two bases.
+        if per_base >= 4.0 {
+            let mut ends = scene
+                .arcs
+                .iter()
+                .flat_map(|arc| [arc.start, arc.end.saturating_sub(2)])
+                .filter(|site| *site >= piece.start && site + 2 <= piece.end)
+                .collect::<Vec<_>>();
+            ends.sort_unstable();
+            ends.dedup();
+            for site in ends {
+                let x = left + piece.left + (site - piece.start) as f32 * per_base;
+                painter.rect_stroke(
+                    egui::Rect::from_min_size(
+                        egui::pos2(x, top - 1.0),
+                        egui::vec2(2.0 * per_base, cell.y + 2.0),
+                    ),
+                    1.0,
+                    egui::Stroke::new(1.5, egui::Color32::BLACK),
+                    egui::StrokeKind::Outside,
+                );
+            }
+        }
+    }
 }
 
 /// One line of a card: a sample's colour, if it is a sample's, a name and a value.
@@ -1085,18 +1557,27 @@ fn junction_card(
     frame: &SplicingFrame,
     start: u64,
     end: u64,
+    motif: Option<&str>,
 ) {
+    // The first and last bases of the intron, and the two bases at each end of it, which
+    // tell a real splice site (GT–AG, nearly always) from an alignment's guess.
+    let place = format!(
+        "{}:{}-{}",
+        frame.view.contig,
+        grouped(start + 1),
+        grouped(end)
+    );
+    let place = match motif {
+        Some(motif) if usual_splice_motif(motif) => format!("{place} · {motif}"),
+        Some(motif) => format!("{place} · {motif}, not a usual splice motif"),
+        None => place,
+    };
     card(
         ui,
         pointer,
         within,
         &format!("Junction · {} bp skipped", grouped(end - start)),
-        &format!(
-            "{}:{}-{}",
-            frame.view.contig,
-            grouped(start + 1),
-            grouped(end)
-        ),
+        &place,
         &sample_lines(frame, |counts| {
             counts
                 .junctions
@@ -1178,4 +1659,71 @@ fn model_card(
         }],
         None,
     );
+}
+
+#[cfg(test)]
+mod camera_and_motif_tests {
+    use super::{Camera, PLOT_MARGIN, splice_motif, usual_splice_motif};
+
+    #[test]
+    fn zooming_keeps_the_place_under_the_pointer_where_it_is() {
+        let (axis, view, maximum) = (1_000.0, 1_056.0, 50.0);
+        let before = Camera::WHOLE_GENE;
+        // The place 400 points into the plot is 372 points along the axis.
+        let after = before.zoomed(2.0, 400.0, axis, view, maximum);
+        assert!((after.zoom - 2.0).abs() < 1e-6);
+        let along_before = (before.pan + 400.0 - PLOT_MARGIN) / (axis * before.zoom);
+        let along_after = (after.pan + 400.0 - PLOT_MARGIN) / (axis * after.zoom);
+        assert!((along_before - along_after).abs() < 1e-4);
+    }
+
+    #[test]
+    fn the_view_never_leaves_the_gene_or_zooms_out_past_it() {
+        let (axis, view, maximum) = (1_000.0, 1_056.0, 8.0);
+        let far = Camera {
+            zoom: 100.0,
+            pan: 1.0e9,
+        }
+        .clamped(axis, view, maximum);
+        assert!((far.zoom - 8.0).abs() < 1e-6);
+        assert!((far.pan - (2.0 * PLOT_MARGIN + axis * 8.0 - view)).abs() < 1e-2);
+        let out = Camera::WHOLE_GENE.zoomed(0.1, 500.0, axis, view, maximum);
+        assert_eq!(out, Camera::WHOLE_GENE);
+    }
+
+    #[test]
+    fn a_genes_reference_is_read_by_contig_name_and_a_missing_one_says_so() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../benchmarks/data/variants.fa");
+        let options = rgv_hts::FastaOpenOptions::default();
+        let bases = super::read_gene_reference(&path, &options, "chrVariants", 100, 160).unwrap();
+        assert_eq!(bases.len(), 60);
+        assert!(bases.iter().all(|base| b"ACGTNacgtn".contains(base)));
+        // The same stretch read again is the same bases.
+        assert_eq!(
+            super::read_gene_reference(&path, &options, "chrVariants", 100, 160).unwrap(),
+            bases
+        );
+        let missing = super::read_gene_reference(&path, &options, "chrAbsent", 0, 10);
+        assert!(missing.unwrap_err().contains("chrAbsent"));
+    }
+
+    #[test]
+    fn the_motif_is_the_introns_first_and_last_two_bases_along_the_transcript() {
+        //            0123456789
+        let bases = b"AAGTCCCCAGTT";
+        // Intron 2..10 on the forward strand: GT ... AG.
+        assert_eq!(
+            splice_motif(bases, 100, 102, 110, Some(true)).as_deref(),
+            Some("GT–AG")
+        );
+        assert!(usual_splice_motif("GT–AG"));
+        // The same span read from the reverse strand is CT ... AC: not a splice site.
+        let reverse = splice_motif(bases, 100, 102, 110, Some(false)).unwrap();
+        assert_eq!(reverse, "CT–AC");
+        assert!(!usual_splice_motif(&reverse));
+        // Outside what was read, or too short to have two ends.
+        assert_eq!(splice_motif(bases, 100, 90, 110, Some(true)), None);
+        assert_eq!(splice_motif(bases, 100, 102, 104, Some(true)), None);
+    }
 }

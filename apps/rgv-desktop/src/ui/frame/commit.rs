@@ -380,7 +380,7 @@ impl Viewer {
                     if let Some(track) = st.layout.selected_track {
                         st.tracks.track_settings_panel = Some(track);
                     } else {
-                        "Select a track before opening track settings"
+                        "Select a track before opening its display settings"
                             .clone_into(&mut self.session.data_status);
                     }
                 }

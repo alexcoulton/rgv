@@ -748,13 +748,24 @@ impl GutterChromePass<'_> {
             });
         }
         if settings.clicked() && !group_header {
+            // The tab shows the side of the file this was opened from.
+            ui.data_mut(|data| {
+                data.insert_temp(
+                    super::gutter::alignment_display_side_id(),
+                    if read_pane_frame {
+                        super::gutter::AlignmentDisplaySide::Reads
+                    } else {
+                        super::gutter::AlignmentDisplaySide::Summaries
+                    },
+                );
+            });
             result
                 .actions
                 .push(TrackUiAction::Select(frame.key, frame_pane));
             result.actions.push(TrackUiAction::OpenSettings(frame.key));
         }
         if !group_header {
-            settings.clone().on_hover_text("Track settings");
+            settings.clone().on_hover_text("Display settings");
         }
         let (label_position, label_width) =
             track_header_label_geometry(label_rect, header_top, group_header);
@@ -921,9 +932,64 @@ impl GutterChromePass<'_> {
                 ui.ctx().request_repaint();
                 ui.close();
             }
-            if !group_header && ui.button("Track settings…").clicked() {
+            if !group_header && ui.button("Display settings…").clicked() {
+                // The tab shows the side of the file this was opened from.
+                ui.data_mut(|data| {
+                    data.insert_temp(
+                        super::gutter::alignment_display_side_id(),
+                        if read_pane_frame {
+                            super::gutter::AlignmentDisplaySide::Reads
+                        } else {
+                            super::gutter::AlignmentDisplaySide::Summaries
+                        },
+                    );
+                });
                 result.actions.push(TrackUiAction::OpenSettings(frame.key));
                 ui.close();
+            }
+            // What is drawn on the reads, ticked when on: the changes made most often, without
+            // opening the settings.
+            if let TrackFrameKey::Alignment(track_id) = frame.key
+                && let Some(state) = ui
+                    .data(|data| {
+                        data.get_temp::<std::sync::Arc<
+                            std::collections::BTreeMap<
+                                rgv_core::TrackId,
+                                super::gutter::AlignmentQuickState,
+                            >,
+                        >>(super::gutter::alignment_quick_state_id())
+                    })
+                    .and_then(|states| states.get(&track_id).copied())
+            {
+                use super::gutter::AlignmentQuickToggle;
+                ui.separator();
+                ui.weak("On the reads");
+                let mut toggles = vec![(
+                    state.mismatches,
+                    "Mismatches",
+                    AlignmentQuickToggle::Mismatches,
+                )];
+                if state.has_modifications {
+                    toggles.push((
+                        state.modifications,
+                        "Base modifications",
+                        AlignmentQuickToggle::Modifications,
+                    ));
+                }
+                toggles.push((
+                    state.soft_clipped_bases,
+                    "Soft-clipped bases",
+                    AlignmentQuickToggle::SoftClippedBases,
+                ));
+                for (mut on, label, toggle) in toggles {
+                    if ui.checkbox(&mut on, label).changed() {
+                        result
+                            .actions
+                            .push(TrackUiAction::QuickToggle(track_id, toggle));
+                        ui.close();
+                    }
+                }
+                ui.separator();
             }
             if let TrackFrameKey::Alignment(track_id) = frame.key
                 && ui

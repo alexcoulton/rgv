@@ -142,7 +142,9 @@ pub(crate) enum ReadKey {
     Duplicate,
     /// Whether the read is a supplementary alignment.
     Supplementary,
-    /// First or second of its pair.
+    /// First or second of its pair. Labelled here, though no colour, group or sort mode asks
+    /// for it by this key yet: those order by pair evidence directly.
+    #[allow(dead_code)]
     ReadOrder,
     /// Whether the read has an `SA` tag: one part of a split alignment.
     Split,

@@ -811,7 +811,9 @@ fn variant_context_menu_contents(
                         }
                     }
                     if values.len() >= MAX_MENU_ATTRIBUTE_VALUES {
-                        ui.small("More values and comparisons are in track settings.");
+                        ui.small(
+                            "More values and comparisons are in the track's Display settings.",
+                        );
                     }
                 });
             }

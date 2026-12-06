@@ -1,4 +1,5 @@
-//! The "Track settings" window for reference, alignment and auxiliary tracks.
+//! The Display tab of the right-hand panel: settings for reference, alignment and auxiliary
+//! tracks.
 
 use crate::app::alignment_context::{
     AlignmentQuickPredicate, alignment_predicate_label, quick_alignment_predicate,
@@ -10,8 +11,9 @@ use crate::ui::alignment_settings::{
 };
 use crate::ui::frame::ShellFrame;
 use crate::ui::track_settings::{
-    copy_number_track_settings_ui, gwas_track_settings_ui, interaction_track_settings_ui,
-    mutation_track_settings_ui, quantitative_track_settings_ui, variant_track_settings_ui,
+    copy_number_track_settings_ui, display_section, gwas_track_settings_ui,
+    interaction_track_settings_ui, mutation_track_settings_ui, quantitative_track_settings_ui,
+    variant_track_settings_ui,
 };
 use crate::ui::{TrackFrameKey, TrackUiAction};
 use crate::workspace::lists::sample_association_ui;
@@ -26,27 +28,24 @@ use rgv_core::{
 use rgv_layout::{AlignmentSortMode, MAX_HIDDEN_MODIFICATION_CODES};
 
 impl Viewer {
-    pub(super) fn show_track_settings_window(&self, ui: &mut egui::Ui, st: &mut ShellFrame) {
-        if let Some(key) = st.tracks.rendered_track_settings_panel {
-            let mut open = true;
-            egui::Window::new("Track settings")
-                .open(&mut open)
-                .default_width(460.0)
-                .vscroll(true)
-                .show(ui.ctx(), |ui| match key {
-                    TrackFrameKey::Group { channel, id } => {
-                        Self::track_group_settings_ui(ui, channel, id);
-                    }
-                    TrackFrameKey::Reference => Self::reference_track_settings_ui(ui, st),
-                    TrackFrameKey::Alignment(id) if id == st.align.settings_alignment_id => {
-                        self.alignment_track_settings_ui(ui, st);
-                    }
-                    TrackFrameKey::Alignment(_) => {}
-                    TrackFrameKey::Auxiliary(id) => Self::auxiliary_track_settings_ui(ui, st, id),
-                });
-            if !open {
-                st.tracks.track_settings_panel = None;
+    /// The Display tab's content for the track it is showing.
+    pub(super) fn show_track_display_settings(
+        &self,
+        ui: &mut egui::Ui,
+        st: &mut ShellFrame,
+        key: TrackFrameKey,
+    ) {
+        match key {
+            TrackFrameKey::Group { channel, id } => {
+                Self::track_group_settings_ui(ui, channel, id);
             }
+            TrackFrameKey::Reference => Self::reference_track_settings_ui(ui, st),
+            TrackFrameKey::Alignment(id) if id == st.align.settings_alignment_id => {
+                self.alignment_track_settings_ui(ui, st);
+            }
+            // The draft is prepared for the track a frame after it is chosen.
+            TrackFrameKey::Alignment(_) => {}
+            TrackFrameKey::Auxiliary(id) => Self::auxiliary_track_settings_ui(ui, st, id),
         }
     }
 
@@ -105,17 +104,243 @@ impl Viewer {
         );
     }
 
-    /// Settings for the alignment track being edited; the sections run in display order.
+    /// The Display tab for the alignment track being edited: what it is, what a change applies
+    /// to, then one folding section per question a user asks of a read track. A section for
+    /// something the file does not have (modifications, pairs, splicing) is left out and named
+    /// at the foot, where everything can be shown.
+    #[allow(clippy::too_many_lines)]
     pub(super) fn alignment_track_settings_ui(&self, ui: &mut egui::Ui, st: &mut ShellFrame) {
-        Self::alignment_identity_settings_ui(ui, st);
-        Self::alignment_preset_settings_ui(ui, st);
-        Self::hidden_read_tags_settings_ui(ui, st);
-        Self::alignment_subtrack_settings_ui(ui, st);
-        self.alignment_display_settings_ui(ui, st);
-        Self::alignment_tag_value_list_settings_ui(ui, st);
-        Self::alignment_read_layout_settings_ui(ui, st);
-        Self::alignment_base_settings_ui(ui, st);
-        self.alignment_filter_settings_ui(ui, st);
+        // What the file has been seen to hold. A section for something it lacks is left out.
+        let track = self
+            .session
+            .alignment_tracks
+            .iter()
+            .find(|track| track.config.id == st.align.settings_alignment_id);
+        let has_modifications = !st.align.available_modification_codes.is_empty()
+            || track.is_some_and(|track| track.modification_tags_observed());
+        let has_pairs = st.align.pair_summary.eligible_proper_templates > 0
+            || st.align.view_as_pairs
+            || st.align.override_pair_bounds;
+        let has_splicing = track.is_some_and(|track| track.junctions_observed());
+        let show_all_id = egui::Id::new("display-panel-show-all-sections");
+        let mut show_all = ui
+            .data_mut(|data| data.get_temp::<bool>(show_all_id))
+            .unwrap_or(false);
+        // A file sits twice in the track list: its summaries under Annotations and its reads
+        // under Read data. The tab shows the settings of the one it was opened from.
+        let mut side = ui
+            .data(|data| data.get_temp::<ui::AlignmentDisplaySide>(ui::alignment_display_side_id()))
+            .unwrap_or_default();
+
+        ui.strong(st.align.alignment_name.clone());
+        ui.weak(alignment_track_description(
+            has_pairs,
+            &st.align.available_modification_codes,
+        ));
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Settings for");
+            ui.selectable_value(
+                &mut side,
+                ui::AlignmentDisplaySide::Summaries,
+                "Coverage and summaries",
+            )
+            .on_hover_text("The file's sub-layers under Annotations");
+            ui.selectable_value(&mut side, ui::AlignmentDisplaySide::Reads, "Reads")
+                .on_hover_text("The file's reads under Read data, and the filters on them");
+        });
+        if self.session.alignment_tracks.len() > 1 {
+            let linked = self.session.track_presentation.tracks_linked;
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Changes apply to");
+                if ui.selectable_label(!linked, "This track").clicked() && linked {
+                    st.nav.toggle_tracks_linked_requested = true;
+                }
+                if ui
+                    .selectable_label(
+                        linked,
+                        format!("All {} read tracks", self.session.alignment_tracks.len()),
+                    )
+                    .on_hover_text(
+                        "Every read track takes this track's appearance as you change it. \
+                         Each keeps its own filters.",
+                    )
+                    .clicked()
+                    && !linked
+                {
+                    st.nav.toggle_tracks_linked_requested = true;
+                }
+            });
+        }
+        Self::selected_tracks_settings_ui(ui, st);
+        ui.add_space(4.0);
+        ui.separator();
+
+        // Filters beyond the two every new track starts with (duplicates and reads that failed
+        // quality checks are hidden). Those are the ordinary state, not something to point out.
+        let view = &st.align.settings_filters.alignment_view_filter;
+        let standard = usize::from(view.hides_flag(rgv_core::AlignmentFlagPredicate::Duplicate))
+            + usize::from(view.hides_flag(rgv_core::AlignmentFlagPredicate::FailedQualityControl));
+        let active_filters = view.all.len().saturating_sub(standard)
+            + usize::from(st.align.minimum_mapq > 0)
+            + usize::from(!st.align.filter_expression.trim().is_empty());
+        let mut hidden = Vec::new();
+        match side {
+            ui::AlignmentDisplaySide::Summaries => {
+                // Filters are set on the reads; what is counted here follows them.
+                if active_filters > 0 {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.weak(match active_filters {
+                            1 => "1 read filter is affecting these summaries.".to_owned(),
+                            count => format!("{count} read filters are affecting these summaries."),
+                        });
+                        if ui.link("Show filters").clicked() {
+                            side = ui::AlignmentDisplaySide::Reads;
+                        }
+                    });
+                    ui.separator();
+                }
+                let scale = if st.align.use_fixed_coverage_scale {
+                    format!("Fixed to {}×", st.align.coverage_scale_maximum)
+                } else {
+                    "Automatic scale".to_owned()
+                };
+                display_section(ui, "coverage", "Coverage", &scale, true, |ui| {
+                    ui.checkbox(&mut st.align.show_coverage, "Show coverage");
+                    self.coverage_scale_settings_ui(ui, st);
+                    ui.add_space(4.0);
+                    Self::coverage_counting_settings_ui(ui, st);
+                });
+                if has_modifications || show_all {
+                    let summary = if st.align.show_modification_frequency {
+                        "Shown"
+                    } else {
+                        "Hidden"
+                    };
+                    display_section(
+                        ui,
+                        "modification-summary",
+                        "Modification summary",
+                        summary,
+                        has_modifications,
+                        |ui| {
+                            ui.checkbox(
+                                &mut st.align.show_modification_frequency,
+                                "Show the modification summary",
+                            );
+                            Self::modification_summary_settings_ui(ui, st);
+                            ui.weak(
+                                "Which calls count (confidence, CpG sites only) is set with \
+                                 the reads, under Modifications.",
+                            );
+                        },
+                    );
+                } else {
+                    hidden.push("Modification summary");
+                }
+                if has_splicing || show_all {
+                    let summary = if st.align.show_junctions {
+                        "Shown"
+                    } else {
+                        "Hidden"
+                    };
+                    display_section(ui, "splicing", "Splice junctions", summary, false, |ui| {
+                        ui.checkbox(&mut st.align.show_junctions, "Show splice junctions");
+                        if st.align.show_junctions {
+                            Self::splicing_section_ui(ui, st);
+                        }
+                    });
+                } else {
+                    hidden.push("Splice junctions");
+                }
+                display_section(ui, "summary-track", "Track", "", false, |ui| {
+                    Self::track_identity_section_ui(ui, st);
+                    ui.checkbox(&mut st.align.show_reference, "Reference sequence");
+                });
+            }
+            ui::AlignmentDisplaySide::Reads => {
+                Self::alignment_preset_settings_ui(ui, st);
+                ui.separator();
+                let density = if st.align.alignment_density >= 0.99 {
+                    "Expanded"
+                } else if st.align.alignment_density <= MIN_VERTICAL_DENSITY + 0.01 {
+                    "Collapsed"
+                } else {
+                    "Squished"
+                };
+                display_section(ui, "reads", "Reads", density, false, |ui| {
+                    ui.checkbox(&mut st.align.show_reads, "Show reads");
+                    self.reads_section_ui(ui, st);
+                });
+                if has_pairs || show_all {
+                    let summary = if st.align.view_as_pairs {
+                        "Mates joined"
+                    } else {
+                        "Mates separate"
+                    };
+                    display_section(ui, "pairs", "Pairs", summary, false, |ui| {
+                        Self::pairs_section_ui(ui, st);
+                    });
+                } else {
+                    hidden.push("Pairs");
+                }
+                let bases = format!(
+                    "{} · indels ≥ {} bp",
+                    read_base_display_mode_label(st.align.read_base_display_mode),
+                    st.align.minimum_indel_size
+                );
+                display_section(ui, "bases", "Bases and variants", &bases, true, |ui| {
+                    Self::bases_section_ui(ui, st);
+                });
+                if has_modifications || show_all {
+                    let summary = if st.align.show_modified_bases {
+                        "Shown on reads"
+                    } else {
+                        "Hidden on reads"
+                    };
+                    display_section(
+                        ui,
+                        "modifications",
+                        "Modifications",
+                        summary,
+                        has_modifications,
+                        |ui| {
+                            Self::modifications_section_ui(ui, st);
+                        },
+                    );
+                } else {
+                    hidden.push("Modifications");
+                }
+                let filters = match active_filters {
+                    0 => "Standard".to_owned(),
+                    count => format!("{count} added"),
+                };
+                display_section(ui, "filters", "Filters", &filters, false, |ui| {
+                    ui.weak(
+                        "Which reads count. Coverage and the other summaries follow these too.",
+                    );
+                    self.filters_section_ui(ui, st);
+                });
+                display_section(ui, "advanced", "Advanced", "", false, |ui| {
+                    Self::advanced_section_ui(ui, st);
+                });
+            }
+        }
+
+        if !hidden.is_empty() || show_all {
+            ui.add_space(6.0);
+            if !show_all {
+                ui.weak(format!(
+                    "Not shown, because this file has none: {}.",
+                    hidden.join(", ")
+                ));
+            }
+            ui.checkbox(&mut show_all, "Show every section");
+        }
+        ui.data_mut(|data| {
+            data.insert_temp(show_all_id, show_all);
+            data.insert_temp(ui::alignment_display_side_id(), side);
+        });
     }
 
     /// Presets: apply one to this track, save this track's settings under a name, choose the
@@ -132,7 +357,7 @@ impl Viewer {
                     .filter(|name| st.align.preset_names.contains(name))
                     .or_else(|| st.align.preset_names.first().cloned())
                     .unwrap_or_default();
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     egui::ComboBox::from_id_salt("alignment-preset-choice")
                         .selected_text(chosen.clone())
                         .show_ui(ui, |ui| {
@@ -158,7 +383,7 @@ impl Viewer {
                 let mut name = ui
                     .data_mut(|data| data.get_temp::<String>(name_id))
                     .unwrap_or_default();
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.add(
                         egui::TextEdit::singleline(&mut name)
                             .hint_text("Name for a new preset")
@@ -177,7 +402,7 @@ impl Viewer {
                     }
                 });
                 ui.data_mut(|data| data.insert_temp(name_id, name));
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     let label = ui.label("New tracks start with");
                     let mut default = st.align.default_preset.clone();
                     egui::ComboBox::from_id_salt("alignment-preset-default")
@@ -207,7 +432,7 @@ impl Viewer {
             return;
         }
         let mut text = st.align.settings_filters.color_tag_values.join(", ");
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let label = ui.label("Colour by which value the tag contains");
             let response = ui
                 .add(
@@ -239,7 +464,7 @@ impl Viewer {
         let mut text = ui
             .data_mut(|data| data.get_temp::<String>(id))
             .unwrap_or_else(|| st.align.hidden_read_tags.clone());
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let label = ui.label("Tags hidden in read details");
             ui.add(
                 egui::TextEdit::singleline(&mut text)
@@ -264,15 +489,9 @@ impl Viewer {
         ui.data_mut(|data| data.insert_temp(id, text));
     }
 
-    /// Sample association, bulk-selection actions, name, read lookup, visibility and height.
+    /// Actions on several selected alignment tracks at once; nothing while one is selected.
     #[allow(clippy::too_many_lines)]
-    pub(super) fn alignment_identity_settings_ui(ui: &mut egui::Ui, st: &mut ShellFrame) {
-        ui.heading("Alignment track");
-        sample_association_ui(
-            ui,
-            &mut st.align.edited_track_sample_key,
-            st.lists.sample_metadata.as_ref(),
-        );
+    fn selected_tracks_settings_ui(ui: &mut egui::Ui, st: &mut ShellFrame) {
         if st.align.bulk_alignment_ids.len() > 1 {
             ui.label(format!(
                 "{} alignment tracks selected",
@@ -329,33 +548,23 @@ impl Viewer {
             {
                 st.align.apply_bulk_alignment_appearance = true;
             }
-            ui.separator();
         }
-        ui.horizontal(|ui| {
+    }
+
+    /// The track's name, sample, height and whether its content is shown.
+    fn track_identity_section_ui(ui: &mut egui::Ui, st: &mut ShellFrame) {
+        ui.horizontal_wrapped(|ui| {
             let label = ui.label("Name");
             ui.text_edit_singleline(&mut st.align.alignment_name)
                 .labelled_by(label.id);
         });
-        ui.horizontal(|ui| {
-            let label = ui.label("Read/template");
-            let response = ui
-                .add(
-                    egui::TextEdit::singleline(&mut st.align.read_name_editor)
-                        .desired_width(240.0)
-                        .hint_text("Exact read name"),
-                )
-                .labelled_by(label.id);
-            if ui.button("Select").clicked()
-                || (response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)))
-            {
-                st.align.select_read_name_requested = true;
-            }
-        });
-        ui.small(
-            "Searches the complete individual-read population admitted for this panel's current viewport; names are not saved in sessions.",
+        sample_association_ui(
+            ui,
+            &mut st.align.edited_track_sample_key,
+            st.lists.sample_metadata.as_ref(),
         );
         if ui
-            .checkbox(&mut st.align.alignment_visible, "Show annotation content")
+            .checkbox(&mut st.align.alignment_visible, "Show this track")
             .changed()
         {
             st.align.alignment_collapsed = !st.align.alignment_visible;
@@ -363,273 +572,14 @@ impl Viewer {
         ui.add(egui::Slider::new(&mut st.align.alignment_height, 40.0..=1_200.0).text("Height"));
     }
 
-    /// Subtrack visibility and junction/sashimi appearance.
+    /// The coverage scale: automatic or fixed, and its transform.
     #[allow(clippy::too_many_lines)]
-    pub(super) fn alignment_subtrack_settings_ui(ui: &mut egui::Ui, st: &mut ShellFrame) {
-        ui.separator();
-        ui.label("Appearance");
-        ui.horizontal_wrapped(|ui| {
-            ui.label("Subtracks");
-            ui.checkbox(&mut st.align.show_reference, "Reference");
-            ui.checkbox(&mut st.align.show_coverage, "Coverage");
-            ui.checkbox(&mut st.align.show_junctions, "Junctions");
-            ui.checkbox(&mut st.align.show_modification_frequency, "Modifications");
-            ui.checkbox(&mut st.align.show_reads, "Reads");
-        });
-        if st.align.show_junctions {
-            ui.horizontal(|ui| {
-                ui.label("Junction depth ≥");
-                ui.add(
-                    egui::DragValue::new(&mut st.align.minimum_junction_depth)
-                        .range(1..=1_000_000)
-                        .suffix(" reads"),
-                );
-            });
-            ui.horizontal(|ui| {
-                ui.label("and ≥");
-                ui.add(
-                    egui::DragValue::new(
-                        &mut st
-                            .align
-                            .settings_filters
-                            .junction_relative_threshold_percent,
-                    )
-                    .range(0.0..=100.0)
-                    .speed(0.1)
-                    .max_decimals(1)
-                    .suffix(" %"),
-                );
-                ui.label("of the strongest junction at a shared splice site");
-            });
-            ui.checkbox(
-                &mut st.align.settings_filters.show_all_junctions,
-                "Show all junctions (ignore both thresholds)",
-            );
-            ui.small(
-                "Weak junctions are hidden from the Sashimi lane only: they still count toward splice-site totals (PSI) and stay in the junction export.",
-            );
-            ui.horizontal(|ui| {
-                let label = ui.label("Library strandedness");
-                egui::ComboBox::from_id_salt("junction-library-strandedness")
-                    .selected_text(library_strandedness_label(
-                        st.align.settings_filters.junction_library_strandedness,
-                    ))
-                    .show_ui(ui, |ui| {
-                        for value in [
-                            LibraryStrandedness::Unstranded,
-                            LibraryStrandedness::FirstOfPairSense,
-                            LibraryStrandedness::FirstOfPairAntisense,
-                        ] {
-                            ui.selectable_value(
-                                &mut st.align.settings_filters.junction_library_strandedness,
-                                value,
-                                library_strandedness_label(value),
-                            );
-                        }
-                    })
-                    .response
-                    .labelled_by(label.id);
-            });
-            ui.horizontal(|ui| {
-                let label = ui.label("Junction strand");
-                let name = |selection| match selection {
-                    rgv_core::JunctionStrandSelection::Combined => "Both strands",
-                    rgv_core::JunctionStrandSelection::Forward => "Forward (+) only",
-                    rgv_core::JunctionStrandSelection::Reverse => "Reverse (-) only",
-                };
-                egui::ComboBox::from_id_salt("junction-strand-selection")
-                    .selected_text(name(st.align.settings_filters.junction_strand_selection))
-                    .show_ui(ui, |ui| {
-                        for value in [
-                            rgv_core::JunctionStrandSelection::Combined,
-                            rgv_core::JunctionStrandSelection::Forward,
-                            rgv_core::JunctionStrandSelection::Reverse,
-                        ] {
-                            ui.selectable_value(
-                                &mut st.align.settings_filters.junction_strand_selection,
-                                value,
-                                name(value),
-                            );
-                        }
-                    })
-                    .response
-                    .labelled_by(label.id);
-            });
-            ui.small(
-                "A junction's strand comes from XS/TS/ts tags, then the reference splice motif (GT-AG, GC-AG, AT-AC), then this library setting; otherwise it is drawn grey.",
-            );
-            ui.horizontal(|ui| {
-                ui.label("Aligned flank ≥");
-                ui.add(
-                    egui::DragValue::new(&mut st.align.minimum_junction_flank)
-                        .range(0..=1_000_000)
-                        .suffix(" bp each side"),
-                );
-            });
-            ui.small(
-                "Counts are recomputed from reads with this much aligned sequence on both sides of the splice.",
-            );
-            ui.horizontal(|ui| {
-                let label = ui.label("Sashimi layout");
-                egui::ComboBox::from_id_salt("junction-display-mode")
-                    .selected_text(match st.align.junction_display_mode {
-                        JunctionDisplayMode::Collapsed => "Collapsed",
-                        JunctionDisplayMode::Expanded => "Expanded",
-                    })
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(
-                            &mut st.align.junction_display_mode,
-                            JunctionDisplayMode::Collapsed,
-                            "Collapsed",
-                        );
-                        ui.selectable_value(
-                            &mut st.align.junction_display_mode,
-                            JunctionDisplayMode::Expanded,
-                            "Expanded",
-                        );
-                    })
-                    .response
-                    .labelled_by(label.id);
-            });
-            ui.horizontal(|ui| {
-                let label = ui.label("Count units");
-                egui::ComboBox::from_id_salt("sashimi-count-mode")
-                    .selected_text(match st.align.sashimi_count_mode {
-                        SashimiCountMode::Raw => "Raw reads",
-                        SashimiCountMode::CountsPerMillion => "CPM",
-                    })
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(
-                            &mut st.align.sashimi_count_mode,
-                            SashimiCountMode::Raw,
-                            "Raw reads",
-                        );
-                        ui.selectable_value(
-                            &mut st.align.sashimi_count_mode,
-                            SashimiCountMode::CountsPerMillion,
-                            "Counts per million mapped reads",
-                        );
-                    })
-                    .response
-                    .labelled_by(label.id);
-            });
-            ui.horizontal(|ui| {
-                let label = ui.label("Arc scale");
-                egui::ComboBox::from_id_salt("sashimi-scale-mode")
-                    .selected_text(match st.align.sashimi_scale_mode {
-                        SashimiScaleMode::Automatic => "Per-track auto",
-                        SashimiScaleMode::Fixed => "Fixed",
-                        SashimiScaleMode::Shared => "Shared visible tracks",
-                    })
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(
-                            &mut st.align.sashimi_scale_mode,
-                            SashimiScaleMode::Automatic,
-                            "Per-track automatic",
-                        );
-                        ui.selectable_value(
-                            &mut st.align.sashimi_scale_mode,
-                            SashimiScaleMode::Fixed,
-                            "Fixed maximum",
-                        );
-                        ui.selectable_value(
-                            &mut st.align.sashimi_scale_mode,
-                            SashimiScaleMode::Shared,
-                            "Shared across visible tracks",
-                        );
-                    })
-                    .response
-                    .labelled_by(label.id);
-                if st.align.sashimi_scale_mode == SashimiScaleMode::Fixed {
-                    ui.add(
-                        egui::DragValue::new(&mut st.align.sashimi_fixed_scale_maximum)
-                            .range(1..=1_000_000)
-                            .suffix(match st.align.sashimi_count_mode {
-                                SashimiCountMode::Raw => " reads",
-                                SashimiCountMode::CountsPerMillion => " CPM",
-                            }),
-                    );
-                }
-            });
-            ui.horizontal(|ui| {
-                let label = ui.label("Arc labels");
-                let shown = if st.align.show_junction_labels {
-                    st.align.settings_filters.sashimi_label_mode
-                } else {
-                    SashimiLabelMode::None
-                };
-                let mut mode = shown;
-                egui::ComboBox::from_id_salt("sashimi-label-mode")
-                    .selected_text(sashimi_label_mode_label(mode))
-                    .show_ui(ui, |ui| {
-                        for value in [
-                            SashimiLabelMode::Counts,
-                            SashimiLabelMode::Psi,
-                            SashimiLabelMode::None,
-                        ] {
-                            ui.selectable_value(&mut mode, value, sashimi_label_mode_label(value));
-                        }
-                    })
-                    .response
-                    .labelled_by(label.id);
-                // Only a choice made here is written, so an open window never rewrites the
-                // saved mode of hidden labels.
-                if mode != shown {
-                    st.align.settings_filters.sashimi_label_mode = mode;
-                    st.align.show_junction_labels = mode != SashimiLabelMode::None;
-                }
-            });
-            if st.align.sashimi_count_mode == SashimiCountMode::CountsPerMillion {
-                ui.small(
-                    "CPM uses the whole-file mapped-read count stored in the BAM index; unavailable metadata is shown explicitly and falls back to raw labels.",
-                );
-            }
-        }
-    }
-
-    /// Read density, inspector activation, coverage scale and colour/group/sort style.
-    #[allow(clippy::too_many_lines)]
-    pub(super) fn alignment_display_settings_ui(&self, ui: &mut egui::Ui, st: &mut ShellFrame) {
-        ui.horizontal(|ui| {
-            ui.label("Read density");
-            if ui.button("Expanded").clicked() {
-                st.align.alignment_density = 1.0;
-            }
-            if ui.button("Squished").clicked() {
-                st.align.alignment_density = 0.55;
-            }
-            if ui.button("Collapsed").clicked() {
-                st.align.alignment_density = MIN_VERTICAL_DENSITY;
-            }
-            ui.small(format!("{:.2}×", st.align.alignment_density));
-        });
-        ui.horizontal(|ui| {
-            let label = ui.label("Open inspectors on");
-            egui::ComboBox::from_id_salt("inspector-activation")
-                .selected_text(match st.align.inspector_activation {
-                    InspectorActivation::Click => "Click",
-                    InspectorActivation::Hover => "Hover",
-                })
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(
-                        &mut st.align.inspector_activation,
-                        InspectorActivation::Click,
-                        "Click",
-                    );
-                    ui.selectable_value(
-                        &mut st.align.inspector_activation,
-                        InspectorActivation::Hover,
-                        "Hover",
-                    );
-                })
-                .response
-                .labelled_by(label.id);
-        });
+    fn coverage_scale_settings_ui(&self, ui: &mut egui::Ui, st: &mut ShellFrame) {
         ui.checkbox(
             &mut st.align.use_fixed_coverage_scale,
             "Fixed coverage scale",
         );
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let label = ui.label("Coverage transform");
             egui::ComboBox::from_id_salt("coverage-scale-transform")
                 .selected_text(match st.align.coverage_scale_transform {
@@ -658,7 +608,7 @@ impl Viewer {
                 .labelled_by(label.id);
         });
         if st.align.use_fixed_coverage_scale {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label("Coverage maximum");
                 ui.add(
                     egui::DragValue::new(&mut st.align.coverage_scale_maximum)
@@ -669,7 +619,8 @@ impl Viewer {
         } else if let Some(maximum) = self
             .session
             .alignment_tracks
-            .first()
+            .iter()
+            .find(|track| track.config.id == st.align.settings_alignment_id)
             .and_then(|track| {
                 self.presented_alignment_lane(st.snapshot.active_panel_id, track.config.id)
             })
@@ -683,6 +634,102 @@ impl Viewer {
         {
             ui.small(format!("Coverage autoscale: current maximum {}×", maximum));
         }
+    }
+
+    /// What coverage counts and colours: the thresholds for marking an allele, the centre line
+    /// and how the two mates of a pair are counted where they overlap.
+    fn coverage_counting_settings_ui(ui: &mut egui::Ui, st: &mut ShellFrame) {
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Minimum base quality");
+            ui.add(egui::Slider::new(
+                &mut st.align.minimum_base_quality,
+                0..=60,
+            ));
+        });
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Minimum allele fraction");
+            ui.add(
+                egui::Slider::new(&mut st.align.minimum_allele_fraction, 0.0..=1.0)
+                    .fixed_decimals(2),
+            );
+        });
+        ui.checkbox(
+            &mut st.align.quality_weighted_alleles,
+            "Weight allele colours by base quality",
+        );
+        ui.checkbox(
+            &mut st.align.show_coverage_center_line,
+            "Show coverage centre line",
+        );
+        ui.horizontal_wrapped(|ui| {
+            let label = ui.label("Overlapping mates in pileup");
+            egui::ComboBox::from_id_salt("overlapping-mate-policy")
+                .selected_text(match st.align.overlapping_mate_policy {
+                    OverlappingMatePolicy::CountOnce => "Count once",
+                    OverlappingMatePolicy::CountBoth => "Count both",
+                })
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(
+                        &mut st.align.overlapping_mate_policy,
+                        OverlappingMatePolicy::CountOnce,
+                        "Count once (leftmost end)",
+                    );
+                    ui.selectable_value(
+                        &mut st.align.overlapping_mate_policy,
+                        OverlappingMatePolicy::CountBoth,
+                        "Count both ends",
+                    );
+                })
+                .response
+                .labelled_by(label.id);
+        });
+    }
+
+    /// Which modification the summary sub-layer plots, when the file carries more than one.
+    fn modification_summary_settings_ui(ui: &mut egui::Ui, st: &mut ShellFrame) {
+        if st.align.available_modification_codes.len() > 1 {
+            ui.horizontal_wrapped(|ui| {
+                let label = ui.label("Modifications lane plots");
+                let name = |code: Option<rgv_hts::ModificationCode>| {
+                    code.map_or_else(
+                        || "Automatic (5mC)".to_owned(),
+                        rgv_render::modification_style::modification_code_name,
+                    )
+                };
+                egui::ComboBox::from_id_salt("modification-lane-code")
+                    .selected_text(name(st.align.modification_lane_code))
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut st.align.modification_lane_code, None, name(None));
+                        for code in st.align.available_modification_codes.clone() {
+                            ui.selectable_value(
+                                &mut st.align.modification_lane_code,
+                                Some(code),
+                                name(Some(code)),
+                            );
+                        }
+                    })
+                    .response
+                    .labelled_by(label.id);
+            });
+        }
+    }
+
+    /// How reads are drawn and arranged: row height, colour, grouping, sorting, stacking, sampling and linking.
+    #[allow(clippy::too_many_lines)]
+    fn reads_section_ui(&self, ui: &mut egui::Ui, st: &mut ShellFrame) {
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Row height");
+            if ui.button("Expanded").clicked() {
+                st.align.alignment_density = 1.0;
+            }
+            if ui.button("Squished").clicked() {
+                st.align.alignment_density = 0.55;
+            }
+            if ui.button("Collapsed").clicked() {
+                st.align.alignment_density = MIN_VERTICAL_DENSITY;
+            }
+            ui.small(format!("{:.2}×", st.align.alignment_density));
+        });
         alignment_style_controls(
             ui,
             &mut st.align.color_mode,
@@ -708,12 +755,9 @@ impl Viewer {
                 ));
             }
         }
-    }
-
-    /// Read stacking, sampling, pairing and overlapping-mate policy.
-    #[allow(clippy::too_many_lines)]
-    pub(super) fn alignment_read_layout_settings_ui(ui: &mut egui::Ui, st: &mut ShellFrame) {
-        ui.horizontal(|ui| {
+        Self::alignment_tag_value_list_settings_ui(ui, st);
+        mapping_quality_display_ui(ui, &mut st.align.mapping_quality_display);
+        ui.horizontal_wrapped(|ui| {
             let label = ui.label("Read stacking");
             egui::ComboBox::from_id_salt("read-stacking-mode")
                 .selected_text(match st.align.read_stacking_mode {
@@ -772,7 +816,7 @@ impl Viewer {
                 "Rows as IGV packs them for the same jump. Rows change when IGV would reload."
             }
         });
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let label = ui.label("Read display");
             let mut downsampled = st.align.read_sampling.is_downsampled();
             egui::ComboBox::from_id_salt("read-sampling-mode")
@@ -825,15 +869,11 @@ impl Viewer {
         } else {
             "Every read is shown; regions above the complete-read limit show coverage only."
         });
-        ui.checkbox(&mut st.align.view_as_pairs, "View as pairs")
-            .on_hover_text(
-                "Pack primary ends with the same read name on one row and select them as one template",
-            );
         ui.checkbox(&mut st.align.one_alignment_per_row, "One alignment per row")
             .on_hover_text(
                 "Every read (or pair) gets a row of its own instead of sharing rows end to end.",
             );
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let label = ui.label("Link reads");
             let name = |linking: rgv_core::ReadLinking| match linking {
                 rgv_core::ReadLinking::None => "Not linked".to_owned(),
@@ -867,12 +907,25 @@ impl Viewer {
                      molecule (by tag) on one row with a line across each gap.",
                 );
         });
+    }
+
+    /// Paired-end display: mates on one row, insert-size bounds and overlapping mates.
+    #[allow(clippy::too_many_lines)]
+    fn pairs_section_ui(ui: &mut egui::Ui, st: &mut ShellFrame) {
+        ui.checkbox(&mut st.align.view_as_pairs, "View as pairs")
+            .on_hover_text(
+                "Pack primary ends with the same read name on one row and select them as one template",
+            );
+        ui.checkbox(
+            &mut st.align.flag_unmapped_mate,
+            "Outline reads with an unmapped mate",
+        );
         ui.checkbox(
             &mut st.align.override_pair_bounds,
             "Set expected insert-size bounds",
         );
         if st.align.override_pair_bounds {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label("Expected insert size");
                 ui.add(
                     egui::DragValue::new(&mut st.align.minimum_template_length)
@@ -929,35 +982,13 @@ impl Viewer {
                 rgv_hts::MIN_TEMPLATE_LENGTH_SAMPLES,
             ));
         }
-        ui.horizontal(|ui| {
-            let label = ui.label("Overlapping mates in pileup");
-            egui::ComboBox::from_id_salt("overlapping-mate-policy")
-                .selected_text(match st.align.overlapping_mate_policy {
-                    OverlappingMatePolicy::CountOnce => "Count once",
-                    OverlappingMatePolicy::CountBoth => "Count both",
-                })
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(
-                        &mut st.align.overlapping_mate_policy,
-                        OverlappingMatePolicy::CountOnce,
-                        "Count once (leftmost end)",
-                    );
-                    ui.selectable_value(
-                        &mut st.align.overlapping_mate_policy,
-                        OverlappingMatePolicy::CountBoth,
-                        "Count both ends",
-                    );
-                })
-                .response
-                .labelled_by(label.id);
-        });
     }
 
-    /// Read base display, indel thresholds and base-modification appearance.
+    /// Bases drawn on reads, and the smallest insertions, deletions and clips marked.
     #[allow(clippy::too_many_lines)]
-    pub(super) fn alignment_base_settings_ui(ui: &mut egui::Ui, st: &mut ShellFrame) {
-        ui.horizontal(|ui| {
-            let label = ui.label("Read bases");
+    fn bases_section_ui(ui: &mut egui::Ui, st: &mut ShellFrame) {
+        ui.horizontal_wrapped(|ui| {
+            let label = ui.label("Bases drawn");
             egui::ComboBox::from_id_salt("read-base-display-mode")
                 .selected_text(read_base_display_mode_label(
                     st.align.read_base_display_mode,
@@ -988,7 +1019,7 @@ impl Viewer {
             );
         if st.align.shade_read_bases_by_quality {
             let shading = &mut st.align.base_quality_shading;
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label("faintest below quality");
                 ui.add(egui::DragValue::new(&mut shading.minimum).range(0..=92));
                 ui.label("solid from");
@@ -997,16 +1028,7 @@ impl Viewer {
             shading.maximum = shading.maximum.max(1);
             shading.minimum = shading.minimum.min(shading.maximum - 1);
         }
-        mapping_quality_display_ui(ui, &mut st.align.mapping_quality_display);
-        ui.checkbox(
-            &mut st.align.flag_unmapped_mate,
-            "Outline reads with an unmapped mate",
-        );
-        ui.checkbox(
-            &mut st.align.show_read_center_line,
-            "Show centre line over reads",
-        );
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label("Show indels ≥");
             ui.add(
                 egui::Slider::new(&mut st.align.minimum_indel_size, 1..=10_000)
@@ -1014,7 +1036,7 @@ impl Viewer {
                     .suffix(" bp"),
             );
         });
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label("Mark clips ≥");
             ui.add(
                 egui::Slider::new(&mut st.align.minimum_clip_size, 1..=10_000)
@@ -1027,7 +1049,7 @@ impl Viewer {
             "Show soft-clipped bases",
         )
         .on_hover_text("Drawn faintly beyond the cut edge when zoomed in to bases.");
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label("Label events ≥");
             ui.add(
                 egui::Slider::new(&mut st.align.minimum_event_label_size, 1..=10_000)
@@ -1035,23 +1057,31 @@ impl Viewer {
                     .suffix(" bp"),
             );
         });
-        ui.checkbox(&mut st.align.show_modified_bases, "Show modified bases");
+    }
+
+    /// Base modifications on reads and in the summary lane.
+    #[allow(clippy::too_many_lines)]
+    fn modifications_section_ui(ui: &mut egui::Ui, st: &mut ShellFrame) {
+        ui.checkbox(
+            &mut st.align.show_modified_bases,
+            "Show modifications on reads",
+        );
         ui.checkbox(
             &mut st.align.settings_filters.modification_cpg_only,
-            "Cytosine modifications in CpG context only",
+            "CpG sites only",
         );
         ui.checkbox(
             &mut st.align.settings_filters.modification_strands,
-            "Split modification cells by strand (forward above, reverse below)",
+            "Split by strand (forward above, reverse below)",
         );
-        ui.horizontal(|ui| {
-            ui.label("Modification probability ≥");
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Call confidence ≥");
             ui.add(
                 egui::Slider::new(&mut st.align.minimum_modification_probability, 0..=255)
                     .suffix(" / 255"),
             );
         });
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let label = ui.label("Modification colours");
             egui::ComboBox::from_id_salt("modified-base-color-mode")
                 .selected_text(modified_base_color_mode_label(
@@ -1080,7 +1110,7 @@ impl Viewer {
                 .response
                 .labelled_by(label.id);
         });
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let label = ui.label("Modification display");
             egui::ComboBox::from_id_salt("modification-display")
                 .selected_text(modification_display_label(st.align.show_unmodified_calls))
@@ -1099,31 +1129,6 @@ impl Viewer {
                     st.align.show_unmodified_calls,
                 ));
         });
-        if st.align.available_modification_codes.len() > 1 {
-            ui.horizontal(|ui| {
-                let label = ui.label("Modifications lane plots");
-                let name = |code: Option<rgv_hts::ModificationCode>| {
-                    code.map_or_else(
-                        || "Automatic (5mC)".to_owned(),
-                        rgv_render::modification_style::modification_code_name,
-                    )
-                };
-                egui::ComboBox::from_id_salt("modification-lane-code")
-                    .selected_text(name(st.align.modification_lane_code))
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut st.align.modification_lane_code, None, name(None));
-                        for code in st.align.available_modification_codes.clone() {
-                            ui.selectable_value(
-                                &mut st.align.modification_lane_code,
-                                Some(code),
-                                name(Some(code)),
-                            );
-                        }
-                    })
-                    .response
-                    .labelled_by(label.id);
-            });
-        }
         if !st.align.available_modification_codes.is_empty() {
             ui.label("Modification legend and visibility")
                 .on_hover_text(rgv_render::modification_style::modification_legend_help(
@@ -1172,7 +1177,7 @@ impl Viewer {
                 }
             }
             if st.align.show_unmodified_calls {
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     swatch(
                         ui,
                         rgv_render::palette::PaletteToken::MODIFICATION_UNMODIFIED,
@@ -1189,37 +1194,225 @@ impl Viewer {
         }
     }
 
+    /// Splice junction thresholds and the sashimi lane's appearance.
+    #[allow(clippy::too_many_lines)]
+    fn splicing_section_ui(ui: &mut egui::Ui, st: &mut ShellFrame) {
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Junction depth ≥");
+            ui.add(
+                egui::DragValue::new(&mut st.align.minimum_junction_depth)
+                    .range(1..=1_000_000)
+                    .suffix(" reads"),
+            );
+        });
+        ui.horizontal_wrapped(|ui| {
+            ui.label("and ≥");
+            ui.add(
+                egui::DragValue::new(
+                    &mut st
+                        .align
+                        .settings_filters
+                        .junction_relative_threshold_percent,
+                )
+                .range(0.0..=100.0)
+                .speed(0.1)
+                .max_decimals(1)
+                .suffix(" %"),
+            );
+            ui.label("of the strongest junction at a shared splice site");
+        });
+        ui.checkbox(
+            &mut st.align.settings_filters.show_all_junctions,
+            "Show all junctions (ignore both thresholds)",
+        );
+        ui.small(
+                "Weak junctions are hidden from the Sashimi lane only: they still count toward splice-site totals (PSI) and stay in the junction export.",
+            );
+        ui.horizontal_wrapped(|ui| {
+            let label = ui.label("Library strandedness");
+            egui::ComboBox::from_id_salt("junction-library-strandedness")
+                .selected_text(library_strandedness_label(
+                    st.align.settings_filters.junction_library_strandedness,
+                ))
+                .show_ui(ui, |ui| {
+                    for value in [
+                        LibraryStrandedness::Unstranded,
+                        LibraryStrandedness::FirstOfPairSense,
+                        LibraryStrandedness::FirstOfPairAntisense,
+                    ] {
+                        ui.selectable_value(
+                            &mut st.align.settings_filters.junction_library_strandedness,
+                            value,
+                            library_strandedness_label(value),
+                        );
+                    }
+                })
+                .response
+                .labelled_by(label.id);
+        });
+        ui.horizontal_wrapped(|ui| {
+            let label = ui.label("Junction strand");
+            let name = |selection| match selection {
+                rgv_core::JunctionStrandSelection::Combined => "Both strands",
+                rgv_core::JunctionStrandSelection::Forward => "Forward (+) only",
+                rgv_core::JunctionStrandSelection::Reverse => "Reverse (-) only",
+            };
+            egui::ComboBox::from_id_salt("junction-strand-selection")
+                .selected_text(name(st.align.settings_filters.junction_strand_selection))
+                .show_ui(ui, |ui| {
+                    for value in [
+                        rgv_core::JunctionStrandSelection::Combined,
+                        rgv_core::JunctionStrandSelection::Forward,
+                        rgv_core::JunctionStrandSelection::Reverse,
+                    ] {
+                        ui.selectable_value(
+                            &mut st.align.settings_filters.junction_strand_selection,
+                            value,
+                            name(value),
+                        );
+                    }
+                })
+                .response
+                .labelled_by(label.id);
+        });
+        ui.small(
+                "A junction's strand comes from XS/TS/ts tags, then the reference splice motif (GT-AG, GC-AG, AT-AC), then this library setting; otherwise it is drawn grey.",
+            );
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Aligned flank ≥");
+            ui.add(
+                egui::DragValue::new(&mut st.align.minimum_junction_flank)
+                    .range(0..=1_000_000)
+                    .suffix(" bp each side"),
+            );
+        });
+        ui.small(
+                "Counts are recomputed from reads with this much aligned sequence on both sides of the splice.",
+            );
+        ui.horizontal_wrapped(|ui| {
+            let label = ui.label("Sashimi layout");
+            egui::ComboBox::from_id_salt("junction-display-mode")
+                .selected_text(match st.align.junction_display_mode {
+                    JunctionDisplayMode::Collapsed => "Collapsed",
+                    JunctionDisplayMode::Expanded => "Expanded",
+                })
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(
+                        &mut st.align.junction_display_mode,
+                        JunctionDisplayMode::Collapsed,
+                        "Collapsed",
+                    );
+                    ui.selectable_value(
+                        &mut st.align.junction_display_mode,
+                        JunctionDisplayMode::Expanded,
+                        "Expanded",
+                    );
+                })
+                .response
+                .labelled_by(label.id);
+        });
+        ui.horizontal_wrapped(|ui| {
+            let label = ui.label("Count units");
+            egui::ComboBox::from_id_salt("sashimi-count-mode")
+                .selected_text(match st.align.sashimi_count_mode {
+                    SashimiCountMode::Raw => "Raw reads",
+                    SashimiCountMode::CountsPerMillion => "CPM",
+                })
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(
+                        &mut st.align.sashimi_count_mode,
+                        SashimiCountMode::Raw,
+                        "Raw reads",
+                    );
+                    ui.selectable_value(
+                        &mut st.align.sashimi_count_mode,
+                        SashimiCountMode::CountsPerMillion,
+                        "Counts per million mapped reads",
+                    );
+                })
+                .response
+                .labelled_by(label.id);
+        });
+        ui.horizontal_wrapped(|ui| {
+            let label = ui.label("Arc scale");
+            egui::ComboBox::from_id_salt("sashimi-scale-mode")
+                .selected_text(match st.align.sashimi_scale_mode {
+                    SashimiScaleMode::Automatic => "Per-track auto",
+                    SashimiScaleMode::Fixed => "Fixed",
+                    SashimiScaleMode::Shared => "Shared visible tracks",
+                })
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(
+                        &mut st.align.sashimi_scale_mode,
+                        SashimiScaleMode::Automatic,
+                        "Per-track automatic",
+                    );
+                    ui.selectable_value(
+                        &mut st.align.sashimi_scale_mode,
+                        SashimiScaleMode::Fixed,
+                        "Fixed maximum",
+                    );
+                    ui.selectable_value(
+                        &mut st.align.sashimi_scale_mode,
+                        SashimiScaleMode::Shared,
+                        "Shared across visible tracks",
+                    );
+                })
+                .response
+                .labelled_by(label.id);
+            if st.align.sashimi_scale_mode == SashimiScaleMode::Fixed {
+                ui.add(
+                    egui::DragValue::new(&mut st.align.sashimi_fixed_scale_maximum)
+                        .range(1..=1_000_000)
+                        .suffix(match st.align.sashimi_count_mode {
+                            SashimiCountMode::Raw => " reads",
+                            SashimiCountMode::CountsPerMillion => " CPM",
+                        }),
+                );
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            let label = ui.label("Arc labels");
+            let shown = if st.align.show_junction_labels {
+                st.align.settings_filters.sashimi_label_mode
+            } else {
+                SashimiLabelMode::None
+            };
+            let mut mode = shown;
+            egui::ComboBox::from_id_salt("sashimi-label-mode")
+                .selected_text(sashimi_label_mode_label(mode))
+                .show_ui(ui, |ui| {
+                    for value in [
+                        SashimiLabelMode::Counts,
+                        SashimiLabelMode::Psi,
+                        SashimiLabelMode::None,
+                    ] {
+                        ui.selectable_value(&mut mode, value, sashimi_label_mode_label(value));
+                    }
+                })
+                .response
+                .labelled_by(label.id);
+            // Only a choice made here is written, so an open window never rewrites the
+            // saved mode of hidden labels.
+            if mode != shown {
+                st.align.settings_filters.sashimi_label_mode = mode;
+                st.align.show_junction_labels = mode != SashimiLabelMode::None;
+            }
+        });
+        if st.align.sashimi_count_mode == SashimiCountMode::CountsPerMillion {
+            ui.small(
+                    "CPM uses the whole-file mapped-read count stored in the BAM index; unavailable metadata is shown explicitly and falls back to raw labels.",
+                );
+        }
+    }
+
     /// Quality thresholds, SAM tag expression, biological predicates and the complete-read limit.
     #[allow(clippy::too_many_lines)]
-    pub(super) fn alignment_filter_settings_ui(&self, ui: &mut egui::Ui, st: &mut ShellFrame) {
-        ui.separator();
-        ui.label("Filters");
-        ui.horizontal(|ui| {
+    fn filters_section_ui(&self, ui: &mut egui::Ui, st: &mut ShellFrame) {
+        ui.horizontal_wrapped(|ui| {
             ui.label("Minimum MAPQ");
             ui.add(egui::Slider::new(&mut st.align.minimum_mapq, 0..=60));
         });
-        ui.horizontal(|ui| {
-            ui.label("Minimum base quality");
-            ui.add(egui::Slider::new(
-                &mut st.align.minimum_base_quality,
-                0..=60,
-            ));
-        });
-        ui.horizontal(|ui| {
-            ui.label("Minimum allele fraction");
-            ui.add(
-                egui::Slider::new(&mut st.align.minimum_allele_fraction, 0.0..=1.0)
-                    .fixed_decimals(2),
-            );
-        });
-        ui.checkbox(
-            &mut st.align.quality_weighted_alleles,
-            "Weight allele colours by base quality",
-        );
-        ui.checkbox(
-            &mut st.align.show_coverage_center_line,
-            "Show coverage centre line",
-        );
         ui.checkbox(
             &mut st.align.include_secondary,
             "Include secondary alignments",
@@ -1251,7 +1444,7 @@ impl Viewer {
                 st.align.typed_alignment_predicates_changed = true;
             }
         }
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label("SAM tags");
             ui.add(
                 egui::TextEdit::singleline(&mut st.align.filter_expression)
@@ -1387,7 +1580,7 @@ impl Viewer {
                 st.align.alignment_highlight_predicates_changed = true;
             }
         }
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label("Complete read limit").on_hover_text(
                 "At or below the effective limit, every eligible viewport read is shown. Above it, RGV shows no individual reads and asks you to zoom in or raise the limit. The default is 1,000,000; a higher limit can increase memory, query/layout time, and GPU work, and reads are still refused when they do not fit the cache budget. Multi-panel or multi-track workspace allocation can make the effective limit lower than this requested value.",
             );
@@ -1409,6 +1602,56 @@ impl Viewer {
         }
     }
 
+    /// Rarely changed: what opens the inspector, the centre line, finding a read by name and the tags the inspector hides.
+    #[allow(clippy::too_many_lines)]
+    fn advanced_section_ui(ui: &mut egui::Ui, st: &mut ShellFrame) {
+        ui.horizontal_wrapped(|ui| {
+            let label = ui.label("Open inspectors on");
+            egui::ComboBox::from_id_salt("inspector-activation")
+                .selected_text(match st.align.inspector_activation {
+                    InspectorActivation::Click => "Click",
+                    InspectorActivation::Hover => "Hover",
+                })
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(
+                        &mut st.align.inspector_activation,
+                        InspectorActivation::Click,
+                        "Click",
+                    );
+                    ui.selectable_value(
+                        &mut st.align.inspector_activation,
+                        InspectorActivation::Hover,
+                        "Hover",
+                    );
+                })
+                .response
+                .labelled_by(label.id);
+        });
+        ui.checkbox(
+            &mut st.align.show_read_center_line,
+            "Show centre line over reads",
+        );
+        ui.horizontal_wrapped(|ui| {
+            let label = ui.label("Read/template");
+            let response = ui
+                .add(
+                    egui::TextEdit::singleline(&mut st.align.read_name_editor)
+                        .desired_width(150.0)
+                        .hint_text("Exact read name"),
+                )
+                .labelled_by(label.id);
+            if ui.button("Select").clicked()
+                || (response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)))
+            {
+                st.align.select_read_name_requested = true;
+            }
+        });
+        ui.small(
+            "Searches the complete individual-read population admitted for this panel's current viewport; names are not saved in sessions.",
+        );
+        Self::hidden_read_tags_settings_ui(ui, st);
+    }
+
     #[allow(clippy::too_many_lines)]
     pub(super) fn auxiliary_track_settings_ui(ui: &mut egui::Ui, st: &mut ShellFrame, id: TrackId) {
         let track_control_count = st.tracks.track_controls.len();
@@ -1419,36 +1662,20 @@ impl Viewer {
             .enumerate()
             .find(|(_, control)| control.id == id)
         {
-            ui.heading("Track");
-            sample_association_ui(
-                ui,
-                &mut st.align.edited_track_sample_key,
-                st.lists.sample_metadata.as_ref(),
-            );
-            ui.horizontal(|ui| {
-                ui.label("Name");
-                ui.text_edit_singleline(&mut control.name);
-            });
-            if ui
-                .checkbox(&mut control.visible, "Show annotation content")
-                .changed()
-            {
-                control.collapsed = !control.visible;
-            }
-            ui.add_enabled(
-                !st.tracks.natural_row_height_tracks.contains(&id),
-                egui::Slider::new(&mut control.height, 40.0..=600.0).text("Height"),
-            )
-            .on_disabled_hover_text("This matrix height follows its sample count and row height");
             let count = st
                 .tracks
                 .track_counts
                 .iter()
                 .find(|(candidate, _)| *candidate == id)
                 .map_or(0, |(_, count)| *count);
-            ui.label(format!("{count} records at the current locus"));
+            ui.strong(control.name.clone());
+            ui.weak(format!(
+                "{count} {} in this view",
+                if count == 1 { "record" } else { "records" }
+            ));
+            ui.add_space(4.0);
+            ui.separator();
             if let Some(identity) = st.tracks.builtin_track_identities.get(&id) {
-                ui.separator();
                 match identity.asset_role {
                     LandmarkAssetRole::RepresentativeGenes => {
                         if ui.button("Show all transcripts").clicked() {
@@ -1470,6 +1697,7 @@ impl Viewer {
                     identity.bundle_version,
                     &identity.sha256[..12]
                 ));
+                ui.separator();
             }
             if let Some((_, settings)) = st
                 .tracks
@@ -1477,36 +1705,40 @@ impl Viewer {
                 .iter_mut()
                 .find(|(track_id, _)| *track_id == id)
             {
-                ui.separator();
-                let label = ui.label("Feature display");
-                egui::ComboBox::from_id_salt(("feature-display-mode", id.get()))
-                    .selected_text(match settings.display_mode {
-                        FeatureDisplayMode::Collapsed => "Collapsed",
-                        FeatureDisplayMode::Squished => "Squished",
-                        FeatureDisplayMode::Expanded => "Expanded",
-                    })
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(
-                            &mut settings.display_mode,
-                            FeatureDisplayMode::Collapsed,
-                            "Collapsed",
-                        );
-                        ui.selectable_value(
-                            &mut settings.display_mode,
-                            FeatureDisplayMode::Squished,
-                            "Squished",
-                        );
-                        ui.selectable_value(
-                            &mut settings.display_mode,
-                            FeatureDisplayMode::Expanded,
-                            "Expanded",
-                        );
-                    })
-                    .response
-                    .labelled_by(label.id);
-                feature_color_settings_ui(ui, settings, id);
-                if st.tracks.gene_model_tracks.contains(&id) {
-                    gene_model_transcript_settings_ui(ui, settings, id);
+                let gene_models = st.tracks.gene_model_tracks.contains(&id);
+                display_section(ui, "feature-display", "Features", "", true, |ui| {
+                    let label = ui.label("Row layout");
+                    egui::ComboBox::from_id_salt(("feature-display-mode", id.get()))
+                        .selected_text(match settings.display_mode {
+                            FeatureDisplayMode::Collapsed => "Collapsed",
+                            FeatureDisplayMode::Squished => "Squished",
+                            FeatureDisplayMode::Expanded => "Expanded",
+                        })
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(
+                                &mut settings.display_mode,
+                                FeatureDisplayMode::Collapsed,
+                                "Collapsed",
+                            );
+                            ui.selectable_value(
+                                &mut settings.display_mode,
+                                FeatureDisplayMode::Squished,
+                                "Squished",
+                            );
+                            ui.selectable_value(
+                                &mut settings.display_mode,
+                                FeatureDisplayMode::Expanded,
+                                "Expanded",
+                            );
+                        })
+                        .response
+                        .labelled_by(label.id);
+                    feature_color_settings_ui(ui, settings, id);
+                });
+                if gene_models {
+                    display_section(ui, "feature-transcripts", "Transcripts", "", true, |ui| {
+                        gene_model_transcript_settings_ui(ui, settings, id);
+                    });
                 }
             }
             if let Some((_, settings)) = st
@@ -1521,7 +1753,6 @@ impl Viewer {
                     .iter()
                     .find(|(track_id, _)| *track_id == id)
                     .map(|(_, query)| query.as_ref());
-                ui.separator();
                 variant_track_settings_ui(
                     ui,
                     settings,
@@ -1542,7 +1773,6 @@ impl Viewer {
                 .iter_mut()
                 .find(|(track_id, _)| *track_id == id)
             {
-                ui.separator();
                 gwas_track_settings_ui(ui, settings);
             }
             if let Some((_, copy_settings)) = st
@@ -1557,42 +1787,45 @@ impl Viewer {
                     .iter_mut()
                     .find(|(track_id, _)| *track_id == id)
                     .expect("copy-number tracks have quantitative settings");
-                ui.separator();
                 copy_number_track_settings_ui(
                     ui,
                     copy_settings,
                     quantitative_settings,
                     &st.tracks.copy_number_sort_locus,
                 );
-                crate::ui::track_settings::copy_number_cohort_settings_ui(
-                    ui,
-                    copy_settings,
-                    st.lists.sample_metadata.as_ref(),
-                    &st.tracks.mutation_track_choices,
-                    id,
-                );
+                display_section(ui, "copy-number-cohort", "Cohort", "", false, |ui| {
+                    crate::ui::track_settings::copy_number_cohort_settings_ui(
+                        ui,
+                        copy_settings,
+                        st.lists.sample_metadata.as_ref(),
+                        &st.tracks.mutation_track_choices,
+                        id,
+                    );
+                });
             } else if let Some((_, settings)) = st
                 .tracks
                 .mutation_settings_controls
                 .iter_mut()
                 .find(|(track_id, _)| *track_id == id)
             {
-                ui.separator();
                 mutation_track_settings_ui(ui, settings);
-                crate::ui::track_settings::mutation_class_colors_ui(ui, settings, id);
-                crate::ui::track_settings::cohort_sample_settings_ui(
-                    ui,
-                    &mut settings.cohort,
-                    st.lists.sample_metadata.as_ref(),
-                    id,
-                );
+                display_section(ui, "mutation-colours", "Colours", "", false, |ui| {
+                    crate::ui::track_settings::mutation_class_colors_ui(ui, settings, id);
+                });
+                display_section(ui, "mutation-cohort", "Cohort", "", false, |ui| {
+                    crate::ui::track_settings::cohort_sample_settings_ui(
+                        ui,
+                        &mut settings.cohort,
+                        st.lists.sample_metadata.as_ref(),
+                        id,
+                    );
+                });
             } else if let Some((_, settings)) = st
                 .tracks
                 .quantitative_settings_controls
                 .iter_mut()
                 .find(|(track_id, _)| *track_id == id)
             {
-                ui.separator();
                 quantitative_track_settings_ui(
                     ui,
                     settings,
@@ -1606,27 +1839,71 @@ impl Viewer {
                 .iter_mut()
                 .find(|(track_id, _)| *track_id == id)
             {
-                ui.separator();
                 interaction_track_settings_ui(ui, settings);
             }
-            ui.horizontal(|ui| {
+            let natural_height = st.tracks.natural_row_height_tracks.contains(&id);
+            display_section(ui, "auxiliary-track", "Track", "", false, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Name");
+                    ui.text_edit_singleline(&mut control.name);
+                });
+                sample_association_ui(
+                    ui,
+                    &mut st.align.edited_track_sample_key,
+                    st.lists.sample_metadata.as_ref(),
+                );
                 if ui
-                    .add_enabled(index > 0, egui::Button::new("Move up"))
-                    .clicked()
+                    .checkbox(&mut control.visible, "Show this track")
+                    .changed()
                 {
-                    st.tracks.track_move = Some((id, index - 1));
+                    control.collapsed = !control.visible;
                 }
-                if ui
-                    .add_enabled(
-                        index + 1 < track_control_count,
-                        egui::Button::new("Move down"),
-                    )
-                    .clicked()
-                {
-                    st.tracks.track_move = Some((id, index + 1));
-                }
+                ui.add_enabled(
+                    !natural_height,
+                    egui::Slider::new(&mut control.height, 40.0..=600.0).text("Height"),
+                )
+                .on_disabled_hover_text(
+                    "This matrix height follows its sample count and row height",
+                );
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Order");
+                    if ui
+                        .add_enabled(index > 0, egui::Button::new("Move up"))
+                        .clicked()
+                    {
+                        st.tracks.track_move = Some((id, index - 1));
+                    }
+                    if ui
+                        .add_enabled(
+                            index + 1 < track_control_count,
+                            egui::Button::new("Move down"),
+                        )
+                        .clicked()
+                    {
+                        st.tracks.track_move = Some((id, index + 1));
+                    }
+                });
             });
         }
+    }
+}
+
+/// What kind of data a read track holds, in a line: whether it is paired and which base
+/// modifications it carries.
+fn alignment_track_description(
+    paired: bool,
+    modifications: &[rgv_hts::ModificationCode],
+) -> String {
+    let reads = if paired { "Paired reads" } else { "Reads" };
+    if modifications.is_empty() {
+        format!("{reads} · no base modifications")
+    } else {
+        let names = modifications
+            .iter()
+            .map(|code| rgv_render::modification_style::modification_code_name(*code))
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!("{reads} · carries {names}")
     }
 }
 
@@ -1714,7 +1991,7 @@ fn feature_color_settings_ui(
     id: rgv_core::TrackId,
 ) {
     ui.push_id(("feature-colors", id.get()), |ui| {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let mut custom = settings.color.is_some();
             if ui.checkbox(&mut custom, "Track colour").changed() {
                 settings.color = custom.then_some([64, 110, 200]);
@@ -1727,7 +2004,7 @@ fn feature_color_settings_ui(
             }
         });
         if let Some(color) = settings.color {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 let mut separate = settings.negative_strand_color.is_some();
                 if ui
                     .checkbox(&mut separate, "Different colour for the reverse strand")
@@ -1766,7 +2043,7 @@ fn feature_color_settings_ui(
         if ui.checkbox(&mut show_names, "Show feature names").changed() {
             settings.hide_names = !show_names;
         }
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let label = ui.label("Name size");
             let mut size = settings
                 .font_size
@@ -1783,7 +2060,7 @@ fn feature_color_settings_ui(
                     (size != rgv_core::FeatureTrackSettings::DEFAULT_FONT_SIZE).then_some(size);
             }
         });
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let label = ui.label("Label features with");
             let mut field = settings.label_field.clone().unwrap_or_default();
             if ui
@@ -1803,7 +2080,7 @@ fn feature_color_settings_ui(
                 settings.label_field = (!field.is_empty()).then(|| field.to_owned());
             }
         });
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let mut limited = settings.visibility_window.is_some();
             if ui
                 .checkbox(&mut limited, "Draw features only in views up to")
@@ -1821,7 +2098,7 @@ fn feature_color_settings_ui(
                 );
             }
         });
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let label = ui.label("Feature link");
             let mut template = settings.url_template.clone().unwrap_or_default();
             if ui
@@ -1849,7 +2126,7 @@ fn mapping_quality_display_ui(ui: &mut egui::Ui, display: &mut rgv_core::Mapping
     use rgv_core::MappingQualityShading as Shading;
     ui.checkbox(&mut display.flag_zero, "Fade reads with mapping quality 0")
         .on_hover_text("A read of mapping quality 0 is placed equally well somewhere else.");
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         let label = ui.label("Shade reads by mapping quality");
         egui::ComboBox::from_id_salt("mapping_quality_shading")
             .selected_text(match display.shading {
@@ -1866,7 +2143,7 @@ fn mapping_quality_display_ui(ui: &mut egui::Ui, display: &mut rgv_core::Mapping
             .labelled_by(label.id);
     });
     if display.shading != Shading::None {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label("between");
             ui.add(egui::DragValue::new(&mut display.low).range(0..=254));
             ui.label("and");

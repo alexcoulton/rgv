@@ -348,7 +348,8 @@ impl Viewer {
         let panel_contexts = self.prepare_panel_contexts();
         shell_preparation_started = Instant::now();
         let lists = self.prepare_workspace_lists_draft();
-        let (properties_expanded_id, properties_expanded) = self.prepare_properties_panel_state();
+        let (properties_expanded_id, properties_expanded, properties_evidence_changed) =
+            self.prepare_properties_panel_state();
         let (alignment_context_menu, alignment_context_menu_view) =
             self.prepare_alignment_context_menu();
         self.bring_followed_sample_to_top();
@@ -367,6 +368,7 @@ impl Viewer {
             panel_contexts,
             properties_expanded_id,
             properties_expanded,
+            properties_evidence_changed,
             alignment_context_menu,
             alignment_context_menu_view,
             alignment_context_action: None,

@@ -424,7 +424,7 @@ pub(crate) fn alignment_style_controls(
             ui.end_row();
 
             ui.label("Group order");
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.selectable_value(group_order, AlignmentOrderDirection::Natural, "Natural");
                 ui.selectable_value(group_order, AlignmentOrderDirection::Reverse, "Reverse");
             });
@@ -485,7 +485,7 @@ pub(crate) fn alignment_style_controls(
             ui.end_row();
 
             ui.label("Sort order");
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.selectable_value(sort_order, AlignmentOrderDirection::Natural, "Natural");
                 ui.selectable_value(sort_order, AlignmentOrderDirection::Reverse, "Reverse");
                 if ui.button("Re-pack").clicked() {
@@ -559,7 +559,7 @@ pub(crate) fn alignment_style_controls(
                 ui.ctx().copy_text(ultima_legend(options));
             }
         });
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label("Flow quality");
             ui.selectable_value(
                 &mut options.quality_mode,
@@ -619,7 +619,7 @@ pub(crate) fn alignment_style_controls(
                 ui.ctx().copy_text(sbx_legend(options));
             }
         });
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label("Simplex tails");
             ui.selectable_value(
                 &mut options.simplex_tail_mode,

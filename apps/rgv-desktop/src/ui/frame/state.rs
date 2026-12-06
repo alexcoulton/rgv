@@ -470,6 +470,8 @@ pub(super) struct ShellFrame {
     pub(super) panel_contexts: Vec<PanelContext>,
     pub(super) properties_expanded_id: egui::Id,
     pub(super) properties_expanded: bool,
+    /// Whether what is selected in the data changed this frame: the cue to show Properties.
+    pub(super) properties_evidence_changed: bool,
     pub(super) alignment_context_menu: Option<AlignmentContextMenuState>,
     pub(super) alignment_context_menu_view: Option<AlignmentContextMenuView>,
     pub(super) alignment_context_action: Option<(AlignmentContextTarget, AlignmentContextAction)>,

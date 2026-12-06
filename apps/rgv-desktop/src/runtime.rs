@@ -117,7 +117,12 @@ impl ApplicationHandler for Application {
                 Viewer::mark_native_input_handled(&mut recording_observation);
                 // With several tabs the shortcut closes the one on screen, as it does in every
                 // tabbed application; with one, it closes the window as before.
-                if viewer.session.tabs.len() > 1 {
+                let mut pages = crate::ui::docked::AppPages::load(&viewer.egui_context);
+                if let Some(page) = pages.current {
+                    pages.close(page);
+                    pages.store(&viewer.egui_context);
+                    viewer.window.request_redraw();
+                } else if viewer.session.tabs.len() > 1 {
                     let current = viewer.session.tabs.current_index();
                     viewer.close_tab(current);
                 } else if viewer.request_exit_from_shortcut() {

@@ -338,6 +338,47 @@ search finds nothing for a bare FASTA, check the Genomes menu: "not configured" 
 catalogue was found (set `RGV_LANDMARK_RESOURCE_ROOT` or use **Genomes → Choose landmark folder…**),
 and "Assembly unidentified" means the reference did not match a catalogued build.
 
+### Track settings: the Display tab
+
+Every track's settings are in the **Display** tab of the panel on the right, beside
+**Properties**. Open it with the ☰ beside a track's name, by right-clicking the name and choosing
+**Display settings…**, from the **Tracks** menu, or with the **Display** label on the collapsed
+panel's edge. The view changes as each setting changes; there is nothing to apply. Selecting a
+read, variant or feature in the data switches the panel back to **Properties**.
+
+An alignment file sits twice in the track list, and the tab shows the settings of the entry it
+was opened from; **Settings for** at the top switches between them.
+
+- **Coverage and summaries** (the file's entry under Annotations): **Coverage** (scale, the
+  thresholds for colouring an allele, the centre line, how overlapping mates are counted),
+  **Modification summary**, **Splice junctions** and **Track**.
+- **Reads** (its entry under Read data): **Presets**, **Reads**, **Pairs**, **Bases and
+  variants**, **Modifications**, **Filters** and **Advanced**.
+
+Filters are set once, with the reads, and coverage and the other summaries follow them. When a
+filter beyond the standard two is active, the summaries side says so and links to it.
+
+The settings are grouped in folding sections, and a folded section shows a short summary of its
+state. A section for something the file has not been seen to hold (pairs in single-end data,
+base modifications, splice junctions) is left out and named at the foot of the tab, where
+**Show every section** brings them all back. With more than one read track, **Changes apply
+to** chooses between this track and all read tracks; it is the toolbar's **Linked** setting.
+
+Right-clicking a read track's name also turns **Mismatches**, **Base modifications** and
+**Soft-clipped bases** on and off without opening the tab.
+
+### Where the application's own surfaces open
+
+Nothing but a quick task opens as a floating window.
+
+- **Settings**, **Sample metadata**, **Gene lists**, the **User guide** and **Diagnostics** each
+  open as a tab beside the tabs of tracks, and close like one. Settings (**File › Settings…**)
+  lists its categories down the left.
+- **Regions** and **Review** are tabs of the right-hand panel, beside **Properties** and
+  **Display**, so choosing an item moves the view that stays in sight. **Messages** (errors and
+  warnings, from the status bar) joins them while it is being read.
+- Command search, finding a read, opening a URL and connecting to a server stay small dialogs.
+
 ### Finding a read by name
 
 **Edit → Find read by name…** (also in the command palette, and as **Find this read's other
@@ -928,6 +969,18 @@ for the selected visible tracks. At most 16 tracks and 16 MiB of text/vector out
 actual layout, image encoding, and file writes run outside the UI thread. In exported images, arc
 strokes follow arc height rather than read count.
 
+#### Zooming the splicing comparison
+
+Scroll or pinch over the comparison to zoom about the pointer, and drag or scroll sideways to
+move along the gene; **−**, **+** and **Whole gene** in its bar do the same. The sample names
+stay in place. Once a base is a point wide the reference sequence is drawn along the top of the
+gene's row, with letters once they fit and the two bases at each end of every junction outlined.
+Pointing at an arc gives its exact first and last base and its splice motif read along the
+gene's strand (`GT–AG` for nearly every real junction), and says when the motif is not a usual
+one. Squeezed introns show no sequence: untick **Squeeze introns** to see the bases inside
+them. The reference is read in the background, so with a reference on a server or at a URL the
+sequence and motifs appear a moment after the comparison does.
+
 ### Stable read stacking
 
 **Read stacking** defaults to **Stable across navigation** for every alignment track. A read that is
@@ -1355,7 +1408,7 @@ row assignment as rendering.
 
 Gene-model tracks (GTF, GFF3, genePred, refFlat, bigGenePred and the built-in Genes track) add
 **Transcripts: One per gene** (the default) or **All** in the track settings (☰, or right-click the
-track name › Track settings…). One per gene draws each gene's representative transcript, labelled
+track name › Display settings…). One per gene draws each gene's representative transcript, labelled
 with the number of other transcripts (`CLASP2 +11`), so a gene takes one row. The representative is
 chosen by the first rule that separates the gene's transcripts: a `MANE_Select` tag; an
 `Ensembl_canonical` or `RefSeq Select` tag; the APPRIS principal level (`appris_principal_1` first);

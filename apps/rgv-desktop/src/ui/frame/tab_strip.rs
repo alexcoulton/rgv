@@ -65,7 +65,7 @@ struct Renaming {
 
 impl Viewer {
     pub(super) fn show_tab_strip(ui: &mut egui::Ui, st: &mut ShellFrame) {
-        if st.tab_strip.tabs.len() < 2 {
+        if !Self::tab_strip_shown(ui.ctx(), st) {
             return;
         }
         egui::Panel::top("tab-strip")
@@ -83,6 +83,10 @@ impl Viewer {
         let mut renaming = ui.ctx().data(|data| data.get_temp::<Renaming>(rename_id));
         let tabs = st.tab_strip.tabs.clone();
         let count = tabs.len();
+        // While a page (Settings, the guide and so on) is on screen, no tab of tracks is the
+        // current one; choosing any of them returns to the tracks.
+        let mut pages = ui::docked::AppPages::load(ui.ctx());
+        let page_shown = pages.current.is_some();
         let mut extents = Vec::with_capacity(count);
         let mut dropped: Option<(usize, f32)> = None;
         for (index, tab) in tabs.iter().enumerate() {
@@ -111,7 +115,8 @@ impl Viewer {
             let font = egui::TextStyle::Body.resolve(ui.style());
             let shown =
                 crate::ui::navigation::elided_text(ui.painter(), &title, &font, TAB_NAME_WIDTH);
-            let text_color = if tab.current {
+            let shown_current = tab.current && !page_shown;
+            let text_color = if shown_current {
                 ui.visuals().strong_text_color()
             } else {
                 ui.visuals().text_color()
@@ -139,7 +144,7 @@ impl Viewer {
                 egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Close tab")
             });
             if ui.is_rect_visible(whole) {
-                let fill = if tab.current {
+                let fill = if shown_current {
                     ui.visuals().selection.bg_fill.gamma_multiply(0.35)
                 } else if label.hovered() || close.hovered() {
                     ui.visuals().widgets.hovered.weak_bg_fill
@@ -173,7 +178,7 @@ impl Viewer {
                 egui::WidgetInfo::selected(
                     egui::WidgetType::SelectableLabel,
                     true,
-                    tab.current,
+                    shown_current,
                     format!("Tab {}: {title}", index + 1),
                 )
             });
@@ -185,8 +190,11 @@ impl Viewer {
                     text: tab.name.clone().unwrap_or_default(),
                     focused: false,
                 });
-            } else if label.clicked() && !tab.current {
-                st.tab_strip.request = Some(TabRequest::Select(index));
+            } else if label.clicked() {
+                pages.current = None;
+                if !tab.current {
+                    st.tab_strip.request = Some(TabRequest::Select(index));
+                }
             }
             if label.dragged() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
@@ -248,6 +256,83 @@ impl Viewer {
                 st.tab_strip.request = Some(TabRequest::Move(from, to));
             }
         }
+        // The pages open as tabs, after the tabs of tracks.
+        let mut page_to_close = None;
+        for page in pages.open.clone() {
+            let current = pages.current == Some(page);
+            let font = egui::TextStyle::Body.resolve(ui.style());
+            let text_color = if current {
+                ui.visuals().strong_text_color()
+            } else {
+                ui.visuals().text_color()
+            };
+            let galley = ui
+                .painter()
+                .layout_no_wrap(page.title().to_owned(), font, text_color);
+            let (pad, gap, close_side, height) = (8.0, 4.0, 16.0, 22.0);
+            let width = pad + galley.size().x + gap + close_side + pad * 0.5;
+            let (whole, label) =
+                ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click());
+            let close_rect = egui::Rect::from_center_size(
+                egui::pos2(
+                    whole.right() - pad * 0.5 - close_side * 0.5,
+                    whole.center().y,
+                ),
+                egui::Vec2::splat(close_side),
+            );
+            let close = ui
+                .interact(
+                    close_rect,
+                    egui::Id::new(("tab-strip-close-page", page.title())),
+                    egui::Sense::click(),
+                )
+                .on_hover_text("Close tab");
+            close.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Close tab")
+            });
+            if ui.is_rect_visible(whole) {
+                let fill = if current {
+                    ui.visuals().selection.bg_fill.gamma_multiply(0.35)
+                } else if label.hovered() || close.hovered() {
+                    ui.visuals().widgets.hovered.weak_bg_fill
+                } else {
+                    egui::Color32::TRANSPARENT
+                };
+                ui.painter().rect_filled(whole, 5.0, fill);
+                ui.painter().galley(
+                    egui::pos2(whole.left() + pad, whole.center().y - galley.size().y * 0.5),
+                    galley,
+                    text_color,
+                );
+                if close.hovered() {
+                    ui.painter()
+                        .rect_filled(close_rect, 3.0, ui.visuals().widgets.hovered.bg_fill);
+                }
+                ui::icons::paint_icon(
+                    ui.painter(),
+                    close_rect.shrink(4.0),
+                    ui::icons::AppIcon::Close,
+                    text_color.gamma_multiply(if close.hovered() { 1.0 } else { 0.6 }),
+                );
+            }
+            label.widget_info(|| {
+                egui::WidgetInfo::selected(
+                    egui::WidgetType::SelectableLabel,
+                    true,
+                    current,
+                    format!("Tab: {}", page.title()),
+                )
+            });
+            if close.clicked() || label.middle_clicked() {
+                page_to_close = Some(page);
+            } else if label.clicked() {
+                pages.current = Some(page);
+            }
+        }
+        if let Some(page) = page_to_close {
+            pages.close(page);
+        }
+        pages.store(ui.ctx());
         let new_tab = ui
             .add(egui::Button::new("+").frame_when_inactive(false))
             .on_hover_text("New tab: another view of the same tracks");

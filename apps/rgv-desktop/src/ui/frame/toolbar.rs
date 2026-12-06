@@ -229,7 +229,7 @@ impl Viewer {
                     }
                     Self::panel_selector_ui(ui, st);
                     // With one tab there is no strip to carry the +, so it lives here.
-                    if st.tab_strip.tabs.len() < 2 {
+                    if !Self::tab_strip_shown(ui.ctx(), st) {
                         let new_tab = ui
                             .add(egui::Button::new("+ Tab").frame_when_inactive(false))
                             .on_hover_text("New tab: another view of the same tracks");
@@ -712,28 +712,134 @@ impl Viewer {
         st: &mut ShellFrame,
         displayed_properties_expanded: bool,
     ) -> egui::Rect {
-        if displayed_properties_expanded {
+        // The panel has two tabs. Properties describes what is selected in the data; Display
+        // holds the settings of one track. The track whose settings are open is the Display
+        // tab's subject, and the last one is remembered so the tab can be returned to.
+        let display_key = st.tracks.rendered_track_settings_panel;
+        let last_display_key_id = egui::Id::new("display-tab-last-track");
+        if let Some(key) = display_key {
+            ui.data_mut(|data| data.insert_temp(last_display_key_id, key));
+        }
+        let default_display_key = ui
+            .data(|data| data.get_temp::<ui::TrackFrameKey>(last_display_key_id))
+            .filter(|key| match key {
+                ui::TrackFrameKey::Alignment(id) => self
+                    .session
+                    .alignment_tracks
+                    .iter()
+                    .any(|track| track.config.id == *id),
+                ui::TrackFrameKey::Auxiliary(id) => {
+                    st.tracks.track_controls.iter().any(|track| track.id == *id)
+                }
+                ui::TrackFrameKey::Reference => true,
+                ui::TrackFrameKey::Group { .. } => false,
+            })
+            .or_else(|| {
+                self.session
+                    .alignment_tracks
+                    .first()
+                    .map(|track| ui::TrackFrameKey::Alignment(track.config.id))
+            })
+            .unwrap_or(ui::TrackFrameKey::Reference);
+        // The panel's other tabs are lists used while looking at the data. Each was a floating
+        // window; its own flag still says it is open, and exactly one tab is.
+        #[derive(Clone, Copy, PartialEq, Eq)]
+        enum SideTab {
+            Properties,
+            Display,
+            Regions,
+            Review,
+            Messages,
+        }
+        let mut side = if display_key.is_some() {
+            SideTab::Display
+        } else if st.lists.regions_open {
+            SideTab::Regions
+        } else if st.lists.review_open {
+            SideTab::Review
+        } else if st.commands.shell.notifications_open {
+            SideTab::Messages
+        } else {
+            SideTab::Properties
+        };
+        let shown = side;
+        // Selecting something in the data is a request to read about it.
+        if st.properties_evidence_changed {
+            side = SideTab::Properties;
+        }
+        ui::docked::set_side_rect(ui.ctx(), None);
+        let panel_rect = if displayed_properties_expanded {
             egui::Panel::right("properties-panel")
-                .default_size(340.0)
-                .size_range(280.0..=520.0)
+                .default_size(360.0)
+                .size_range(300.0..=560.0)
                 .resizable(true)
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        ui.heading("Properties");
+                        ui.spacing_mut().item_spacing.x = 2.0;
+                        for (tab, name, hint) in [
+                            (
+                                SideTab::Properties,
+                                "Properties",
+                                "Details of the read, variant or feature you select",
+                            ),
+                            (SideTab::Display, "Display", "How a track is drawn"),
+                            (
+                                SideTab::Regions,
+                                "Regions",
+                                "Regions of interest: places you have marked",
+                            ),
+                            (
+                                SideTab::Review,
+                                "Review",
+                                "The review queue: loci to work through, with a status each",
+                            ),
+                        ] {
+                            if ui
+                                .selectable_label(shown == tab, name)
+                                .on_hover_text(hint)
+                                .clicked()
+                            {
+                                side = tab;
+                            }
+                        }
+                        // Errors and warnings take a tab only while they are being read.
+                        if shown == SideTab::Messages {
+                            let _ = ui.selectable_label(true, "Messages");
+                        }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if ui
                                 .add(ui::icons::IconButton::new(
                                     ui::icons::AppIcon::ChevronRight,
-                                    "Collapse Properties panel",
+                                    "Collapse this panel",
                                 ))
-                                .on_hover_text("Collapse Properties panel")
+                                .on_hover_text("Collapse this panel")
                                 .clicked()
                             {
                                 st.properties_expanded = false;
+                                side = SideTab::Properties;
                             }
                         });
                     });
                     ui.separator();
+                    if matches!(
+                        shown,
+                        SideTab::Regions | SideTab::Review | SideTab::Messages
+                    ) {
+                        // Its content is drawn over this space by the list itself.
+                        let rest = ui.available_rect_before_wrap();
+                        ui::docked::set_side_rect(ui.ctx(), Some(rest));
+                        ui.allocate_rect(rest, egui::Sense::hover());
+                        return;
+                    }
+                    if let Some(key) = display_key {
+                        egui::ScrollArea::vertical()
+                            .id_salt("display-panel-scroll")
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                self.show_track_display_settings(ui, st, key);
+                            });
+                        return;
+                    }
                     if let Some(panel_id) = ui::inspectors::show_inspected_item_switcher(self, ui) {
                         st.nav.panel_to_activate = Some(panel_id);
                     }
@@ -848,36 +954,63 @@ impl Viewer {
                         {
                             st.properties_expanded = true;
                         }
-                        // The tab says what it opens, set down its length.
-                        let galley = ui.painter().layout_no_wrap(
-                            "Properties".to_owned(),
-                            egui::FontId::proportional(12.0),
-                            crate::theme::adapt(egui::Color32::from_rgb(92, 99, 112)),
-                        );
-                        let (rect, response) = ui.allocate_exact_size(
-                            egui::vec2(galley.size().y, galley.size().x + 8.0),
-                            egui::Sense::click(),
-                        );
-                        ui.painter().add(
-                            egui::epaint::TextShape::new(
-                                egui::pos2(rect.right(), rect.top() + 4.0),
-                                galley,
-                                crate::theme::adapt(egui::Color32::from_rgb(92, 99, 112)),
-                            )
-                            .with_angle(std::f32::consts::FRAC_PI_2),
-                        );
-                        if response
-                            .on_hover_cursor(egui::CursorIcon::PointingHand)
-                            .on_hover_text("Expand Properties panel")
-                            .clicked()
-                        {
+                        // Each tab says what it opens, set down its length.
+                        let vertical_tab = |ui: &mut egui::Ui, name: &str, hint: &str| {
+                            let colour = crate::theme::adapt(egui::Color32::from_rgb(92, 99, 112));
+                            let galley = ui.painter().layout_no_wrap(
+                                name.to_owned(),
+                                egui::FontId::proportional(12.0),
+                                colour,
+                            );
+                            let (rect, response) = ui.allocate_exact_size(
+                                egui::vec2(galley.size().y, galley.size().x + 8.0),
+                                egui::Sense::click(),
+                            );
+                            ui.painter().add(
+                                egui::epaint::TextShape::new(
+                                    egui::pos2(rect.right(), rect.top() + 4.0),
+                                    galley,
+                                    colour,
+                                )
+                                .with_angle(std::f32::consts::FRAC_PI_2),
+                            );
+                            response
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .on_hover_text(hint)
+                                .clicked()
+                        };
+                        if vertical_tab(ui, "Properties", "Details of what you select") {
                             st.properties_expanded = true;
+                        }
+                        ui.add_space(10.0);
+                        if vertical_tab(ui, "Display", "How a track is drawn") {
+                            st.properties_expanded = true;
+                            side = SideTab::Display;
+                        }
+                        ui.add_space(10.0);
+                        if vertical_tab(ui, "Regions", "Regions of interest") {
+                            st.properties_expanded = true;
+                            side = SideTab::Regions;
+                        }
+                        ui.add_space(10.0);
+                        if vertical_tab(ui, "Review", "The review queue") {
+                            st.properties_expanded = true;
+                            side = SideTab::Review;
                         }
                     });
                 })
                 .response
                 .rect
+        };
+        // The tab chosen this frame, applied once: each tab's own flag says whether it is open.
+        if side != shown {
+            st.tracks.track_settings_panel =
+                (side == SideTab::Display).then_some(default_display_key);
+            st.lists.regions_open = side == SideTab::Regions;
+            st.lists.review_open = side == SideTab::Review;
+            st.commands.shell.notifications_open = side == SideTab::Messages;
         }
+        panel_rect
     }
 }
 

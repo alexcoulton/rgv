@@ -39,60 +39,54 @@ const fn severity_label(severity: NotificationSeverity) -> &'static str {
 pub(super) fn show_shell_dialogs(ui: &mut egui::Ui, draft: &mut ShellUiDraft) {
     if draft.notifications_open {
         let context = ui.ctx().clone();
-        let mut open = true;
-        egui::Window::new("Errors and warnings")
-            .id(egui::Id::new("notification-log"))
-            .default_pos([320.0, 140.0])
-            .default_size([560.0, 320.0])
-            .collapsible(false)
-            .open(&mut open)
-            .show(&context, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(format!("{} entries", draft.notifications.len()));
-                    if ui.button("Clear all").clicked() {
-                        draft.clear_notifications = true;
-                    }
-                });
-                ui.separator();
-                let row_height = ui.text_style_height(&egui::TextStyle::Body) + 6.0;
-                egui::ScrollArea::vertical().auto_shrink(false).show_rows(
-                    ui,
-                    row_height,
-                    draft.notifications.len(),
-                    |ui, rows| {
-                        for entry in &draft.notifications[rows] {
-                            ui.horizontal(|ui| {
-                                if ui
-                                    .small_button("Dismiss")
-                                    .on_hover_text("Remove this entry")
-                                    .clicked()
-                                {
-                                    draft.dismiss_notification = Some(entry.sequence);
-                                }
-                                let colour = match entry.severity {
-                                    NotificationSeverity::Error => {
-                                        crate::theme::adapt(egui::Color32::from_rgb(170, 30, 30))
-                                    }
-                                    NotificationSeverity::Warning => {
-                                        crate::theme::adapt(egui::Color32::from_rgb(140, 95, 0))
-                                    }
-                                };
-                                ui.colored_label(colour, severity_label(entry.severity));
-                                let mut text = String::new();
-                                if let Some(track) = entry.track {
-                                    let _ = write!(text, "track {} · ", track.get());
-                                }
-                                text.push_str(&entry.message);
-                                if entry.occurrences > 1 {
-                                    let _ = write!(text, " (×{})", entry.occurrences);
-                                }
-                                ui.add(egui::Label::new(text).truncate())
-                                    .on_hover_text(&entry.message);
-                            });
-                        }
-                    },
-                );
+        let open = true;
+        crate::ui::docked::show_side(&context, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(format!("{} entries", draft.notifications.len()));
+                if ui.button("Clear all").clicked() {
+                    draft.clear_notifications = true;
+                }
             });
+            ui.separator();
+            let row_height = ui.text_style_height(&egui::TextStyle::Body) + 6.0;
+            egui::ScrollArea::vertical().auto_shrink(false).show_rows(
+                ui,
+                row_height,
+                draft.notifications.len(),
+                |ui, rows| {
+                    for entry in &draft.notifications[rows] {
+                        ui.horizontal(|ui| {
+                            if ui
+                                .small_button("Dismiss")
+                                .on_hover_text("Remove this entry")
+                                .clicked()
+                            {
+                                draft.dismiss_notification = Some(entry.sequence);
+                            }
+                            let colour = match entry.severity {
+                                NotificationSeverity::Error => {
+                                    crate::theme::adapt(egui::Color32::from_rgb(170, 30, 30))
+                                }
+                                NotificationSeverity::Warning => {
+                                    crate::theme::adapt(egui::Color32::from_rgb(140, 95, 0))
+                                }
+                            };
+                            ui.colored_label(colour, severity_label(entry.severity));
+                            let mut text = String::new();
+                            if let Some(track) = entry.track {
+                                let _ = write!(text, "track {} · ", track.get());
+                            }
+                            text.push_str(&entry.message);
+                            if entry.occurrences > 1 {
+                                let _ = write!(text, " (×{})", entry.occurrences);
+                            }
+                            ui.add(egui::Label::new(text).truncate())
+                                .on_hover_text(&entry.message);
+                        });
+                    }
+                },
+            );
+        });
         draft.notifications_open = open;
     }
     // Painted last so it stays above every other window; modal until answered.

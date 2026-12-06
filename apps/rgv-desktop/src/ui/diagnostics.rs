@@ -644,53 +644,57 @@ pub(crate) fn show_diagnostics(
     manual_trace: &ManualInteractionTraceSnapshot,
 ) -> Option<ManualInteractionTraceAction> {
     let mut manual_trace_action = None;
-    egui::Window::new("Diagnostics")
-        .open(open)
-        .default_width(420.0)
-        .show(context, |ui| {
-            manual_trace_action = show_manual_interaction_trace(ui, manual_trace);
-            ui.separator();
-            ui.monospace(&snapshot.frame);
-            if let Some(workspace) = &snapshot.workspace {
-                ui.monospace(workspace);
-            }
-            if let Some(layout) = &snapshot.layout {
-                ui.monospace(layout);
-            }
-            if let Some(cache) = &snapshot.data_cache {
-                ui.monospace(cache);
-            }
-            if let Some(cache) = &snapshot.alignment_scene_budget {
-                ui.monospace(cache);
-            }
-            if let Some(remote) = &snapshot.remote {
-                ui.monospace(remote);
-            }
-            if !snapshot.panels.is_empty() {
+    if !*open {
+        return None;
+    }
+    crate::ui::docked::show_page(context, crate::ui::docked::AppPage::Diagnostics, |ui| {
+        egui::ScrollArea::vertical()
+            .auto_shrink(false)
+            .show(ui, |ui| {
+                manual_trace_action = show_manual_interaction_trace(ui, manual_trace);
                 ui.separator();
-                ui.strong("View panels");
-                for panel in &snapshot.panels {
-                    ui.monospace(panel);
+                ui.monospace(&snapshot.frame);
+                if let Some(workspace) = &snapshot.workspace {
+                    ui.monospace(workspace);
                 }
-            }
-            if !snapshot.alignment_tracks.is_empty() {
-                ui.separator();
-                ui.strong("Alignment tracks");
-                for track in &snapshot.alignment_tracks {
-                    ui.monospace(track);
+                if let Some(layout) = &snapshot.layout {
+                    ui.monospace(layout);
                 }
-            }
-            if let Some(landmarks) = &snapshot.landmarks {
-                ui.separator();
-                ui.strong("Genome landmarks");
-                ui.monospace(landmarks);
-            }
-            ui.monospace(&snapshot.gpu_upload);
-            ui.monospace(&snapshot.navigation);
-            if let Some(interaction) = &snapshot.interaction {
-                ui.monospace(interaction);
-            }
-        });
+                if let Some(cache) = &snapshot.data_cache {
+                    ui.monospace(cache);
+                }
+                if let Some(cache) = &snapshot.alignment_scene_budget {
+                    ui.monospace(cache);
+                }
+                if let Some(remote) = &snapshot.remote {
+                    ui.monospace(remote);
+                }
+                if !snapshot.panels.is_empty() {
+                    ui.separator();
+                    ui.strong("View panels");
+                    for panel in &snapshot.panels {
+                        ui.monospace(panel);
+                    }
+                }
+                if !snapshot.alignment_tracks.is_empty() {
+                    ui.separator();
+                    ui.strong("Alignment tracks");
+                    for track in &snapshot.alignment_tracks {
+                        ui.monospace(track);
+                    }
+                }
+                if let Some(landmarks) = &snapshot.landmarks {
+                    ui.separator();
+                    ui.strong("Genome landmarks");
+                    ui.monospace(landmarks);
+                }
+                ui.monospace(&snapshot.gpu_upload);
+                ui.monospace(&snapshot.navigation);
+                if let Some(interaction) = &snapshot.interaction {
+                    ui.monospace(interaction);
+                }
+            });
+    });
     manual_trace_action
 }
 

@@ -477,25 +477,30 @@ fn show_user_guide(ui: &mut egui::Ui) {
 
 /// Shows the Help window that is open, if one is.
 pub(crate) fn show(context: &egui::Context) {
-    let Some(window) = context.data(|data| data.get_temp::<HelpWindow>(slot())) else {
+    // The guide is a page: asking for it opens its tab, and it is drawn while that tab is on
+    // screen.
+    let window = context.data(|data| data.get_temp::<HelpWindow>(slot()));
+    let mut guide_requested = window == Some(HelpWindow::UserGuide);
+    if guide_requested {
+        context.data_mut(|data| data.remove::<HelpWindow>(slot()));
+    }
+    if crate::ui::docked::page_requested(
+        context,
+        crate::ui::docked::AppPage::UserGuide,
+        &mut guide_requested,
+    ) {
+        crate::ui::docked::show_page(
+            context,
+            crate::ui::docked::AppPage::UserGuide,
+            show_user_guide,
+        );
+    }
+    let Some(window) = window else {
         return;
     };
     let mut open = true;
     match window {
-        HelpWindow::UserGuide => {
-            // As wide as the two columns need, and never larger than the application.
-            let screen = context.content_rect().size();
-            let width = (CONTENTS_WIDTH + TEXT_COLUMN_WIDTH + 80.0).min(screen.x - 40.0);
-            let height = 640.0_f32.min(screen.y - 80.0);
-            egui::Window::new("RGV user guide")
-                .id(egui::Id::new("rgv-user-guide-window"))
-                .open(&mut open)
-                .collapsible(false)
-                .default_size([width, height])
-                .max_size([width, screen.y - 60.0])
-                .min_size([560.0_f32.min(width), 320.0_f32.min(height)])
-                .show(context, show_user_guide);
-        }
+        HelpWindow::UserGuide => {}
         HelpWindow::About => {
             egui::Window::new("About RGV")
                 .open(&mut open)

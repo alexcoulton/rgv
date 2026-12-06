@@ -84,29 +84,45 @@ pub(crate) fn show_system_dialogs(
             .default_width(360.0)
             .collapsible(false)
             .show(&context, |ui| {
-                let search_label = ui.label("Command");
-                let search_response = ui
-                    .add(
-                        egui::TextEdit::singleline(&mut draft.command_search)
-                            .id(egui::Id::new(COMMAND_SEARCH_ID))
-                            .hint_text("Type a command"),
-                    )
-                    .labelled_by(search_label.id);
+                let search_response = ui.add(
+                    egui::TextEdit::singleline(&mut draft.command_search)
+                        .id(egui::Id::new(COMMAND_SEARCH_ID))
+                        .hint_text("Type to find a command, Enter to run the first")
+                        .desired_width(f32::INFINITY),
+                );
+                search_response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Command")
+                });
                 let execute_first = search_response.has_focus()
                     && ui.input(|input| input.key_pressed(egui::Key::Enter));
-                let mut first_match = true;
-                for &(label, command) in SEARCHABLE_COMMANDS {
-                    if ui::command_matches(label, &draft.command_search) {
-                        if (execute_first && first_match) || ui.button(label).clicked() {
-                            draft.palette_command = Some(command);
-                            draft.command_palette_open = false;
-                        }
-                        first_match = false;
-                    }
-                }
-                if ui.button("Close").clicked() {
+                if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
                     draft.command_palette_open = false;
                 }
+                ui.add_space(4.0);
+                // One full-width row per command, so the list reads as a list and the first
+                // match, the one Enter runs, is marked.
+                let mut first_match = true;
+                egui::ScrollArea::vertical()
+                    .max_height(420.0)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        ui.with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
+                            for &(label, command) in SEARCHABLE_COMMANDS {
+                                if !ui::command_matches(label, &draft.command_search) {
+                                    continue;
+                                }
+                                let row = ui.selectable_label(first_match, label);
+                                if (execute_first && first_match) || row.clicked() {
+                                    draft.palette_command = Some(command);
+                                    draft.command_palette_open = false;
+                                }
+                                first_match = false;
+                            }
+                            if first_match {
+                                ui.weak("No command matches.");
+                            }
+                        });
+                    });
             });
     }
     if draft.remote_source_open {
@@ -255,122 +271,160 @@ pub(crate) fn show_system_dialogs(
     }
     if draft.settings_open {
         let context = ui.ctx().clone();
-        // Taller than a small window can show: it scrolls, and never outgrows the window.
-        let tallest = (context.content_rect().height() - 120.0).max(240.0);
-        egui::Window::new("Settings")
-                    .default_pos([300.0, 60.0])
-                    .default_width(460.0)
-                    .default_height(tallest)
-                    .max_height(tallest)
-                    .vscroll(true)
-                    .open(&mut draft.settings_open)
-                    .show(&context, |ui| {
-                        ui.heading("Accessibility");
-                        ui.horizontal(|ui| {
-                            let label = ui.label("Interface scale");
-                            ui.add(
-                                egui::Slider::new(
-                                    &mut draft.interface_scale_percent,
-                                    MINIMUM_INTERFACE_SCALE_PERCENT
-                                        ..=MAXIMUM_INTERFACE_SCALE_PERCENT,
-                                )
-                                .suffix("%"),
-                            )
-                            .labelled_by(label.id);
-                        });
-                        ui.horizontal(|ui| {
-                            let label = ui.label("Theme");
-                            egui::ComboBox::from_id_salt("rgv-interface-theme")
-                                .selected_text(crate::theme::theme_label(draft.interface_theme))
-                                .show_ui(ui, |ui| {
-                                    for theme in crate::theme::INTERFACE_THEMES {
-                                        ui.selectable_value(
-                                            &mut draft.interface_theme,
-                                            theme,
-                                            crate::theme::theme_label(theme),
-                                        );
-                                    }
-                                })
-                                .response
-                                .labelled_by(label.id);
-                        });
-                        ui.checkbox(&mut draft.high_contrast, "Increase interface contrast");
-                        ui.checkbox(&mut draft.reduced_motion, "Reduce interface motion");
-                        ui.checkbox(
-                            &mut draft.cursor_guide,
-                            "Show a guide line at the pointer",
-                        );
-                        ui.checkbox(
-                            &mut draft.sample_strip,
-                            "Show sample attributes as a strip beside the track names",
-                        );
-                        ui.checkbox(
-                            &mut draft.hover_tooltips,
-                            "Show a tooltip for what the pointer rests on in the tracks",
-                        );
-                        ui.horizontal(|ui| {
-                            ui.label("Tooltip delay");
-                            ui.add_enabled(
-                                draft.hover_tooltips,
-                                egui::DragValue::new(&mut draft.tooltip_delay_ms)
-                                    .range(0..=rgv_core::MAXIMUM_TOOLTIP_DELAY_MS)
-                                    .speed(10.0)
-                                    .suffix(" ms"),
+        crate::ui::docked::show_page(&context, crate::ui::docked::AppPage::Settings, |ui| {
+            // Categories down the left; the chosen one's settings beside them, in a column
+            // narrow enough to read.
+            const CATEGORIES: [&str; 6] = [
+                "Appearance",
+                "Tracks and search",
+                "Performance",
+                "Recovery",
+                "Privacy",
+                "Recent",
+            ];
+            let category_id = egui::Id::new("settings-page-category");
+            let mut category = ui
+                .data(|data| data.get_temp::<usize>(category_id))
+                .unwrap_or(0)
+                .min(CATEGORIES.len() - 1);
+            let full = ui.available_rect_before_wrap();
+            let navigation_width = 180.0_f32.min(full.width() * 0.3);
+            let mut navigation = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(egui::Rect::from_min_size(
+                        full.min,
+                        egui::vec2(navigation_width, full.height()),
+                    ))
+                    .layout(egui::Layout::top_down_justified(egui::Align::LEFT)),
+            );
+            for (index, name) in CATEGORIES.iter().enumerate() {
+                if navigation
+                    .selectable_label(category == index, *name)
+                    .clicked()
+                {
+                    category = index;
+                }
+            }
+            navigation.add_space(12.0);
+            navigation.weak("Changes apply as you make them.");
+            ui.data_mut(|data| {
+                data.insert_temp(category_id, category);
+            });
+            let mut body = ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_min_max(
+                egui::pos2(full.left() + navigation_width + 28.0, full.top()),
+                full.max,
+            )));
+            egui::ScrollArea::vertical()
+                .id_salt("settings-page-scroll")
+                .auto_shrink(false)
+                .show(&mut body, |ui| {
+            ui.set_max_width(620.0);
+            if category == 0 {
+            ui.heading("Appearance");
+            ui.horizontal(|ui| {
+                let label = ui.label("Interface scale");
+                ui.add(
+                    egui::Slider::new(
+                        &mut draft.interface_scale_percent,
+                        MINIMUM_INTERFACE_SCALE_PERCENT..=MAXIMUM_INTERFACE_SCALE_PERCENT,
+                    )
+                    .suffix("%"),
+                )
+                .labelled_by(label.id);
+            });
+            ui.horizontal(|ui| {
+                let label = ui.label("Theme");
+                egui::ComboBox::from_id_salt("rgv-interface-theme")
+                    .selected_text(crate::theme::theme_label(draft.interface_theme))
+                    .show_ui(ui, |ui| {
+                        for theme in crate::theme::INTERFACE_THEMES {
+                            ui.selectable_value(
+                                &mut draft.interface_theme,
+                                theme,
+                                crate::theme::theme_label(theme),
                             );
-                        });
-                        ui.horizontal(|ui| {
-                            ui.label("Height a new annotation track opens at");
-                            ui.add(
-                                egui::DragValue::new(&mut draft.default_track_height)
-                                    .range(
-                                        rgv_core::MINIMUM_NEW_TRACK_HEIGHT
-                                            ..=rgv_core::MAXIMUM_NEW_TRACK_HEIGHT,
-                                    )
-                                    .suffix(" pt"),
-                            );
-                        });
-                        ui.checkbox(&mut draft.hide_track_names, "Hide the track names column");
-                        ui.horizontal(|ui| {
-                            ui.label("Width of the track names column");
-                            ui.add(
-                                egui::DragValue::new(&mut draft.track_names_width)
-                                    .range(
-                                        rgv_core::MINIMUM_TRACK_NAMES_WIDTH
-                                            ..=rgv_core::MAXIMUM_TRACK_NAMES_WIDTH,
-                                    )
-                                    .suffix(" pt"),
-                            );
-                        });
-                        ui.horizontal(|ui| {
-                            ui.label("Bases shown either side of a searched gene or feature");
-                            ui.add(
-                                egui::DragValue::new(&mut draft.search_flank_bases)
-                                    .range(0..=1_000_000)
-                                    .speed(50.0)
-                                    .suffix(" bp"),
-                            );
-                        });
-                        ui.small(
+                        }
+                    })
+                    .response
+                    .labelled_by(label.id);
+            });
+            ui.checkbox(&mut draft.high_contrast, "Increase interface contrast");
+            ui.checkbox(&mut draft.reduced_motion, "Reduce interface motion");
+            ui.checkbox(&mut draft.cursor_guide, "Show a guide line at the pointer");
+            ui.checkbox(
+                &mut draft.sample_strip,
+                "Show sample attributes as a strip beside the track names",
+            );
+            ui.checkbox(
+                &mut draft.hover_tooltips,
+                "Show a tooltip for what the pointer rests on in the tracks",
+            );
+            ui.horizontal(|ui| {
+                ui.label("Tooltip delay");
+                ui.add_enabled(
+                    draft.hover_tooltips,
+                    egui::DragValue::new(&mut draft.tooltip_delay_ms)
+                        .range(0..=rgv_core::MAXIMUM_TOOLTIP_DELAY_MS)
+                        .speed(10.0)
+                        .suffix(" ms"),
+                );
+            });
+            ui.small(
                             "Scaling applies immediately. Reduced motion replaces animated loading indicators with the status text.",
                         );
-                        ui.separator();
-                        ui.heading("Performance");
-                        ui.horizontal(|ui| {
-                            let label = ui.label("Total cache budget");
-                            ui.add(
-                                egui::Slider::new(
-                                    &mut draft.cache_budget_mib,
-                                    MINIMUM_CACHE_BUDGET_MIB..=MAXIMUM_CACHE_BUDGET_MIB,
-                                )
-                                .suffix(" MiB")
-                                .logarithmic(true),
-                            )
-                            .labelled_by(label.id);
-                        });
-                        ui.small(
-                            "Changes apply live to one aggregate application-owned cache scope: alignment evidence/scenes/GPU pages plus contextual and generic GPU buffers. Driver/runtime memory is reported separately.",
+            }
+            if category == 1 {
+            ui.heading("Tracks and search");
+            ui.horizontal(|ui| {
+                ui.label("Height a new annotation track opens at");
+                ui.add(
+                    egui::DragValue::new(&mut draft.default_track_height)
+                        .range(
+                            rgv_core::MINIMUM_NEW_TRACK_HEIGHT..=rgv_core::MAXIMUM_NEW_TRACK_HEIGHT,
+                        )
+                        .suffix(" pt"),
+                );
+            });
+            ui.checkbox(&mut draft.hide_track_names, "Hide the track names column");
+            ui.horizontal(|ui| {
+                ui.label("Width of the track names column");
+                ui.add(
+                    egui::DragValue::new(&mut draft.track_names_width)
+                        .range(
+                            rgv_core::MINIMUM_TRACK_NAMES_WIDTH
+                                ..=rgv_core::MAXIMUM_TRACK_NAMES_WIDTH,
+                        )
+                        .suffix(" pt"),
+                );
+            });
+            ui.horizontal(|ui| {
+                ui.label("Bases shown either side of a searched gene or feature");
+                ui.add(
+                    egui::DragValue::new(&mut draft.search_flank_bases)
+                        .range(0..=1_000_000)
+                        .speed(50.0)
+                        .suffix(" bp"),
+                );
+            });
+            }
+            if category == 2 {
+            ui.heading("Performance");
+            ui.horizontal(|ui| {
+                let label = ui.label("Total cache budget");
+                ui.add(
+                    egui::Slider::new(
+                        &mut draft.cache_budget_mib,
+                        MINIMUM_CACHE_BUDGET_MIB..=MAXIMUM_CACHE_BUDGET_MIB,
+                    )
+                    .suffix(" MiB")
+                    .logarithmic(true),
+                )
+                .labelled_by(label.id);
+            });
+            ui.small(
+                            "The most memory RGV keeps for loaded reads, coverage and what it has drawn. A change applies at once. Memory the graphics driver uses is on top of this.",
                         );
-                        ui.horizontal(|ui| {
+            ui.horizontal(|ui| {
                             let label = ui.label("Read browsing buffer");
                             ui.add(
                                 egui::Slider::new(
@@ -388,10 +442,10 @@ pub(crate) fn show_system_dialogs(
                                 "Desired prepared margin on each genomic side and above/below the visible read rows. RGV may reduce it to respect memory, density, Complete read-limit, or remote-transfer bounds.",
                             );
                         });
-                        ui.small(
-                            "The 1× default targets one viewport or visible row-window on each side. 0× disables speculative adjacent preparation but keeps canonical page reuse. Remote sources acquire genomic margins conservatively and stop at hard transfer bounds.",
+            ui.small(
+                            "How much is loaded beyond each edge of the view so that panning is smooth: 1× is one view width each side, to at most 250 kb. 0× loads only what is on screen.",
                         );
-                        ui.horizontal(|ui| {
+            ui.horizontal(|ui| {
                             let label = ui.label("Read browsing buffer for files on a server");
                             ui.add(
                                 egui::Slider::new(
@@ -409,14 +463,14 @@ pub(crate) fn show_system_dialogs(
                                 "The same margin for reads from files opened with Connect to server (rgv+ssh://). Every read in it crosses the network, so the default is half a view on each side.",
                             );
                         });
-                        ui.checkbox(
+            ui.checkbox(
                             &mut draft.coverage_cache_enabled,
                             "Keep alignment coverage in a disk cache",
                         )
                         .on_hover_text(
                             "Coverage computed for the overview is stored per alignment file so it appears at once next time. Off keeps coverage in memory only. Tools › Clear caches empties the cache.",
                         );
-                        ui.small(match rgv_hts::default_coverage_cache_directory() {
+            ui.small(match rgv_hts::default_coverage_cache_directory() {
                             Some(directory) => format!(
                                 "Coverage cache: {} (at most {} MiB; applies immediately).",
                                 directory.display(),
@@ -424,9 +478,8 @@ pub(crate) fn show_system_dialogs(
                             ),
                             None => "Coverage cache: no per-user cache directory is available; coverage stays in memory.".to_owned(),
                         });
-                        let mut tile_pipeline =
-                            draft.track_pipeline == rgv_core::TrackPipeline::Tiles;
-                        if ui
+            let mut tile_pipeline = draft.track_pipeline == rgv_core::TrackPipeline::Tiles;
+            if ui
                             .checkbox(
                                 &mut tile_pipeline,
                                 "Experimental: draw annotation tracks with the tile pipeline",
@@ -442,16 +495,17 @@ pub(crate) fn show_system_dialogs(
                                 rgv_core::TrackPipeline::Legacy
                             };
                         }
-                        let budget = viewer.session.alignment_scene_budget;
-                        let mib = |bytes: usize| bytes as f64 / (1024.0 * 1024.0);
-                        let context_gpu = viewer.context_scene_gpu_renderer.resident_bytes();
-                        let generic_gpu = viewer.rectangle_renderer.resident_bytes();
-                        let aggregate_occupied = budget
-                            .charged_bytes
-                            .saturating_add(budget.reserved_bytes)
-                            .saturating_add(context_gpu)
-                            .saturating_add(generic_gpu);
-                        ui.group(|ui| {
+            let budget = viewer.session.alignment_scene_budget;
+            let mib = |bytes: usize| bytes as f64 / (1024.0 * 1024.0);
+            let context_gpu = viewer.context_scene_gpu_renderer.resident_bytes();
+            let generic_gpu = viewer.rectangle_renderer.resident_bytes();
+            let aggregate_occupied = budget
+                .charged_bytes
+                .saturating_add(budget.reserved_bytes)
+                .saturating_add(context_gpu)
+                .saturating_add(generic_gpu);
+            // The raw figures are for diagnosis, so they stay folded.
+            ui.collapsing("Memory in use, in detail", |ui| {
                             ui.label(format!(
                                 "Aggregate cache: {:.1} / {:.1} MiB occupied",
                                 mib(aggregate_occupied),
@@ -537,86 +591,92 @@ pub(crate) fn show_system_dialogs(
                                 ));
                             }
                         });
-                        ui.separator();
-                        ui.heading("Recovery autosave");
-                        ui.checkbox(
-                            &mut draft.autosave_enabled,
-                            "Periodically save recovery snapshots",
-                        );
-                        ui.add_enabled_ui(draft.autosave_enabled, |ui| {
-                            ui.horizontal(|ui| {
-                                let label = ui.label("Interval");
-                                ui.add(
-                                    egui::Slider::new(
-                                        &mut draft.autosave_interval_seconds,
-                                        MINIMUM_AUTOSAVE_INTERVAL_SECONDS
-                                            ..=MAXIMUM_AUTOSAVE_INTERVAL_SECONDS,
-                                    )
-                                    .suffix(" seconds")
-                                    .logarithmic(true),
-                                )
-                                .labelled_by(label.id);
-                            });
-                            ui.horizontal(|ui| {
-                                let label = ui.label("Snapshots kept per project");
-                                ui.add(egui::Slider::new(
-                                    &mut draft.autosave_retention,
-                                    MINIMUM_AUTOSAVE_RETENTION..=MAXIMUM_AUTOSAVE_RETENTION,
-                                ))
-                                .labelled_by(label.id);
-                            });
-                        });
-                        ui.small(
+            }
+            if category == 3 {
+            ui.heading("Recovery autosave");
+            ui.checkbox(
+                &mut draft.autosave_enabled,
+                "Periodically save recovery snapshots",
+            );
+            ui.add_enabled_ui(draft.autosave_enabled, |ui| {
+                ui.horizontal(|ui| {
+                    let label = ui.label("Interval");
+                    ui.add(
+                        egui::Slider::new(
+                            &mut draft.autosave_interval_seconds,
+                            MINIMUM_AUTOSAVE_INTERVAL_SECONDS..=MAXIMUM_AUTOSAVE_INTERVAL_SECONDS,
+                        )
+                        .suffix(" seconds")
+                        .logarithmic(true),
+                    )
+                    .labelled_by(label.id);
+                });
+                ui.horizontal(|ui| {
+                    let label = ui.label("Snapshots kept per project");
+                    ui.add(egui::Slider::new(
+                        &mut draft.autosave_retention,
+                        MINIMUM_AUTOSAVE_RETENTION..=MAXIMUM_AUTOSAVE_RETENTION,
+                    ))
+                    .labelled_by(label.id);
+                });
+            });
+            ui.small(
                             "Disabled by default. Snapshots are stored locally and offered after an unclean exit.",
                         );
-                        ui.separator();
-                        ui.heading("Privacy");
-                        ui.checkbox(
-                            &mut draft.diagnostics_opt_in,
-                            "Allow opt-in diagnostic collection",
-                        )
-                        .on_hover_text(
-                            "Disabled by default. This build does not transmit diagnostics.",
-                        );
-                        ui.separator();
-                        ui.heading("Recent alignments");
-                        if recent_alignments.is_empty() {
-                            ui.label("None");
-                        }
-                        for source in recent_alignments {
-                            let label = source.redacted_label();
-                            if ui.button(&label).on_hover_text("Open alignment").clicked() {
-                                draft.recent_alignment_requested = Some(source.clone());
-                            }
-                        }
-                        ui.heading("Recent sessions");
-                        if recent_sessions.is_empty() {
-                            ui.label("None");
-                        }
-                        for path in recent_sessions {
-                            if ui.button(path).on_hover_text("Open session").clicked() {
-                                draft.recent_session_requested = Some(path.clone());
-                            }
-                        }
-                        ui.heading("Recent loci");
-                        if recent_loci.is_empty() {
-                            ui.label("None");
-                        }
-                        for locus in recent_loci {
-                            if ui
-                                .button(locus)
-                                .on_hover_text("Navigate to locus")
-                                .clicked()
-                            {
-                                draft.recent_locus_requested = Some(locus.clone());
-                            }
-                        }
-                        ui.separator();
-                        if ui.button("Clear recent items").clicked() {
-                            draft.clear_recent_requested = true;
-                        }
-                        ui.small(format!("Settings file: {}", settings_path.display()));
-                    });
+            }
+            if category == 4 {
+            ui.heading("Privacy");
+            ui.checkbox(
+                &mut draft.diagnostics_opt_in,
+                "Allow opt-in diagnostic collection",
+            )
+            .on_hover_text("Disabled by default. This build does not transmit diagnostics.");
+            }
+            if category == 5 {
+            ui.heading("Recent files and places");
+            ui.scope(|ui| {
+                ui.strong("Alignments");
+                if recent_alignments.is_empty() {
+                    ui.label("None");
+                }
+                for source in recent_alignments {
+                    let label = source.redacted_label();
+                    if ui.button(&label).on_hover_text("Open alignment").clicked() {
+                        draft.recent_alignment_requested = Some(source.clone());
+                    }
+                }
+                ui.strong("Sessions");
+                if recent_sessions.is_empty() {
+                    ui.label("None");
+                }
+                for path in recent_sessions {
+                    if ui.button(path).on_hover_text("Open session").clicked() {
+                        draft.recent_session_requested = Some(path.clone());
+                    }
+                }
+                ui.strong("Loci");
+                if recent_loci.is_empty() {
+                    ui.label("None");
+                }
+                for locus in recent_loci {
+                    if ui
+                        .button(locus)
+                        .on_hover_text("Navigate to locus")
+                        .clicked()
+                    {
+                        draft.recent_locus_requested = Some(locus.clone());
+                    }
+                }
+                ui.separator();
+                if ui.button("Clear recent items").clicked() {
+                    draft.clear_recent_requested = true;
+                }
+            });
+            ui.add_space(8.0);
+            ui.small(format!("Settings file: {}", settings_path.display()));
+            }
+                });
+        });
     }
     if draft.project_issues_open {
         let context = ui.ctx().clone();

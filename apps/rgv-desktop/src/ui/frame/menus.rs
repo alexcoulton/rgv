@@ -25,7 +25,7 @@ impl Viewer {
     pub(super) fn view_menu_ui(ui: &mut egui::Ui, st: &mut ShellFrame) {
         let command_key = st.commands.command_key;
         if ui
-            .add(egui::Button::new("New Tab").shortcut_text(format!("{command_key}T")))
+            .add(egui::Button::new("New Tab").shortcut_text(format!("{command_key}+T")))
             .clicked()
         {
             st.tab_strip.request = Some(crate::ui::frame::tab_strip::TabRequest::New);
@@ -34,7 +34,7 @@ impl Viewer {
         if ui
             .add_enabled(
                 st.tab_strip.tabs.len() > 1,
-                egui::Button::new("Close Tab").shortcut_text(format!("{command_key}W")),
+                egui::Button::new("Close Tab").shortcut_text(format!("{command_key}+W")),
             )
             .clicked()
         {
@@ -47,7 +47,7 @@ impl Viewer {
             .add_enabled(
                 st.tab_strip.can_reopen,
                 egui::Button::new("Reopen Closed Tab")
-                    .shortcut_text(format!("Shift+{command_key}T")),
+                    .shortcut_text(format!("Shift+{command_key}+T")),
             )
             .clicked()
         {
@@ -66,9 +66,15 @@ impl Viewer {
             ui.close();
         }
         ui.separator();
-        ui.checkbox(&mut st.commands.diagnostics_open, "Diagnostics");
-        ui.checkbox(&mut st.lists.metadata_open, "Sample metadata");
-        ui.checkbox(&mut st.properties_expanded, "Properties panel");
+        if ui.button("Sample metadata").clicked() {
+            st.lists.metadata_open = true;
+            ui.close();
+        }
+        if ui.button("Diagnostics").clicked() {
+            st.commands.diagnostics_open = true;
+            ui.close();
+        }
+        ui.checkbox(&mut st.properties_expanded, "Side panel");
         ui.checkbox(&mut st.commands.cursor_guide, "Guide line at the pointer");
         ui.checkbox(&mut st.commands.sample_strip, "Sample attribute strip");
         let mut track_names = !st.commands.hide_track_names;
@@ -98,16 +104,12 @@ impl Viewer {
             st.commands.leave_split_requested = true;
             ui.close();
         }
-        if ui.button(format!("Settings…  {command_key}+,")).clicked() {
-            st.commands.settings_requested = true;
-            ui.close();
-        }
     }
 
     pub(super) fn tools_menu_ui(ui: &mut egui::Ui, st: &mut ShellFrame) {
         let command_key = st.commands.command_key;
         if ui
-            .button(format!("Command search…  {command_key}+K"))
+            .add(egui::Button::new("Command search…").shortcut_text(format!("{command_key}+K")))
             .clicked()
         {
             st.commands.command_palette_open = true;
@@ -158,23 +160,29 @@ impl Viewer {
     /// not here: each panel has Back and Forward for that.
     pub(super) fn edit_menu_ui(ui: &mut egui::Ui, st: &mut ShellFrame) {
         let command_key = st.commands.command_key;
-        let undo = st.commands.undo_label.map_or_else(
-            || format!("Undo  {command_key}+Z"),
-            |label| format!("Undo {label}  {command_key}+Z"),
-        );
+        let undo = st
+            .commands
+            .undo_label
+            .map_or_else(|| "Undo".to_owned(), |label| format!("Undo {label}"));
         if ui
-            .add_enabled(st.commands.undo_label.is_some(), egui::Button::new(undo))
+            .add_enabled(
+                st.commands.undo_label.is_some(),
+                egui::Button::new(undo).shortcut_text(format!("{command_key}+Z")),
+            )
             .clicked()
         {
             st.commands.undo_requested = true;
             ui.close();
         }
-        let redo = st.commands.redo_label.map_or_else(
-            || format!("Redo  Shift+{command_key}+Z"),
-            |label| format!("Redo {label}  Shift+{command_key}+Z"),
-        );
+        let redo = st
+            .commands
+            .redo_label
+            .map_or_else(|| "Redo".to_owned(), |label| format!("Redo {label}"));
         if ui
-            .add_enabled(st.commands.redo_label.is_some(), egui::Button::new(redo))
+            .add_enabled(
+                st.commands.redo_label.is_some(),
+                egui::Button::new(redo).shortcut_text(format!("Shift+{command_key}+Z")),
+            )
             .clicked()
         {
             st.commands.redo_requested = true;
@@ -190,7 +198,7 @@ impl Viewer {
     pub(super) fn file_menu_ui(ui: &mut egui::Ui, st: &mut ShellFrame) {
         let command_key = st.commands.command_key;
         if ui
-            .button(format!("Open BAM/CRAM…  {command_key}+O"))
+            .add(egui::Button::new("Open BAM/CRAM…").shortcut_text(format!("{command_key}+O")))
             .clicked()
         {
             st.commands.open_alignment_requested = true;
@@ -252,11 +260,14 @@ impl Viewer {
             ui.close();
         }
         let save_label = if st.commands.current_session_path.is_some() {
-            format!("Save project  {command_key}+S")
+            "Save project"
         } else {
-            format!("Save project as…  {command_key}+S")
+            "Save project as…"
         };
-        if ui.button(save_label).clicked() {
+        if ui
+            .add(egui::Button::new(save_label).shortcut_text(format!("{command_key}+S")))
+            .clicked()
+        {
             st.commands.save_session_requested = true;
             ui.close();
         }
@@ -288,7 +299,10 @@ impl Viewer {
             ui.close();
         }
         ui.separator();
-        if ui.button(format!("Export PNG…  {command_key}+E")).clicked() {
+        if ui
+            .add(egui::Button::new("Export PNG…").shortcut_text(format!("{command_key}+E")))
+            .clicked()
+        {
             st.commands.export_png_requested = true;
             ui.close();
         }
@@ -305,6 +319,14 @@ impl Viewer {
             .clicked()
         {
             st.commands.export_igv_session_requested = true;
+            ui.close();
+        }
+        ui.separator();
+        if ui
+            .add(egui::Button::new("Settings…").shortcut_text(format!("{command_key}+,")))
+            .clicked()
+        {
+            st.commands.settings_requested = true;
             ui.close();
         }
     }
@@ -492,7 +514,7 @@ impl Viewer {
             let filters = self.live_session_filters();
             ui.menu_button(self.alignment_track_name(), |ui| {
                 if ui
-                    .checkbox(&mut st.align.alignment_visible, "Show annotation content")
+                    .checkbox(&mut st.align.alignment_visible, "Show this track")
                     .changed()
                 {
                     st.align.alignment_collapsed = !st.align.alignment_visible;
@@ -507,7 +529,7 @@ impl Viewer {
                     &mut st.tracks.track_ui_actions,
                 );
                 ui.separator();
-                if ui.button("Alignment settings…").clicked() {
+                if ui.button("Display settings…").clicked() {
                     st.tracks.track_settings_panel = Some(TrackFrameKey::Alignment(id));
                     ui.close();
                 }
@@ -524,7 +546,7 @@ impl Viewer {
                 .unwrap_or_default();
             ui.menu_button(control.name.as_str(), |ui| {
                 if ui
-                    .checkbox(&mut control.visible, "Show annotation content")
+                    .checkbox(&mut control.visible, "Show this track")
                     .changed()
                 {
                     control.collapsed = !control.visible;
@@ -542,7 +564,7 @@ impl Viewer {
                     &mut st.tracks.track_ui_actions,
                 );
                 ui.separator();
-                if ui.button("Alignment settings…").clicked() {
+                if ui.button("Display settings…").clicked() {
                     st.tracks.track_settings_panel = Some(TrackFrameKey::Alignment(control.id));
                     ui.close();
                 }

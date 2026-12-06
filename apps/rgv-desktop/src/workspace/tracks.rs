@@ -753,6 +753,77 @@ impl Viewer {
         Ok(true)
     }
 
+    /// What each alignment track's menu ticks under "On the reads".
+    pub(crate) fn alignment_quick_states(
+        &self,
+    ) -> std::collections::BTreeMap<TrackId, ui::AlignmentQuickState> {
+        self.session
+            .alignment_tracks
+            .iter()
+            .filter_map(|track| {
+                let settings = self.session.alignment_settings(track.config.id)?;
+                Some((
+                    track.config.id,
+                    ui::AlignmentQuickState {
+                        mismatches: settings.filters.read_base_display_mode
+                            != rgv_core::ReadBaseDisplayMode::Hidden,
+                        modifications: settings.filters.show_modified_bases,
+                        has_modifications: track.modification_tags_observed(),
+                        soft_clipped_bases: settings.filters.show_soft_clipped_bases,
+                    },
+                ))
+            })
+            .collect()
+    }
+
+    /// Turns one thing drawn on a track's reads on or off, as one undoable settings action.
+    /// With tracks linked the others follow, as they do for a change made in the settings.
+    pub(crate) fn toggle_alignment_quick_setting(
+        &mut self,
+        track_id: TrackId,
+        toggle: ui::AlignmentQuickToggle,
+    ) {
+        let Some(mut settings) = self.session.alignment_settings(track_id) else {
+            return;
+        };
+        match toggle {
+            ui::AlignmentQuickToggle::Mismatches => {
+                settings.filters.read_base_display_mode = if settings.filters.read_base_display_mode
+                    == rgv_core::ReadBaseDisplayMode::Hidden
+                {
+                    rgv_core::ReadBaseDisplayMode::Mismatches
+                } else {
+                    rgv_core::ReadBaseDisplayMode::Hidden
+                };
+            }
+            ui::AlignmentQuickToggle::Modifications => {
+                settings.filters.show_modified_bases = !settings.filters.show_modified_bases;
+            }
+            ui::AlignmentQuickToggle::SoftClippedBases => {
+                settings.filters.show_soft_clipped_bases =
+                    !settings.filters.show_soft_clipped_bases;
+            }
+        }
+        if let Err(error) = self.set_alignment_settings(vec![(track_id, settings)]) {
+            self.report_error(error.to_string());
+            return;
+        }
+        if self.session.track_presentation.tracks_linked {
+            let others = self
+                .session
+                .alignment_tracks
+                .iter()
+                .map(|track| track.config.id)
+                .filter(|id| *id != track_id)
+                .collect::<Vec<_>>();
+            if !others.is_empty()
+                && let Err(error) = self.apply_bulk_alignment_appearance(track_id, &others)
+            {
+                self.report_error(error.to_string());
+            }
+        }
+    }
+
     /// Copies the appearance of one alignment track to the selected ones, as one undoable
     /// alignment settings action.
     pub(crate) fn apply_bulk_alignment_appearance(

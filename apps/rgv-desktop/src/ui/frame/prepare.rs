@@ -1403,7 +1403,7 @@ impl Viewer {
     }
 
     /// Properties panel expansion, re-expanded whenever new evidence is selected.
-    pub(super) fn prepare_properties_panel_state(&self) -> (egui::Id, bool) {
+    pub(super) fn prepare_properties_panel_state(&self) -> (egui::Id, bool, bool) {
         let properties_expanded_id = egui::Id::new("properties-panel-expanded");
         let properties_revision_id = egui::Id::new("properties-panel-evidence-revision");
         let mut properties_expanded = self
@@ -1415,15 +1415,19 @@ impl Viewer {
         let previous_evidence_revision = self
             .egui_context
             .data(|data| data.get_temp::<u64>(properties_revision_id));
-        if previous_evidence_revision
-            .is_some_and(|revision| revision != self.next_evidence_revision)
-        {
+        let evidence_changed = previous_evidence_revision
+            .is_some_and(|revision| revision != self.next_evidence_revision);
+        if evidence_changed {
             properties_expanded = true;
         }
         self.egui_context.data_mut(|data| {
             data.insert_temp(properties_revision_id, self.next_evidence_revision);
         });
-        (properties_expanded_id, properties_expanded)
+        (
+            properties_expanded_id,
+            properties_expanded,
+            evidence_changed,
+        )
     }
 
     pub(super) fn prepare_alignment_context_menu(

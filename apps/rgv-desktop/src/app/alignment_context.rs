@@ -1175,6 +1175,13 @@ impl Viewer {
                 }
             }
             AlignmentContextAction::OpenTrackSettings => {
+                // Asked for from a read, so it is the reads' settings that open.
+                self.egui_context.data_mut(|data| {
+                    data.insert_temp(
+                        crate::ui::alignment_display_side_id(),
+                        crate::ui::AlignmentDisplaySide::Reads,
+                    );
+                });
                 self.open_panel = Some(UiPanel::TrackSettings(TrackFrameKey::Alignment(
                     target.track_id,
                 )));
@@ -2290,7 +2297,7 @@ pub(crate) fn show_alignment_context_menu(
                 view.filters.alignment_color_mode,
                 AlignmentColorMode::Tag(_)
             ) {
-                ui.label("✓ SAM tag (configured in track settings)");
+                ui.label("✓ SAM tag (chosen in Display settings)");
             }
         });
 
@@ -2502,7 +2509,7 @@ pub(crate) fn show_alignment_context_menu(
         ui.separator();
         context_button(
             ui,
-            "Track settings…",
+            "Display settings…",
             AlignmentContextAction::OpenTrackSettings,
             action,
             menu.target,

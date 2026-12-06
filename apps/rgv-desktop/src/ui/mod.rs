@@ -1,5 +1,6 @@
 pub(crate) mod alignment_settings;
 mod diagnostics;
+pub(crate) mod docked;
 pub(crate) mod find_read;
 pub(crate) mod frame;
 pub(crate) mod gene_lists;
@@ -36,10 +37,12 @@ pub use status::status_bar_with_badge;
 pub(crate) use tracks::set_focused_track;
 pub(crate) use tracks::{ANNOTATION_PANE_GUTTER_COLOR, HAIRLINE_COLOR, READ_PANE_GUTTER_COLOR};
 pub use tracks::{
-    AlignmentSubtrack, PaneItemLayout, PaneLayoutSnapshot, ScrollbarInteraction, ScrollbarOverview,
+    AlignmentDisplaySide, AlignmentQuickState, AlignmentQuickToggle, AlignmentSubtrack,
+    PaneItemLayout, PaneLayoutSnapshot, ScrollbarInteraction, ScrollbarOverview,
     ScrollbarOverviewBin, TRACK_HEADER_HEIGHT, TRACK_SECTION_HEADER_HEIGHT, TrackFrame,
     TrackFrameKey, TrackGroupChrome, TrackPane, TrackSectionChrome, TrackSubtrack, TrackUiAction,
-    WorkspacePaneLayout, frame_content_y_at_screen_y, genomic_text_color, paint_genomic_text,
+    WorkspacePaneLayout, alignment_display_side_id, alignment_quick_state_id,
+    frame_content_y_at_screen_y, genomic_text_color, paint_genomic_text,
     paint_read_panel_scrollbar, paint_read_stack_scrollbar,
     paint_track_viewport_chrome_with_sections, paint_workspace_annotation_scrollbar,
     resized_annotation_track_height, resized_read_pane_height, resized_read_track_height,

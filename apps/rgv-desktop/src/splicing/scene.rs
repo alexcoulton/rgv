@@ -86,14 +86,31 @@ impl ArcTarget {
         ]
     }
 
-    /// How far `point` is from the curve.
+    /// How far `point` is from the curve: from the nearest of the short straight pieces it is
+    /// measured as. An arc magnified to thousands of points across is cut into more pieces, so
+    /// the pointer finds it anywhere along its length and not only near the cuts.
     pub(crate) fn distance(&self, point: [f32; 2]) -> f32 {
-        (0..=32)
-            .map(|step| {
-                let on = self.point(step as f32 / 32.0);
-                (on[0] - point[0]).hypot(on[1] - point[1])
-            })
-            .fold(f32::INFINITY, f32::min)
+        let reach = (self.to[0] - self.from[0])
+            .abs()
+            .max((self.control[1] - self.from[1]).abs());
+        let pieces = ((reach / 24.0).ceil() as usize).clamp(32, 1_024);
+        let mut nearest = f32::INFINITY;
+        let mut from = self.point(0.0);
+        for step in 1..=pieces {
+            let to = self.point(step as f32 / pieces as f32);
+            let along = [to[0] - from[0], to[1] - from[1]];
+            let length = along[0] * along[0] + along[1] * along[1];
+            let t = if length > 0.0 {
+                (((point[0] - from[0]) * along[0] + (point[1] - from[1]) * along[1]) / length)
+                    .clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let on = [from[0] + along[0] * t, from[1] + along[1] * t];
+            nearest = nearest.min((on[0] - point[0]).hypot(on[1] - point[1]));
+            from = to;
+        }
+        nearest
     }
 }
 
@@ -1091,6 +1108,29 @@ mod tests {
         ));
         // In the gutter: nothing.
         assert_eq!(scene.target_at([40.0, 60.0], Some(true)), None);
+    }
+
+    #[test]
+    fn the_pointer_finds_a_magnified_arc_anywhere_along_it() {
+        // An arc eight thousand points across, as when zoomed far in.
+        let arc = ArcTarget {
+            row: 0,
+            start: 100,
+            end: 900,
+            depth: 12,
+            from: [0.0, 300.0],
+            control: [4_000.0, -300.0],
+            to: [8_000.0, 300.0],
+            width: 3.0,
+            chip: None,
+        };
+        // Every place on the curve is on it, between the pieces it is measured as too.
+        for step in 0..=997 {
+            let on = arc.point(step as f32 / 997.0);
+            assert!(arc.distance(on) < 1.0, "{step}: {}", arc.distance(on));
+        }
+        // And a place well off it is not.
+        assert!(arc.distance([4_000.0, 250.0]) > 100.0);
     }
 
     #[test]
