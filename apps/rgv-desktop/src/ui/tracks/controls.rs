@@ -173,3 +173,152 @@ pub(crate) fn resize_edge(
     }
     events
 }
+
+/// Where a row's name is pressed: `rect`, under `id`. It takes clicks and drags, or only the
+/// pointer's presence while the name is being edited. Read what was done to it with
+/// [`row_name_events`].
+pub(crate) fn row_name_response(ui: &Ui, rect: Rect, id: egui::Id, renaming: bool) -> Response {
+    ui.interact(
+        rect,
+        id,
+        if renaming {
+            Sense::hover()
+        } else {
+            Sense::click_and_drag()
+        },
+    )
+}
+
+/// The keys pressed on a row's name while it had the focus.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct RowNameKeys {
+    /// Enter.
+    pub(crate) open_settings: bool,
+    /// F2.
+    pub(crate) begin_rename: bool,
+    /// V.
+    pub(crate) toggle_visibility: bool,
+    /// C.
+    pub(crate) toggle_collapsed: bool,
+    /// Alt with arrow up (-1) or down (1); zero for neither.
+    pub(crate) reorder: i32,
+    /// Shift with Delete.
+    pub(crate) remove: bool,
+}
+
+/// What was done to a row's name this frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct RowNameEvents {
+    /// Double-clicked on the written name, where a name can be edited.
+    pub(crate) rename_by_double_click: bool,
+    pub(crate) clicked: bool,
+    /// The keys pressed, while the name has the focus and is not being edited.
+    pub(crate) keys: Option<RowNameKeys>,
+    /// The row is being carried by its name: where the pointer is.
+    pub(crate) carried: Option<egui::Pos2>,
+    /// The row was let go: where.
+    pub(crate) dropped: Option<egui::Pos2>,
+}
+
+/// Reads what was done to a row's name from its `response`. The keys are consumed, so nothing
+/// else acts on them. `rename_hit_rect` is where the name is written; `editable` whether it can
+/// be renamed.
+pub(crate) fn row_name_events(
+    ui: &Ui,
+    response: &Response,
+    renaming: bool,
+    rename_hit_rect: Rect,
+    editable: bool,
+) -> RowNameEvents {
+    let rename_by_double_click = editable
+        && response.double_clicked()
+        && response
+            .interact_pointer_pos()
+            .is_some_and(|pointer| rename_hit_rect.contains(pointer));
+    let keys = (response.has_focus() && !renaming).then(|| {
+        let mut keys = RowNameKeys::default();
+        ui.input_mut(|input| {
+            keys.open_settings = input.consume_key(egui::Modifiers::NONE, egui::Key::Enter);
+            keys.begin_rename = input.consume_key(egui::Modifiers::NONE, egui::Key::F2);
+            keys.toggle_visibility = input.consume_key(egui::Modifiers::NONE, egui::Key::V);
+            keys.toggle_collapsed = input.consume_key(egui::Modifiers::NONE, egui::Key::C);
+            if input.consume_key(egui::Modifiers::ALT, egui::Key::ArrowUp) {
+                keys.reorder = -1;
+            } else if input.consume_key(egui::Modifiers::ALT, egui::Key::ArrowDown) {
+                keys.reorder = 1;
+            }
+            keys.remove = input.consume_key(egui::Modifiers::SHIFT, egui::Key::Delete);
+        });
+        keys
+    });
+    let carried = (!renaming
+        && response.dragged()
+        && ui.input(|input| input.pointer.is_decidedly_dragging()))
+    .then(|| response.interact_pointer_pos())
+    .flatten();
+    let dropped = (!renaming && response.drag_stopped())
+        .then(|| response.interact_pointer_pos())
+        .flatten();
+    RowNameEvents {
+        rename_by_double_click,
+        clicked: response.clicked(),
+        keys,
+        carried,
+        dropped,
+    }
+}
+
+/// The editor a row's name becomes while it is renamed: a line of text in `rect` under `id`,
+/// editing `draft`. It takes the focus once when `request_focus` is set. Returns `None` while
+/// editing goes on, `Some(None)` when it was cancelled or left empty, and `Some(Some(name))`
+/// when a name was entered.
+pub(crate) fn rename_editor(
+    ui: &mut Ui,
+    rect: Rect,
+    id: egui::Id,
+    draft: &mut String,
+    request_focus: &mut bool,
+    font: egui::FontId,
+) -> Option<Option<String>> {
+    let editor = ui.put(
+        rect,
+        egui::TextEdit::singleline(draft)
+            .id(id)
+            .font(font)
+            .desired_width(rect.width())
+            .cursor_at_end(true),
+    );
+    if *request_focus {
+        editor.request_focus();
+        *request_focus = false;
+    }
+    // Egui clears widget focus for Escape before TextEdit renders, so cancellation is read
+    // from the key and not from `editor.has_focus()` after event processing.
+    let escape = ui.input(|input| input.key_pressed(egui::Key::Escape));
+    let commit = editor.has_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+    if escape {
+        Some(None)
+    } else if commit || editor.lost_focus() {
+        let name = draft.trim();
+        Some((!name.is_empty()).then(|| name.to_owned()))
+    } else {
+        None
+    }
+}
+
+/// A right-click menu on `response` that opens at once. Egui fades new areas in over the
+/// global animation time, which makes a right-click feel late; the fade is switched off only
+/// while this menu is shown, so other motion keeps to the user's preference.
+pub(crate) fn context_menu_at_once(
+    ui: &Ui,
+    response: &Response,
+    add_contents: impl FnOnce(&mut Ui),
+) {
+    let theme = ui.ctx().theme();
+    let animation_time = ui.ctx().style_of(theme).animation_time;
+    ui.ctx()
+        .style_mut_of(theme, |style| style.animation_time = 0.0);
+    response.context_menu(add_contents);
+    ui.ctx()
+        .style_mut_of(theme, |style| style.animation_time = animation_time);
+}

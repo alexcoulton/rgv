@@ -1,7 +1,8 @@
 use crate::ui::CanvasGeometry;
 use crate::ui::tracks::TrackGutterResult;
 use crate::ui::tracks::controls::{
-    ResizeEdgeEvent, describe_eye, eye_response, paint_eye, paint_settings_button, resize_edge,
+    ResizeEdgeEvent, context_menu_at_once, describe_eye, eye_response, paint_eye,
+    paint_settings_button, rename_editor, resize_edge, row_name_events, row_name_response,
 };
 use crate::ui::tracks::geometry::{
     boundary_inside_clip, frame_screen_bounds, reference_orientation_accessibility,
@@ -594,7 +595,8 @@ impl GutterChromePass<'_> {
             )
         });
         let label_limit = hidden_chip_rect.map_or(controls_left, |chip| chip.left() - 2.0);
-        let response = ui.interact(
+        let response = row_name_response(
+            ui,
             Rect::from_min_max(
                 pos2(
                     raw_header_rect.left() + if group_header { 40.0 } else { 22.0 },
@@ -604,11 +606,7 @@ impl GutterChromePass<'_> {
             )
             .intersect(label_rect),
             egui::Id::new(("track-label", frame.key, read_pane_frame)),
-            if renaming_this_header {
-                Sense::hover()
-            } else {
-                Sense::click_and_drag()
-            },
+            renaming_this_header,
         );
         let eye = eye_response(
             ui,
@@ -776,53 +774,41 @@ impl GutterChromePass<'_> {
             ),
         )
         .intersect(header_rect);
-        let rename_requested_by_double_click = editable_track_name(frame).is_some()
-            && response.double_clicked()
-            && response
-                .interact_pointer_pos()
-                .is_some_and(|pointer| rename_hit_rect.contains(pointer));
-        if rename_requested_by_double_click {
+        // What was done to the name this frame, turned into what this sidebar does about it.
+        let name_events = row_name_events(
+            ui,
+            &response,
+            renaming_this_header,
+            rename_hit_rect,
+            editable_track_name(frame).is_some(),
+        );
+        if name_events.rename_by_double_click {
             *rename_state = begin_track_rename(frame);
             ui.ctx().request_repaint();
         }
-        if response.clicked() {
+        if name_events.clicked {
             result
                 .actions
                 .push(TrackUiAction::Select(frame.key, frame_pane));
         }
-        if response.has_focus() && !renaming_this_header {
-            let mut open_settings = false;
-            let mut begin_rename = false;
-            let mut toggle_visibility = false;
-            let mut toggle_collapsed = false;
-            let mut reorder = 0;
-            let mut remove = false;
-            ui.input_mut(|input| {
-                open_settings = input.consume_key(egui::Modifiers::NONE, egui::Key::Enter);
-                begin_rename = input.consume_key(egui::Modifiers::NONE, egui::Key::F2);
-                toggle_visibility = input.consume_key(egui::Modifiers::NONE, egui::Key::V);
-                toggle_collapsed = input.consume_key(egui::Modifiers::NONE, egui::Key::C);
-                if input.consume_key(egui::Modifiers::ALT, egui::Key::ArrowUp) {
-                    reorder = -1;
-                } else if input.consume_key(egui::Modifiers::ALT, egui::Key::ArrowDown) {
-                    reorder = 1;
-                }
-                remove = input.consume_key(egui::Modifiers::SHIFT, egui::Key::Delete);
-            });
-            if open_settings && !group_header {
+        if let Some(keys) = name_events.keys {
+            if keys.open_settings && !group_header {
                 result
                     .actions
                     .push(TrackUiAction::Select(frame.key, frame_pane));
                 result.actions.push(TrackUiAction::OpenSettings(frame.key));
             }
-            if begin_rename && editable_track_name(frame).is_some() {
+            if keys.begin_rename && editable_track_name(frame).is_some() {
                 *rename_state = begin_track_rename(frame);
                 ui.ctx().request_repaint();
             }
-            if toggle_visibility && !group_header {
+            if keys.toggle_visibility && !group_header {
                 result.actions.push(frame_eye_action.clone());
             }
-            if toggle_collapsed && frame.visible && !matches!(frame.key, TrackFrameKey::Reference) {
+            if keys.toggle_collapsed
+                && frame.visible
+                && !matches!(frame.key, TrackFrameKey::Reference)
+            {
                 if let Some(group) = track_group.filter(|_| group_header) {
                     result
                         .actions
@@ -832,23 +818,20 @@ impl GutterChromePass<'_> {
                 }
             }
             if let Some(target) = presentation_node_for_frame(frame) {
-                if reorder != 0 {
+                if keys.reorder != 0 {
                     result
                         .actions
-                        .push(TrackUiAction::ReorderKeyboard(target, reorder));
+                        .push(TrackUiAction::ReorderKeyboard(target, keys.reorder));
                 }
-                if remove && !group_header {
+                if keys.remove && !group_header {
                     result.actions.push(TrackUiAction::Remove(frame.key));
                 }
             }
         }
         // Held and moved: the lane is being carried to another place. The canvas draws what
         // letting go would do (`reorder_feedback`).
-        if !renaming_this_header
-            && response.dragged()
-            && ui.input(|input| input.pointer.is_decidedly_dragging())
+        if let Some(pointer) = name_events.carried
             && let Some(target) = presentation_node_for_frame(frame)
-            && let Some(pointer) = response.interact_pointer_pos()
         {
             result.reorder_drag = Some(crate::ui::frame::reorder_feedback::TrackReorderDrag {
                 target,
@@ -856,10 +839,8 @@ impl GutterChromePass<'_> {
                 pointer,
             });
         }
-        if !renaming_this_header
-            && response.drag_stopped()
+        if let Some(pointer) = name_events.dropped
             && let Some(target) = presentation_node_for_frame(frame)
-            && let Some(pointer) = response.interact_pointer_pos()
         {
             result
                 .actions
@@ -917,15 +898,7 @@ impl GutterChromePass<'_> {
             }
         }
         response.clone().on_hover_text(tooltip);
-        // Track menus are direct-manipulation controls. Egui fades new areas
-        // using the global animation duration, which makes a right-click feel
-        // delayed. Override it only while this popup is painted so other UI
-        // motion continues to respect the accessibility preference.
-        let theme = ui.ctx().theme();
-        let animation_time = ui.ctx().style_of(theme).animation_time;
-        ui.ctx()
-            .style_mut_of(theme, |style| style.animation_time = 0.0);
-        response.context_menu(|ui| {
+        context_menu_at_once(ui, &response, |ui| {
             if editable_track_name(frame).is_some() && ui.button("Rename…").clicked() {
                 *rename_state = begin_track_rename(frame);
                 ui.ctx().request_repaint();
@@ -1155,8 +1128,6 @@ impl GutterChromePass<'_> {
                 ui.close();
             }
         });
-        ui.ctx()
-            .style_mut_of(theme, |style| style.animation_time = animation_time);
         let text_color = if frame.visible {
             crate::theme::adapt(Color32::from_gray(45))
         } else {
@@ -1307,30 +1278,14 @@ impl GutterChromePass<'_> {
                     pos2(editor_right, raw_header_rect.bottom() - 2.0),
                 )
                 .intersect(header_rect);
-                let editor = ui.put(
+                rename_resolution = rename_editor(
+                    ui,
                     editor_rect,
-                    egui::TextEdit::singleline(&mut state.draft)
-                        .id(editor_id)
-                        .font(font_id)
-                        .desired_width(editor_rect.width())
-                        .cursor_at_end(true),
+                    editor_id,
+                    &mut state.draft,
+                    &mut state.request_focus,
+                    font_id,
                 );
-                if state.request_focus {
-                    editor.request_focus();
-                    state.request_focus = false;
-                }
-                // Egui clears widget focus for Escape before TextEdit renders,
-                // so cancellation must be keyed to the active rename state,
-                // not to `editor.has_focus()` after event processing.
-                let escape = ui.input(|input| input.key_pressed(egui::Key::Escape));
-                let commit =
-                    editor.has_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
-                if escape {
-                    rename_resolution = Some(None);
-                } else if commit || editor.lost_focus() {
-                    let name = state.draft.trim();
-                    rename_resolution = Some((!name.is_empty()).then(|| name.to_owned()));
-                }
             } else {
                 paint_elided_text(
                     &label_painter,
