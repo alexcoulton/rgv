@@ -323,14 +323,32 @@ pub(crate) fn show_system_dialogs(
             ui.heading("Appearance");
             ui.horizontal(|ui| {
                 let label = ui.label("Interface scale");
-                ui.add(
-                    egui::Slider::new(
-                        &mut draft.interface_scale_percent,
-                        MINIMUM_INTERFACE_SCALE_PERCENT..=MAXIMUM_INTERFACE_SCALE_PERCENT,
+                // The scale resizes everything, this slider included. Applied as it is
+                // dragged, the slider would move under the pointer and feed the drag a new
+                // value each frame, so a drag only shows its value and the scale is applied
+                // when the handle is let go.
+                let pending = egui::Id::new("rgv-interface-scale-pending");
+                let mut value = ui
+                    .data(|data| data.get_temp::<u16>(pending))
+                    .unwrap_or(draft.interface_scale_percent);
+                let response = ui
+                    .add(
+                        egui::Slider::new(
+                            &mut value,
+                            MINIMUM_INTERFACE_SCALE_PERCENT..=MAXIMUM_INTERFACE_SCALE_PERCENT,
+                        )
+                        .suffix("%"),
                     )
-                    .suffix("%"),
-                )
-                .labelled_by(label.id);
+                    .labelled_by(label.id)
+                    .on_hover_text("Applied when you let go of the slider");
+                if response.dragged() {
+                    ui.data_mut(|data| data.insert_temp(pending, value));
+                } else {
+                    if response.drag_stopped() || response.changed() {
+                        draft.interface_scale_percent = value;
+                    }
+                    ui.data_mut(|data| data.remove::<u16>(pending));
+                }
             });
             ui.horizontal(|ui| {
                 let label = ui.label("Theme");

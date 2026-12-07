@@ -5,6 +5,10 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- The interface scale slider in Settings applies its value when the handle is let go. It
+  applied while being dragged, which resized the slider under the pointer and made the
+  handle jump.
+
 ## 0.1.6 — 2026-12-06
 
 RGV 0.1.6 needs `rgv-serve` 0.1.6 on the server: the two must match.
