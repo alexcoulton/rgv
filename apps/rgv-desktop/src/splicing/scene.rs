@@ -4,7 +4,7 @@
 //! figure is what was on screen. The shapes know nothing of egui: a rectangle, an area under a
 //! line, a line, an arc, a piece of text.
 
-use super::{axis::SqueezedAxis, counts::SpliceCounts};
+use super::{annotations::Feature, axis::SqueezedAxis, counts::SpliceCounts};
 use rgv_model::junction::JunctionEvidence;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -156,6 +156,18 @@ pub(crate) struct SplicingScene {
     /// Top and bottom of each sample's row, and of the gene model under them.
     pub(crate) rows: Vec<[f32; 2]>,
     pub(crate) model: [f32; 2],
+    /// Every feature drawn in the annotation rows under the gene model.
+    pub(crate) features: Vec<FeatureTarget>,
+}
+
+/// A feature as drawn in an annotation row: what the pointer can be over.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct FeatureTarget {
+    /// Which annotation row, and which of its features.
+    pub(crate) row: usize,
+    pub(crate) index: usize,
+    pub(crate) min: [f32; 2],
+    pub(crate) size: [f32; 2],
 }
 
 /// What of the scene a point is on.
@@ -173,6 +185,8 @@ pub(crate) enum SceneTarget {
         piece: super::axis::AxisPiece,
         exon_number: Option<(usize, usize)>,
     },
+    /// A feature of an annotation row.
+    Feature(FeatureTarget),
 }
 
 impl SplicingScene {
@@ -195,6 +209,14 @@ impl SplicingScene {
     pub(crate) fn target_at(&self, point: [f32; 2], forward: Option<bool>) -> Option<SceneTarget> {
         if let Some(arc) = self.arc_at(point) {
             return Some(SceneTarget::Junction(*arc));
+        }
+        if let Some(feature) = self.features.iter().rev().find(|feature| {
+            point[0] >= feature.min[0] - 2.0
+                && point[0] <= feature.min[0] + feature.size[0] + 2.0
+                && point[1] >= feature.min[1] - 3.0
+                && point[1] <= feature.min[1] + feature.size[1] + 3.0
+        }) {
+            return Some(SceneTarget::Feature(*feature));
         }
         let x = point[0] - self.plot_left;
         if x < 0.0 || x > self.axis.width() {
@@ -256,6 +278,27 @@ pub(crate) enum RowData<'a> {
     Failed(&'a str),
     Ready(&'a SpliceCounts),
 }
+
+/// What one feature or gene track holds in the span shown, drawn under the gene model.
+pub(crate) enum AnnotationData<'a> {
+    Loading,
+    Failed(&'a str),
+    Ready {
+        features: &'a [Feature],
+        /// The span held more features than are drawn.
+        truncated: bool,
+    },
+}
+
+pub(crate) struct AnnotationRow<'a> {
+    pub(crate) name: &'a str,
+    pub(crate) data: AnnotationData<'a>,
+}
+
+/// Most lanes one annotation row stacks overlapping features in; more share the last.
+const ANNOTATION_LANES: usize = 4;
+const ANNOTATION_LANE_HEIGHT: f32 = 28.0;
+const ANNOTATION_ROW_PADDING: f32 = 14.0;
 
 pub(crate) struct Row<'a> {
     pub(crate) name: &'a str,
@@ -390,7 +433,7 @@ fn shown_junctions<'a>(
     })
 }
 
-#[allow(clippy::too_many_lines)]
+#[cfg(test)]
 pub(crate) fn build_scene(
     gene: &GeneModel,
     rows: &[Row<'_>],
@@ -398,13 +441,81 @@ pub(crate) fn build_scene(
     options: SceneOptions,
     palette: Palette,
 ) -> SplicingScene {
+    build_scene_with(gene, rows, &[], size, options, palette)
+}
+
+/// Where each feature of an annotation row is drawn: its lane, its extent across the scene,
+/// and its name when there is room to write it under the feature.
+fn annotation_layout(
+    features: &[Feature],
+    x_of: &impl Fn(u64) -> f32,
+) -> (usize, Vec<(usize, f32, f32, bool)>) {
+    let mut lane_right = [f32::NEG_INFINITY; ANNOTATION_LANES];
+    let mut lanes_used = 1;
+    let placed = features
+        .iter()
+        .map(|feature| {
+            let (left, right) = (x_of(feature.start), x_of(feature.end));
+            let right = right.max(left + 2.0);
+            let label = feature
+                .name
+                .as_deref()
+                .map_or(0.0, |name| elided(name, 22).chars().count() as f32 * 6.4);
+            // A feature takes the room of its name as well, centred under it.
+            let centre = (left + right) * 0.5;
+            let (wide_left, wide_right) = (
+                left.min(centre - label * 0.5) - 4.0,
+                right.max(centre + label * 0.5) + 4.0,
+            );
+            let free = (0..ANNOTATION_LANES).find(|lane| lane_right[*lane] <= wide_left);
+            let (lane, named) = match free {
+                Some(lane) => (lane, label > 0.0),
+                // Nowhere clear: it shares the lane that is clear soonest, unnamed.
+                None => (
+                    (0..ANNOTATION_LANES)
+                        .min_by(|a, b| lane_right[*a].total_cmp(&lane_right[*b]))
+                        .unwrap_or(0),
+                    false,
+                ),
+            };
+            lane_right[lane] = lane_right[lane].max(if named { wide_right } else { right + 2.0 });
+            lanes_used = lanes_used.max(lane + 1);
+            (lane, left, right, named)
+        })
+        .collect();
+    (lanes_used, placed)
+}
+
+#[allow(clippy::too_many_lines)]
+pub(crate) fn build_scene_with(
+    gene: &GeneModel,
+    rows: &[Row<'_>],
+    annotations: &[AnnotationRow<'_>],
+    size: [f32; 2],
+    options: SceneOptions,
+    palette: Palette,
+) -> SplicingScene {
     let width = size[0].max(GUTTER_WIDTH + 2.0 * PLOT_MARGIN + 100.0);
     let axis = scene_axis(gene, width, options);
     let plot_left = GUTTER_WIDTH + PLOT_MARGIN;
+    let annotation_layouts = annotations
+        .iter()
+        .map(|row| match row.data {
+            AnnotationData::Ready { features, .. } => {
+                annotation_layout(features, &|position| plot_left + axis.x(position))
+            }
+            _ => (1, Vec::new()),
+        })
+        .collect::<Vec<_>>();
+    let annotation_heights = annotation_layouts
+        .iter()
+        .map(|(lanes, _)| ANNOTATION_ROW_PADDING + *lanes as f32 * ANNOTATION_LANE_HEIGHT)
+        .collect::<Vec<_>>();
+    let annotations_height = annotation_heights.iter().sum::<f32>();
     let row_count = rows.len().max(1) as f32;
-    let row_height =
-        ((size[1] - GENE_ROW_HEIGHT) / row_count).clamp(MINIMUM_ROW_HEIGHT, MAXIMUM_ROW_HEIGHT);
-    let height = row_height * rows.len() as f32 + GENE_ROW_HEIGHT;
+    let row_height = ((size[1] - GENE_ROW_HEIGHT - annotations_height) / row_count)
+        .clamp(MINIMUM_ROW_HEIGHT, MAXIMUM_ROW_HEIGHT);
+    let height = row_height * rows.len() as f32 + GENE_ROW_HEIGHT + annotations_height;
     let mut shapes = Vec::new();
     let mut arcs = Vec::new();
     let x_of = |position: u64| plot_left + axis.x(position);
@@ -943,6 +1054,119 @@ pub(crate) fn build_scene(
         });
     }
 
+    // What else lies in the span shown: a row for each feature or gene track, its features
+    // on the same axis as everything above.
+    let mut features = Vec::new();
+    let mut row_top = top + GENE_ROW_HEIGHT;
+    for (row_index, (row, (_, placed))) in annotations.iter().zip(&annotation_layouts).enumerate() {
+        let row_height = annotation_heights[row_index];
+        shapes.push(Shape::Line {
+            from: [0.0, row_top],
+            to: [width, row_top],
+            color: palette.line,
+            width: 1.0,
+        });
+        shapes.push(Shape::Text {
+            at: [14.0, row_top + 24.0],
+            text: elided(row.name, 28),
+            size: 12.0,
+            anchor: Anchor::Start,
+            color: palette.text,
+            mono: false,
+            bold: false,
+        });
+        let note = match row.data {
+            AnnotationData::Loading => Some("Reading…".to_owned()),
+            AnnotationData::Failed(message) => Some(elided(message, 120)),
+            AnnotationData::Ready { features: [], .. } => Some("Nothing here".to_owned()),
+            AnnotationData::Ready {
+                features,
+                truncated: true,
+            } => {
+                shapes.push(Shape::Text {
+                    at: [14.0, row_top + 40.0],
+                    text: format!("First {} shown", grouped(features.len() as u64)),
+                    size: 11.0,
+                    anchor: Anchor::Start,
+                    color: palette.weak,
+                    mono: false,
+                    bold: false,
+                });
+                None
+            }
+            AnnotationData::Ready { .. } => None,
+        };
+        if let Some(note) = note {
+            shapes.push(Shape::Text {
+                at: [plot_left, row_top + 24.0],
+                text: note,
+                size: 12.0,
+                anchor: Anchor::Start,
+                color: palette.weak,
+                mono: false,
+                bold: false,
+            });
+        }
+        if let AnnotationData::Ready {
+            features: found, ..
+        } = row.data
+        {
+            for (index, (feature, &(lane, left, right, named))) in
+                found.iter().zip(placed).enumerate()
+            {
+                let lane_top = row_top + 8.0 + lane as f32 * ANNOTATION_LANE_HEIGHT;
+                let bar = [left, lane_top];
+                let bar_size = [right - left, 10.0];
+                if feature.blocks.is_empty() {
+                    shapes.push(Shape::Rect {
+                        min: bar,
+                        size: bar_size,
+                        radius: 0.0,
+                        fill: Some(palette.weak),
+                        stroke: None,
+                        opacity: 0.85,
+                    });
+                } else {
+                    shapes.push(Shape::Line {
+                        from: [left, lane_top + 5.0],
+                        to: [right, lane_top + 5.0],
+                        color: palette.weak,
+                        width: 1.0,
+                    });
+                    for &(start, end) in &feature.blocks {
+                        let (block_left, block_right) = (x_of(start), x_of(end));
+                        shapes.push(Shape::Rect {
+                            min: [block_left, lane_top],
+                            size: [(block_right - block_left).max(1.0), 10.0],
+                            radius: 0.0,
+                            fill: Some(palette.weak),
+                            stroke: None,
+                            opacity: 0.85,
+                        });
+                    }
+                }
+                if named && let Some(name) = feature.name.as_deref() {
+                    shapes.push(Shape::Text {
+                        at: [(left + right) * 0.5, lane_top + 23.0],
+                        text: elided(name, 22),
+                        size: 11.0,
+                        anchor: Anchor::Middle,
+                        color: palette.weak,
+                        mono: false,
+                        bold: false,
+                    });
+                }
+                features.push(FeatureTarget {
+                    row: row_index,
+                    index,
+                    min: bar,
+                    size: bar_size,
+                });
+            }
+        }
+        row_top += row_height;
+    }
+
     SplicingScene {
         size: [width, height],
         shapes,
@@ -951,8 +1175,9 @@ pub(crate) fn build_scene(
         rows: (0..rows.len())
             .map(|index| [index as f32 * row_height, (index + 1) as f32 * row_height])
             .collect(),
-        model: [top, height],
+        model: [top, top + GENE_ROW_HEIGHT],
         axis,
+        features,
     }
 }
 
@@ -1213,6 +1438,83 @@ mod tests {
         );
         assert_eq!(reach_beyond((1_000, 9_000), 1_400, 4_000), None);
         assert_eq!(reach_beyond((1_000, 9_000), 500, 9_500), None);
+    }
+
+    #[test]
+    fn annotation_rows_draw_their_features_under_the_gene_and_stack_those_that_overlap() {
+        let feature = |name: &str, start: u64, end: u64, blocks: &[(u64, u64)]| Feature {
+            name: Some(name.to_owned()),
+            start,
+            end,
+            forward: Some(true),
+            blocks: blocks.to_vec(),
+            records: 1,
+        };
+        let found = [
+            feature("LTR5_Hs", 1_050, 1_300, &[]),
+            feature("NEIGHBOUR", 1_100, 4_200, &[(1_100, 1_200), (4_100, 4_200)]),
+            feature("MER4", 8_600, 8_700, &[]),
+        ];
+        let annotations = [
+            AnnotationRow {
+                name: "repeats.bed",
+                data: AnnotationData::Ready {
+                    features: &found,
+                    truncated: false,
+                },
+            },
+            AnnotationRow {
+                name: "genes.gtf",
+                data: AnnotationData::Loading,
+            },
+        ];
+        let counts = counts(Vec::new());
+        let rows = [Row {
+            name: "sample",
+            color: SAMPLE_COLORS[0],
+            data: RowData::Ready(&counts),
+        }];
+        let plain = build_scene(&gene(), &rows, [1_200.0, 400.0], OPTIONS, Palette::LIGHT);
+        let scene = build_scene_with(
+            &gene(),
+            &rows,
+            &annotations,
+            [1_200.0, 400.0],
+            OPTIONS,
+            Palette::LIGHT,
+        );
+        assert!(scene.size[1] > plain.size[1], "the rows add to the height");
+        assert_eq!(scene.features.len(), 3);
+        // Each stands where the axis puts it, below the gene model.
+        let first = scene.features[0];
+        assert!((first.min[0] - (scene.plot_left + scene.axis.x(1_050))).abs() < 1.0e-3);
+        assert!(first.min[1] >= scene.model[1]);
+        // The second overlaps the first and is put in the lane below; the third is clear.
+        assert!(scene.features[1].min[1] > first.min[1]);
+        assert!((scene.features[2].min[1] - first.min[1]).abs() < 1.0e-3);
+        let texts = scene
+            .shapes
+            .iter()
+            .filter_map(|shape| match shape {
+                Shape::Text { text, .. } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        for expected in [
+            "repeats.bed",
+            "genes.gtf",
+            "LTR5_Hs",
+            "NEIGHBOUR",
+            "MER4",
+            "Reading…",
+        ] {
+            assert!(texts.contains(&expected), "{expected} in {texts:?}");
+        }
+        let on = [first.min[0] + 1.0, first.min[1] + 5.0];
+        assert_eq!(
+            scene.target_at(on, Some(true)),
+            Some(SceneTarget::Feature(first))
+        );
     }
 
     #[test]

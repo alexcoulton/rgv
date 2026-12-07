@@ -6,11 +6,12 @@
 //! is painted over the track area.
 
 use super::{
+    annotations::{FeaturesKey, FeaturesRequest, FeaturesState},
     counts::{CountsKey, CountsRequest, CountsState},
     scene::{
-        Anchor, GUTTER_WIDTH, GeneModel, MODEL_LINE, PLOT_MARGIN, Palette, Rgb, Row, RowData,
-        SAMPLE_COLORS, SceneOptions, SceneTarget, Shape, SplicingScene, build_scene, grouped,
-        scene_axis,
+        Anchor, AnnotationData, AnnotationRow, GUTTER_WIDTH, GeneModel, MODEL_LINE, PLOT_MARGIN,
+        Palette, Rgb, Row, RowData, SAMPLE_COLORS, SceneOptions, SceneTarget, Shape, SplicingScene,
+        build_scene_with, grouped, scene_axis,
     },
 };
 use crate::Viewer;
@@ -25,6 +26,13 @@ pub(crate) struct SplicingRowFrame {
     pub(crate) state: CountsState,
 }
 
+/// One feature or gene track as shown under the gene model this frame.
+#[derive(Clone, Debug)]
+pub(crate) struct SplicingAnnotationFrame {
+    pub(crate) name: String,
+    pub(crate) state: FeaturesState,
+}
+
 /// The comparison on screen this frame.
 #[derive(Clone, Debug)]
 pub(crate) struct SplicingFrame {
@@ -32,6 +40,8 @@ pub(crate) struct SplicingFrame {
     /// The span shown and counted: the gene with its flank, kept within the sequence.
     pub(crate) shown: (u64, u64),
     pub(crate) rows: Vec<SplicingRowFrame>,
+    /// The feature and gene tracks drawn under the gene model, and what each holds here.
+    pub(crate) annotations: Vec<SplicingAnnotationFrame>,
     /// The reference bases of the span shown, forward strand, from `shown.0`: for the sequence
     /// drawn when zoomed in and the motif at each end of a junction.
     pub(crate) reference: Option<std::sync::Arc<Vec<u8>>>,
@@ -279,6 +289,7 @@ pub(crate) fn gene_of(
         shared_scale: true,
         squeeze: true,
         flank: 0,
+        annotations: Vec::new(),
     })
 }
 
@@ -359,7 +370,25 @@ impl Viewer {
         self.open_splicing_tab_on(view)
     }
 
-    fn open_splicing_tab_on(&mut self, view: SplicingView) -> Result<TabId> {
+    fn open_splicing_tab_on(&mut self, mut view: SplicingView) -> Result<TabId> {
+        // The feature and gene tracks showing now are drawn under the gene, in their order.
+        view.annotations = self
+            .session
+            .tracks
+            .tracks()
+            .iter()
+            .filter(|track| {
+                matches!(
+                    track.kind,
+                    rgv_core::TrackKind::Feature | rgv_core::TrackKind::GeneModel
+                ) && self
+                    .session
+                    .track_presentation
+                    .effective_track_visibility(TrackChannel::Annotation, track.id)
+                    .unwrap_or(true)
+            })
+            .map(|track| track.id)
+            .collect();
         self.before_tab_change();
         // Every row hidden: the comparison's own panels load and draw nothing.
         let presentation = &self.session.track_presentation;
@@ -490,6 +519,53 @@ impl Viewer {
                     .unwrap_or(CountsState::Loading),
             });
         }
+        self.splice_annotations.poll();
+        let mut annotations = Vec::with_capacity(view.annotations.len());
+        for track_id in &view.annotations {
+            let Some(track) = self
+                .session
+                .tracks
+                .tracks()
+                .iter()
+                .find(|track| track.id == *track_id)
+            else {
+                continue;
+            };
+            let Some(kind) =
+                crate::sources::track_spec_kind(track.kind, &track.source, track.format)
+            else {
+                continue;
+            };
+            let path = crate::sources::source_path(&track.source);
+            let key = FeaturesKey {
+                track_id: *track_id,
+                path: path.clone(),
+                contig: view.contig.clone(),
+                start: shown.0,
+                end: shown.1,
+            };
+            if self.splice_annotations.state(&key).is_none() {
+                self.splice_annotations.ensure(FeaturesRequest {
+                    key: key.clone(),
+                    specification: rgv_engine::TrackSpec {
+                        id: track.id,
+                        name: track.name.clone(),
+                        path,
+                        kind,
+                        index_url: track.remote_index_url.clone(),
+                    },
+                    remote: crate::sources::remote_range_config(),
+                });
+            }
+            annotations.push(SplicingAnnotationFrame {
+                name: track.name.clone(),
+                state: self
+                    .splice_annotations
+                    .state(&key)
+                    .cloned()
+                    .unwrap_or(FeaturesState::Loading),
+            });
+        }
         let reference = self.splicing_reference(
             &view,
             shown,
@@ -500,6 +576,7 @@ impl Viewer {
             view,
             shown,
             rows,
+            annotations,
             reference,
         })
     }
@@ -595,7 +672,10 @@ impl Viewer {
                     view.flank = flank.min(SplicingView::MAXIMUM_FLANK);
                 }
             }
-            SplicingRequest::Retry => self.splice_counts.forget_failures(),
+            SplicingRequest::Retry => {
+                self.splice_counts.forget_failures();
+                self.splice_annotations.forget_failures();
+            }
             SplicingRequest::ExportSvg(svg) => {
                 let name = self
                     .session
@@ -1027,14 +1107,37 @@ pub(crate) fn show_splicing_tab(
         };
         let gene = gene_model(&frame.view, frame.shown);
         let rows = scene_rows(frame);
+        let annotation_rows = frame
+            .annotations
+            .iter()
+            .map(|row| AnnotationRow {
+                name: &row.name,
+                data: match &row.state {
+                    FeaturesState::Loading => AnnotationData::Loading,
+                    FeaturesState::Failed(message) => AnnotationData::Failed(message),
+                    FeaturesState::Ready(found) => AnnotationData::Ready {
+                        features: &found.features,
+                        truncated: found.truncated,
+                    },
+                },
+            })
+            .collect::<Vec<_>>();
         let loading = frame
             .rows
             .iter()
             .any(|row| matches!(row.state, CountsState::Loading));
+        let reading = frame
+            .annotations
+            .iter()
+            .any(|row| matches!(row.state, FeaturesState::Loading));
         let failed = frame
             .rows
             .iter()
-            .any(|row| matches!(row.state, CountsState::Failed(_)));
+            .any(|row| matches!(row.state, CountsState::Failed(_)))
+            || frame
+                .annotations
+                .iter()
+                .any(|row| matches!(row.state, FeaturesState::Failed(_)));
         egui::Area::new(egui::Id::new("splicing-comparison"))
             .order(egui::Order::Middle)
             // No fade: the window repaints on demand, and a fade left half done shows the
@@ -1103,8 +1206,42 @@ pub(crate) fn show_splicing_tab(
                     }
                 };
                 bar_ui.label("Flank");
+                // Typed or dragged, in kilobases. A drag is applied when it is let go, so
+                // the reads are counted once and not for every value passed through.
+                let pending_id = egui::Id::new("splicing-flank-pending");
+                let mut kilobases = bar_ui
+                    .ctx()
+                    .data(|data| data.get_temp::<f64>(pending_id))
+                    .unwrap_or(frame.view.flank as f64 / 1.0e3);
+                let typed = bar_ui
+                    .add(
+                        egui::DragValue::new(&mut kilobases)
+                            .range(0.0..=SplicingView::MAXIMUM_FLANK as f64 / 1.0e3)
+                            .speed(0.25)
+                            .max_decimals(3)
+                            .suffix(" kb"),
+                    )
+                    .on_hover_text(
+                        "Kilobases shown and counted either side of the gene. Click to type \
+                         a value, or drag",
+                    );
+                if typed.dragged() || typed.has_focus() {
+                    bar_ui
+                        .ctx()
+                        .data_mut(|data| data.insert_temp(pending_id, kilobases));
+                } else if bar_ui
+                    .ctx()
+                    .data_mut(|data| data.remove_temp::<f64>(pending_id))
+                    .is_some()
+                    || typed.changed()
+                {
+                    let flank = (kilobases * 1.0e3).round().max(0.0) as u64;
+                    if flank != frame.view.flank {
+                        request = Some(SplicingRequest::Flank(flank));
+                    }
+                }
                 egui::ComboBox::from_id_salt("splicing-flank")
-                    .selected_text(flank_text(frame.view.flank))
+                    .selected_text("Presets")
                     .width(76.0)
                     .show_ui(bar_ui, |ui| {
                         for flank in FLANK_CHOICES {
@@ -1125,8 +1262,10 @@ pub(crate) fn show_splicing_tab(
                 if failed && bar_ui.button("Try again").clicked() {
                     request = Some(SplicingRequest::Retry);
                 }
-                if loading {
+                if loading || reading {
                     bar_ui.add(egui::Spinner::new().size(14.0));
+                }
+                if loading {
                     bar_ui.label(egui::RichText::new("Counting reads…").weak());
                 }
                 // Zoom and pan along the gene. Scroll or pinch over the plot to zoom about the
@@ -1229,10 +1368,18 @@ pub(crate) fn show_splicing_tab(
                     GUTTER_WIDTH + 2.0 * PLOT_MARGIN + axis_width * camera.zoom,
                     plot.height(),
                 ];
-                let scene = build_scene(&gene, &rows, zoomed, options, palette);
+                let scene =
+                    build_scene_with(&gene, &rows, &annotation_rows, zoomed, options, palette);
                 if export.clicked() {
                     // The exported figure is the one on screen, on a light ground.
-                    let figure = build_scene(&gene, &rows, wanted, options, Palette::LIGHT);
+                    let figure = build_scene_with(
+                        &gene,
+                        &rows,
+                        &annotation_rows,
+                        wanted,
+                        options,
+                        Palette::LIGHT,
+                    );
                     request = Some(SplicingRequest::ExportSvg(figure.to_svg()));
                 }
                 let mut plot_ui = ui.new_child(egui::UiBuilder::new().max_rect(plot));
@@ -1388,6 +1535,38 @@ pub(crate) fn show_splicing_tab(
                                 };
                                 depth_card(ui, pointer, plot, frame, span_start, span_end, piece);
                             }
+                            SceneTarget::Feature(target) => {
+                                let Some((row, feature)) = frame
+                                    .annotations
+                                    .get(target.row)
+                                    .and_then(|row| match &row.state {
+                                        FeaturesState::Ready(found) => {
+                                            found.features.get(target.index).map(|f| (row, f))
+                                        }
+                                        _ => None,
+                                    })
+                                else {
+                                    return;
+                                };
+                                let ring = crate::ui::read_hover::palette_color32(
+                                    crate::theme::active().palette().color(
+                                        rgv_render::palette::PaletteToken::INTERACTION_HOVERED,
+                                    ),
+                                );
+                                painter.rect_stroke(
+                                    egui::Rect::from_min_size(
+                                        egui::pos2(
+                                            rect.left() + target.min[0] - pan - 2.0,
+                                            rect.top() + target.min[1] - 2.0,
+                                        ),
+                                        egui::vec2(target.size[0] + 4.0, target.size[1] + 4.0),
+                                    ),
+                                    3.0,
+                                    egui::Stroke::new(2.0, ring),
+                                    egui::StrokeKind::Outside,
+                                );
+                                feature_card(ui, pointer, plot, frame, &row.name, feature);
+                            }
                             SceneTarget::Model { piece, exon_number } => {
                                 // The ring the Genes track draws round the part under the
                                 // pointer, coming in over a moment.
@@ -1424,7 +1603,7 @@ pub(crate) fn show_splicing_tab(
                         }
                     });
             });
-        if loading {
+        if loading || reading {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(120));
         }
@@ -1736,6 +1915,67 @@ fn depth_card(
     );
 }
 
+/// The feature of an annotation row under the pointer.
+fn feature_card(
+    ui: &egui::Ui,
+    pointer: egui::Pos2,
+    within: egui::Rect,
+    frame: &SplicingFrame,
+    track: &str,
+    feature: &super::annotations::Feature,
+) {
+    let mut lines = vec![
+        CardLine {
+            swatch: None,
+            name: "Track".to_owned(),
+            value: track.to_owned(),
+        },
+        CardLine {
+            swatch: None,
+            name: "Length".to_owned(),
+            value: format!("{} bp", grouped(feature.end - feature.start)),
+        },
+        CardLine {
+            swatch: None,
+            name: "Strand".to_owned(),
+            value: match feature.forward {
+                Some(true) => "Forward",
+                Some(false) => "Reverse",
+                None => "Not given",
+            }
+            .to_owned(),
+        },
+    ];
+    if feature.records > 1 {
+        lines.push(CardLine {
+            swatch: None,
+            name: "Transcripts merged".to_owned(),
+            value: grouped(feature.records as u64),
+        });
+    }
+    if !feature.blocks.is_empty() {
+        lines.push(CardLine {
+            swatch: None,
+            name: "Exons or blocks".to_owned(),
+            value: grouped(feature.blocks.len() as u64),
+        });
+    }
+    card(
+        ui,
+        pointer,
+        within,
+        feature.name.as_deref().unwrap_or("Unnamed feature"),
+        &format!(
+            "{}:{}-{}",
+            frame.view.contig,
+            grouped(feature.start + 1),
+            grouped(feature.end)
+        ),
+        &lines,
+        None,
+    );
+}
+
 /// The exon or intron of the gene model under the pointer.
 fn model_card(
     ui: &egui::Ui,
@@ -1808,6 +2048,7 @@ mod camera_and_motif_tests {
             shared_scale: true,
             squeeze: true,
             flank,
+            annotations: Vec::new(),
         };
         // 1,900 bases past the end: 1,900 and a little room, rounded up to 500s.
         assert_eq!(

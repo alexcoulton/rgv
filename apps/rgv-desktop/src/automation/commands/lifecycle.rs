@@ -80,7 +80,7 @@ impl Viewer {
         // A splicing comparison shows counts of its own and nothing of its panels, which
         // ask for no data: it has settled when its counts are in.
         if self.session.tabs.current_splicing().is_some() {
-            return !self.splice_counts.any_loading();
+            return !self.splice_counts.any_loading() && !self.splice_annotations.any_loading();
         }
         for panel in self.session.panels.iter() {
             if panel.navigation_presentation.is_unsettled()

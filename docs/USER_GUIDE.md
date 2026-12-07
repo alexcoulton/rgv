@@ -524,14 +524,24 @@ members. If parent columns are unavailable, RGV states that it is retaining VCF 
   its arc is picked out in the Sashimi lane of the sample you clicked, as if you had clicked
   it there, and that sample is brought to the top. Click anywhere else to let it go. The tab
   is named after the junction, such as "BTF3 · exons 4 to 5". The right-click menu of a gene offers the comparison too.
-  **Flank** widens the comparison past the ends of the gene, by 1 kb to 100 kb either side,
+  **Flank** widens the comparison past the ends of the gene: type or drag a length in
+  kilobases (up to 2,000), or pick one from **Presets**, 1 kb to 100 kb either side,
   so what is upstream and downstream of it (a promoter, an insertion, a neighbouring gene's
   exon) is counted and drawn too, and named **Upstream** and **Downstream** under the plot.
   With introns squeezed, the 10 kb of each flank nearest the gene are drawn to scale and the
   rest of a longer flank is squeezed as a long intron is. A junction with one end inside what
   is shown and the other outside is drawn running off that edge, with its reads and how far on
   its other end lies, such as "43 · +1.9 kb"; click it to widen the flank until all of it is
-  in view. Junctions wholly outside what is shown are not drawn. **Export SVG** saves the figure as it is on screen, on a light ground. The
+  in view. Junctions wholly outside what is shown are not drawn.
+  Under the gene there is a row for each gene and feature track (BED, GTF, GFF3, peaks and
+  the like) that was showing when the comparison was opened, with what it holds in the span
+  shown: neighbouring genes, each with its transcripts merged, and your own annotations such
+  as repeats or insertion sites. They are drawn on the same axis as the reads, so a feature
+  inside a squeezed stretch shows that it is there but not exactly where; untick **Squeeze
+  introns** to place it. Overlapping features are stacked up to four deep, names are written
+  where they fit, and hovering one gives its name, place, strand and track. At most 2,000
+  features of a track are drawn. A comparison saved before these rows existed has none; open
+  it again from the gene to get them. **Export SVG** saves the figure as it is on screen, on a light ground. The
   comparison covers one gene and does not pan or zoom; open another for another gene. Its
   counts are of every read that passes each track's filters, taken in one pass that keeps no
   read, so it works however deep the gene and costs almost no memory. It is a tab like any

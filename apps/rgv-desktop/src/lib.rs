@@ -1673,6 +1673,7 @@ struct Viewer {
     sampling_inspection: Option<ui::frame::sampling_marks::SamplingInspection>,
     /// Coverage and junction counts for the genes splicing comparisons show.
     splice_counts: splicing::counts::SpliceCountsLoader,
+    splice_annotations: splicing::annotations::AnnotationLoader,
     /// What the tab each comparison was opened from hid, for the tabs of tracks opened from
     /// the comparison.
     splicing_origin_visibility: HashMap<rgv_session::tabs::TabId, rgv_core::PresentationVisibility>,

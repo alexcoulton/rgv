@@ -58,7 +58,7 @@ pub use reference_engine::{
 };
 pub use served_track::{
     TrackOpenCache, TrackQueryOptions, TrackReader, TrackSearchMatches, TrackSearchQuery,
-    open_local_track_reader, register_served_track_opener,
+    open_local_track_reader, open_track_reader, register_served_track_opener,
 };
 pub use source_actor::{
     AlignmentSourceActor, AlignmentSourceActorAction, AlignmentSourceActorError,

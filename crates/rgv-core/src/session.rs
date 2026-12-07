@@ -110,6 +110,10 @@ pub struct SplicingView {
     /// downstream of it is compared too. Zero shows the gene alone.
     #[serde(default, skip_serializing_if = "splicing_flank_is_none")]
     pub flank: u64,
+    /// The feature and gene tracks drawn under the gene, top to bottom: what else lies in
+    /// the span shown.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub annotations: Vec<TrackId>,
 }
 
 impl SplicingView {

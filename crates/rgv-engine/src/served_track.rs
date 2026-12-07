@@ -139,6 +139,21 @@ pub fn open_local_track_reader(
     .map(|source| Box::new(LocalReader(source)) as Box<dyn TrackReader>)
 }
 
+/// Opens a track wherever it is, as the engine itself does: a local file, a URL read through
+/// `remote`, or a file on a paired server. For a reader of its own beside the engine's, which
+/// a query over some span other than the view's need not wait for or disturb.
+///
+/// # Errors
+/// When the source cannot be opened as `specification.kind`.
+pub fn open_track_reader(
+    specification: &TrackSpec,
+    cache: &mut TrackOpenCache,
+    remote: &HttpRangeConfig,
+) -> Result<Box<dyn TrackReader>, String> {
+    crate::track_engine::open_track_source(specification, &mut cache.tdf_sources, remote)
+        .map(|source| Box::new(LocalReader(source)) as Box<dyn TrackReader>)
+}
+
 /// A local track source behind the public trait.
 struct LocalReader(Box<dyn TrackSource>);
 

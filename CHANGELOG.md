@@ -11,6 +11,11 @@ versions follow Semantic Versioning.
   view and the other outside is now drawn running off that edge with its reads and how far on
   its other end is, where before it was left out without a word; a click widens the flank to
   hold it. The flank is saved with the tab. Automation: workspace option `splicing_flank`.
+  The flank can be typed or dragged, in kilobases up to 2,000, as well as picked from presets.
+- **The splicing comparison shows what else is there.** Under the gene it draws a row for each
+  gene and feature track that was showing when it was opened, with the neighbouring genes and
+  the features of your own annotation files in the span shown, on the same axis as the reads.
+  Hover one for its name, place, strand and track.
 - The interface scale slider in Settings applies its value when the handle is let go. It
   applied while being dragged, which resized the slider under the pointer and made the
   handle jump.

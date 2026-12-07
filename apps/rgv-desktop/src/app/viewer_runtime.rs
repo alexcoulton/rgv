@@ -1109,6 +1109,7 @@ impl Viewer {
             marked_reads: app::marked_reads::MarkedReads::default(),
             sampling_inspection: None,
             splice_counts: crate::splicing::counts::SpliceCountsLoader::default(),
+            splice_annotations: crate::splicing::annotations::AnnotationLoader::default(),
             splicing_origin_visibility: HashMap::new(),
             every_read: crate::workspace::every_read::EveryReadRequests::default(),
             index_build_tasks: Vec::new(),
