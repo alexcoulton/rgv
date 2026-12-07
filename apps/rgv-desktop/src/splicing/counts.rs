@@ -1,8 +1,9 @@
 //! Coverage and junction counts for one gene of one alignment track, with no read kept.
 //!
 //! A region query already counts every eligible read into its coverage and junction
-//! summaries and stops keeping reads at its limit. Asked with a limit of one it returns the
-//! counts and nothing else: about a megabyte for a gene, however deep. Each request runs on a
+//! summaries and stops keeping reads at its limit. The reads it does keep, up to that limit,
+//! are grouped by the introns they cross and let go; what is held afterwards is the counts
+//! and the groups, however deep the gene. Each request runs on a
 //! thread of its own with its own handle on the file, so it neither waits for nor disturbs the
 //! track's read loading.
 
@@ -43,6 +44,9 @@ pub(crate) struct SpliceCounts {
     pub(crate) junctions: Vec<JunctionEvidence>,
     /// Reads counted.
     pub(crate) reads: u64,
+    /// The reads by the chain of introns each crosses, for telling isoforms apart; not
+    /// grouped when there were too many to hold at once.
+    pub(crate) chains: super::isoforms::ReadChains,
 }
 
 impl SpliceCounts {
@@ -180,8 +184,11 @@ fn count(request: &CountsRequest) -> Result<SpliceCounts, String> {
         .unwrap_or(usize::MAX)
         .clamp(1, MAXIMUM_COVERAGE_BINS);
     let options = QueryOptions {
-        // Counts only: the query stops keeping reads at this limit and goes on counting.
-        max_records: NonZeroUsize::MIN,
+        // The query keeps the reads up to this limit, for grouping them by their introns,
+        // and past it keeps none and goes on counting. Kept reads are their places and
+        // CIGARs only, and are let go once grouped.
+        max_records: NonZeroUsize::new(super::isoforms::MAXIMUM_GROUPED_READS)
+            .unwrap_or(NonZeroUsize::MIN),
         coverage_bins: NonZeroUsize::new(bins).unwrap_or(NonZeroUsize::MIN),
         collect_alleles: false,
         collect_modifications: false,
@@ -196,7 +203,24 @@ fn count(request: &CountsRequest) -> Result<SpliceCounts, String> {
     {
         return Err("the counts did not cover every read of the gene".to_owned());
     }
+    // Every eligible read was kept, or none was: a part of them would be the first by
+    // position, which is not a fair sample of the gene's isoforms.
+    let chains = if query.batch.len() == query.stats.records_eligible {
+        let mut tally = super::isoforms::ChainTally::default();
+        for record in query.batch.records() {
+            let flags = record.flags();
+            // A read's other alignments are parts of it, not transcripts of their own.
+            if flags.is_secondary() || flags.is_supplementary() {
+                continue;
+            }
+            tally.add(record.start(), record.end(), record.cigar());
+        }
+        tally.finish()
+    } else {
+        super::isoforms::ReadChains::default()
+    };
     Ok(SpliceCounts {
+        chains,
         start: key.start,
         end: key.end,
         depths: query.pileup.bins.iter().map(|bin| bin.depth).collect(),
@@ -216,6 +240,7 @@ mod tests {
             depths: depths.to_vec(),
             junctions: Vec::new(),
             reads: 0,
+            chains: crate::splicing::isoforms::ReadChains::default(),
         }
     }
 

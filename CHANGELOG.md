@@ -5,6 +5,28 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **The junctions of a splicing comparison are a list to order and step through.** Beside a
+  comparison the right-hand panel has a **Junctions** tab: every junction drawn, the exons it
+  joins, the bases it skips and its reads in each sample, ordered by position, length, reads,
+  difference between samples or junctions off the gene model first. Choosing one (a click,
+  **Next** and **Previous**, or the arrow keys) picks it out in every row, moves the plot to it
+  with the exons either side, and gives its coordinates, splice motif, and reads and share per
+  sample. Automation: workspace options `splicing_list` and `splicing_junction`.
+- **Isoforms from long reads.** An **Isoforms** tab groups each sample's long reads by the
+  introns each read crosses and lists the isoforms drawn one under another, with their reads
+  in each sample, ordered by reads, length, start, end, exon count or difference between
+  samples; choosing one picks out all its junctions in the plot. Short-read samples are not
+  grouped and say why; splice sites are exact unless a tolerance is set; an isoform that may be
+  a longer one from truncated reads is drawn fainter. Automation: workspace option
+  `splicing_isoform`.
+- **The comparison says when to zoom in for the sequence,** under the gene's name, where
+  before the reference strip was simply absent until a base was a point wide.
+- **Resizing the panel beside a zoomed comparison no longer slides the view along the gene.**
+- **The Review and Regions tabs fit the panel.** Their rows and the Review tab's filter were
+  laid out for the wide windows they used to be, and ran past the panel's edge and under one
+  another. Each row is now lines exactly as wide as the panel; **Use current view** and
+  **Delete** are under **More**.
+
 - **An empty annotation lane says why.** Where a BED, GTF or other annotation file held in
   memory has nothing in view, its lane says so and links to its nearest features either side;
   where the file has nothing on the contig, it says which contigs it does have, or that its

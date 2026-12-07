@@ -1439,6 +1439,7 @@ mod tests {
             depths: (0..800).map(|bin| if bin < 40 { 90 } else { 0 }).collect(),
             junctions,
             reads: 1_234,
+            chains: crate::splicing::isoforms::ReadChains::default(),
         }
     }
 

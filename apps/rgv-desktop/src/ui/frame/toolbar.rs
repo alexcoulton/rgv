@@ -750,7 +750,14 @@ impl Viewer {
             Regions,
             Review,
             Messages,
+            /// The junctions of the splicing comparison on screen.
+            Junctions,
+            /// The isoforms its long reads show.
+            Isoforms,
         }
+        // Beside a splicing comparison the panel lists its junctions; the lists of places
+        // belong to a tab of tracks and keep their tabs for there.
+        let comparing = st.splicing.is_some();
         let mut side = if display_key.is_some() {
             SideTab::Display
         } else if st.lists.regions_open {
@@ -759,6 +766,12 @@ impl Viewer {
             SideTab::Review
         } else if st.commands.shell.notifications_open {
             SideTab::Messages
+        } else if let Some(list) = crate::splicing::table::side_list(ui.ctx()).filter(|_| comparing)
+        {
+            match list {
+                crate::splicing::table::SideList::Junctions => SideTab::Junctions,
+                crate::splicing::table::SideList::Isoforms => SideTab::Isoforms,
+            }
         } else {
             SideTab::Properties
         };
@@ -784,6 +797,16 @@ impl Viewer {
                             ),
                             (SideTab::Display, "Display", "How a track is drawn"),
                             (
+                                SideTab::Junctions,
+                                "Junctions",
+                                "The comparison's junctions as a list, to order and step through",
+                            ),
+                            (
+                                SideTab::Isoforms,
+                                "Isoforms",
+                                "The isoforms the long reads show, to order and step through",
+                            ),
+                            (
                                 SideTab::Regions,
                                 "Regions",
                                 "Regions of interest: places you have marked",
@@ -794,6 +817,16 @@ impl Viewer {
                                 "The review queue: loci to work through, with a status each",
                             ),
                         ] {
+                            // A comparison has Junctions where a tab of tracks has the lists
+                            // of places; one of those opened from a menu still shows its tab.
+                            let offered = match tab {
+                                SideTab::Junctions | SideTab::Isoforms => comparing,
+                                SideTab::Regions | SideTab::Review => !comparing || shown == tab,
+                                _ => true,
+                            };
+                            if !offered {
+                                continue;
+                            }
                             if ui
                                 .selectable_label(shown == tab, name)
                                 .on_hover_text(hint)
@@ -823,7 +856,11 @@ impl Viewer {
                     ui.separator();
                     if matches!(
                         shown,
-                        SideTab::Regions | SideTab::Review | SideTab::Messages
+                        SideTab::Regions
+                            | SideTab::Review
+                            | SideTab::Messages
+                            | SideTab::Junctions
+                            | SideTab::Isoforms
                     ) {
                         // Its content is drawn over this space by the list itself.
                         let rest = ui.available_rect_before_wrap();
@@ -988,14 +1025,26 @@ impl Viewer {
                             side = SideTab::Display;
                         }
                         ui.add_space(10.0);
-                        if vertical_tab(ui, "Regions", "Regions of interest") {
-                            st.properties_expanded = true;
-                            side = SideTab::Regions;
-                        }
-                        ui.add_space(10.0);
-                        if vertical_tab(ui, "Review", "The review queue") {
-                            st.properties_expanded = true;
-                            side = SideTab::Review;
+                        if comparing {
+                            if vertical_tab(ui, "Junctions", "The comparison's junctions") {
+                                st.properties_expanded = true;
+                                side = SideTab::Junctions;
+                            }
+                            ui.add_space(10.0);
+                            if vertical_tab(ui, "Isoforms", "The isoforms the long reads show") {
+                                st.properties_expanded = true;
+                                side = SideTab::Isoforms;
+                            }
+                        } else {
+                            if vertical_tab(ui, "Regions", "Regions of interest") {
+                                st.properties_expanded = true;
+                                side = SideTab::Regions;
+                            }
+                            ui.add_space(10.0);
+                            if vertical_tab(ui, "Review", "The review queue") {
+                                st.properties_expanded = true;
+                                side = SideTab::Review;
+                            }
                         }
                     });
                 })
@@ -1009,6 +1058,22 @@ impl Viewer {
             st.lists.regions_open = side == SideTab::Regions;
             st.lists.review_open = side == SideTab::Review;
             st.commands.shell.notifications_open = side == SideTab::Messages;
+            // A list is where the panel rests beside a comparison: choosing Properties
+            // leaves it, and closing any other tab returns to it.
+            if comparing {
+                use crate::splicing::table::SideList;
+                let list = match side {
+                    SideTab::Junctions => Some(Some(SideList::Junctions)),
+                    SideTab::Isoforms => Some(Some(SideList::Isoforms)),
+                    SideTab::Properties => Some(None),
+                    _ => None,
+                };
+                if let Some(list) = list {
+                    ui.data_mut(|data| {
+                        data.insert_temp(crate::splicing::table::side_list_id(), list);
+                    });
+                }
+            }
         }
         panel_rect
     }

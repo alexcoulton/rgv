@@ -1033,6 +1033,41 @@ one. Squeezed introns show no sequence: untick **Squeeze introns** to see the ba
 them. The reference is read in the background, so with a reference on a server or at a URL the
 sequence and motifs appear a moment after the comparison does.
 
+#### Junctions and isoforms beside the comparison
+
+While a comparison is on screen the right-hand panel has two tabs in place of **Regions** and
+**Review**.
+
+**Junctions** lists every junction the plot draws: the exons it joins (or where it starts,
+when an end is not an exon edge of the gene model, which a ring marks), the bases it skips, and
+its reads in each sample. **Order** puts the list by position, length, reads, how far the
+samples differ, or junctions off the gene model first. Click a junction, or use **Next** and
+**Previous** (or the up and down arrow keys with the pointer over the panel), to choose one:
+it is picked out in every row of the plot, the plot moves to show it with the exons either
+side, and the panel gives its exact coordinates, splice motif, and its reads and share in
+each sample. A share is the junction's reads out of all the sample's junction reads in the
+span, so samples of different depth compare. **Show its reads** opens the junction in a tab of
+tracks. Click the chosen junction again to let it go.
+
+**Isoforms** groups each sample's long reads by the chain of introns each read crosses, so
+reads from one isoform are counted together. Each isoform is drawn on a small axis under the
+gene model, with its reads in each sample; **Order** puts them by reads, transcript length,
+start, end, number of exons, difference between samples, or those off the gene model first.
+Choosing one picks out all its junctions in the plot. Three things are worth knowing:
+
+- Short reads are not grouped. A read of 150 bases crosses a junction or two and does not say
+  which junctions occur together; the tab says so for such a sample. A sample with more than
+  40,000 reads in the span is not grouped either.
+- Splice sites are taken exactly as aligned. **Splice sites within N bases are one** counts a
+  site within that many bases of a better supported one as that site, for reads whose
+  junctions were aligned a base or two off. Real sites can be three bases apart, so keep it
+  low.
+- An isoform whose junctions are a run within a longer isoform's is drawn fainter: it may be
+  that longer isoform from reads missing one end, which cannot be told from a real shorter
+  transcript.
+
+Automation: workspace options `splicing_list`, `splicing_junction` and `splicing_isoform`.
+
 ### Stable read stacking
 
 **Read stacking** defaults to **Stable across navigation** for every alignment track. A read that is

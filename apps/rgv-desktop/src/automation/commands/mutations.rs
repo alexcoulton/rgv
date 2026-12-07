@@ -829,6 +829,109 @@ impl Viewer {
                 });
                 self.window.request_redraw();
             }
+            // Works the Junctions list beside the splicing comparison on screen: `{"step":
+            // "next"}` or `"previous"`, `{"start", "end"}` (zero-based, half-open) to choose
+            // one, or `{"order": "position" | "length" | "reads" | "difference" |
+            // "unannotated"}`.
+            AutomationOptionScope::Workspace if key == "splicing_junction" => {
+                use crate::splicing::{junctions::JunctionOrder, table::ListRequest};
+                anyhow::ensure!(
+                    self.session.tabs.current_splicing().is_some(),
+                    "{key}: the tab on screen is not a splicing comparison"
+                );
+                let text = |name: &str| value.get(name).and_then(serde_json::Value::as_str);
+                let number = |name: &str| value.get(name).and_then(serde_json::Value::as_u64);
+                let request = if let Some(step) = text("step") {
+                    ListRequest::Step {
+                        forward: match step {
+                            "next" => true,
+                            "previous" => false,
+                            other => anyhow::bail!("{key}: step is next or previous, not {other}"),
+                        },
+                    }
+                } else if let Some(order) = text("order") {
+                    ListRequest::Order(match order {
+                        "position" => JunctionOrder::Position,
+                        "length" => JunctionOrder::Length,
+                        "reads" => JunctionOrder::Reads,
+                        "difference" => JunctionOrder::Difference,
+                        "unannotated" => JunctionOrder::Unannotated,
+                        other => anyhow::bail!("{key}: no order is called {other}"),
+                    })
+                } else if let (Some(start), Some(end)) = (number("start"), number("end")) {
+                    ListRequest::Choose { start, end }
+                } else {
+                    anyhow::bail!("{key} is {{\"step\"}}, {{\"order\"}} or {{\"start\", \"end\"}}");
+                };
+                self.egui_context.data_mut(|data| {
+                    data.insert_temp(crate::splicing::table::list_request_id(), Some(request));
+                });
+                self.window.request_redraw();
+            }
+            // Works the Isoforms list beside the splicing comparison on screen: `{"step":
+            // "next"}` or `"previous"`, `{"order": "reads" | "length" | "start" | "end" |
+            // "exons" | "difference" | "unannotated"}`, `{"tolerance": bases}` or
+            // `{"minimum_reads": reads}`.
+            AutomationOptionScope::Workspace if key == "splicing_isoform" => {
+                use crate::splicing::{isoform_table::IsoformRequest, isoforms::IsoformOrder};
+                anyhow::ensure!(
+                    self.session.tabs.current_splicing().is_some(),
+                    "{key}: the tab on screen is not a splicing comparison"
+                );
+                let text = |name: &str| value.get(name).and_then(serde_json::Value::as_str);
+                let number = |name: &str| value.get(name).and_then(serde_json::Value::as_u64);
+                let request = if let Some(step) = text("step") {
+                    IsoformRequest::Step {
+                        forward: match step {
+                            "next" => true,
+                            "previous" => false,
+                            other => anyhow::bail!("{key}: step is next or previous, not {other}"),
+                        },
+                    }
+                } else if let Some(order) = text("order") {
+                    IsoformRequest::Order(match order {
+                        "reads" => IsoformOrder::Reads,
+                        "length" => IsoformOrder::Length,
+                        "start" => IsoformOrder::Start,
+                        "end" => IsoformOrder::End,
+                        "exons" => IsoformOrder::Exons,
+                        "difference" => IsoformOrder::Difference,
+                        "unannotated" => IsoformOrder::Unannotated,
+                        other => anyhow::bail!("{key}: no order is called {other}"),
+                    })
+                } else if let Some(tolerance) = number("tolerance") {
+                    IsoformRequest::Tolerance(tolerance)
+                } else if let Some(minimum) = number("minimum_reads") {
+                    IsoformRequest::MinimumReads(u32::try_from(minimum).unwrap_or(u32::MAX))
+                } else {
+                    anyhow::bail!(
+                        "{key} is {{\"step\"}}, {{\"order\"}}, {{\"tolerance\"}} or \
+                         {{\"minimum_reads\"}}"
+                    );
+                };
+                self.egui_context.data_mut(|data| {
+                    data.insert_temp(
+                        crate::splicing::isoform_table::isoform_request_id(),
+                        Some(request),
+                    );
+                });
+                self.window.request_redraw();
+            }
+            // Which list the right-hand panel shows beside the comparison: "junctions",
+            // "isoforms" or "none".
+            AutomationOptionScope::Workspace if key == "splicing_list" => {
+                use crate::splicing::table::SideList;
+                let list = match automation_name(value, key)?.as_str() {
+                    "junctions" => Some(SideList::Junctions),
+                    "isoforms" => Some(SideList::Isoforms),
+                    "none" => None,
+                    other => anyhow::bail!("{key} is junctions, isoforms or none, not {other}"),
+                };
+                self.egui_context.data_mut(|data| {
+                    data.insert_temp(crate::splicing::table::side_list_id(), list);
+                });
+                self.window.request_redraw();
+            }
             // Shows and counts this many bases either side of the gene of the splicing
             // comparison on screen; 0 shows the gene alone.
             AutomationOptionScope::Workspace if key == "splicing_flank" => {

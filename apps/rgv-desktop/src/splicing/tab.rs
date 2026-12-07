@@ -153,6 +153,77 @@ impl Camera {
     }
 }
 
+/// The pan that keeps the same place at the plot's left edge when the axis goes from
+/// `previous` points wide to `width`: the drawing scales with the axis, the margin does not.
+fn rescaled_pan(pan: f32, previous: f32, width: f32) -> f32 {
+    PLOT_MARGIN + (pan - PLOT_MARGIN) * width / previous.max(1.0)
+}
+
+/// Most bases of an exon shown beside a junction the view moves to.
+const JUNCTION_CONTEXT_BASES: u64 = 300;
+
+/// The stretch to show for the junction `start..end`: the junction with the exon it leaves and
+/// the exon it enters, or as much of each as [`JUNCTION_CONTEXT_BASES`]. An end that is in no
+/// exon gets a quarter of the junction's length beside it.
+fn junction_surroundings(pieces: &[super::axis::AxisPiece], start: u64, end: u64) -> (u64, u64) {
+    let beside = ((end - start) / 4).clamp(20, JUNCTION_CONTEXT_BASES);
+    let exon_at = |position: u64| {
+        pieces
+            .iter()
+            .find(|piece| piece.exon && piece.start <= position && position < piece.end)
+    };
+    let left = start.checked_sub(1).and_then(exon_at).map_or_else(
+        || start.saturating_sub(beside),
+        |exon| exon.start.max(start.saturating_sub(JUNCTION_CONTEXT_BASES)),
+    );
+    let right = exon_at(end).map_or(end + beside, |exon| {
+        exon.end.min(end + JUNCTION_CONTEXT_BASES)
+    });
+    (left, right)
+}
+
+/// The view that shows the positions `left..right` across four fifths of the plot, or as
+/// close to that as the zoom goes.
+///
+/// `across` gives where the two positions stand, in points from the axis's start, when the
+/// comparison is magnified by a zoom. A squeezed intron keeps its width as the rest grows, so
+/// the stretch between two positions does not grow in proportion and the zoom is searched for.
+fn camera_showing(
+    across: impl Fn(f32) -> (f32, f32),
+    axis_width: f32,
+    view_width: f32,
+    maximum_zoom: f32,
+) -> Camera {
+    let wanted = 0.8 * view_width;
+    let maximum_zoom = maximum_zoom.max(1.0);
+    let extent = |zoom: f32| {
+        let (left, right) = across(zoom);
+        (right - left).abs()
+    };
+    let zoom = if extent(1.0) >= wanted {
+        1.0
+    } else if extent(maximum_zoom) <= wanted {
+        maximum_zoom
+    } else {
+        let (mut low, mut high) = (1.0_f32, maximum_zoom);
+        for _ in 0..24 {
+            let middle = 0.5 * (low + high);
+            if extent(middle) < wanted {
+                low = middle;
+            } else {
+                high = middle;
+            }
+        }
+        low
+    };
+    let (left, right) = across(zoom);
+    Camera {
+        zoom,
+        pan: PLOT_MARGIN + 0.5 * (left + right) - view_width * 0.5,
+    }
+    .clamped(axis_width, view_width, maximum_zoom)
+}
+
 /// The gene whose reference is held, and its bases once they have been read.
 struct HeldReference {
     key: (std::path::PathBuf, String, u64, u64),
@@ -207,7 +278,7 @@ pub(crate) fn camera_request_id() -> egui::Id {
 
 /// The two bases at each end of the intron `start..end`, read along the transcript: `GT–AG`
 /// for nearly every real junction. `reference` holds the forward strand from `origin`.
-fn splice_motif(
+pub(super) fn splice_motif(
     reference: &[u8],
     origin: u64,
     start: u64,
@@ -246,7 +317,7 @@ fn splice_motif(
 }
 
 /// Whether a motif is one the spliceosome uses: the common `GT–AG` or its two rarer kin.
-fn usual_splice_motif(motif: &str) -> bool {
+pub(super) fn usual_splice_motif(motif: &str) -> bool {
     matches!(motif, "GT–AG" | "GC–AG" | "AT–AC")
 }
 
@@ -1273,14 +1344,14 @@ fn color(rgb: Rgb) -> egui::Color32 {
     egui::Color32::from_rgb(rgb.0, rgb.1, rgb.2)
 }
 
-/// Paints `scene` with its top-left corner at `origin`. With a junction picked out, that
-/// junction is drawn a little heavier in every row and every other arc faded, as the inline
+/// Paints `scene` with its top-left corner at `origin`. With junctions picked out, those
+/// are drawn a little heavier in every row and every other arc faded, as the inline
 /// Sashimi lane shows the junction under the pointer.
 fn paint_scene(
     painter: &egui::Painter,
     origin: egui::Pos2,
     scene: &SplicingScene,
-    picked: Option<(u64, u64)>,
+    picked: &[(u64, u64)],
 ) {
     let at = |point: [f32; 2]| origin + egui::vec2(point[0], point[1]);
     for shape in &scene.shapes {
@@ -1345,10 +1416,12 @@ fn paint_scene(
                 width,
                 junction,
             } => {
-                let (width, stroke) = match picked {
-                    Some(picked) if picked == *junction => (*width + 1.5, color(*arc)),
-                    Some(_) => (*width, color(*arc).gamma_multiply(0.22)),
-                    None => (*width, color(*arc)),
+                let (width, stroke) = if picked.is_empty() {
+                    (*width, color(*arc))
+                } else if picked.contains(junction) {
+                    (*width + 1.5, color(*arc))
+                } else {
+                    (*width, color(*arc).gamma_multiply(0.22))
                 };
                 painter.add(egui::epaint::QuadraticBezierShape::from_points_stroke(
                     [at(*from), at(*control), at(*to)],
@@ -1650,7 +1723,7 @@ fn show_row_controls(
 
 /// The colour of a sample: by its place among every alignment file of the document in the order
 /// they were opened, so a sample keeps its colour when rows are hidden or reordered.
-fn sample_color(frame: &SplicingFrame, track_id: TrackId, otherwise: usize) -> Rgb {
+pub(super) fn sample_color(frame: &SplicingFrame, track_id: TrackId, otherwise: usize) -> Rgb {
     let mut samples = frame
         .all_rows
         .iter()
@@ -2104,6 +2177,18 @@ pub(crate) fn show_splicing_tab(
                 let maximum_zoom = (MAXIMUM_POINTS_PER_BASE / points_per_base)
                     .min(MAXIMUM_ZOOMED_WIDTH / axis_width)
                     .max(1.0);
+                // The view is kept in points along the drawing, and the drawing is as wide as
+                // the plot. When the plot changes width (the panel beside it dragged, the
+                // window resized) the same place is kept at the plot's left edge, so the view
+                // does not slide along the gene.
+                let width_id = camera_id.with("axis-width");
+                if let Some(previous) = ui.ctx().data(|data| data.get_temp::<f32>(width_id))
+                    && (previous - axis_width).abs() > 0.25
+                {
+                    camera.pan = rescaled_pan(camera.pan, previous, axis_width);
+                }
+                ui.ctx()
+                    .data_mut(|data| data.insert_temp(width_id, axis_width));
                 camera = camera
                     .zoomed(
                         button_zoom,
@@ -2124,6 +2209,28 @@ pub(crate) fn show_splicing_tab(
                         pan: PLOT_MARGIN + along * axis_width * zoom - view_width * 0.5,
                     }
                     .clamped(axis_width, view_width, maximum_zoom);
+                }
+                // The Junctions list chose a junction: both its ends are brought into view,
+                // with room either side, zooming no further out than the whole gene.
+                if let Some((start, end)) = ui.ctx().data_mut(|data| {
+                    data.remove_temp::<(u64, u64)>(super::table::move_to_junction_id())
+                }) {
+                    let (left, right) = junction_surroundings(unzoomed.pieces(), start, end);
+                    camera = camera_showing(
+                        |zoom| {
+                            let axis = scene_axis(
+                                &gene,
+                                GUTTER_WIDTH + 2.0 * PLOT_MARGIN + axis_width * zoom,
+                                options,
+                            );
+                            (axis.x(left), axis.x(right))
+                        },
+                        axis_width,
+                        view_width,
+                        maximum_zoom,
+                    );
+                    ui.ctx()
+                        .data_mut(|data| data.insert_temp(camera_id, camera));
                 }
                 let zoomed = [
                     GUTTER_WIDTH + 2.0 * PLOT_MARGIN + axis_width * camera.zoom,
@@ -2196,7 +2303,15 @@ pub(crate) fn show_splicing_tab(
                                 );
                             }
                         }
-                        if response.dragged() {
+                        // A drag that began on the edge of the panel beside the plot is that
+                        // panel being resized, which reaches a few points into the plot.
+                        let resizing_panel = ui.input(|input| {
+                            input
+                                .pointer
+                                .press_origin()
+                                .is_some_and(|origin| origin.x > plot.right() - 8.0)
+                        });
+                        if response.dragged() && !resizing_panel {
                             next_camera.pan -= response.drag_delta().x;
                             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
                         }
@@ -2216,10 +2331,14 @@ pub(crate) fn show_splicing_tab(
                             let x = if over_plot { local.x + pan } else { local.x };
                             scene.target_at([x, local.y], frame.view.forward)
                         });
+                        // The junction under the pointer is picked out in every row; with
+                        // none there, what the list beside the plot has under the pointer or
+                        // chosen: a junction, or every junction of an isoform.
                         let picked = match target {
-                            Some(SceneTarget::Junction(arc)) => Some((arc.start, arc.end)),
-                            _ => None,
+                            Some(SceneTarget::Junction(arc)) => vec![(arc.start, arc.end)],
+                            _ => super::table::picked_junctions(ui.ctx()),
                         };
+                        let picked = picked.as_slice();
                         paint_scene(&gutter_painter, rect.min, &scene, picked);
                         if let Some(asked) =
                             show_row_controls(ui, &gutter_painter, rect.min, &scene, frame)
@@ -2278,6 +2397,26 @@ pub(crate) fn show_splicing_tab(
                                 reference,
                                 frame.shown.0,
                             );
+                            // The sequence needs a point to a base. Until the view is that
+                            // close, the place it will be drawn says so, so it is not taken
+                            // for missing.
+                            let close_enough = scene.axis.pieces().iter().any(|piece| {
+                                !piece.squeezed
+                                    && (piece.right - piece.left) / piece.bases().max(1) as f32
+                                        >= SEQUENCE_POINTS_PER_BASE
+                            });
+                            if !close_enough {
+                                gutter_painter.text(
+                                    egui::pos2(
+                                        rect.left() + 14.0,
+                                        rect.top() + scene.model[0] + 80.0,
+                                    ),
+                                    egui::Align2::LEFT_CENTER,
+                                    "Zoom in to see the sequence",
+                                    egui::FontId::proportional(11.5),
+                                    ui.visuals().weak_text_color(),
+                                );
+                            }
                         }
                         let (Some(pointer), Some(target)) = (pointer, target) else {
                             return;
@@ -2420,6 +2559,18 @@ pub(crate) fn show_splicing_tab(
                         }
                     });
             });
+        match super::table::side_list(ui.ctx()) {
+            Some(super::table::SideList::Junctions) => {
+                if let Some(asked) = super::table::show_junctions_tab(ui.ctx(), frame) {
+                    request = Some(asked);
+                }
+            }
+            Some(super::table::SideList::Isoforms) => {
+                super::isoform_table::show_isoforms_tab(ui.ctx(), frame);
+            }
+            // With neither list on show nothing is picked out on its account.
+            None => super::table::set_picked_junctions(ui.ctx(), Vec::new()),
+        }
         if loading || reading {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(120));
@@ -2849,7 +3000,10 @@ fn model_card(
 
 #[cfg(test)]
 mod camera_and_motif_tests {
-    use super::{Camera, PLOT_MARGIN, splice_motif, usual_splice_motif};
+    use super::{
+        Camera, PLOT_MARGIN, camera_showing, junction_surroundings, splice_motif,
+        usual_splice_motif,
+    };
 
     #[test]
     fn the_flank_that_holds_a_junction_is_round_and_has_room_past_its_far_end() {
@@ -2885,6 +3039,63 @@ mod camera_and_motif_tests {
         assert_eq!(super::flank_holding(&view(0), 105_000, 9_000_000), None);
         assert_eq!(view(5_000).shown_span(), (95_000, 115_000));
         assert_eq!(view(200_000).shown_span().0, 0);
+    }
+
+    #[test]
+    fn a_junction_is_shown_with_the_exons_either_side_of_it() {
+        use crate::splicing::axis::AxisPiece;
+        let piece = |start, end, exon| AxisPiece {
+            start,
+            end,
+            left: 0.0,
+            right: 0.0,
+            exon,
+            squeezed: false,
+        };
+        // Exons 1000-1100 and 2000-3000, with introns round them.
+        let pieces = [
+            piece(0, 1_000, false),
+            piece(1_000, 1_100, true),
+            piece(1_100, 2_000, false),
+            piece(2_000, 3_000, true),
+            piece(3_000, 9_000, false),
+        ];
+        // The short exon is shown whole, the long one for its first 300 bases.
+        assert_eq!(junction_surroundings(&pieces, 1_100, 2_000), (1_000, 2_300));
+        // An end in no exon gets a quarter of the junction's length beside it.
+        assert_eq!(junction_surroundings(&pieces, 1_100, 1_500), (1_000, 1_600));
+        assert_eq!(junction_surroundings(&pieces, 3_200, 3_240), (3_180, 3_260));
+    }
+
+    #[test]
+    fn the_view_moved_to_a_junction_holds_it_however_the_axis_stretches() {
+        // An axis whose first half does not grow with the zoom, as a squeezed intron does
+        // not: the stretch from 100 to 300 points is 200 wide at any zoom up to its left end
+        // and grows only past 200 points.
+        let across = |zoom: f32| (100.0, 200.0 + 100.0 * zoom);
+        let camera = camera_showing(across, 1_000.0, 1_000.0, 50.0);
+        let (left, right) = across(camera.zoom);
+        assert!(((right - left) - 800.0).abs() < 1.0, "{camera:?}");
+        // The stretch is in the middle of the plot.
+        let middle = 0.5 * (left + right) + PLOT_MARGIN - camera.pan;
+        assert!((middle - 500.0).abs() < 1.0, "{camera:?}");
+        // A stretch already wider than the plot is shown at the whole gene's zoom, and one
+        // that cannot be made wide enough at the closest zoom.
+        assert!((camera_showing(|_| (0.0, 900.0), 1_000.0, 1_000.0, 50.0).zoom - 1.0).abs() < 1e-6);
+        assert!(
+            (camera_showing(|zoom| (0.0, zoom), 1_000.0, 1_000.0, 50.0).zoom - 50.0).abs() < 1e-6
+        );
+    }
+
+    #[test]
+    fn a_change_of_plot_width_keeps_the_place_at_the_left_edge() {
+        // Zoomed 10 times on an axis 1000 points wide, looking from 40% of the way along.
+        let pan = PLOT_MARGIN + 0.4 * 1_000.0 * 10.0;
+        // The panel beside the plot is dragged and the axis is 800 points wide.
+        let after = super::rescaled_pan(pan, 1_000.0, 800.0);
+        assert!((after - (PLOT_MARGIN + 0.4 * 800.0 * 10.0)).abs() < 1.0e-2);
+        // Not moved at all, the view is where it was.
+        assert!((super::rescaled_pan(pan, 1_000.0, 1_000.0) - pan).abs() < 1.0e-3);
     }
 
     #[test]
