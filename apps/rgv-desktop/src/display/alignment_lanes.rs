@@ -29,43 +29,64 @@ impl Viewer {
         primary_alignment_name: String,
         primary_source_label: Option<String>,
     ) {
+        let (frames, top) = self.primary_alignment_annotation_frames(
+            panel_id,
+            pass,
+            pass.top,
+            primary_alignment_name,
+            primary_source_label,
+        );
+        self.session
+            .panels
+            .panel_mut(panel_id)
+            .track_frames
+            .extend(frames);
+        pass.top = top;
+    }
+
+    /// The annotation-pane group header and summary frame of the primary alignment track,
+    /// from `top` down, and where the next lane starts. Nothing is drawn or changed.
+    pub(super) fn primary_alignment_annotation_frames(
+        &self,
+        panel_id: PanelId,
+        pass: &GenomicDisplayPass,
+        mut top: f32,
+        primary_alignment_name: String,
+        primary_source_label: Option<String>,
+    ) -> (Vec<TrackFrame>, f32) {
+        let mut frames = Vec::new();
         let primary_alignment_id = pass.primary_alignment_id;
         // A track put aside by the focus has no coverage lanes either.
         if self.focus_hides_track(primary_alignment_id) {
-            return;
+            return (frames, top);
         }
         let primary_annotation_desired = pass.primary_annotation_desired;
         let primary_annotation_effective = pass.primary_annotation_effective;
         let collapsed_annotation_group_members = &pass.collapsed_annotation_group_members;
         let annotation_group_headers_by_anchor = &pass.annotation_group_headers_by_anchor;
-        let mut top = pass.top;
         if let Some((group, members, collapsed)) = annotation_group_headers_by_anchor
             .get(&primary_alignment_id)
             .copied()
         {
             let bottom = top + 26.0;
-            self.session
-                .panels
-                .panel_mut(panel_id)
-                .track_frames
-                .push(TrackFrame {
-                    key: TrackFrameKey::Group {
-                        channel: ui::TrackPane::Annotation,
-                        id: group,
-                    },
+            frames.push(TrackFrame {
+                key: TrackFrameKey::Group {
                     channel: ui::TrackPane::Annotation,
-                    name: format!("Group {group} · {members} tracks"),
-                    kind: TrackKind::Alignment,
-                    source_label: None,
-                    top,
-                    bottom,
-                    visible: true,
-                    // Group headers are fixed-height controls, not resizable data
-                    // tracks. Their eye state comes from TrackGroupChrome.
-                    collapsed: true,
-                    frozen_bottom: None,
-                    subtracks: Vec::new(),
-                });
+                    id: group,
+                },
+                channel: ui::TrackPane::Annotation,
+                name: format!("Group {group} · {members} tracks"),
+                kind: TrackKind::Alignment,
+                source_label: None,
+                top,
+                bottom,
+                visible: true,
+                // Group headers are fixed-height controls, not resizable data
+                // tracks. Their eye state comes from TrackGroupChrome.
+                collapsed: true,
+                frozen_bottom: None,
+                subtracks: Vec::new(),
+            });
             top = bottom;
             debug_assert_eq!(
                 collapsed,
@@ -115,13 +136,9 @@ impl Viewer {
                 frame.collapsed = !primary_annotation_desired;
             }
             top = frame.bottom;
-            self.session
-                .panels
-                .panel_mut(panel_id)
-                .track_frames
-                .push(frame);
+            frames.push(frame);
         }
-        pass.top = top;
+        (frames, top)
     }
 
     /// Annotation-pane group headers and summary frames of every alignment
@@ -132,9 +149,27 @@ impl Viewer {
         panel_id: PanelId,
         pass: &mut GenomicDisplayPass,
     ) {
+        let (frames, top) = self.secondary_alignment_annotation_frames(panel_id, pass, pass.top);
+        self.session
+            .panels
+            .panel_mut(panel_id)
+            .track_frames
+            .extend(frames);
+        pass.top = top;
+    }
+
+    /// The annotation-pane group headers and summary frames of every alignment track after
+    /// the primary one, from `top` down, and where the next lane starts. Nothing is drawn or
+    /// changed.
+    pub(super) fn secondary_alignment_annotation_frames(
+        &self,
+        panel_id: PanelId,
+        pass: &GenomicDisplayPass,
+        mut top: f32,
+    ) -> (Vec<TrackFrame>, f32) {
+        let mut frames = Vec::new();
         let collapsed_annotation_group_members = &pass.collapsed_annotation_group_members;
         let annotation_group_headers_by_anchor = &pass.annotation_group_headers_by_anchor;
-        let mut top = pass.top;
         let secondary_tracks = self
             .session
             .alignment_tracks
@@ -168,26 +203,22 @@ impl Viewer {
                 annotation_group_headers_by_anchor.get(&track_id).copied()
             {
                 let bottom = top + 26.0;
-                self.session
-                    .panels
-                    .panel_mut(panel_id)
-                    .track_frames
-                    .push(TrackFrame {
-                        key: TrackFrameKey::Group {
-                            channel: ui::TrackPane::Annotation,
-                            id: group,
-                        },
+                frames.push(TrackFrame {
+                    key: TrackFrameKey::Group {
                         channel: ui::TrackPane::Annotation,
-                        name: format!("Group {group} · {members} tracks"),
-                        kind: TrackKind::Alignment,
-                        source_label: None,
-                        top,
-                        bottom,
-                        visible: true,
-                        collapsed: true,
-                        frozen_bottom: None,
-                        subtracks: Vec::new(),
-                    });
+                        id: group,
+                    },
+                    channel: ui::TrackPane::Annotation,
+                    name: format!("Group {group} · {members} tracks"),
+                    kind: TrackKind::Alignment,
+                    source_label: None,
+                    top,
+                    bottom,
+                    visible: true,
+                    collapsed: true,
+                    frozen_bottom: None,
+                    subtracks: Vec::new(),
+                });
                 top = bottom;
             }
             if annotation_group_collapsed {
@@ -246,13 +277,9 @@ impl Viewer {
                 frame.collapsed = !annotation_desired;
             }
             top = frame.bottom;
-            self.session
-                .panels
-                .panel_mut(panel_id)
-                .track_frames
-                .push(frame);
+            frames.push(frame);
         }
-        pass.top = top;
+        (frames, top)
     }
 
     /// Read-pane frame and scroll display cache entry for every read panel

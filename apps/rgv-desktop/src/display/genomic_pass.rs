@@ -315,16 +315,13 @@ impl Viewer {
     /// Appends the frames that exist only in the presentation tree, reflows
     /// the annotation pane (or removes it when the section is folded), and
     /// sorts the active panel's track frames.
-    #[allow(clippy::too_many_lines)]
     pub(super) fn settle_annotation_frames(
         &mut self,
         panel_id: PanelId,
         pass: &mut GenomicDisplayPass,
         alignment_track_groups: &[ui::TrackGroupChrome],
     ) {
-        let annotation_section_expanded = pass.annotation_section_expanded;
         let annotation_clip_top = pass.annotation_clip_top;
-        let mut top = pass.top;
         // Reference, gene models, alignment summaries, and every auxiliary
         // track belong to the independently scrollable annotation pane.
         pass.annotation_display
@@ -333,6 +330,59 @@ impl Viewer {
         pass.annotation_display
             .texts
             .append(&mut pass.pinned_display.texts);
+        let top = if pass.annotation_section_expanded {
+            let mut frames =
+                std::mem::take(&mut self.session.panels.panel_mut(panel_id).track_frames);
+            let top = self.settle_annotation_frame_list(
+                &mut frames,
+                &mut pass.annotation_display,
+                pass.top,
+                annotation_clip_top,
+                alignment_track_groups,
+            );
+            self.session.panels.panel_mut(panel_id).track_frames = frames;
+            #[cfg(debug_assertions)]
+            self.check_annotation_lane_layout(panel_id, pass, alignment_track_groups);
+            top
+        } else {
+            // Folding the section is a presentation gate, not a mutation of
+            // child rows. Remove only this render revision's annotation
+            // frames and primitives; their state and shared camera survive.
+            self.session
+                .panels
+                .panel_mut(panel_id)
+                .track_frames
+                .retain(|frame| frame.channel != ui::TrackPane::Annotation);
+            pass.annotation_display = DisplayList::default();
+            pass.pinned_display = DisplayList::default();
+            pass.visible_context_lanes.clear();
+            pass.context_lane_drafts.clear();
+            pass.pending_context_lanes.clear();
+            pass.unavailable_context_lanes.clear();
+            annotation_clip_top
+        };
+        self.session
+            .panels
+            .panel_mut(panel_id)
+            .track_frames
+            .sort_by(annotation_frame_order);
+        pass.top = top;
+    }
+
+    /// Settles a list of lane frames laid out in the order their lanes were made: adds the
+    /// headers of annotation groups and a header for every track of the presentation tree that
+    /// has no frame yet, then puts the annotation lanes in presentation order at the heights
+    /// the workspace gives them, moving what `display` holds of each with it. Returns where
+    /// the annotation lanes end.
+    #[allow(clippy::too_many_lines)]
+    pub(super) fn settle_annotation_frame_list(
+        &self,
+        frames: &mut Vec<TrackFrame>,
+        display: &mut DisplayList,
+        mut top: f32,
+        annotation_clip_top: f32,
+        alignment_track_groups: &[ui::TrackGroupChrome],
+    ) -> f32 {
         for group in alignment_track_groups
             .iter()
             .filter(|group| group.pane == ui::TrackPane::Annotation)
@@ -341,33 +391,22 @@ impl Viewer {
                 channel: ui::TrackPane::Annotation,
                 id: group.id,
             };
-            if self
-                .session
-                .panels
-                .panel(panel_id)
-                .track_frames
-                .iter()
-                .any(|frame| frame.key == key)
-            {
+            if frames.iter().any(|frame| frame.key == key) {
                 continue;
             }
-            self.session
-                .panels
-                .panel_mut(panel_id)
-                .track_frames
-                .push(TrackFrame {
-                    key,
-                    channel: ui::TrackPane::Annotation,
-                    name: format!("Group {} · {} tracks", group.id, group.members.len()),
-                    kind: TrackKind::Feature,
-                    source_label: None,
-                    top,
-                    bottom: top + 26.0,
-                    visible: true,
-                    collapsed: true,
-                    frozen_bottom: None,
-                    subtracks: Vec::new(),
-                });
+            frames.push(TrackFrame {
+                key,
+                channel: ui::TrackPane::Annotation,
+                name: format!("Group {} · {} tracks", group.id, group.members.len()),
+                kind: TrackKind::Feature,
+                source_label: None,
+                top,
+                bottom: top + 26.0,
+                visible: true,
+                collapsed: true,
+                frozen_bottom: None,
+                subtracks: Vec::new(),
+            });
             top += 26.0;
         }
         let mut annotation_fallback_frames = self
@@ -416,59 +455,39 @@ impl Viewer {
                 subtracks: Vec::new(),
             }
         }));
-        if annotation_section_expanded {
-            // Nor does a track put aside by the focus get a header to be restored from.
-            let annotation_fallback_frames = annotation_fallback_frames
-                .into_iter()
-                .filter(|frame| match frame.key {
-                    TrackFrameKey::Alignment(track_id) => !self.focus_hides_track(track_id),
-                    _ => true,
-                })
-                .collect::<Vec<_>>();
-            let _fallback_bottom = ensure_annotation_presentation_frames(
-                &self.session.track_presentation,
-                &mut self.session.panels.panel_mut(panel_id).track_frames,
-                &annotation_fallback_frames,
-                top,
-            );
-            let shared_annotation_frame_heights = self.shared_annotation_frame_heights.clone();
-            top = reflow_annotation_presentation_with_heights(
-                &self.session.track_presentation,
-                &mut self.session.panels.panel_mut(panel_id).track_frames,
-                &mut pass.annotation_display,
-                annotation_clip_top,
-                &shared_annotation_frame_heights,
-            );
-        } else {
-            // Folding the section is a presentation gate, not a mutation of
-            // child rows. Remove only this render revision's annotation
-            // frames and primitives; their state and shared camera survive.
-            self.session
-                .panels
-                .panel_mut(panel_id)
-                .track_frames
-                .retain(|frame| frame.channel != ui::TrackPane::Annotation);
-            pass.annotation_display = DisplayList::default();
-            pass.pinned_display = DisplayList::default();
-            pass.visible_context_lanes.clear();
-            pass.context_lane_drafts.clear();
-            pass.pending_context_lanes.clear();
-            pass.unavailable_context_lanes.clear();
-            top = annotation_clip_top;
-        }
-        self.session
-            .panels
-            .panel_mut(panel_id)
-            .track_frames
-            .sort_by(|left, right| {
-                left.channel
-                    .cmp(&right.channel)
-                    .then_with(|| left.top.total_cmp(&right.top))
-                    .then_with(|| left.bottom.total_cmp(&right.bottom))
-            });
-        pass.top = top;
+        // Nor does a track put aside by the focus get a header to be restored from.
+        let annotation_fallback_frames = annotation_fallback_frames
+            .into_iter()
+            .filter(|frame| match frame.key {
+                TrackFrameKey::Alignment(track_id) => !self.focus_hides_track(track_id),
+                _ => true,
+            })
+            .collect::<Vec<_>>();
+        let _fallback_bottom = ensure_annotation_presentation_frames(
+            &self.session.track_presentation,
+            frames,
+            &annotation_fallback_frames,
+            top,
+        );
+        reflow_annotation_presentation_with_heights(
+            &self.session.track_presentation,
+            frames,
+            display,
+            annotation_clip_top,
+            &self.shared_annotation_frame_heights,
+        )
     }
+}
 
+/// The order a panel's lane frames are kept in: by pane, then top to bottom.
+pub(super) fn annotation_frame_order(left: &TrackFrame, right: &TrackFrame) -> std::cmp::Ordering {
+    left.channel
+        .cmp(&right.channel)
+        .then_with(|| left.top.total_cmp(&right.top))
+        .then_with(|| left.bottom.total_cmp(&right.bottom))
+}
+
+impl Viewer {
     /// Reconciles the context scene, publishes the pane layout and scroll
     /// display cache, and rebuilds the active panel from that cache. Returns
     /// the measured annotation content height.

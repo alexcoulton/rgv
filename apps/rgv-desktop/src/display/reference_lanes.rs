@@ -49,6 +49,29 @@ pub(crate) fn append_reference_translation_lanes(
 }
 
 impl Viewer {
+    /// How tall the reference lane is: its header alone when folded, else the height it was
+    /// dragged to, else room for the bases and each translation frame.
+    pub(super) fn reference_lane_height(&self) -> f32 {
+        if !self.session.track_presentation.reference_content_visible {
+            return 26.0;
+        }
+        self.session
+            .track_presentation
+            .reference_preferred_height
+            .map_or_else(
+                || 49.0 + self.reference_translation_frames.len() as f32 * 20.0,
+                |height| height.clamp(80.0, 600.0),
+            )
+    }
+
+    /// How tall the pinned gene lane of `config` is: its saved height, held shorter while the
+    /// annotation pane is too short for all its lanes.
+    pub(super) fn pinned_gene_lane_height(&self, config: &rgv_core::TrackConfig) -> f32 {
+        let height = pinned_gene_track_height(config);
+        self.squished_annotation_height(TrackFrameKey::Auxiliary(config.id))
+            .map_or(height, |squished| height.min(squished))
+    }
+
     /// Reference sequence lane: bases, translation frames, and its frame.
     #[allow(clippy::too_many_lines)]
     pub(super) fn push_reference_lane(&mut self, panel_id: PanelId, pass: &mut GenomicDisplayPass) {
@@ -65,21 +88,7 @@ impl Viewer {
             let reference_expanded = self.session.track_presentation.reference_content_visible;
             let sequence_top = frame_top + 25.0;
             let translation_top = sequence_top + 23.0;
-            let natural_bottom = if reference_expanded {
-                frame_top + 49.0 + self.reference_translation_frames.len() as f32 * 20.0
-            } else {
-                frame_top + 26.0
-            };
-            let bottom = if reference_expanded {
-                self.session
-                    .track_presentation
-                    .reference_preferred_height
-                    .map_or(natural_bottom, |height| {
-                        frame_top + height.clamp(80.0, 600.0)
-                    })
-            } else {
-                frame_top + 26.0
-            };
+            let bottom = frame_top + self.reference_lane_height();
             let reference_context_interval = buffered_context_interval(
                 target_viewport,
                 self.session.panels.panel(panel_id).contig_length,
@@ -297,11 +306,7 @@ impl Viewer {
             let frame_top = top;
             // A density gesture may resize the scrollable stack, but persistent
             // context must not move the scroll clip boundary underneath it.
-            let height = pinned_gene_track_height(&config);
-            // Held shorter while the annotation pane is too short for all its lanes.
-            let height = self
-                .squished_annotation_height(TrackFrameKey::Auxiliary(config.id))
-                .map_or(height, |squished| height.min(squished));
+            let height = self.pinned_gene_lane_height(&config);
             let bottom = frame_top + height;
             if !config.collapsed {
                 let key = ContextLaneKey::Auxiliary(config.id);

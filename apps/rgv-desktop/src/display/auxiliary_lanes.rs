@@ -106,7 +106,92 @@ pub(crate) fn contig_absent_note(contig: &str) -> (&'static str, String) {
     )
 }
 
+/// What is settled about an annotation track's lane before it is drawn.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct AuxiliaryLaneShape {
+    pub(super) composite_visible: bool,
+    pub(super) member_content_visible: bool,
+    /// The lane's contents show.
+    pub(super) visible: bool,
+    pub(super) collapsed: bool,
+    pub(super) height: f32,
+}
+
 impl Viewer {
+    /// Whether the lane of `config` (with the `members` drawn in it) shows its contents, and
+    /// how tall it is. Decided from saved settings and, for a genotype matrix, the number of
+    /// samples loaded; nothing is drawn.
+    pub(super) fn auxiliary_lane_shape(
+        &self,
+        panel_id: PanelId,
+        config: &TrackConfig,
+        members: &[&TrackConfig],
+        viewport_interval: rgv_core::GenomicInterval,
+    ) -> AuxiliaryLaneShape {
+        let overlay_group = config.quantitative.overlay_group;
+        let composite_visible = overlay_group.is_none_or(|group| {
+            self.session
+                .track_presentation
+                .composite_content_visible(ui::TrackPane::Annotation, group)
+        });
+        let member_content_visible = members.iter().any(|member| member.visible);
+        let visible = composite_visible && member_content_visible;
+        let collapsed = !visible
+            || members
+                .iter()
+                .filter(|member| member.visible)
+                .all(|member| member.collapsed);
+        let height = if collapsed {
+            26.0
+        } else if config.kind == TrackKind::Variant && config.variant.show_genotypes {
+            let sample_count = self
+                .session
+                .panels
+                .panel(panel_id)
+                .track_snapshots
+                .iter()
+                .find(|snapshot| snapshot.id == config.id)
+                .and_then(|snapshot| match &snapshot.data {
+                    TrackSnapshotData::Variants(query) => Some(
+                        variant_sample_order(
+                            query,
+                            &config.variant,
+                            self.session.sample_metadata.as_ref(),
+                            self.selected_auxiliary_record(panel_id, config.id),
+                            Some((viewport_interval.start(), viewport_interval.end())),
+                        )
+                        .rows
+                        .len(),
+                    ),
+                    _ => None,
+                })
+                .unwrap_or(0);
+            if sample_count > 0 {
+                variant_track_height(sample_count, &config.variant).clamp(40.0, 24_000.0)
+            } else {
+                config.height.clamp(40.0, 1_200.0)
+            }
+        } else {
+            members
+                .iter()
+                .filter(|member| member.visible && !member.collapsed)
+                .map(|member| member.height.clamp(40.0, 1_200.0))
+                .reduce(f32::max)
+                .unwrap_or(40.0)
+        };
+        // Held shorter while the annotation pane is too short for all its lanes.
+        let height = self
+            .squished_annotation_height(TrackFrameKey::Auxiliary(config.id))
+            .map_or(height, |squished| height.min(squished));
+        AuxiliaryLaneShape {
+            composite_visible,
+            member_content_visible,
+            visible,
+            collapsed,
+            height,
+        }
+    }
+
     /// Every auxiliary track except the pinned gene model, with quantitative
     /// overlay groups drawn once at their first member.
     #[allow(clippy::too_many_lines)]
@@ -145,62 +230,15 @@ impl Viewer {
                 vec![*config]
             };
             let overlay_group = config.quantitative.overlay_group;
-            let composite_visible = overlay_group.is_none_or(|group| {
-                self.session
-                    .track_presentation
-                    .composite_content_visible(ui::TrackPane::Annotation, group)
-            });
-            let member_content_visible = members.iter().any(|member| member.visible);
-            let visible = composite_visible && member_content_visible;
-            let collapsed = !visible
-                || members
-                    .iter()
-                    .filter(|member| member.visible)
-                    .all(|member| member.collapsed);
+            let AuxiliaryLaneShape {
+                composite_visible,
+                member_content_visible,
+                visible,
+                collapsed,
+                height,
+            } = self.auxiliary_lane_shape(panel_id, config, &members, viewport_interval);
             let effective_copy_number_settings = config.copy_number.clone();
             let effective_mutation_settings = config.mutation.clone();
-            let height = if collapsed {
-                26.0
-            } else if config.kind == TrackKind::Variant && config.variant.show_genotypes {
-                let sample_count = self
-                    .session
-                    .panels
-                    .panel(panel_id)
-                    .track_snapshots
-                    .iter()
-                    .find(|snapshot| snapshot.id == config.id)
-                    .and_then(|snapshot| match &snapshot.data {
-                        TrackSnapshotData::Variants(query) => Some(
-                            variant_sample_order(
-                                query,
-                                &config.variant,
-                                self.session.sample_metadata.as_ref(),
-                                self.selected_auxiliary_record(panel_id, config.id),
-                                Some((viewport_interval.start(), viewport_interval.end())),
-                            )
-                            .rows
-                            .len(),
-                        ),
-                        _ => None,
-                    })
-                    .unwrap_or(0);
-                if sample_count > 0 {
-                    variant_track_height(sample_count, &config.variant).clamp(40.0, 24_000.0)
-                } else {
-                    config.height.clamp(40.0, 1_200.0)
-                }
-            } else {
-                members
-                    .iter()
-                    .filter(|member| member.visible && !member.collapsed)
-                    .map(|member| member.height.clamp(40.0, 1_200.0))
-                    .reduce(f32::max)
-                    .unwrap_or(40.0)
-            };
-            // Held shorter while the annotation pane is too short for all its lanes.
-            let height = self
-                .squished_annotation_height(TrackFrameKey::Auxiliary(config.id))
-                .map_or(height, |squished| height.min(squished));
             let bottom = top + height;
             let mut subtracks = quantitative_overlay_subtracks(&members, top, height);
             if visible && !collapsed {

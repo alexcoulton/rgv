@@ -38,6 +38,7 @@ pub(crate) mod auxiliary;
 pub(crate) mod auxiliary_lanes;
 mod genomic_pass;
 pub(crate) mod hit_test;
+mod lane_layout;
 pub(crate) mod presented_labels;
 pub(crate) mod reference_lanes;
 
