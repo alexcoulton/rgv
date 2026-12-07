@@ -829,6 +829,24 @@ impl Viewer {
                 });
                 self.window.request_redraw();
             }
+            // Shows and counts this many bases either side of the gene of the splicing
+            // comparison on screen; 0 shows the gene alone.
+            AutomationOptionScope::Workspace if key == "splicing_flank" => {
+                let flank = value
+                    .as_u64()
+                    .or_else(|| value.get("bases").and_then(serde_json::Value::as_u64))
+                    .ok_or_else(|| anyhow::anyhow!("{key} is a number of bases"))?;
+                anyhow::ensure!(
+                    flank <= rgv_core::SplicingView::MAXIMUM_FLANK,
+                    "{key}: at most {} bases",
+                    rgv_core::SplicingView::MAXIMUM_FLANK
+                );
+                anyhow::ensure!(
+                    self.session.tabs.current_splicing().is_some(),
+                    "{key}: the tab on screen is not a splicing comparison"
+                );
+                self.apply_splicing_request(crate::splicing::tab::SplicingRequest::Flank(flank));
+            }
             AutomationOptionScope::Workspace if key == "open_dialog" => {
                 use crate::ui::TrackFrameKey;
                 let track = |name: &str| {

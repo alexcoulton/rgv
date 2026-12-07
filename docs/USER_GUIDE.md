@@ -523,7 +523,15 @@ members. If parent columns are unavailable, RGV states that it is retaining VCF 
   can be seen. There the junction is already selected, so it can be found among the lanes:
   its arc is picked out in the Sashimi lane of the sample you clicked, as if you had clicked
   it there, and that sample is brought to the top. Click anywhere else to let it go. The tab
-  is named after the junction, such as "BTF3 · exons 4 to 5". The right-click menu of a gene offers the comparison too. **Export SVG** saves the figure as it is on screen, on a light ground. The
+  is named after the junction, such as "BTF3 · exons 4 to 5". The right-click menu of a gene offers the comparison too.
+  **Flank** widens the comparison past the ends of the gene, by 1 kb to 100 kb either side,
+  so what is upstream and downstream of it (a promoter, an insertion, a neighbouring gene's
+  exon) is counted and drawn too, and named **Upstream** and **Downstream** under the plot.
+  With introns squeezed, the 10 kb of each flank nearest the gene are drawn to scale and the
+  rest of a longer flank is squeezed as a long intron is. A junction with one end inside what
+  is shown and the other outside is drawn running off that edge, with its reads and how far on
+  its other end lies, such as "43 · +1.9 kb"; click it to widen the flank until all of it is
+  in view. Junctions wholly outside what is shown are not drawn. **Export SVG** saves the figure as it is on screen, on a light ground. The
   comparison covers one gene and does not pan or zoom; open another for another gene. Its
   counts are of every read that passes each track's filters, taken in one pass that keeps no
   read, so it works however deep the gene and costs almost no memory. It is a tab like any

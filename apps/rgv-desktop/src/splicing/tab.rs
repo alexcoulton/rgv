@@ -29,10 +29,36 @@ pub(crate) struct SplicingRowFrame {
 #[derive(Clone, Debug)]
 pub(crate) struct SplicingFrame {
     pub(crate) view: SplicingView,
+    /// The span shown and counted: the gene with its flank, kept within the sequence.
+    pub(crate) shown: (u64, u64),
     pub(crate) rows: Vec<SplicingRowFrame>,
-    /// The reference bases of the gene's span, forward strand, when the reference is a local
-    /// file: for the sequence drawn when zoomed in and the motif at each end of a junction.
+    /// The reference bases of the span shown, forward strand, from `shown.0`: for the sequence
+    /// drawn when zoomed in and the motif at each end of a junction.
     pub(crate) reference: Option<std::sync::Arc<Vec<u8>>>,
+}
+
+/// The flanks offered in the comparison's toolbar, in bases either side of the gene.
+const FLANK_CHOICES: [u64; 6] = [0, 1_000, 5_000, 10_000, 50_000, 100_000];
+
+/// The flank that would bring all of the junction `start..end` into view with some ground past
+/// its far end, rounded up to a round length. `None` when it is already shown or lies further
+/// than a flank reaches.
+fn flank_holding(view: &SplicingView, start: u64, end: u64) -> Option<u64> {
+    let needed = view
+        .start
+        .saturating_sub(start)
+        .max(end.saturating_sub(view.end));
+    if needed <= view.flank {
+        return None;
+    }
+    let roomy = needed + (needed / 10).max(200);
+    let step = match roomy {
+        0..=10_000 => 500,
+        10_001..=100_000 => 5_000,
+        _ => 50_000,
+    };
+    let flank = roomy.div_ceil(step) * step;
+    (flank <= SplicingView::MAXIMUM_FLANK).then_some(flank)
 }
 
 /// The longest gene whose reference sequence is read for the comparison.
@@ -173,6 +199,8 @@ pub(crate) enum SplicingRequest {
     MinimumReads(u32),
     SharedScale(bool),
     Squeeze(bool),
+    /// Show and count this many bases either side of the gene.
+    Flank(u64),
     /// The figure as SVG text, to be written where the user says.
     ExportSvg(String),
     /// Show this junction's reads in a tab of tracks.
@@ -250,6 +278,7 @@ pub(crate) fn gene_of(
         minimum_reads: 10,
         shared_scale: true,
         squeeze: true,
+        flank: 0,
     })
 }
 
@@ -370,6 +399,27 @@ impl Viewer {
             .as_ref()
             .map(crate::sources::source_path);
         let remote_reference_index_url = self.session.remote_reference_index_url.clone();
+        // The flank stops at the end of the sequence, as the files compared give its length.
+        let sequence_length = view.tracks.iter().find_map(|track_id| {
+            let track = self
+                .session
+                .alignment_tracks
+                .iter()
+                .find(|track| track.config.id == *track_id)?;
+            let dictionary = track.dictionary.as_ref()?;
+            rgv_core::contig_spellings(&view.contig)
+                .into_iter()
+                .find_map(|spelling| dictionary.id_by_name(&spelling))
+                .and_then(|id| dictionary.get(id))
+                .map(rgv_core::Contig::length)
+        });
+        let shown = {
+            let (start, end) = view.shown_span();
+            (
+                start,
+                sequence_length.map_or(end, |length| end.min(length).max(view.end)),
+            )
+        };
         let mut rows = Vec::with_capacity(view.tracks.len());
         for track_id in &view.tracks {
             let Some(track) = self
@@ -413,8 +463,8 @@ impl Viewer {
             let key = CountsKey {
                 track_id: *track_id,
                 contig,
-                start: view.start,
-                end: view.end,
+                start: shown.0,
+                end: shown.1,
                 filters: options.fingerprint(),
             };
             if self.splice_counts.state(&key).is_none() {
@@ -442,11 +492,13 @@ impl Viewer {
         }
         let reference = self.splicing_reference(
             &view,
+            shown,
             reference_path.as_deref(),
             remote_reference_index_url.as_deref(),
         );
         Some(SplicingFrame {
             view,
+            shown,
             rows,
             reference,
         })
@@ -460,17 +512,13 @@ impl Viewer {
     fn splicing_reference(
         &self,
         view: &SplicingView,
+        shown: (u64, u64),
         reference_path: Option<&std::path::Path>,
         remote_index_url: Option<&str>,
     ) -> Option<std::sync::Arc<Vec<u8>>> {
         let path = reference_path?;
         let id = egui::Id::new("splicing-comparison-reference");
-        let key = (
-            path.to_path_buf(),
-            view.contig.clone(),
-            view.start,
-            view.end,
-        );
+        let key = (path.to_path_buf(), view.contig.clone(), shown.0, shown.1);
         if let Some(held) = self
             .egui_context
             .data(|data| data.get_temp::<std::sync::Arc<HeldReference>>(id))
@@ -489,7 +537,7 @@ impl Viewer {
         self.egui_context.data_mut(|data| {
             data.insert_temp(id, std::sync::Arc::clone(&held));
         });
-        if view.end.saturating_sub(view.start) > MAXIMUM_REFERENCE_SPAN {
+        if shown.1.saturating_sub(shown.0) > MAXIMUM_REFERENCE_SPAN {
             return None;
         }
         let options = rgv_hts::FastaOpenOptions {
@@ -540,6 +588,11 @@ impl Viewer {
             SplicingRequest::Squeeze(squeeze) => {
                 if let Some(view) = self.session.tabs.current_splicing_mut() {
                     view.squeeze = squeeze;
+                }
+            }
+            SplicingRequest::Flank(flank) => {
+                if let Some(view) = self.session.tabs.current_splicing_mut() {
+                    view.flank = flank.min(SplicingView::MAXIMUM_FLANK);
                 }
             }
             SplicingRequest::Retry => self.splice_counts.forget_failures(),
@@ -925,12 +978,13 @@ fn scene_rows(frame: &SplicingFrame) -> Vec<Row<'_>> {
         .collect()
 }
 
-fn gene_model(view: &SplicingView) -> GeneModel {
+fn gene_model(view: &SplicingView, shown: (u64, u64)) -> GeneModel {
     GeneModel {
         name: view.gene.clone(),
         contig: view.contig.clone(),
         start: view.start,
         end: view.end,
+        shown,
         forward: view.forward,
         exons: view.exons.clone(),
         coding: view.coding,
@@ -971,7 +1025,7 @@ pub(crate) fn show_splicing_tab(
             shared_scale: frame.view.shared_scale,
             squeeze: frame.view.squeeze,
         };
-        let gene = gene_model(&frame.view);
+        let gene = gene_model(&frame.view, frame.shown);
         let rows = scene_rows(frame);
         let loading = frame
             .rows
@@ -1040,6 +1094,34 @@ pub(crate) fn show_splicing_tab(
                 if bar_ui.checkbox(&mut squeeze, "Squeeze introns").changed() {
                     request = Some(SplicingRequest::Squeeze(squeeze));
                 }
+                // The ground either side of the gene: what is upstream and downstream of it.
+                let flank_text = |flank: u64| {
+                    if flank == 0 {
+                        "None".to_owned()
+                    } else {
+                        super::scene::length_text(flank)
+                    }
+                };
+                bar_ui.label("Flank");
+                egui::ComboBox::from_id_salt("splicing-flank")
+                    .selected_text(flank_text(frame.view.flank))
+                    .width(76.0)
+                    .show_ui(bar_ui, |ui| {
+                        for flank in FLANK_CHOICES {
+                            if ui
+                                .selectable_label(frame.view.flank == flank, flank_text(flank))
+                                .clicked()
+                                && frame.view.flank != flank
+                            {
+                                request = Some(SplicingRequest::Flank(flank));
+                            }
+                        }
+                    })
+                    .response
+                    .on_hover_text(
+                        "Bases shown and counted either side of the gene, for what happens \
+                         upstream and downstream of it",
+                    );
                 if failed && bar_ui.button("Try again").clicked() {
                     request = Some(SplicingRequest::Retry);
                 }
@@ -1052,8 +1134,8 @@ pub(crate) fn show_splicing_tab(
                 let camera_id = egui::Id::new((
                     "splicing-camera",
                     frame.view.gene.as_str(),
-                    frame.view.start,
-                    frame.view.end,
+                    frame.shown.0,
+                    frame.shown.1,
                 ));
                 let mut camera = ui
                     .ctx()
@@ -1234,7 +1316,7 @@ pub(crate) fn show_splicing_tab(
                                 origin,
                                 &scene,
                                 reference,
-                                frame.view.start,
+                                frame.shown.0,
                             );
                         }
                         let (Some(pointer), Some(target)) = (pointer, target) else {
@@ -1243,18 +1325,27 @@ pub(crate) fn show_splicing_tab(
                         match target {
                             SceneTarget::Junction(arc) => {
                                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                                // A junction that runs off the edge is brought into view by
+                                // widening the flank to hold it; one too far for that, and
+                                // every junction wholly shown, opens its reads.
+                                let widened = arc
+                                    .leaves
+                                    .and_then(|_| flank_holding(&frame.view, arc.start, arc.end));
                                 if response.clicked() {
-                                    request = Some(SplicingRequest::OpenJunction {
-                                        start: arc.start,
-                                        end: arc.end,
-                                        row: arc.row,
-                                        reads: arc.depth,
+                                    request = Some(match widened {
+                                        Some(flank) => SplicingRequest::Flank(flank),
+                                        None => SplicingRequest::OpenJunction {
+                                            start: arc.start,
+                                            end: arc.end,
+                                            row: arc.row,
+                                            reads: arc.depth,
+                                        },
                                     });
                                 }
                                 let motif = frame.reference.as_deref().and_then(|reference| {
                                     splice_motif(
                                         reference,
-                                        frame.view.start,
+                                        frame.shown.0,
                                         arc.start,
                                         arc.end,
                                         frame.view.forward,
@@ -1268,6 +1359,7 @@ pub(crate) fn show_splicing_tab(
                                     arc.start,
                                     arc.end,
                                     motif.as_deref(),
+                                    widened,
                                 );
                             }
                             SceneTarget::Depth {
@@ -1558,6 +1650,7 @@ fn junction_card(
     start: u64,
     end: u64,
     motif: Option<&str>,
+    widened: Option<u64>,
 ) {
     // The first and last bases of the intron, and the two bases at each end of it, which
     // tell a real splice site (GT–AG, nearly always) from an alignment's guess.
@@ -1576,7 +1669,14 @@ fn junction_card(
         ui,
         pointer,
         within,
-        &format!("Junction · {} bp skipped", grouped(end - start)),
+        &match super::scene::reach_beyond(frame.shown, start, end) {
+            Some((_, beyond)) => format!(
+                "Junction · {} bp skipped · one end {} past what is shown",
+                grouped(end - start),
+                super::scene::length_text(beyond)
+            ),
+            None => format!("Junction · {} bp skipped", grouped(end - start)),
+        },
         &place,
         &sample_lines(frame, |counts| {
             counts
@@ -1585,7 +1685,13 @@ fn junction_card(
                 .find(|junction| junction.start == start && junction.end == end)
                 .map_or(0, |junction| junction.depth)
         }),
-        Some("Click to see its reads in a tab of tracks"),
+        Some(&match widened {
+            Some(flank) => format!(
+                "Click to widen the flank to {} and show all of it",
+                super::scene::length_text(flank)
+            ),
+            None => "Click to see its reads in a tab of tracks".to_owned(),
+        }),
     );
 }
 
@@ -1607,6 +1713,9 @@ fn depth_card(
         within,
         if one_base {
             "Depth"
+        } else if piece.squeezed && (piece.end <= frame.view.start || piece.start >= frame.view.end)
+        {
+            "Greatest depth · squeezed flank"
         } else if piece.squeezed {
             "Greatest depth · squeezed intron"
         } else {
@@ -1636,10 +1745,29 @@ fn model_card(
     piece: super::axis::AxisPiece,
     exon_number: Option<(usize, usize)>,
 ) {
-    let heading = match exon_number {
-        Some((number, total)) => format!("Exon {number} of {total} · {}", frame.view.gene),
-        None if piece.squeezed => format!("Intron · squeezed · {}", frame.view.gene),
-        None => format!("Intron · {}", frame.view.gene),
+    // A piece outside the gene is its flank, named by where it lies along the transcript.
+    let flank = if piece.end <= frame.view.start {
+        Some(frame.view.forward != Some(false))
+    } else if piece.start >= frame.view.end {
+        Some(frame.view.forward == Some(false))
+    } else {
+        None
+    };
+    let heading = match (exon_number, flank) {
+        (Some((number, total)), _) => format!("Exon {number} of {total} · {}", frame.view.gene),
+        (None, Some(upstream)) => format!(
+            "{} of {}{}",
+            match (frame.view.forward, upstream) {
+                (None, true) => "Before the start",
+                (None, false) => "After the end",
+                (_, true) => "Upstream",
+                (_, false) => "Downstream",
+            },
+            frame.view.gene,
+            if piece.squeezed { " · squeezed" } else { "" }
+        ),
+        (None, None) if piece.squeezed => format!("Intron · squeezed · {}", frame.view.gene),
+        (None, None) => format!("Intron · {}", frame.view.gene),
     };
     card(
         ui,
@@ -1664,6 +1792,39 @@ fn model_card(
 #[cfg(test)]
 mod camera_and_motif_tests {
     use super::{Camera, PLOT_MARGIN, splice_motif, usual_splice_motif};
+
+    #[test]
+    fn the_flank_that_holds_a_junction_is_round_and_has_room_past_its_far_end() {
+        let view = |flank: u64| rgv_core::SplicingView {
+            gene: "GENE".to_owned(),
+            contig: "chr1".to_owned(),
+            start: 100_000,
+            end: 110_000,
+            forward: Some(true),
+            exons: vec![(100_000, 110_000)],
+            coding: None,
+            tracks: Vec::new(),
+            minimum_reads: 10,
+            shared_scale: true,
+            squeeze: true,
+            flank,
+        };
+        // 1,900 bases past the end: 1,900 and a little room, rounded up to 500s.
+        assert_eq!(
+            super::flank_holding(&view(0), 105_000, 111_900),
+            Some(2_500)
+        );
+        // 12,400 before the start: rounded up to 5,000s.
+        assert_eq!(
+            super::flank_holding(&view(1_000), 87_600, 104_000),
+            Some(15_000)
+        );
+        // Already shown, and too far for any flank.
+        assert_eq!(super::flank_holding(&view(5_000), 96_000, 104_000), None);
+        assert_eq!(super::flank_holding(&view(0), 105_000, 9_000_000), None);
+        assert_eq!(view(5_000).shown_span(), (95_000, 115_000));
+        assert_eq!(view(200_000).shown_span().0, 0);
+    }
 
     #[test]
     fn zooming_keeps_the_place_under_the_pointer_where_it_is() {

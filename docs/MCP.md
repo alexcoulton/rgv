@@ -176,7 +176,8 @@ showing, over the selected gene or the gene at the middle of the view) as a tab;
 With a comparison on screen, `operation: "splicing_junction"` with a `track_id`, `start` and
 `end` (zero-based, half-open intron) opens that junction in a tab of tracks as a click on its
 arc in that track's row does: selected in that track's Sashimi lane, with that sample at the
-top, and the tab named after it.
+top, and the tab named after it. The workspace option `splicing_flank` (a number of bases, 0
+to 2,000,000) sets how far either side of its gene the comparison on screen shows and counts.
 Row visibility (`presentation_node_visible`, `presentation_group_visible`,
 `presentation_composite_visible`) belongs to the tab on screen; every other presentation
 setting is shared by all tabs.

@@ -74,6 +74,37 @@ pub(crate) struct ArcTarget {
     pub(crate) width: f32,
     /// Where its count is written, when there was room: corner and size.
     pub(crate) chip: Option<([f32; 2], [f32; 2])>,
+    /// Set when one end lies outside what is shown: the arc then runs off that edge.
+    pub(crate) leaves: Option<Leaves>,
+}
+
+/// Which side of the span shown a junction's far end lies on, in genome order.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Leaves {
+    Before,
+    After,
+}
+
+/// How far past the edge of `shown` the junction `start..end` reaches, when one end of it
+/// lies inside and the other outside.
+pub(crate) fn reach_beyond(shown: (u64, u64), start: u64, end: u64) -> Option<(Leaves, u64)> {
+    let inside = |position: u64| position >= shown.0 && position <= shown.1;
+    match (inside(start), inside(end)) {
+        (true, false) => Some((Leaves::After, end - shown.1)),
+        (false, true) => Some((Leaves::Before, shown.0 - start)),
+        _ => None,
+    }
+}
+
+/// A length in bases as it is said: `850 bp`, `12.4 kb`, `1.2 Mb`.
+pub(crate) fn length_text(bases: u64) -> String {
+    if bases < 1_000 {
+        format!("{bases} bp")
+    } else if bases < 1_000_000 {
+        format!("{:.1} kb", bases as f64 / 1.0e3)
+    } else {
+        format!("{:.1} Mb", bases as f64 / 1.0e6)
+    }
 }
 
 impl ArcTarget {
@@ -212,6 +243,8 @@ pub(crate) struct GeneModel {
     pub(crate) contig: String,
     pub(crate) start: u64,
     pub(crate) end: u64,
+    /// The span drawn: the gene, with any flank either side of it.
+    pub(crate) shown: (u64, u64),
     /// `Some(true)` forward, `Some(false)` reverse.
     pub(crate) forward: Option<bool>,
     pub(crate) exons: Vec<(u64, u64)>,
@@ -287,6 +320,9 @@ pub(crate) const MAXIMUM_ROW_HEIGHT: f32 = 260.0;
 pub(crate) const MODEL_LINE: f32 = 46.0;
 /// Width a squeezed intron is drawn at.
 pub(crate) const SQUEEZE_WIDTH: f32 = 72.0;
+/// How much of a flank, nearest the gene, is drawn to scale when introns are squeezed; the
+/// rest of a longer flank is squeezed as a long intron is.
+pub(crate) const FLANK_TO_SCALE: u64 = 10_000;
 
 /// A number with thousands separators.
 pub(crate) fn grouped(value: u64) -> String {
@@ -317,24 +353,40 @@ pub(crate) fn scale_top(maximum: u32) -> u32 {
 
 /// The axis the scene of this width draws on.
 pub(crate) fn scene_axis(gene: &GeneModel, width: f32, options: SceneOptions) -> SqueezedAxis {
-    SqueezedAxis::new(
-        (gene.start, gene.end),
+    let shown = (gene.shown.0.min(gene.start), gene.shown.1.max(gene.end));
+    SqueezedAxis::with_kept(
+        shown,
         &gene.exons,
+        &[
+            (
+                gene.start.saturating_sub(FLANK_TO_SCALE).max(shown.0),
+                gene.start,
+            ),
+            (gene.end, (gene.end + FLANK_TO_SCALE).min(shown.1)),
+        ],
         (width - GUTTER_WIDTH - 2.0 * PLOT_MARGIN).max(100.0),
         SQUEEZE_WIDTH,
         options.squeeze,
     )
 }
 
-/// Junctions of `counts` that lie within the gene and have at least the asked reads.
+/// Junctions of `counts` with at least the asked reads that are drawn: those within the span
+/// shown, and those with one end in it, which say which side the other end is on.
 fn shown_junctions<'a>(
     counts: &'a SpliceCounts,
     gene: &GeneModel,
     minimum_reads: u32,
-) -> impl Iterator<Item = &'a JunctionEvidence> {
-    let (start, end) = (gene.start, gene.end);
-    counts.junctions.iter().filter(move |junction| {
-        junction.depth >= minimum_reads.max(1) && junction.start >= start && junction.end <= end
+) -> impl Iterator<Item = (&'a JunctionEvidence, Option<Leaves>)> {
+    let shown = (gene.shown.0.min(gene.start), gene.shown.1.max(gene.end));
+    counts.junctions.iter().filter_map(move |junction| {
+        if junction.depth < minimum_reads.max(1) {
+            return None;
+        }
+        if junction.start >= shown.0 && junction.end <= shown.1 {
+            return Some((junction, None));
+        }
+        reach_beyond(shown, junction.start, junction.end)
+            .map(|(leaves, _)| (junction, Some(leaves)))
     })
 }
 
@@ -392,7 +444,7 @@ pub(crate) fn build_scene(
         .iter()
         .filter_map(|row| match row.data {
             RowData::Ready(counts) => shown_junctions(counts, gene, options.minimum_reads)
-                .map(|junction| junction.depth)
+                .map(|(junction, _)| junction.depth)
                 .max(),
             _ => None,
         })
@@ -471,7 +523,7 @@ pub(crate) fn build_scene(
             shared_junction
         } else {
             shown_junctions(counts, gene, options.minimum_reads)
-                .map(|junction| junction.depth)
+                .map(|(junction, _)| junction.depth)
                 .max()
                 .unwrap_or(0)
         }
@@ -527,12 +579,64 @@ pub(crate) fn build_scene(
         // Junctions, widest span first so the short ones are drawn over the long.
         let mut junctions =
             shown_junctions(counts, gene, options.minimum_reads).collect::<Vec<_>>();
-        junctions.sort_by_key(|junction| std::cmp::Reverse(junction.end - junction.start));
+        junctions.sort_by_key(|(junction, _)| std::cmp::Reverse(junction.end - junction.start));
         let highest = top + 12.0;
+        let shown = (gene.shown.0.min(gene.start), gene.shown.1.max(gene.end));
         // Counts are written after every arc of the row, the strongest junctions first, so
         // each takes the apex of its arc unless a stronger one's count is already there.
         let mut labels: Vec<usize> = Vec::new();
-        for junction in junctions {
+        for (junction, leaves) in junctions {
+            if let Some(leaves) = leaves {
+                // One end is outside what is shown: the arc rises from the end that is here
+                // and runs level off that edge, with how far away the other end is.
+                let weight = (junction.depth as f32 / junction_top as f32).sqrt();
+                let (inner, edge_x, outward) = match leaves {
+                    Leaves::After => (junction.start, plot_left + axis.width(), 1.0),
+                    Leaves::Before => (junction.end, plot_left, -1.0),
+                };
+                let inner_x = x_of(inner);
+                let inner_y = match leaves {
+                    Leaves::After => level(counts.depth_over(inner.saturating_sub(3), inner)),
+                    Leaves::Before => level(counts.depth_over(inner, inner + 3)),
+                }
+                .min(baseline - 4.0);
+                let reach = (edge_x - inner_x).abs();
+                let rise = (reach * 0.6).clamp(26.0, row_height * 0.5);
+                let level_y = (inner_y - rise).max(highest);
+                let end_x = edge_x + outward * (PLOT_MARGIN - 12.0);
+                let arc = ArcTarget {
+                    row: index,
+                    start: junction.start,
+                    end: junction.end,
+                    depth: junction.depth,
+                    from: [inner_x, inner_y],
+                    control: [inner_x, level_y],
+                    to: [end_x, level_y],
+                    width: 1.5 + 5.0 * weight,
+                    chip: None,
+                    leaves: Some(leaves),
+                };
+                shapes.push(Shape::Arc {
+                    from: arc.from,
+                    control: arc.control,
+                    to: arc.to,
+                    color: row.color,
+                    width: arc.width,
+                    junction: (arc.start, arc.end),
+                });
+                // A chevron past the edge: the junction goes on that way.
+                for dy in [-5.0, 5.0] {
+                    shapes.push(Shape::Line {
+                        from: [end_x - outward * 2.0, level_y + dy],
+                        to: [end_x + outward * 5.0, level_y],
+                        color: row.color,
+                        width: 2.0,
+                    });
+                }
+                labels.push(arcs.len());
+                arcs.push(arc);
+                continue;
+            }
             let (from_x, to_x) = (x_of(junction.start), x_of(junction.end));
             // An arc leaves the top of the coverage beside each of its ends.
             let from_y = level(counts.depth_over(junction.start.saturating_sub(3), junction.start))
@@ -554,6 +658,7 @@ pub(crate) fn build_scene(
                 to: [to_x, to_y],
                 width: 1.5 + 5.0 * weight,
                 chip: None,
+                leaves: None,
             };
             shapes.push(Shape::Arc {
                 from: arc.from,
@@ -570,12 +675,42 @@ pub(crate) fn build_scene(
         let mut placed: Vec<([f32; 2], [f32; 2])> = Vec::new();
         for arc_index in labels {
             let arc = arcs[arc_index];
-            let label = grouped(u64::from(arc.depth));
-            let size = [label.len() as f32 * 7.2 + 10.0, 18.0];
-            // The apex first, then further along the arc either way.
-            let spot = [0.5_f32, 0.36, 0.64, 0.24, 0.76].into_iter().find_map(|t| {
+            // A junction that runs off the edge says how far on its other end is.
+            let label = match reach_beyond(shown, arc.start, arc.end) {
+                Some((_, beyond)) => format!(
+                    "{} · +{}",
+                    grouped(u64::from(arc.depth)),
+                    length_text(beyond)
+                ),
+                None => grouped(u64::from(arc.depth)),
+            };
+            let size = [label.chars().count() as f32 * 7.2 + 10.0, 18.0];
+            // Counts stay within the plot and its margins, where the edge arcs end.
+            let (least, most) = (
+                plot_left - PLOT_MARGIN + 2.0,
+                (plot_left + axis.width() + PLOT_MARGIN - 2.0 - size[0])
+                    .max(plot_left - PLOT_MARGIN + 2.0),
+            );
+            // The apex first, then further along the arc either way. A junction that runs off
+            // the edge is short and easily crowded, and its count is what says something lies
+            // beyond: it may also be written above its arc.
+            let lifts: &[f32] = if arc.leaves.is_some() {
+                &[0.0, 22.0, 44.0, 66.0]
+            } else {
+                &[0.0]
+            };
+            let spots = lifts
+                .iter()
+                .flat_map(|lift| [0.5_f32, 0.36, 0.64, 0.24, 0.76].map(|t| (t, *lift)));
+            let row_top = arc.row as f32 * row_height + 2.0;
+            let spot = spots.into_iter().find_map(|(t, lift)| {
                 let point = arc.point(t);
-                let min = [point[0] - size[0] * 0.5, point[1] - 9.0];
+                let point = [point[0], (point[1] - lift).max(row_top + 9.0)];
+                let min = [
+                    (point[0] - size[0] * 0.5).clamp(least, most),
+                    point[1] - 9.0,
+                ];
+                let point = [min[0] + size[0] * 0.5, point[1]];
                 let clear = placed.iter().all(|(other_min, other_size)| {
                     min[0] + size[0] + 2.0 <= other_min[0]
                         || other_min[0] + other_size[0] + 2.0 <= min[0]
@@ -648,12 +783,50 @@ pub(crate) fn build_scene(
         bold: false,
     });
     let model_y = top + MODEL_LINE;
+    // The gene's own line is drawn strongly; the flank either side of it faintly, and named
+    // by where it lies along the transcript.
+    let (gene_left, gene_right) = (x_of(gene.start), x_of(gene.end));
     shapes.push(Shape::Line {
         from: [plot_left, model_y],
         to: [plot_left + axis.width(), model_y],
+        color: palette.line,
+        width: 1.0,
+    });
+    shapes.push(Shape::Line {
+        from: [gene_left, model_y],
+        to: [gene_right, model_y],
         color: palette.weak,
         width: 1.5,
     });
+    for (left, right, before) in [
+        (plot_left, gene_left, true),
+        (gene_right, plot_left + axis.width(), false),
+    ] {
+        if right - left < 70.0 {
+            continue;
+        }
+        shapes.push(Shape::Line {
+            from: [if before { right } else { left }, model_y - 9.0],
+            to: [if before { right } else { left }, model_y + 9.0],
+            color: palette.weak,
+            width: 1.0,
+        });
+        shapes.push(Shape::Text {
+            at: [(left + right) * 0.5, model_y + 30.0],
+            text: match (gene.forward, before) {
+                (Some(true), true) | (Some(false), false) => "Upstream",
+                (Some(true), false) | (Some(false), true) => "Downstream",
+                (None, true) => "Before the gene",
+                (None, false) => "After the gene",
+            }
+            .to_owned(),
+            size: 11.5,
+            anchor: Anchor::Middle,
+            color: palette.weak,
+            mono: false,
+            bold: false,
+        });
+    }
     let mut exon_number = 0;
     let exon_total = axis.pieces().iter().filter(|piece| piece.exon).count();
     let mut last_label_right = f32::NEG_INFINITY;
@@ -742,7 +915,8 @@ pub(crate) fn build_scene(
         color: palette.line,
         width: 1.0,
     });
-    for (position, anchor) in [(gene.start, Anchor::Start), (gene.end, Anchor::End)] {
+    let shown = (gene.shown.0.min(gene.start), gene.shown.1.max(gene.end));
+    for (position, anchor) in [(shown.0, Anchor::Start), (shown.1, Anchor::End)] {
         let x = x_of(position);
         shapes.push(Shape::Line {
             from: [x, ruler_y],
@@ -936,6 +1110,7 @@ mod tests {
             contig: "chr1".to_owned(),
             start: 1_000,
             end: 9_000,
+            shown: (1_000, 9_000),
             forward: Some(true),
             exons: vec![(1_000, 1_400), (4_000, 4_300), (8_500, 9_000)],
             coding: None,
@@ -981,11 +1156,12 @@ mod tests {
     }
 
     #[test]
-    fn junctions_below_the_minimum_or_leaving_the_gene_are_not_drawn() {
+    fn junctions_below_the_minimum_or_wholly_outside_are_not_drawn() {
         let counts = counts(vec![
             junction(1_400, 4_000, 500),
             junction(4_300, 8_500, 9),
-            junction(500, 4_000, 800),
+            junction(200, 600, 800),
+            junction(500, 9_500, 800),
         ]);
         let rows = [Row {
             name: "sample",
@@ -995,6 +1171,88 @@ mod tests {
         let scene = build_scene(&gene(), &rows, [1_200.0, 400.0], OPTIONS, Palette::LIGHT);
         assert_eq!(scene.arcs.len(), 1);
         assert_eq!((scene.arcs[0].start, scene.arcs[0].end), (1_400, 4_000));
+        assert_eq!(scene.arcs[0].leaves, None);
+    }
+
+    #[test]
+    fn a_junction_with_one_end_outside_runs_off_that_edge_and_says_how_far() {
+        let counts = counts(vec![
+            junction(1_400, 4_000, 500),
+            // From 12,400 bases before the gene into its second exon, and out past its end.
+            junction(500, 4_000, 800),
+            junction(8_700, 21_400, 60),
+        ]);
+        let rows = [Row {
+            name: "sample",
+            color: SAMPLE_COLORS[0],
+            data: RowData::Ready(&counts),
+        }];
+        let scene = build_scene(&gene(), &rows, [1_200.0, 400.0], OPTIONS, Palette::LIGHT);
+        let before = scene.arcs.iter().find(|arc| arc.start == 500).unwrap();
+        let after = scene.arcs.iter().find(|arc| arc.start == 8_700).unwrap();
+        assert_eq!(before.leaves, Some(Leaves::Before));
+        assert_eq!(after.leaves, Some(Leaves::After));
+        // Each starts at the end that is shown and ends past the plot's edge on its side.
+        assert!((before.from[0] - (scene.plot_left + scene.axis.x(4_000))).abs() < 1.0e-3);
+        assert!(before.to[0] < scene.plot_left);
+        assert!((after.from[0] - (scene.plot_left + scene.axis.x(8_700))).abs() < 1.0e-3);
+        assert!(after.to[0] > scene.plot_left + scene.axis.width());
+        let texts = scene
+            .shapes
+            .iter()
+            .filter_map(|shape| match shape {
+                Shape::Text { text, .. } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert!(texts.contains(&"800 · +500 bp"), "{texts:?}");
+        assert!(texts.contains(&"60 · +12.4 kb"), "{texts:?}");
+        assert_eq!(
+            reach_beyond((1_000, 9_000), 500, 4_000),
+            Some((Leaves::Before, 500))
+        );
+        assert_eq!(reach_beyond((1_000, 9_000), 1_400, 4_000), None);
+        assert_eq!(reach_beyond((1_000, 9_000), 500, 9_500), None);
+    }
+
+    #[test]
+    fn a_flank_is_drawn_and_named_and_a_junction_inside_it_is_a_whole_arc() {
+        let mut gene = gene();
+        gene.shown = (0, 12_000);
+        let mut counts = counts(vec![junction(500, 4_000, 800)]);
+        counts.start = 0;
+        counts.end = 12_000;
+        let rows = [Row {
+            name: "sample",
+            color: SAMPLE_COLORS[0],
+            data: RowData::Ready(&counts),
+        }];
+        let scene = build_scene(&gene, &rows, [1_600.0, 400.0], OPTIONS, Palette::LIGHT);
+        assert_eq!(scene.arcs.len(), 1);
+        assert_eq!(scene.arcs[0].leaves, None);
+        let pieces = scene.axis.pieces();
+        assert_eq!((pieces[0].start, pieces[0].end), (0, 1_000));
+        assert!(
+            !pieces[0].exon && !pieces[0].squeezed,
+            "a short flank is to scale"
+        );
+        assert_eq!(pieces.last().unwrap().end, 12_000);
+        let texts = scene
+            .shapes
+            .iter()
+            .filter_map(|shape| match shape {
+                Shape::Text { text, .. } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert!(
+            texts.contains(&"Upstream") && texts.contains(&"Downstream"),
+            "{texts:?}"
+        );
+        assert!(
+            texts.contains(&"chr1:1") && texts.contains(&"chr1:12,000"),
+            "{texts:?}"
+        );
     }
 
     #[test]
@@ -1123,6 +1381,7 @@ mod tests {
             to: [8_000.0, 300.0],
             width: 3.0,
             chip: None,
+            leaves: None,
         };
         // Every place on the curve is on it, between the pieces it is measured as too.
         for step in 0..=997 {

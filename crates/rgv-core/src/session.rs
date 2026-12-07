@@ -106,6 +106,30 @@ pub struct SplicingView {
     /// Long introns drawn short.
     #[serde(default = "default_true")]
     pub squeeze: bool,
+    /// Bases shown and counted either side of the gene, so what happens upstream and
+    /// downstream of it is compared too. Zero shows the gene alone.
+    #[serde(default, skip_serializing_if = "splicing_flank_is_none")]
+    pub flank: u64,
+}
+
+impl SplicingView {
+    /// The widest flank a comparison takes either side of its gene.
+    pub const MAXIMUM_FLANK: u64 = 2_000_000;
+
+    /// The span shown and counted: the gene with its flank either side. Zero-based,
+    /// half-open; the end may lie past the end of the sequence.
+    #[must_use]
+    pub const fn shown_span(&self) -> (u64, u64) {
+        (
+            self.start.saturating_sub(self.flank),
+            self.end.saturating_add(self.flank),
+        )
+    }
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+const fn splicing_flank_is_none(flank: &u64) -> bool {
+    *flank == 0
 }
 
 fn default_splicing_minimum_reads() -> u32 {

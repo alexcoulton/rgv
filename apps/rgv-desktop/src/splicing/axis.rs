@@ -53,6 +53,7 @@ pub(crate) fn merged_exons(span: (u64, u64), exons: &[(u64, u64)]) -> Vec<(u64, 
 impl SqueezedAxis {
     /// The axis of `span` over `width` points. `exons` need not be sorted or merged. With
     /// `squeeze` off, or with no exon, the axis is linear.
+    #[cfg(test)]
     pub(crate) fn new(
         span: (u64, u64),
         exons: &[(u64, u64)],
@@ -60,21 +61,60 @@ impl SqueezedAxis {
         squeeze_width: f32,
         squeeze: bool,
     ) -> Self {
+        Self::with_kept(span, exons, &[], width, squeeze_width, squeeze)
+    }
+
+    /// As [`Self::new`], with the stretches `kept` drawn to scale however long they are: the
+    /// ground beside a gene, where what is looked for may be anywhere. They are pieces of
+    /// their own, and are not exons.
+    pub(crate) fn with_kept(
+        span: (u64, u64),
+        exons: &[(u64, u64)],
+        kept: &[(u64, u64)],
+        width: f32,
+        squeeze_width: f32,
+        squeeze: bool,
+    ) -> Self {
         let width = width.max(1.0);
         let span = (span.0, span.1.max(span.0 + 1));
         let exons = merged_exons(span, exons);
-        // The runs in order: gaps and exons alternating, covering the span exactly.
+        let kept = merged_exons(span, kept);
+        // The runs in order: gaps and exons alternating, covering the span exactly. A gap is
+        // cut where a kept stretch begins and ends.
         let mut runs: Vec<(u64, u64, bool)> = Vec::with_capacity(exons.len() * 2 + 1);
+        // Whether each run is drawn to scale whatever its length: every exon and kept stretch.
+        let mut keep: Vec<bool> = Vec::with_capacity(exons.len() * 2 + 1);
+        let gap = |from: u64, to: u64, runs: &mut Vec<(u64, u64, bool)>, keep: &mut Vec<bool>| {
+            let mut cursor = from;
+            for &(start, end) in &kept {
+                let (start, end) = (start.max(from), end.min(to));
+                if start >= end {
+                    continue;
+                }
+                if start > cursor {
+                    runs.push((cursor, start, false));
+                    keep.push(false);
+                }
+                runs.push((start, end, false));
+                keep.push(true);
+                cursor = end;
+            }
+            if cursor < to {
+                runs.push((cursor, to, false));
+                keep.push(false);
+            }
+        };
         let mut cursor = span.0;
         for &(start, end) in &exons {
             if start > cursor {
-                runs.push((cursor, start, false));
+                gap(cursor, start, &mut runs, &mut keep);
             }
             runs.push((start, end, true));
+            keep.push(true);
             cursor = end;
         }
         if cursor < span.1 {
-            runs.push((cursor, span.1, false));
+            gap(cursor, span.1, &mut runs, &mut keep);
         }
         // Which gaps are squeezed is settled by the scale, and the scale by which are
         // squeezed; squeezing only ever widens the scale, so this reaches a fixed point.
@@ -97,7 +137,11 @@ impl SqueezedAxis {
             let mut changed = false;
             if can_squeeze {
                 for (index, (start, end, exon)) in runs.iter().enumerate() {
-                    if !exon && !squeezed[index] && (end - start) as f32 * scale > squeeze_width {
+                    if !exon
+                        && !keep[index]
+                        && !squeezed[index]
+                        && (end - start) as f32 * scale > squeeze_width
+                    {
                         squeezed[index] = true;
                         changed = true;
                     }
@@ -208,6 +252,41 @@ mod tests {
         assert_eq!(axis.x(10_150), 400.0);
         // The middle of the intron is the middle of its squeezed run.
         assert_eq!(axis.x(5_100), 250.0);
+    }
+
+    #[test]
+    fn a_kept_stretch_is_a_piece_of_its_own_drawn_to_scale_however_long() {
+        // One exon of 100 bases with 5,000 either side; the 1,000 nearest it are kept.
+        let axis = SqueezedAxis::with_kept(
+            (0, 10_100),
+            &[(5_000, 5_100)],
+            &[(4_000, 5_000), (5_100, 6_100)],
+            1_000.0,
+            50.0,
+            true,
+        );
+        let pieces = axis.pieces();
+        assert_eq!(
+            pieces
+                .iter()
+                .map(|piece| (piece.start, piece.end, piece.exon, piece.squeezed))
+                .collect::<Vec<_>>(),
+            vec![
+                (0, 4_000, false, true),
+                (4_000, 5_000, false, false),
+                (5_000, 5_100, true, false),
+                (5_100, 6_100, false, false),
+                (6_100, 10_100, false, true),
+            ]
+        );
+        // The 900 points left are shared by 2,100 bases at one scale.
+        let scale = 900.0 / 2_100.0;
+        assert!(((pieces[1].right - pieces[1].left) - 1_000.0 * scale).abs() < 1.0e-2);
+        assert!(((pieces[2].right - pieces[2].left) - 100.0 * scale).abs() < 1.0e-2);
+        assert!((pieces[4].right - 1_000.0).abs() < 1.0e-2);
+        // Without kept stretches the same axis squeezes both sides whole.
+        let plain = SqueezedAxis::new((0, 10_100), &[(5_000, 5_100)], 1_000.0, 50.0, true);
+        assert_eq!(plain.pieces().len(), 3);
     }
 
     #[test]

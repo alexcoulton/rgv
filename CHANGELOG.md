@@ -5,6 +5,12 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **The splicing comparison reaches past the gene.** **Flank** in its bar shows and counts
+  1 kb to 100 kb either side of the gene, named Upstream and Downstream, so splicing from a
+  promoter insertion or into a downstream element can be compared. A junction with one end in
+  view and the other outside is now drawn running off that edge with its reads and how far on
+  its other end is, where before it was left out without a word; a click widens the flank to
+  hold it. The flank is saved with the tab. Automation: workspace option `splicing_flank`.
 - The interface scale slider in Settings applies its value when the handle is let go. It
   applied while being dragged, which resized the slider under the pointer and made the
   handle jump.
