@@ -540,8 +540,15 @@ members. If parent columns are unavailable, RGV states that it is retaining VCF 
   inside a squeezed stretch shows that it is there but not exactly where; untick **Squeeze
   introns** to place it. Overlapping features are stacked up to four deep, names are written
   where they fit, and hovering one gives its name, place, strand and track. At most 2,000
-  features of a track are drawn. A comparison saved before these rows existed has none; open
-  it again from the gene to get them. **Export SVG** saves the figure as it is on screen, on a light ground. The
+  features of a track are drawn.
+  The rows are the alignment, gene and feature tracks of the project, in their order, so a
+  track loaded later gets a row. Each row's name has an eye that hides the row and a button
+  that opens that track's display settings in the panel on the right; its filters there
+  decide which reads are counted. **Rows** in the bar lists every row and brings a hidden one
+  back. Drag a row by its name to reorder it (this is the order of the tracks everywhere),
+  drag the bottom edge of a sample's row to make it taller or shorter, and right-click a name
+  for the same choices. A sample keeps its colour when rows are hidden or reordered. Which
+  rows are hidden and how tall they are belong to the comparison and are saved with it. **Export SVG** saves the figure as it is on screen, on a light ground. The
   comparison covers one gene and does not pan or zoom; open another for another gene. Its
   counts are of every read that passes each track's filters, taken in one pass that keeps no
   read, so it works however deep the gene and costs almost no memory. It is a tab like any

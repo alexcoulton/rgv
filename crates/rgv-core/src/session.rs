@@ -114,11 +114,45 @@ pub struct SplicingView {
     /// the span shown.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub annotations: Vec<TrackId>,
+    /// Which rows of the comparison are hidden. Its rows are the tracks of the document, in
+    /// their order; a track loaded later gets a row. Absent in a comparison saved before rows
+    /// could be hidden, whose rows are then the tracks listed in `tracks` and `annotations`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rows: Option<PresentationVisibility>,
+    /// The heights sample rows were dragged to, in points; the others share the room left.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub row_heights: Vec<(TrackId, f32)>,
 }
 
 impl SplicingView {
     /// The widest flank a comparison takes either side of its gene.
     pub const MAXIMUM_FLANK: u64 = 2_000_000;
+
+    /// Whether the row of `track_id` is hidden. Before [`Self::rows`] is set nothing is.
+    #[must_use]
+    pub fn row_hidden(&self, track_id: TrackId) -> bool {
+        self.rows.as_ref().is_some_and(|rows| {
+            rows.hidden.contains(&PresentationNodeId::Track {
+                channel: TrackChannel::Annotation,
+                track_id,
+            })
+        })
+    }
+
+    /// Shows or hides the row of `track_id`.
+    pub fn set_row_hidden(&mut self, track_id: TrackId, hidden: bool) {
+        let node = PresentationNodeId::Track {
+            channel: TrackChannel::Annotation,
+            track_id,
+        };
+        let rows = self
+            .rows
+            .get_or_insert_with(PresentationVisibility::default);
+        rows.hidden.retain(|other| *other != node);
+        if hidden {
+            rows.hidden.push(node);
+        }
+    }
 
     /// The span shown and counted: the gene with its flank either side. Zero-based,
     /// half-open; the end may lie past the end of the sequence.

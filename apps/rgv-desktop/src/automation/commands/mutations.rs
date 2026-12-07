@@ -847,6 +847,49 @@ impl Viewer {
                 );
                 self.apply_splicing_request(crate::splicing::tab::SplicingRequest::Flank(flank));
             }
+            // Shows or hides a row of the splicing comparison on screen, gives a sample's row a
+            // height, moves it before another row, or opens its display settings.
+            AutomationOptionScope::Workspace if key == "splicing_row" => {
+                use crate::splicing::tab::SplicingRequest;
+                let track = |name: &str| {
+                    value
+                        .get(name)
+                        .and_then(serde_json::Value::as_u64)
+                        .map(rgv_core::TrackId::new)
+                };
+                let track_id =
+                    track("track_id").ok_or_else(|| anyhow::anyhow!("{key} needs a track_id"))?;
+                anyhow::ensure!(
+                    self.session.tabs.current_splicing().is_some(),
+                    "{key}: the tab on screen is not a splicing comparison"
+                );
+                let candidate = self
+                    .splicing_row_candidates()
+                    .into_iter()
+                    .find(|(id, _, _)| *id == track_id)
+                    .ok_or_else(|| anyhow::anyhow!("{key}: track {} has no row", track_id.get()))?;
+                if let Some(shown) = value.get("shown").and_then(serde_json::Value::as_bool) {
+                    self.apply_splicing_request(SplicingRequest::RowShown(track_id, shown));
+                }
+                if let Some(height) = value.get("height").and_then(serde_json::Value::as_f64) {
+                    self.apply_splicing_request(SplicingRequest::RowHeight(
+                        track_id,
+                        height as f32,
+                    ));
+                }
+                if value.get("before").is_some() {
+                    self.apply_splicing_request(SplicingRequest::RowMoved {
+                        track_id,
+                        before: track("before"),
+                    });
+                }
+                if value.get("settings").and_then(serde_json::Value::as_bool) == Some(true) {
+                    self.apply_splicing_request(SplicingRequest::RowSettings {
+                        track_id,
+                        alignment: candidate.2,
+                    });
+                }
+            }
             AutomationOptionScope::Workspace if key == "open_dialog" => {
                 use crate::ui::TrackFrameKey;
                 let track = |name: &str| {

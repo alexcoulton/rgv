@@ -23,7 +23,7 @@ mod status;
 pub(crate) mod supplementary_diagram;
 pub(crate) mod system_dialogs;
 pub(crate) mod track_settings;
-mod tracks;
+pub(crate) mod tracks;
 pub(crate) mod workspace_dialogs;
 
 #[cfg_attr(not(feature = "diagnostics"), allow(unused_imports))]

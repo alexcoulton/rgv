@@ -49,6 +49,12 @@ impl Viewer {
         }
         let displayed_properties_expanded = st.properties_expanded;
         let properties_rect = self.show_properties_panel(ui, st, displayed_properties_expanded);
+        ui.data_mut(|data| {
+            data.insert_temp(
+                crate::splicing::tab::properties_panel_rect_id(),
+                properties_rect,
+            );
+        });
         st.layout.native_properties_resize_active = displayed_properties_expanded
             && ui
                 .ctx()

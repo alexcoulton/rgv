@@ -56,7 +56,6 @@ pub(crate) fn paint_eye(painter: &Painter, rect: Rect, hidden: bool, hovered: bo
 
 /// An eye, whole: pressed in `rect`, described, and drawn. Returns its response; a click on it
 /// asks for its subject to be shown or hidden.
-#[allow(dead_code)]
 pub(crate) fn eye_button(
     ui: &Ui,
     painter: &Painter,
@@ -94,7 +93,6 @@ pub(crate) fn paint_settings_button(painter: &Painter, rect: Rect, hovered: bool
 
 /// A settings button, whole: pressed in `rect`, named for what it opens the settings of, and
 /// drawn. Returns its response.
-#[allow(dead_code)]
 pub(crate) fn settings_button(
     ui: &Ui,
     painter: &Painter,

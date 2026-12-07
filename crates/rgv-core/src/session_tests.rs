@@ -3898,3 +3898,42 @@ fn base_quality_shading_follows_igvs_formula() {
     let old: SessionFilters = serde_json::from_value(value).unwrap();
     assert_eq!(old.base_quality_shading, shading);
 }
+
+#[test]
+fn a_comparisons_rows_are_hidden_and_shown_by_track() {
+    let mut view = SplicingView {
+        gene: "GENE".to_owned(),
+        contig: "chr1".to_owned(),
+        start: 100,
+        end: 200,
+        forward: None,
+        exons: Vec::new(),
+        coding: None,
+        tracks: Vec::new(),
+        minimum_reads: 10,
+        shared_scale: true,
+        squeeze: true,
+        flank: 0,
+        annotations: Vec::new(),
+        rows: None,
+        row_heights: Vec::new(),
+    };
+    let (one, two) = (TrackId::new(1), TrackId::new(2));
+    assert!(
+        !view.row_hidden(one),
+        "nothing is hidden before rows are set"
+    );
+    view.set_row_hidden(one, true);
+    view.set_row_hidden(one, true);
+    assert!(view.row_hidden(one) && !view.row_hidden(two));
+    assert_eq!(view.rows.as_ref().map(|rows| rows.hidden.len()), Some(1));
+    view.set_row_hidden(one, false);
+    assert!(!view.row_hidden(one));
+    // A comparison saved without these fields reads as one with none hidden.
+    let saved = serde_json::to_value(&view).unwrap();
+    let mut old = saved.as_object().unwrap().clone();
+    old.remove("rows");
+    old.remove("row_heights");
+    let read: SplicingView = serde_json::from_value(serde_json::Value::Object(old)).unwrap();
+    assert!(read.rows.is_none() && read.row_heights.is_empty());
+}

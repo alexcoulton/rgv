@@ -22,13 +22,27 @@ use rgv_session::tabs::TabId;
 /// One compared track as shown this frame.
 #[derive(Clone, Debug)]
 pub(crate) struct SplicingRowFrame {
+    pub(crate) track_id: TrackId,
+    /// The height the row was dragged to, if it was.
+    pub(crate) height: Option<f32>,
     pub(crate) name: String,
     pub(crate) state: CountsState,
+}
+
+/// A track that can have a row in the comparison, and whether its row is showing.
+#[derive(Clone, Debug)]
+pub(crate) struct SplicingRowChoice {
+    pub(crate) track_id: TrackId,
+    pub(crate) name: String,
+    /// An alignment file (a sample row); otherwise a gene or feature track.
+    pub(crate) alignment: bool,
+    pub(crate) shown: bool,
 }
 
 /// One feature or gene track as shown under the gene model this frame.
 #[derive(Clone, Debug)]
 pub(crate) struct SplicingAnnotationFrame {
+    pub(crate) track_id: TrackId,
     pub(crate) name: String,
     pub(crate) state: FeaturesState,
 }
@@ -42,6 +56,8 @@ pub(crate) struct SplicingFrame {
     pub(crate) rows: Vec<SplicingRowFrame>,
     /// The feature and gene tracks drawn under the gene model, and what each holds here.
     pub(crate) annotations: Vec<SplicingAnnotationFrame>,
+    /// Every track that can have a row, shown or hidden: what the Rows menu lists.
+    pub(crate) all_rows: Vec<SplicingRowChoice>,
     /// The reference bases of the span shown, forward strand, from `shown.0`: for the sequence
     /// drawn when zoomed in and the motif at each end of a junction.
     pub(crate) reference: Option<std::sync::Arc<Vec<u8>>>,
@@ -153,6 +169,11 @@ fn read_gene_reference(
     reference.fetch(interval).map_err(|error| error.to_string())
 }
 
+/// Where the frame says where the right-hand panel is, so the comparison stops short of it.
+pub(crate) fn properties_panel_rect_id() -> egui::Id {
+    egui::Id::new("properties-panel-rect")
+}
+
 /// Where a script's request to zoom the comparison waits for the next frame.
 pub(crate) fn camera_request_id() -> egui::Id {
     egui::Id::new("splicing-camera-request")
@@ -211,6 +232,20 @@ pub(crate) enum SplicingRequest {
     Squeeze(bool),
     /// Show and count this many bases either side of the gene.
     Flank(u64),
+    /// Show or hide the row of a track.
+    RowShown(TrackId, bool),
+    /// Give a sample's row this height, in points.
+    RowHeight(TrackId, f32),
+    /// Put a track's row before another's, or last among its kind.
+    RowMoved {
+        track_id: TrackId,
+        before: Option<TrackId>,
+    },
+    /// Open the display settings of a row's track beside the comparison.
+    RowSettings {
+        track_id: TrackId,
+        alignment: bool,
+    },
     /// The figure as SVG text, to be written where the user says.
     ExportSvg(String),
     /// Show this junction's reads in a tab of tracks.
@@ -290,6 +325,8 @@ pub(crate) fn gene_of(
         squeeze: true,
         flank: 0,
         annotations: Vec::new(),
+        rows: None,
+        row_heights: Vec::new(),
     })
 }
 
@@ -370,6 +407,96 @@ impl Viewer {
         self.open_splicing_tab_on(view)
     }
 
+    /// Every track that can have a row in a comparison, in the order the tracks are kept in:
+    /// its id, its name, and whether it is an alignment file (a sample row) or a gene or
+    /// feature track (an annotation row).
+    pub(crate) fn splicing_row_candidates(&self) -> Vec<(TrackId, String, bool)> {
+        let candidate = |track_id: TrackId| {
+            if let Some(track) = self
+                .session
+                .alignment_tracks
+                .iter()
+                .find(|track| track.config.id == track_id)
+            {
+                return Some((track_id, track.config.name.clone(), true));
+            }
+            self.session
+                .tracks
+                .tracks()
+                .iter()
+                .find(|track| {
+                    track.id == track_id
+                        && matches!(
+                            track.kind,
+                            rgv_core::TrackKind::Feature | rgv_core::TrackKind::GeneModel
+                        )
+                })
+                .map(|track| (track_id, track.name.clone(), false))
+        };
+        let mut found: Vec<(TrackId, String, bool)> = Vec::new();
+        let ordered = self
+            .session
+            .track_presentation
+            .pane_tracks
+            .iter()
+            .filter(|node| node.channel == TrackChannel::Annotation)
+            .map(|node| node.track_id);
+        // Tracks the presentation has no row for yet follow, in the order they were loaded.
+        let loaded = self
+            .session
+            .alignment_tracks
+            .iter()
+            .map(|track| track.config.id)
+            .chain(self.session.tracks.tracks().iter().map(|track| track.id));
+        for track_id in ordered.chain(loaded) {
+            if found.iter().all(|(other, _, _)| *other != track_id)
+                && let Some(row) = candidate(track_id)
+            {
+                found.push(row);
+            }
+        }
+        found
+    }
+
+    /// Brings the comparison on screen in step with the document's tracks: its sample and
+    /// annotation rows are the tracks that exist now, in their order, less the rows hidden.
+    /// A comparison saved before rows could be hidden keeps the rows it listed.
+    fn sync_splicing_rows(&mut self) {
+        let Some(view) = self.session.tabs.current_splicing() else {
+            return;
+        };
+        let candidates = self.splicing_row_candidates();
+        let mut next = view.clone();
+        if next.rows.is_none() {
+            for (track_id, _, _) in &candidates {
+                if !view.tracks.contains(track_id) && !view.annotations.contains(track_id) {
+                    next.set_row_hidden(*track_id, true);
+                }
+            }
+            next.rows
+                .get_or_insert_with(PresentationVisibility::default);
+        }
+        let shown = |alignment: bool| {
+            candidates
+                .iter()
+                .filter(|(track_id, _, is_alignment)| {
+                    *is_alignment == alignment && !next.row_hidden(*track_id)
+                })
+                .map(|(track_id, _, _)| *track_id)
+                .collect::<Vec<_>>()
+        };
+        let (tracks, annotations) = (shown(true), shown(false));
+        next.tracks = tracks;
+        next.annotations = annotations;
+        next.row_heights
+            .retain(|(track_id, _)| candidates.iter().any(|(other, _, _)| other == track_id));
+        if next != *view
+            && let Some(view) = self.session.tabs.current_splicing_mut()
+        {
+            *view = next;
+        }
+    }
+
     fn open_splicing_tab_on(&mut self, mut view: SplicingView) -> Result<TabId> {
         // The feature and gene tracks showing now are drawn under the gene, in their order.
         view.annotations = self
@@ -389,6 +516,19 @@ impl Viewer {
             })
             .map(|track| track.id)
             .collect();
+        // Its rows start as what this tab shows; from then on they are the comparison's own.
+        let mut rows = self.session.track_presentation.visibility();
+        for (track_id, _, _) in self.splicing_row_candidates() {
+            if !view.tracks.contains(&track_id) && !view.annotations.contains(&track_id) {
+                rows.hidden.push(PresentationNodeId::Track {
+                    channel: TrackChannel::Annotation,
+                    track_id,
+                });
+            }
+        }
+        rows.hidden.sort_unstable();
+        rows.hidden.dedup();
+        view.rows = Some(rows);
         self.before_tab_change();
         // Every row hidden: the comparison's own panels load and draw nothing.
         let presentation = &self.session.track_presentation;
@@ -420,7 +560,18 @@ impl Viewer {
     /// The comparison on screen, with its counts asked for and whatever has arrived taken in.
     /// `None` when the tab on screen is an ordinary tab of tracks.
     pub(crate) fn prepare_splicing_frame(&mut self) -> Option<SplicingFrame> {
+        self.sync_splicing_rows();
         let view = self.session.tabs.current_splicing()?.clone();
+        let all_rows = self
+            .splicing_row_candidates()
+            .into_iter()
+            .map(|(track_id, name, alignment)| SplicingRowChoice {
+                track_id,
+                name,
+                alignment,
+                shown: !view.row_hidden(track_id),
+            })
+            .collect::<Vec<_>>();
         self.splice_counts.poll();
         let reference_path = self
             .session
@@ -466,6 +617,8 @@ impl Viewer {
                     .find_map(|spelling| dictionary.id_by_name(&spelling))
             }) else {
                 rows.push(SplicingRowFrame {
+                    track_id: *track_id,
+                    height: None,
                     name,
                     state: if track.dictionary.is_some() {
                         CountsState::Failed(format!("this file has no {}", view.contig).into())
@@ -511,6 +664,12 @@ impl Viewer {
                 });
             }
             rows.push(SplicingRowFrame {
+                track_id: *track_id,
+                height: view
+                    .row_heights
+                    .iter()
+                    .find(|(row, _)| row == track_id)
+                    .map(|(_, height)| *height),
                 name,
                 state: self
                     .splice_counts
@@ -558,6 +717,7 @@ impl Viewer {
                 });
             }
             annotations.push(SplicingAnnotationFrame {
+                track_id: *track_id,
                 name: track.name.clone(),
                 state: self
                     .splice_annotations
@@ -577,6 +737,7 @@ impl Viewer {
             shown,
             rows,
             annotations,
+            all_rows,
             reference,
         })
     }
@@ -672,6 +833,51 @@ impl Viewer {
                     view.flank = flank.min(SplicingView::MAXIMUM_FLANK);
                 }
             }
+            SplicingRequest::RowShown(track_id, shown) => {
+                if let Some(view) = self.session.tabs.current_splicing_mut() {
+                    view.set_row_hidden(track_id, !shown);
+                }
+            }
+            SplicingRequest::RowHeight(track_id, height) => {
+                if let Some(view) = self.session.tabs.current_splicing_mut() {
+                    let height = height.clamp(
+                        super::scene::ROW_HEIGHT_RANGE.0,
+                        super::scene::ROW_HEIGHT_RANGE.1,
+                    );
+                    view.row_heights.retain(|(row, _)| *row != track_id);
+                    view.row_heights.push((track_id, height));
+                }
+            }
+            SplicingRequest::RowMoved { track_id, before } => {
+                // The order of rows is the order of the document's tracks, which every tab
+                // shares: the move goes through the same path as a drag in a tab of tracks.
+                let node = |track_id| PresentationNodeId::Track {
+                    channel: TrackChannel::Annotation,
+                    track_id,
+                };
+                if let Err(error) = self.apply_track_intents(&[rgv_core::TrackIntent::MoveNode {
+                    target: node(track_id),
+                    before: before.map(node),
+                }]) {
+                    self.report_error(error.to_string());
+                }
+            }
+            SplicingRequest::RowSettings {
+                track_id,
+                alignment,
+            } => {
+                self.egui_context.data_mut(|data| {
+                    data.insert_temp(
+                        crate::ui::alignment_display_side_id(),
+                        crate::ui::AlignmentDisplaySide::Summaries,
+                    );
+                });
+                self.open_panel = Some(crate::UiPanel::TrackSettings(if alignment {
+                    crate::ui::TrackFrameKey::Alignment(track_id)
+                } else {
+                    crate::ui::TrackFrameKey::Auxiliary(track_id)
+                }));
+            }
             SplicingRequest::Retry => {
                 self.splice_counts.forget_failures();
                 self.splice_annotations.forget_failures();
@@ -729,11 +935,13 @@ impl Viewer {
             .current_splicing()
             .cloned()
             .context("no comparison is on screen")?;
-        let origin = self
-            .splicing_origin_visibility
-            .get(&self.session.tabs.current_id())
-            .cloned()
-            .unwrap_or_default();
+        // The tab of tracks shows the rows the comparison shows.
+        let origin = view.rows.clone().unwrap_or_else(|| {
+            self.splicing_origin_visibility
+                .get(&self.session.tabs.current_id())
+                .cloned()
+                .unwrap_or_default()
+        });
         let margin = ((end - start) / 4).max(200);
         let locus = format!(
             "{}:{}-{}",
@@ -1040,6 +1248,209 @@ fn paint_scene(
     }
 }
 
+/// One row of the comparison as its controls are placed: whose it is and where.
+struct RowSpot<'a> {
+    track_id: TrackId,
+    name: &'a str,
+    /// A sample's row; otherwise an annotation's.
+    alignment: bool,
+    top: f32,
+    bottom: f32,
+}
+
+/// The controls of each row, over the names the scene has drawn: an eye that hides the row, a
+/// settings button, the name itself (dragged to reorder, right-clicked for a menu) and, on a
+/// sample's row, the bottom edge that resizes it. They are the pieces the track sidebar is
+/// made of. Returns what was asked for, if anything.
+#[allow(clippy::too_many_lines)]
+fn show_row_controls(
+    ui: &mut egui::Ui,
+    painter: &egui::Painter,
+    origin: egui::Pos2,
+    scene: &SplicingScene,
+    frame: &SplicingFrame,
+) -> Option<SplicingRequest> {
+    use crate::ui::tracks::controls::{
+        ResizeEdgeEvent, context_menu_at_once, eye_button, resize_edge, row_name_events,
+        row_name_response, settings_button,
+    };
+    let mut request = None;
+    let spots = frame
+        .rows
+        .iter()
+        .zip(&scene.rows)
+        .map(|(row, bounds)| RowSpot {
+            track_id: row.track_id,
+            name: &row.name,
+            alignment: true,
+            top: bounds[0],
+            bottom: bounds[1],
+        })
+        .chain(
+            frame
+                .annotations
+                .iter()
+                .zip(&scene.annotation_rows)
+                .map(|(row, bounds)| RowSpot {
+                    track_id: row.track_id,
+                    name: &row.name,
+                    alignment: false,
+                    top: bounds[0],
+                    bottom: bounds[1],
+                }),
+        )
+        .collect::<Vec<_>>();
+    // Where a row let go at `pointer` would land: before the first row of its kind whose
+    // middle is below the pointer, or last.
+    let landing = |moved: &RowSpot<'_>, pointer: egui::Pos2| {
+        spots
+            .iter()
+            .filter(|other| other.alignment == moved.alignment && other.track_id != moved.track_id)
+            .find(|other| pointer.y < origin.y + (other.top + other.bottom) * 0.5)
+    };
+    let gutter_right = origin.x + GUTTER_WIDTH;
+    for spot in &spots {
+        let id = egui::Id::new(("splicing-row", spot.track_id));
+        let row = egui::Rect::from_min_max(
+            egui::pos2(origin.x, origin.y + spot.top),
+            egui::pos2(gutter_right, origin.y + spot.bottom),
+        );
+        let header_y = row.top() + if spot.alignment { 22.0 } else { 20.0 };
+        let settings_rect = egui::Rect::from_center_size(
+            egui::pos2(gutter_right - 16.0, header_y),
+            egui::vec2(18.0, 18.0),
+        );
+        let eye_rect = egui::Rect::from_center_size(
+            egui::pos2(gutter_right - 38.0, header_y),
+            egui::vec2(16.0, 16.0),
+        );
+        let name_rect = egui::Rect::from_min_max(
+            egui::pos2(row.left() + 4.0, row.top() + 6.0),
+            egui::pos2(eye_rect.left() - 4.0, row.top() + 38.0),
+        )
+        .intersect(row);
+        let settings = SplicingRequest::RowSettings {
+            track_id: spot.track_id,
+            alignment: spot.alignment,
+        };
+        let name = row_name_response(ui, name_rect, id.with("name"), false);
+        let events = row_name_events(ui, &name, false, egui::Rect::NOTHING, false);
+        if let Some(pointer) = events.carried {
+            // A line where the row would land.
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+            let y = landing(spot, pointer).map_or_else(
+                || {
+                    spots
+                        .iter()
+                        .filter(|other| other.alignment == spot.alignment)
+                        .map(|other| origin.y + other.bottom)
+                        .fold(row.bottom(), f32::max)
+                },
+                |before| origin.y + before.top,
+            );
+            ui.painter().hline(
+                origin.x..=origin.x + scene.size[0],
+                y,
+                egui::Stroke::new(2.0, ui.visuals().selection.stroke.color),
+            );
+        }
+        if let Some(pointer) = events.dropped {
+            request = Some(SplicingRequest::RowMoved {
+                track_id: spot.track_id,
+                before: landing(spot, pointer).map(|before| before.track_id),
+            });
+        }
+        context_menu_at_once(ui, &name, |ui| {
+            if ui.button("Hide Row").clicked() {
+                request = Some(SplicingRequest::RowShown(spot.track_id, false));
+                ui.close();
+            }
+            if ui.button("Display Settings…").clicked() {
+                request = Some(settings.clone());
+                ui.close();
+            }
+        });
+        name.on_hover_text(format!(
+            "{}\nDrag to reorder; right-click for more",
+            spot.name
+        ));
+        if eye_button(
+            ui,
+            painter,
+            eye_rect,
+            id.with("eye"),
+            false,
+            format!("{} row visible", spot.name),
+        )
+        .on_hover_text("Hide this row; bring it back from Rows in the bar above")
+        .clicked()
+        {
+            request = Some(SplicingRequest::RowShown(spot.track_id, false));
+        }
+        if settings_button(ui, painter, settings_rect, id.with("settings"), spot.name)
+            .on_hover_text("Display settings")
+            .clicked()
+        {
+            request = Some(settings);
+        }
+        if !spot.alignment {
+            continue;
+        }
+        // A sample's row is resized by its bottom edge. The height being dragged to is kept
+        // while the drag goes on, since each change lays the rows out again.
+        let handle = egui::Rect::from_min_max(
+            egui::pos2(row.left(), row.bottom() - 5.0),
+            egui::pos2(gutter_right, row.bottom() + 5.0),
+        );
+        let dragged_id = id.with("dragged-height");
+        for event in resize_edge(
+            ui,
+            painter,
+            handle,
+            id.with("resize"),
+            format!("Resize the row of {}", spot.name),
+        ) {
+            let current = ui
+                .data(|data| data.get_temp::<f32>(dragged_id))
+                .unwrap_or(spot.bottom - spot.top);
+            let next = match event {
+                ResizeEdgeEvent::Started => Some(spot.bottom - spot.top),
+                ResizeEdgeEvent::Dragged(delta) | ResizeEdgeEvent::Keyboard(delta) => {
+                    Some(current + delta)
+                }
+                ResizeEdgeEvent::Stopped => None,
+            };
+            match next {
+                Some(height) => {
+                    ui.data_mut(|data| data.insert_temp(dragged_id, height));
+                    if (height - (spot.bottom - spot.top)).abs() > f32::EPSILON {
+                        request = Some(SplicingRequest::RowHeight(spot.track_id, height));
+                    }
+                }
+                None => ui.data_mut(|data| data.remove::<f32>(dragged_id)),
+            }
+        }
+    }
+    request
+}
+
+/// The colour of a sample: by its place among every alignment file of the document in the order
+/// they were opened, so a sample keeps its colour when rows are hidden or reordered.
+fn sample_color(frame: &SplicingFrame, track_id: TrackId, otherwise: usize) -> Rgb {
+    let mut samples = frame
+        .all_rows
+        .iter()
+        .filter(|row| row.alignment)
+        .map(|row| row.track_id)
+        .collect::<Vec<_>>();
+    samples.sort_unstable();
+    let index = samples
+        .iter()
+        .position(|other| *other == track_id)
+        .unwrap_or(otherwise);
+    SAMPLE_COLORS[index % SAMPLE_COLORS.len()]
+}
+
 /// The rows of a frame as the scene takes them.
 fn scene_rows(frame: &SplicingFrame) -> Vec<Row<'_>> {
     frame
@@ -1047,8 +1458,9 @@ fn scene_rows(frame: &SplicingFrame) -> Vec<Row<'_>> {
         .iter()
         .enumerate()
         .map(|(index, row)| Row {
+            height: row.height,
             name: &row.name,
-            color: SAMPLE_COLORS[index % SAMPLE_COLORS.len()],
+            color: sample_color(frame, row.track_id, index),
             data: match &row.state {
                 CountsState::Loading => RowData::Loading,
                 CountsState::Failed(message) => RowData::Failed(message),
@@ -1088,9 +1500,16 @@ pub(crate) fn show_splicing_tab(
             } else {
                 0.0
             };
+        // The right-hand panel stays in view beside the comparison, for a row's settings.
+        let right = ui
+            .ctx()
+            .data(|data| data.get_temp::<egui::Rect>(properties_panel_rect_id()))
+            .map_or(screen.right(), |panel| {
+                panel.left().clamp(screen.left() + 200.0, screen.right())
+            });
         let area = egui::Rect::from_min_max(
             egui::pos2(screen.left(), screen.top() + top),
-            egui::pos2(screen.right(), screen.bottom() - crate::ui::STATUS_HEIGHT),
+            egui::pos2(right, screen.bottom() - crate::ui::STATUS_HEIGHT),
         );
         if area.height() < 40.0 || area.width() < 200.0 {
             return None;
@@ -1138,188 +1557,244 @@ pub(crate) fn show_splicing_tab(
                 .annotations
                 .iter()
                 .any(|row| matches!(row.state, FeaturesState::Failed(_)));
+        // The bar runs the width of the window, over the toolbar it stands in for; the plot
+        // under it stops at the right-hand panel. They are two areas, so that the panel beside
+        // the plot still takes the pointer.
+        let bar = egui::Rect::from_min_max(
+            area.min,
+            egui::pos2(screen.right(), area.top() + crate::ui::NAVIGATION_HEIGHT),
+        );
+        let (camera_id, mut camera, button_zoom, export_clicked) =
+            egui::Area::new(egui::Id::new("splicing-comparison-bar"))
+                .order(egui::Order::Middle)
+                // No fade: the window repaints on demand, and a fade left half done shows the
+                // toolbar underneath through the comparison.
+                .fade_in(false)
+                .fixed_pos(bar.min)
+                .show(ui.ctx(), |ui| {
+                    ui.set_clip_rect(bar);
+                    // The whole bar takes the pointer, so nothing reaches the toolbar under it.
+                    let (_, _swallow) =
+                        ui.allocate_exact_size(bar.size(), egui::Sense::click_and_drag());
+                    // Opaque: the toolbar underneath must not show through.
+                    ui.painter()
+                        .rect_filled(bar, 0.0, ui.visuals().panel_fill.to_opaque());
+                    let mut bar_ui = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(bar.shrink2(egui::vec2(12.0, 4.0)))
+                            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                    );
+                    let bar_ui = &mut bar_ui;
+                    bar_ui.label(egui::RichText::new(&frame.view.gene).strong());
+                    bar_ui.label(
+                        egui::RichText::new(format!(
+                            "{}:{}-{}",
+                            frame.view.contig,
+                            grouped(frame.view.start + 1),
+                            grouped(frame.view.end)
+                        ))
+                        .monospace()
+                        .weak(),
+                    );
+                    bar_ui.separator();
+                    bar_ui.label("Minimum junction reads");
+                    let mut minimum = frame.view.minimum_reads;
+                    if bar_ui
+                        .add(
+                            egui::DragValue::new(&mut minimum)
+                                .range(1..=1_000_000)
+                                .speed(1.0),
+                        )
+                        .changed()
+                    {
+                        request = Some(SplicingRequest::MinimumReads(minimum));
+                    }
+                    let mut shared = frame.view.shared_scale;
+                    if bar_ui
+                        .checkbox(&mut shared, "Same scale")
+                        .on_hover_text(
+                            "One depth scale and one arc-width scale for every sample, so rows \
+                             compare directly",
+                        )
+                        .changed()
+                    {
+                        request = Some(SplicingRequest::SharedScale(shared));
+                    }
+                    let mut squeeze = frame.view.squeeze;
+                    if bar_ui.checkbox(&mut squeeze, "Squeeze introns").changed() {
+                        request = Some(SplicingRequest::Squeeze(squeeze));
+                    }
+                    // The ground either side of the gene: what is upstream and downstream of it.
+                    let flank_text = |flank: u64| {
+                        if flank == 0 {
+                            "None".to_owned()
+                        } else {
+                            super::scene::length_text(flank)
+                        }
+                    };
+                    bar_ui.label("Flank");
+                    // Typed or dragged, in kilobases. A drag is applied when it is let go, so
+                    // the reads are counted once and not for every value passed through.
+                    let pending_id = egui::Id::new("splicing-flank-pending");
+                    let mut kilobases = bar_ui
+                        .ctx()
+                        .data(|data| data.get_temp::<f64>(pending_id))
+                        .unwrap_or(frame.view.flank as f64 / 1.0e3);
+                    let typed = bar_ui
+                        .add(
+                            egui::DragValue::new(&mut kilobases)
+                                .range(0.0..=SplicingView::MAXIMUM_FLANK as f64 / 1.0e3)
+                                .speed(0.25)
+                                .max_decimals(3)
+                                .suffix(" kb"),
+                        )
+                        .on_hover_text(
+                            "Kilobases shown and counted either side of the gene. Click to type \
+                         a value, or drag",
+                        );
+                    if typed.dragged() || typed.has_focus() {
+                        bar_ui
+                            .ctx()
+                            .data_mut(|data| data.insert_temp(pending_id, kilobases));
+                    } else if bar_ui
+                        .ctx()
+                        .data_mut(|data| data.remove_temp::<f64>(pending_id))
+                        .is_some()
+                        || typed.changed()
+                    {
+                        let flank = (kilobases * 1.0e3).round().max(0.0) as u64;
+                        if flank != frame.view.flank {
+                            request = Some(SplicingRequest::Flank(flank));
+                        }
+                    }
+                    egui::ComboBox::from_id_salt("splicing-flank")
+                        .selected_text("Presets")
+                        .width(76.0)
+                        .show_ui(bar_ui, |ui| {
+                            for flank in FLANK_CHOICES {
+                                if ui
+                                    .selectable_label(frame.view.flank == flank, flank_text(flank))
+                                    .clicked()
+                                    && frame.view.flank != flank
+                                {
+                                    request = Some(SplicingRequest::Flank(flank));
+                                }
+                            }
+                        })
+                        .response
+                        .on_hover_text(
+                            "Bases shown and counted either side of the gene, for what happens \
+                         upstream and downstream of it",
+                        );
+                    // Every track that can have a row, ticked while its row shows.
+                    let hidden = frame.all_rows.iter().filter(|row| !row.shown).count();
+                    bar_ui
+                        .menu_button(
+                            if hidden == 0 {
+                                "Rows".to_owned()
+                            } else {
+                                format!("Rows · {hidden} hidden")
+                            },
+                            |ui| {
+                                for (alignment, heading) in
+                                    [(true, "Samples"), (false, "Annotations")]
+                                {
+                                    if frame.all_rows.iter().any(|row| row.alignment == alignment) {
+                                        ui.label(egui::RichText::new(heading).weak());
+                                    }
+                                    for row in frame
+                                        .all_rows
+                                        .iter()
+                                        .filter(|row| row.alignment == alignment)
+                                    {
+                                        let mut shown = row.shown;
+                                        if ui.checkbox(&mut shown, &row.name).changed() {
+                                            request = Some(SplicingRequest::RowShown(
+                                                row.track_id,
+                                                shown,
+                                            ));
+                                        }
+                                    }
+                                }
+                            },
+                        )
+                        .response
+                        .on_hover_text("Show or hide rows of the comparison");
+                    if failed && bar_ui.button("Try again").clicked() {
+                        request = Some(SplicingRequest::Retry);
+                    }
+                    if loading || reading {
+                        bar_ui.add(egui::Spinner::new().size(14.0));
+                    }
+                    if loading {
+                        bar_ui.label(egui::RichText::new("Counting reads…").weak());
+                    }
+                    // Zoom and pan along the gene. Scroll or pinch over the plot to zoom about the
+                    // pointer, drag to move; these buttons do the same about the middle.
+                    let camera_id = egui::Id::new((
+                        "splicing-camera",
+                        frame.view.gene.as_str(),
+                        frame.shown.0,
+                        frame.shown.1,
+                    ));
+                    let mut camera = ui
+                        .ctx()
+                        .data(|data| data.get_temp::<Camera>(camera_id))
+                        .unwrap_or(Camera::WHOLE_GENE);
+                    let mut button_zoom = 1.0_f32;
+                    bar_ui.separator();
+                    if bar_ui
+                        .add_enabled(
+                            camera.zoom > 1.0,
+                            crate::ui::icons::IconButton::new(
+                                crate::ui::icons::AppIcon::ZoomOut,
+                                "Zoom out",
+                            ),
+                        )
+                        .on_hover_text("Zoom out")
+                        .clicked()
+                    {
+                        button_zoom = 1.0 / 1.6;
+                    }
+                    if bar_ui
+                        .add(crate::ui::icons::IconButton::new(
+                            crate::ui::icons::AppIcon::ZoomIn,
+                            "Zoom in",
+                        ))
+                        .on_hover_text("Zoom in")
+                        .clicked()
+                    {
+                        button_zoom = 1.6;
+                    }
+                    if bar_ui
+                        .add_enabled(camera.zoom > 1.0, egui::Button::new("Fit"))
+                        .on_hover_text("Show the whole gene again")
+                        .clicked()
+                    {
+                        camera = Camera::WHOLE_GENE;
+                    }
+                    let export = bar_ui
+                        .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.add_enabled(!loading, egui::Button::new("Export SVG…"))
+                                .on_hover_text("Save this figure as an SVG file")
+                        })
+                        .inner;
+                    (camera_id, camera, button_zoom, export.clicked())
+                })
+                .inner;
+        let plot = egui::Rect::from_min_max(egui::pos2(area.left(), bar.bottom()), area.max);
         egui::Area::new(egui::Id::new("splicing-comparison"))
             .order(egui::Order::Middle)
-            // No fade: the window repaints on demand, and a fade left half done shows the
-            // toolbar underneath through the comparison.
             .fade_in(false)
-            .fixed_pos(area.min)
+            .fixed_pos(plot.min)
             .show(ui.ctx(), |ui| {
-                ui.set_clip_rect(area);
-                // The whole area takes the pointer, so nothing reaches the hidden tracks.
+                ui.set_clip_rect(plot);
+                // The whole plot takes the pointer, so nothing reaches the hidden tracks.
                 let (_, _swallow) =
-                    ui.allocate_exact_size(area.size(), egui::Sense::click_and_drag());
-                // Opaque: the toolbar and tracks underneath must not show through.
+                    ui.allocate_exact_size(plot.size(), egui::Sense::click_and_drag());
+                // Opaque: the tracks underneath must not show through.
                 ui.painter()
-                    .rect_filled(area, 0.0, ui.visuals().panel_fill.to_opaque());
-                let bar = egui::Rect::from_min_size(
-                    area.min,
-                    egui::vec2(area.width(), crate::ui::NAVIGATION_HEIGHT),
-                );
-                let mut bar_ui = ui.new_child(
-                    egui::UiBuilder::new()
-                        .max_rect(bar.shrink2(egui::vec2(12.0, 4.0)))
-                        .layout(egui::Layout::left_to_right(egui::Align::Center)),
-                );
-                let bar_ui = &mut bar_ui;
-                bar_ui.label(egui::RichText::new(&frame.view.gene).strong());
-                bar_ui.label(
-                    egui::RichText::new(format!(
-                        "{}:{}-{}",
-                        frame.view.contig,
-                        grouped(frame.view.start + 1),
-                        grouped(frame.view.end)
-                    ))
-                    .monospace()
-                    .weak(),
-                );
-                bar_ui.separator();
-                bar_ui.label("Minimum junction reads");
-                let mut minimum = frame.view.minimum_reads;
-                if bar_ui
-                    .add(
-                        egui::DragValue::new(&mut minimum)
-                            .range(1..=1_000_000)
-                            .speed(1.0),
-                    )
-                    .changed()
-                {
-                    request = Some(SplicingRequest::MinimumReads(minimum));
-                }
-                let mut shared = frame.view.shared_scale;
-                if bar_ui
-                    .checkbox(&mut shared, "Same scale for every sample")
-                    .changed()
-                {
-                    request = Some(SplicingRequest::SharedScale(shared));
-                }
-                let mut squeeze = frame.view.squeeze;
-                if bar_ui.checkbox(&mut squeeze, "Squeeze introns").changed() {
-                    request = Some(SplicingRequest::Squeeze(squeeze));
-                }
-                // The ground either side of the gene: what is upstream and downstream of it.
-                let flank_text = |flank: u64| {
-                    if flank == 0 {
-                        "None".to_owned()
-                    } else {
-                        super::scene::length_text(flank)
-                    }
-                };
-                bar_ui.label("Flank");
-                // Typed or dragged, in kilobases. A drag is applied when it is let go, so
-                // the reads are counted once and not for every value passed through.
-                let pending_id = egui::Id::new("splicing-flank-pending");
-                let mut kilobases = bar_ui
-                    .ctx()
-                    .data(|data| data.get_temp::<f64>(pending_id))
-                    .unwrap_or(frame.view.flank as f64 / 1.0e3);
-                let typed = bar_ui
-                    .add(
-                        egui::DragValue::new(&mut kilobases)
-                            .range(0.0..=SplicingView::MAXIMUM_FLANK as f64 / 1.0e3)
-                            .speed(0.25)
-                            .max_decimals(3)
-                            .suffix(" kb"),
-                    )
-                    .on_hover_text(
-                        "Kilobases shown and counted either side of the gene. Click to type \
-                         a value, or drag",
-                    );
-                if typed.dragged() || typed.has_focus() {
-                    bar_ui
-                        .ctx()
-                        .data_mut(|data| data.insert_temp(pending_id, kilobases));
-                } else if bar_ui
-                    .ctx()
-                    .data_mut(|data| data.remove_temp::<f64>(pending_id))
-                    .is_some()
-                    || typed.changed()
-                {
-                    let flank = (kilobases * 1.0e3).round().max(0.0) as u64;
-                    if flank != frame.view.flank {
-                        request = Some(SplicingRequest::Flank(flank));
-                    }
-                }
-                egui::ComboBox::from_id_salt("splicing-flank")
-                    .selected_text("Presets")
-                    .width(76.0)
-                    .show_ui(bar_ui, |ui| {
-                        for flank in FLANK_CHOICES {
-                            if ui
-                                .selectable_label(frame.view.flank == flank, flank_text(flank))
-                                .clicked()
-                                && frame.view.flank != flank
-                            {
-                                request = Some(SplicingRequest::Flank(flank));
-                            }
-                        }
-                    })
-                    .response
-                    .on_hover_text(
-                        "Bases shown and counted either side of the gene, for what happens \
-                         upstream and downstream of it",
-                    );
-                if failed && bar_ui.button("Try again").clicked() {
-                    request = Some(SplicingRequest::Retry);
-                }
-                if loading || reading {
-                    bar_ui.add(egui::Spinner::new().size(14.0));
-                }
-                if loading {
-                    bar_ui.label(egui::RichText::new("Counting reads…").weak());
-                }
-                // Zoom and pan along the gene. Scroll or pinch over the plot to zoom about the
-                // pointer, drag to move; these buttons do the same about the middle.
-                let camera_id = egui::Id::new((
-                    "splicing-camera",
-                    frame.view.gene.as_str(),
-                    frame.shown.0,
-                    frame.shown.1,
-                ));
-                let mut camera = ui
-                    .ctx()
-                    .data(|data| data.get_temp::<Camera>(camera_id))
-                    .unwrap_or(Camera::WHOLE_GENE);
-                let mut button_zoom = 1.0_f32;
-                bar_ui.separator();
-                if bar_ui
-                    .add_enabled(
-                        camera.zoom > 1.0,
-                        crate::ui::icons::IconButton::new(
-                            crate::ui::icons::AppIcon::ZoomOut,
-                            "Zoom out",
-                        ),
-                    )
-                    .on_hover_text("Zoom out")
-                    .clicked()
-                {
-                    button_zoom = 1.0 / 1.6;
-                }
-                if bar_ui
-                    .add(crate::ui::icons::IconButton::new(
-                        crate::ui::icons::AppIcon::ZoomIn,
-                        "Zoom in",
-                    ))
-                    .on_hover_text("Zoom in")
-                    .clicked()
-                {
-                    button_zoom = 1.6;
-                }
-                if bar_ui
-                    .add_enabled(camera.zoom > 1.0, egui::Button::new("Whole gene"))
-                    .on_hover_text("Show the whole gene again")
-                    .clicked()
-                {
-                    camera = Camera::WHOLE_GENE;
-                }
-                let export = bar_ui
-                    .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.add_enabled(!loading, egui::Button::new("Export SVG…"))
-                            .on_hover_text("Save this figure as an SVG file")
-                    })
-                    .inner;
-                let plot =
-                    egui::Rect::from_min_max(egui::pos2(area.left(), bar.bottom()), area.max);
+                    .rect_filled(plot, 0.0, ui.visuals().panel_fill.to_opaque());
                 ui.painter().hline(
                     plot.x_range(),
                     plot.top(),
@@ -1370,7 +1845,7 @@ pub(crate) fn show_splicing_tab(
                 ];
                 let scene =
                     build_scene_with(&gene, &rows, &annotation_rows, zoomed, options, palette);
-                if export.clicked() {
+                if export_clicked {
                     // The exported figure is the one on screen, on a light ground.
                     let figure = build_scene_with(
                         &gene,
@@ -1455,6 +1930,11 @@ pub(crate) fn show_splicing_tab(
                             _ => None,
                         };
                         paint_scene(&gutter_painter, rect.min, &scene, picked);
+                        if let Some(asked) =
+                            show_row_controls(ui, &gutter_painter, rect.min, &scene, frame)
+                        {
+                            request = Some(asked);
+                        }
                         let origin = rect.min - egui::vec2(pan, 0.0);
                         paint_scene(&painter, origin, &scene, picked);
                         if let Some(reference) = frame.reference.as_deref() {
@@ -1809,7 +2289,7 @@ fn sample_lines(
         .iter()
         .enumerate()
         .map(|(index, row)| CardLine {
-            swatch: Some(SAMPLE_COLORS[index % SAMPLE_COLORS.len()]),
+            swatch: Some(sample_color(frame, row.track_id, index)),
             name: row.name.clone(),
             value: match &row.state {
                 CountsState::Ready(counts) => grouped(u64::from(value(counts))),
@@ -2049,6 +2529,8 @@ mod camera_and_motif_tests {
             squeeze: true,
             flank,
             annotations: Vec::new(),
+            rows: None,
+            row_heights: Vec::new(),
         };
         // 1,900 bases past the end: 1,900 and a little room, rounded up to 500s.
         assert_eq!(

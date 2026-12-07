@@ -156,6 +156,8 @@ pub(crate) struct SplicingScene {
     /// Top and bottom of each sample's row, and of the gene model under them.
     pub(crate) rows: Vec<[f32; 2]>,
     pub(crate) model: [f32; 2],
+    /// Top and bottom of each annotation row under the gene model.
+    pub(crate) annotation_rows: Vec<[f32; 2]>,
     /// Every feature drawn in the annotation rows under the gene model.
     pub(crate) features: Vec<FeatureTarget>,
 }
@@ -300,7 +302,12 @@ const ANNOTATION_LANES: usize = 4;
 const ANNOTATION_LANE_HEIGHT: f32 = 28.0;
 const ANNOTATION_ROW_PADDING: f32 = 14.0;
 
+/// The least and most a sample's row may be dragged to.
+pub(crate) const ROW_HEIGHT_RANGE: (f32, f32) = (80.0, 600.0);
+
 pub(crate) struct Row<'a> {
+    /// The height the row was dragged to; without one it shares the room with the others.
+    pub(crate) height: Option<f32>,
     pub(crate) name: &'a str,
     pub(crate) color: Rgb,
     pub(crate) data: RowData<'a>,
@@ -512,10 +519,34 @@ pub(crate) fn build_scene_with(
         .map(|(lanes, _)| ANNOTATION_ROW_PADDING + *lanes as f32 * ANNOTATION_LANE_HEIGHT)
         .collect::<Vec<_>>();
     let annotations_height = annotation_heights.iter().sum::<f32>();
-    let row_count = rows.len().max(1) as f32;
-    let row_height = ((size[1] - GENE_ROW_HEIGHT - annotations_height) / row_count)
+    // Rows dragged to a height keep it; the rest share what room is left.
+    let fixed = rows
+        .iter()
+        .filter_map(|row| row.height)
+        .map(|height| height.clamp(ROW_HEIGHT_RANGE.0, ROW_HEIGHT_RANGE.1))
+        .sum::<f32>();
+    let sharing = rows.iter().filter(|row| row.height.is_none()).count();
+    let shared_height = ((size[1] - GENE_ROW_HEIGHT - annotations_height - fixed)
+        / sharing.max(1) as f32)
         .clamp(MINIMUM_ROW_HEIGHT, MAXIMUM_ROW_HEIGHT);
-    let height = row_height * rows.len() as f32 + GENE_ROW_HEIGHT + annotations_height;
+    let row_heights = rows
+        .iter()
+        .map(|row| {
+            row.height.map_or(shared_height, |height| {
+                height.clamp(ROW_HEIGHT_RANGE.0, ROW_HEIGHT_RANGE.1)
+            })
+        })
+        .collect::<Vec<_>>();
+    let row_tops = row_heights
+        .iter()
+        .scan(0.0_f32, |top, height| {
+            let this = *top;
+            *top += height;
+            Some(this)
+        })
+        .collect::<Vec<_>>();
+    let rows_bottom = row_heights.iter().sum::<f32>();
+    let height = rows_bottom + GENE_ROW_HEIGHT + annotations_height;
     let mut shapes = Vec::new();
     let mut arcs = Vec::new();
     let x_of = |position: u64| plot_left + axis.x(position);
@@ -563,7 +594,7 @@ pub(crate) fn build_scene_with(
         .unwrap_or(0);
 
     for (index, row) in rows.iter().enumerate() {
-        let top = index as f32 * row_height;
+        let (top, row_height) = (row_tops[index], row_heights[index]);
         let baseline = top + row_height - 16.0;
         let coverage_height = row_height * 0.40;
         shapes.push(Shape::Line {
@@ -582,7 +613,7 @@ pub(crate) fn build_scene_with(
         });
         shapes.push(Shape::Text {
             at: [32.0, top + 27.0],
-            text: elided(row.name, 24),
+            text: elided(row.name, 20),
             size: 13.0,
             anchor: Anchor::Start,
             color: palette.text,
@@ -813,7 +844,7 @@ pub(crate) fn build_scene_with(
             let spots = lifts
                 .iter()
                 .flat_map(|lift| [0.5_f32, 0.36, 0.64, 0.24, 0.76].map(|t| (t, *lift)));
-            let row_top = arc.row as f32 * row_height + 2.0;
+            let row_top = row_tops[arc.row] + 2.0;
             let spot = spots.into_iter().find_map(|(t, lift)| {
                 let point = arc.point(t);
                 let point = [point[0], (point[1] - lift).max(row_top + 9.0)];
@@ -857,7 +888,7 @@ pub(crate) fn build_scene_with(
     }
 
     // The gene model.
-    let top = rows.len() as f32 * row_height;
+    let top = rows_bottom;
     shapes.push(Shape::Text {
         at: [14.0, top + 27.0],
         text: elided(&gene.name, 24),
@@ -1057,6 +1088,7 @@ pub(crate) fn build_scene_with(
     // What else lies in the span shown: a row for each feature or gene track, its features
     // on the same axis as everything above.
     let mut features = Vec::new();
+    let mut annotation_rows = Vec::with_capacity(annotations.len());
     let mut row_top = top + GENE_ROW_HEIGHT;
     for (row_index, (row, (_, placed))) in annotations.iter().zip(&annotation_layouts).enumerate() {
         let row_height = annotation_heights[row_index];
@@ -1068,7 +1100,7 @@ pub(crate) fn build_scene_with(
         });
         shapes.push(Shape::Text {
             at: [14.0, row_top + 24.0],
-            text: elided(row.name, 28),
+            text: elided(row.name, 22),
             size: 12.0,
             anchor: Anchor::Start,
             color: palette.text,
@@ -1164,6 +1196,7 @@ pub(crate) fn build_scene_with(
                 });
             }
         }
+        annotation_rows.push([row_top, row_top + row_height]);
         row_top += row_height;
     }
 
@@ -1172,9 +1205,12 @@ pub(crate) fn build_scene_with(
         shapes,
         arcs,
         plot_left,
-        rows: (0..rows.len())
-            .map(|index| [index as f32 * row_height, (index + 1) as f32 * row_height])
+        rows: row_tops
+            .iter()
+            .zip(&row_heights)
+            .map(|(top, height)| [*top, top + height])
             .collect(),
+        annotation_rows,
         model: [top, top + GENE_ROW_HEIGHT],
         axis,
         features,
@@ -1389,6 +1425,7 @@ mod tests {
             junction(500, 9_500, 800),
         ]);
         let rows = [Row {
+            height: None,
             name: "sample",
             color: SAMPLE_COLORS[0],
             data: RowData::Ready(&counts),
@@ -1408,6 +1445,7 @@ mod tests {
             junction(8_700, 21_400, 60),
         ]);
         let rows = [Row {
+            height: None,
             name: "sample",
             color: SAMPLE_COLORS[0],
             data: RowData::Ready(&counts),
@@ -1441,6 +1479,32 @@ mod tests {
     }
 
     #[test]
+    fn a_row_dragged_to_a_height_keeps_it_and_the_others_share_the_rest() {
+        let counts = counts(Vec::new());
+        let row = |height| Row {
+            height,
+            name: "sample",
+            color: SAMPLE_COLORS[0],
+            data: RowData::Ready(&counts),
+        };
+        let rows = [row(None), row(Some(300.0)), row(Some(10.0))];
+        let scene = build_scene(&gene(), &rows, [1_200.0, 900.0], OPTIONS, Palette::LIGHT);
+        let heights = scene
+            .rows
+            .iter()
+            .map(|[top, bottom]| bottom - top)
+            .collect::<Vec<_>>();
+        assert!((heights[1] - 300.0).abs() < 1.0e-3);
+        // A height below the least a row may have is held to it.
+        assert!((heights[2] - ROW_HEIGHT_RANGE.0).abs() < 1.0e-3);
+        // The one row left shares what is over, up to the most a shared row takes.
+        assert!((heights[0] - MAXIMUM_ROW_HEIGHT).abs() < 1.0e-3);
+        // Rows follow one another, and the gene model follows the last.
+        assert!((scene.rows[1][0] - scene.rows[0][1]).abs() < 1.0e-3);
+        assert!((scene.model[0] - scene.rows[2][1]).abs() < 1.0e-3);
+    }
+
+    #[test]
     fn annotation_rows_draw_their_features_under_the_gene_and_stack_those_that_overlap() {
         let feature = |name: &str, start: u64, end: u64, blocks: &[(u64, u64)]| Feature {
             name: Some(name.to_owned()),
@@ -1470,6 +1534,7 @@ mod tests {
         ];
         let counts = counts(Vec::new());
         let rows = [Row {
+            height: None,
             name: "sample",
             color: SAMPLE_COLORS[0],
             data: RowData::Ready(&counts),
@@ -1525,6 +1590,7 @@ mod tests {
         counts.start = 0;
         counts.end = 12_000;
         let rows = [Row {
+            height: None,
             name: "sample",
             color: SAMPLE_COLORS[0],
             data: RowData::Ready(&counts),
@@ -1563,11 +1629,13 @@ mod tests {
         let weak = counts(vec![junction(1_400, 4_000, 250)]);
         let both = [
             Row {
+                height: None,
                 name: "a",
                 color: SAMPLE_COLORS[0],
                 data: RowData::Ready(&strong),
             },
             Row {
+                height: None,
                 name: "b",
                 color: SAMPLE_COLORS[1],
                 data: RowData::Ready(&weak),
@@ -1596,6 +1664,7 @@ mod tests {
             junction(1_400, 4_000, 40),
         ]);
         let rows = [Row {
+            height: None,
             name: "sample",
             color: SAMPLE_COLORS[0],
             data: RowData::Ready(&counts),
@@ -1627,6 +1696,7 @@ mod tests {
     fn every_part_of_the_scene_says_what_it_is_under_the_pointer() {
         let counts = counts(vec![junction(1_400, 4_000, 500)]);
         let rows = [Row {
+            height: None,
             name: "sample",
             color: SAMPLE_COLORS[0],
             data: RowData::Ready(&counts),
@@ -1698,6 +1768,7 @@ mod tests {
     fn the_pointer_finds_the_arc_it_is_on() {
         let counts = counts(vec![junction(1_400, 4_000, 500)]);
         let rows = [Row {
+            height: None,
             name: "sample",
             color: SAMPLE_COLORS[0],
             data: RowData::Ready(&counts),
@@ -1715,6 +1786,7 @@ mod tests {
     fn the_export_is_the_scene_and_escapes_what_it_writes() {
         let counts = counts(vec![junction(1_400, 4_000, 500)]);
         let rows = [Row {
+            height: None,
             name: "a<b>&c",
             color: SAMPLE_COLORS[0],
             data: RowData::Ready(&counts),
@@ -1732,11 +1804,13 @@ mod tests {
     fn a_row_still_counting_or_failed_says_so_and_draws_no_arcs() {
         let rows = [
             Row {
+                height: None,
                 name: "waiting",
                 color: SAMPLE_COLORS[0],
                 data: RowData::Loading,
             },
             Row {
+                height: None,
                 name: "broken",
                 color: SAMPLE_COLORS[1],
                 data: RowData::Failed("no such file"),

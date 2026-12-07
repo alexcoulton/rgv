@@ -5,6 +5,14 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **The rows of a splicing comparison can be hidden, reordered, resized and set up.** Each
+  row's name has an eye and a settings button, as a lane has; **Rows** in the bar brings a
+  hidden row back; a row is dragged by its name to reorder and by its bottom edge to resize;
+  and a track's display settings open in the panel beside the comparison. The rows are the
+  project's tracks, so one loaded later appears, and a sample keeps its colour whatever the
+  order. Automation: workspace option `splicing_row`.
+- Under the hood, a lane's controls (eye, settings button, name, resize edge, menu) and the
+  working out of lane positions are parts of their own, which the comparison's rows use.
 - **The splicing comparison reaches past the gene.** **Flank** in its bar shows and counts
   1 kb to 100 kb either side of the gene, named Upstream and Downstream, so splicing from a
   promoter insertion or into a downstream element can be compared. A junction with one end in
