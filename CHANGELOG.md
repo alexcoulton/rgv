@@ -5,6 +5,11 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **A minimum mapping quality no longer removes reads whose quality is 255.** STAR gives 255
+  to every uniquely mapped read, and SAM uses the same value for "not available"; RGV took
+  it as no quality at all and dropped such reads at any minimum, even zero, so the filter
+  emptied STAR-aligned RNA-seq (reads, coverage and the splicing comparison alike). 255 is now
+  compared as the number it is, as samtools and IGV compare it.
 - **The rows of a splicing comparison can be hidden, reordered, resized and set up.** Each
   row's name has an eye and a settings button, as a lane has; **Rows** in the bar brings a
   hidden row back; a row is dragged by its name to reorder and by its bottom edge to resize;

@@ -180,6 +180,68 @@ mod tests {
         assert_eq!(std::fs::read(&index).unwrap(), before);
     }
 
+    /// STAR gives every uniquely mapped read a mapping quality of 255, which SAM also uses for
+    /// "not available". A minimum compares it as that number, as samtools and IGV do: it never
+    /// removes such a read, and a minimum of zero removes nothing at all.
+    #[test]
+    fn a_minimum_mapping_quality_keeps_reads_whose_quality_is_255() {
+        use crate::{
+            AlignmentFilter, AlignmentOpenOptions, AlignmentSource as _, LocalAlignmentSource,
+            QueryOptions,
+        };
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("star.bam");
+        let mut header = bam::Header::new();
+        let mut contig = bam::header::HeaderRecord::new(b"SQ");
+        contig.push_tag(b"SN", "chr1");
+        contig.push_tag(b"LN", 10_000);
+        header.push_record(&contig);
+        {
+            let mut writer = bam::Writer::from_path(&path, &header, bam::Format::Bam).unwrap();
+            for (index, quality) in [255_u8, 3, 60, 255].into_iter().enumerate() {
+                let mut record = bam::Record::new();
+                record.set(
+                    format!("read{index}").as_bytes(),
+                    Some(&bam::record::CigarString(vec![bam::record::Cigar::Match(
+                        4,
+                    )])),
+                    b"ACGT",
+                    &[30; 4],
+                );
+                record.set_tid(0);
+                record.set_pos(100 + index as i64);
+                record.set_mapq(quality);
+                // A new record is marked unmapped until told otherwise.
+                record.set_flags(0);
+                writer.write(&record).unwrap();
+            }
+        }
+        build_missing_index(&path).unwrap();
+        let eligible = |minimum: Option<u8>| {
+            let mut source =
+                LocalAlignmentSource::open(&path, &AlignmentOpenOptions::default()).unwrap();
+            source
+                .query(
+                    rgv_core::GenomicInterval::new(rgv_core::ContigId::new(0), 0, 1_000).unwrap(),
+                    QueryOptions {
+                        filter: AlignmentFilter {
+                            minimum_mapping_quality: minimum,
+                            ..AlignmentFilter::default()
+                        },
+                        ..QueryOptions::default()
+                    },
+                    &|| true,
+                )
+                .unwrap()
+                .stats
+                .records_eligible
+        };
+        assert_eq!(eligible(None), 4);
+        assert_eq!(eligible(Some(0)), 4, "a minimum of zero removes nothing");
+        assert_eq!(eligible(Some(10)), 3, "the read of quality 3 goes");
+        assert_eq!(eligible(Some(61)), 2, "only the reads of quality 255 stay");
+    }
+
     #[test]
     fn a_file_that_cannot_be_indexed_leaves_nothing_behind() {
         let directory = tempfile::tempdir().unwrap();

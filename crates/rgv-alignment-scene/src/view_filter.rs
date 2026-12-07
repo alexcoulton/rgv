@@ -352,15 +352,13 @@ fn placement_matches(
     predicate: &AlignmentFilterPredicate,
 ) -> Option<bool> {
     Some(match predicate {
-        AlignmentFilterPredicate::MappingQuality { minimum, maximum } => {
-            record.mapping_quality().is_some_and(|value| {
-                in_range(
-                    u64::from(value),
-                    minimum.map(u64::from),
-                    maximum.map(u64::from),
-                )
-            })
-        }
+        // A mapping quality that is not available is written as 255, and is compared as that
+        // number: it passes any minimum and fails a maximum below it (see the source filter).
+        AlignmentFilterPredicate::MappingQuality { minimum, maximum } => in_range(
+            u64::from(record.mapping_quality().unwrap_or(u8::MAX)),
+            minimum.map(u64::from),
+            maximum.map(u64::from),
+        ),
         AlignmentFilterPredicate::Flag { flag, expected } => {
             flag_value(record.flags(), *flag) == *expected
         }

@@ -623,10 +623,12 @@ where
     if bits & filter.required_flags != filter.required_flags || bits & filter.excluded_flags != 0 {
         return Ok(filtered);
     }
+    // A mapping quality of 255 is how SAM writes "not available", and it is also what STAR
+    // gives every uniquely mapped read. It is compared as the number it is, as samtools and
+    // IGV compare it: a minimum never removes such a read. Before, any minimum removed them
+    // all, which emptied RNA-seq data aligned with STAR.
     if let Some(minimum) = filter.minimum_mapping_quality
-        && record
-            .mapping_quality()?
-            .is_none_or(|value| value < minimum)
+        && record.mapping_quality()?.unwrap_or(u8::MAX) < minimum
     {
         return Ok(filtered);
     }
