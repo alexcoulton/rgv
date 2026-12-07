@@ -611,6 +611,22 @@ impl Viewer {
                 }
             }
         }
+        for url in std::mem::take(&mut st.commands.server_alignments_to_load) {
+            let request = RemoteSourceRequest {
+                kind: RemoteSourceKind::Alignment,
+                source_url: url,
+                index_url: None,
+                reference_url: None,
+                reference_index_url: None,
+                format: None,
+            };
+            // One file that cannot be opened does not stop the others; it is reported.
+            if let Err(error) = self.load_tracks(remote_source_loads(request)) {
+                self.report_error(format!(
+                    "Could not open a reads file from the server: {error}"
+                ));
+            }
+        }
         for url in std::mem::take(&mut st.commands.server_tracks_to_load) {
             let request = RemoteSourceRequest {
                 kind: RemoteSourceKind::IndexedTrack,

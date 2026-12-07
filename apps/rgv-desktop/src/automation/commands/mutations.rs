@@ -917,6 +917,12 @@ impl Viewer {
                 });
                 self.window.request_redraw();
             }
+            // Presses Open in **Connect to server…**: the files listed there are opened once
+            // the server is connected.
+            AutomationOptionScope::Workspace if key == "server_open" => {
+                self.server_browser.borrow_mut().press_open();
+                self.window.request_redraw();
+            }
             // Which list the right-hand panel shows beside the comparison: "junctions",
             // "isoforms" or "none".
             AutomationOptionScope::Workspace if key == "splicing_list" => {

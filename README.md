@@ -123,9 +123,10 @@ echo ~/rgv/RGV-linux-x86_64/bin/rgv-serve
 | **rgv-serve on the server** | the full path printed above, e.g. `/home/you/rgv/RGV-linux-x86_64/bin/rgv-serve` |
 
 Press **Connect**. Passwords, one-time codes and new host keys are asked for in a dialog. Browse
-to your data, click a BAM or CRAM for **Reads**, its FASTA (with `.fai`) for **Reference** (a
-CRAM needs it) and any annotation **Tracks**, and press **Open**. RGV remembers the server under
-**Recent servers**.
+to your data and click the files to open: any number of BAMs or CRAMs and annotation tracks,
+and the FASTA (with `.fai`) for the reference (a CRAM needs it). Paths can also be typed or
+pasted with **+ Add a path**. Press **Open**. RGV remembers the server, the folder and the
+files, and lists them again the next time you connect.
 
 Or open files directly from the Mac's Terminal:
 

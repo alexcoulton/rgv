@@ -5,6 +5,14 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **Connect to server opens any number of files and remembers them.** The dialog's three
+  fixed fields (one reads file, a reference, tracks by click only) are one list, **Files to
+  open**: a row a file, with what it is opened as, its path and a button to take it off. Any
+  number of reads files and tracks can be listed, by clicking them, with **+ Add a path**, or by
+  pasting several paths one to a line; a reference stays one. Each server's `rgv-serve` path,
+  last folder and files are kept in `servers.json` beside the settings file and restored on
+  connecting; **Clear recent** removes it. Automation: workspace option `server_open`.
+
 - **The junctions of a splicing comparison are a list to order and step through.** Beside a
   comparison the right-hand panel has a **Junctions** tab: every junction drawn, the exons it
   joins, the bases it skips and its reads in each sample, ordered by position, length, reads,

@@ -891,6 +891,7 @@ impl Viewer {
             .settings_path
             .clone()
             .unwrap_or_else(default_settings_path);
+        let server_memory_path = crate::server_memory::ServerMemory::beside(&settings_path);
         let diagnostic_trace_directory =
             options.diagnostic_trace_dir.clone().unwrap_or_else(|| {
                 settings_path
@@ -1139,6 +1140,7 @@ impl Viewer {
             server_browser: std::cell::RefCell::new(
                 crate::ui::server_browser::ServerBrowser::connecting_on_start(
                     options.browse_server.clone(),
+                    server_memory_path,
                 ),
             ),
             find_read: std::cell::RefCell::default(),

@@ -318,7 +318,12 @@ impl Viewer {
         };
         st.commands.server_to_remember = Some((request.server, request.server_command));
         st.commands.server_tracks_to_load = request.tracks;
-        st.commands.remote_source_request = match (request.alignment, request.reference) {
+        // The first reads file is opened with the reference, as one request, so that it is
+        // read against that genome; the others follow it into the same workspace.
+        let mut alignments = request.alignments.into_iter();
+        let first = alignments.next();
+        st.commands.server_alignments_to_load = alignments.collect();
+        st.commands.remote_source_request = match (first, request.reference) {
             (Some(alignment), reference) => Some(crate::RemoteSourceRequest {
                 kind: crate::RemoteSourceKind::Alignment,
                 source_url: alignment,

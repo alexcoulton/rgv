@@ -280,6 +280,8 @@ pub(super) struct CommandDraft {
     pub(super) server_to_remember: Option<(String, String)>,
     /// Annotation tracks on a server to add after the files above (`rgv+ssh://` locations).
     pub(super) server_tracks_to_load: Vec<String>,
+    /// Reads files on a server to add after the first, which is opened with the reference.
+    pub(super) server_alignments_to_load: Vec<String>,
     /// **Edit > Find read…** was chosen this frame.
     pub(super) find_read_requested: bool,
     /// What the Find read window asked for this frame.

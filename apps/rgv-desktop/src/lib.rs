@@ -26,6 +26,7 @@ mod igv_port;
 mod inspection;
 mod launch;
 mod runtime;
+mod server_memory;
 mod sources;
 mod splicing;
 mod theme;

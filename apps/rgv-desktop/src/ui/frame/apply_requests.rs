@@ -323,6 +323,8 @@ impl Viewer {
         }
         if st.commands.clear_recent_requested {
             self.session.settings.clear_recent();
+            // The servers remembered, with the files opened on each, are recent items too.
+            self.server_browser.borrow_mut().forget_servers();
             self.persist_settings();
         }
         if let Some(source) = st.commands.recent_alignment_requested.take()

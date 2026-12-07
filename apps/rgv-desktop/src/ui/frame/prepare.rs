@@ -905,6 +905,7 @@ impl Viewer {
             server_browser_requested: false,
             server_to_remember: None,
             server_tracks_to_load: Vec::new(),
+            server_alignments_to_load: Vec::new(),
             find_read_requested: false,
             find_read_request: None,
             diagram_request: None,

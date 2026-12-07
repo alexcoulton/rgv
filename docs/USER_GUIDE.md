@@ -197,12 +197,23 @@ many clusters accept only keys or Kerberos, and then no dialog can help. RGV ask
 it reconnects (after sleep or a dropped network); to be asked once per session instead, let
 `ssh` share one login, with `ControlMaster auto`, `ControlPath ~/.ssh/cm-%r@%h:%p` and
 `ControlPersist 4h` for the cluster in `~/.ssh/config`.
-RGV then lists your home folder on the server. Browse to your data, click a BAM or CRAM for the
-reads and, optionally, a FASTA or 2bit for the reference and any annotation tracks (genes,
-variants, signal, peaks and the other formats RGV reads), and press **Open**. Tracks are read on
-the server too: only what the view shows crosses the network. RGV remembers the
-server and its `rgv-serve` path under **Recent servers**. `rgv-desktop --browse-server
-me@cluster.example.org` opens the window already connecting.
+RGV then lists your home folder on the server. Browse to your data and click the files to
+open: any number of BAMs or CRAMs, any number of annotation tracks (genes, variants, signal,
+peaks and the other formats RGV reads) and, optionally, one FASTA or 2bit for the reference.
+Each file clicked is a row under **Files to open**, with what it is opened as (**Reads**,
+**Reference** or **Track**), its path, and a button to take it off. **+ Add a path** adds a row
+to type or paste a path into, and several paths pasted at once, one to a line, become a row
+each. A file's name decides what it is opened as; choose it yourself where the name does not
+say. Press **Open**. Tracks are read on the server too: only what the view shows crosses the
+network.
+
+RGV remembers each server: its `rgv-serve` path, the folder you were in and the files you
+opened. Connecting to it again shows that folder with those files listed, ready to open or
+change. This is kept in `servers.json` beside RGV's settings file
+(`~/Library/Application Support/RGV/` on macOS, `~/.config/rgv/` on Linux, `%APPDATA%\RGV\` on
+Windows), a small file you can read, edit or copy to another computer. It holds paths on your
+servers, which may name samples; **Clear recent** in Settings removes it.
+`rgv-desktop --browse-server me@cluster.example.org` opens the window already connecting.
 
 While RGV is connected, the right end of the status bar names each server with a green dot;
 hover it for the server's name, `rgv-serve` version and the traffic so far. A red dot means the
