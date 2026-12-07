@@ -16,6 +16,8 @@ versions follow Semantic Versioning.
   and a track's display settings open in the panel beside the comparison. The rows are the
   project's tracks, so one loaded later appears, and a sample keeps its colour whatever the
   order. Automation: workspace option `splicing_row`.
+  A hidden row stays in place as a strip with its name and a closed eye, as a hidden lane
+  does.
   A row is renamed by a double-click on its name. With a comparison on screen the Display
   panel shows only the settings that apply to it (an alignment file's filters and name). The
   sample attribute strip is drawn beside each sample's name, track groups are shown or hidden

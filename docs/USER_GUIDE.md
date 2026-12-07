@@ -544,8 +544,10 @@ members. If parent columns are unavailable, RGV states that it is retaining VCF 
   The rows are the alignment, gene and feature tracks of the project, in their order, so a
   track loaded later gets a row. Each row's name has an eye that hides the row and a button
   that opens that track's display settings in the panel on the right; its filters there
-  decide which reads are counted. **Rows** in the bar lists every row and brings a hidden one
-  back. Drag a row by its name to reorder it (this is the order of the tracks everywhere),
+  decide which reads are counted. A hidden row stays where it was as a strip with its name
+  and a closed eye, as a hidden lane does; click the eye to show it again. **Rows** in the
+  bar lists every row and shows or hides any of them, and an exported figure leaves hidden
+  rows out. Drag a row by its name to reorder it (this is the order of the tracks everywhere),
   drag the bottom edge of a sample's row to make it taller or shorter, and right-click a name
   for the same choices. Double-click a name, or choose **Rename…**, to rename the track. A
   sample keeps its colour when rows are hidden or reordered. Which rows are hidden and how

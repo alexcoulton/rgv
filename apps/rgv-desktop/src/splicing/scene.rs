@@ -276,6 +276,8 @@ pub(crate) struct GeneModel {
 }
 
 pub(crate) enum RowData<'a> {
+    /// The row is hidden: only a strip with its name is drawn, to bring it back from.
+    Hidden,
     Loading,
     Failed(&'a str),
     Ready(&'a SpliceCounts),
@@ -283,6 +285,8 @@ pub(crate) enum RowData<'a> {
 
 /// What one feature or gene track holds in the span shown, drawn under the gene model.
 pub(crate) enum AnnotationData<'a> {
+    /// The row is hidden: only a strip with its name is drawn, to bring it back from.
+    Hidden,
     Loading,
     Failed(&'a str),
     Ready {
@@ -301,6 +305,9 @@ pub(crate) struct AnnotationRow<'a> {
 const ANNOTATION_LANES: usize = 4;
 const ANNOTATION_LANE_HEIGHT: f32 = 28.0;
 const ANNOTATION_ROW_PADDING: f32 = 14.0;
+
+/// How tall the strip left of a hidden row is: its name and its eye.
+pub(crate) const HIDDEN_ROW_HEIGHT: f32 = 26.0;
 
 /// The least and most a sample's row may be dragged to.
 pub(crate) const ROW_HEIGHT_RANGE: (f32, f32) = (80.0, 600.0);
@@ -522,26 +529,34 @@ pub(crate) fn build_scene_with(
         .collect::<Vec<_>>();
     let annotation_heights = annotation_layouts
         .iter()
-        .map(|(lanes, _)| ANNOTATION_ROW_PADDING + *lanes as f32 * ANNOTATION_LANE_HEIGHT)
+        .zip(annotations)
+        .map(|((lanes, _), row)| {
+            if matches!(row.data, AnnotationData::Hidden) {
+                HIDDEN_ROW_HEIGHT
+            } else {
+                ANNOTATION_ROW_PADDING + *lanes as f32 * ANNOTATION_LANE_HEIGHT
+            }
+        })
         .collect::<Vec<_>>();
     let annotations_height = annotation_heights.iter().sum::<f32>();
     // Rows dragged to a height keep it; the rest share what room is left.
-    let fixed = rows
-        .iter()
-        .filter_map(|row| row.height)
-        .map(|height| height.clamp(ROW_HEIGHT_RANGE.0, ROW_HEIGHT_RANGE.1))
-        .sum::<f32>();
-    let sharing = rows.iter().filter(|row| row.height.is_none()).count();
+    // A hidden row is a strip; of the rest, those dragged to a height keep it.
+    let set_height = |row: &Row<'_>| {
+        if matches!(row.data, RowData::Hidden) {
+            Some(HIDDEN_ROW_HEIGHT)
+        } else {
+            row.height
+                .map(|height| height.clamp(ROW_HEIGHT_RANGE.0, ROW_HEIGHT_RANGE.1))
+        }
+    };
+    let fixed = rows.iter().filter_map(set_height).sum::<f32>();
+    let sharing = rows.iter().filter(|row| set_height(row).is_none()).count();
     let shared_height = ((size[1] - GENE_ROW_HEIGHT - annotations_height - fixed)
         / sharing.max(1) as f32)
         .clamp(MINIMUM_ROW_HEIGHT, MAXIMUM_ROW_HEIGHT);
     let row_heights = rows
         .iter()
-        .map(|row| {
-            row.height.map_or(shared_height, |height| {
-                height.clamp(ROW_HEIGHT_RANGE.0, ROW_HEIGHT_RANGE.1)
-            })
-        })
+        .map(|row| set_height(row).unwrap_or(shared_height))
         .collect::<Vec<_>>();
     let row_tops = row_heights
         .iter()
@@ -609,6 +624,27 @@ pub(crate) fn build_scene_with(
             color: palette.line,
             width: 1.0,
         });
+        if matches!(row.data, RowData::Hidden) {
+            // Its colour and name, faintly, beside the eye that brings it back.
+            shapes.push(Shape::Rect {
+                min: [14.0, top + 8.0],
+                size: [10.0, 10.0],
+                radius: 2.0,
+                fill: Some(row.color),
+                stroke: None,
+                opacity: 0.45,
+            });
+            shapes.push(Shape::Text {
+                at: [32.0, top + 17.0],
+                text: elided(row.name, options.name_characters),
+                size: 12.0,
+                anchor: Anchor::Start,
+                color: palette.weak,
+                mono: false,
+                bold: false,
+            });
+            continue;
+        }
         shapes.push(Shape::Rect {
             min: [14.0, top + 18.0],
             size: [10.0, 10.0],
@@ -628,6 +664,7 @@ pub(crate) fn build_scene_with(
         });
         let counts = match row.data {
             RowData::Ready(counts) => counts,
+            RowData::Hidden => continue,
             RowData::Loading => {
                 shapes.push(Shape::Text {
                     at: [14.0, top + 48.0],
@@ -1104,16 +1141,18 @@ pub(crate) fn build_scene_with(
             color: palette.line,
             width: 1.0,
         });
+        let hidden = matches!(row.data, AnnotationData::Hidden);
         shapes.push(Shape::Text {
-            at: [14.0, row_top + 24.0],
+            at: [14.0, row_top + if hidden { 17.0 } else { 24.0 }],
             text: elided(row.name, 22),
             size: 12.0,
             anchor: Anchor::Start,
-            color: palette.text,
+            color: if hidden { palette.weak } else { palette.text },
             mono: false,
             bold: false,
         });
         let note = match row.data {
+            AnnotationData::Hidden => None,
             AnnotationData::Loading => Some("Reading…".to_owned()),
             AnnotationData::Failed(message) => Some(elided(message, 120)),
             AnnotationData::Ready { features: [], .. } => Some("Nothing here".to_owned()),
@@ -1483,6 +1522,75 @@ mod tests {
         );
         assert_eq!(reach_beyond((1_000, 9_000), 1_400, 4_000), None);
         assert_eq!(reach_beyond((1_000, 9_000), 500, 9_500), None);
+    }
+
+    #[test]
+    fn a_hidden_row_is_a_strip_with_its_name_and_no_data() {
+        let counts = counts(vec![junction(1_400, 4_000, 500)]);
+        let features = [Feature {
+            name: Some("LTR5".to_owned()),
+            start: 1_050,
+            end: 1_300,
+            forward: None,
+            blocks: Vec::new(),
+            records: 1,
+        }];
+        let rows = [
+            Row {
+                height: Some(300.0),
+                name: "hidden sample",
+                color: SAMPLE_COLORS[0],
+                data: RowData::Hidden,
+            },
+            Row {
+                height: None,
+                name: "sample",
+                color: SAMPLE_COLORS[1],
+                data: RowData::Ready(&counts),
+            },
+        ];
+        let annotations = [
+            AnnotationRow {
+                name: "hidden.bed",
+                data: AnnotationData::Hidden,
+            },
+            AnnotationRow {
+                name: "shown.bed",
+                data: AnnotationData::Ready {
+                    features: &features,
+                    truncated: false,
+                },
+            },
+        ];
+        let scene = build_scene_with(
+            &gene(),
+            &rows,
+            &annotations,
+            [1_200.0, 700.0],
+            OPTIONS,
+            Palette::LIGHT,
+        );
+        assert!((scene.rows[0][1] - scene.rows[0][0] - HIDDEN_ROW_HEIGHT).abs() < 1.0e-3);
+        assert!(scene.rows[1][1] - scene.rows[1][0] >= MINIMUM_ROW_HEIGHT);
+        let hidden_annotation = scene.annotation_rows[0];
+        assert!((hidden_annotation[1] - hidden_annotation[0] - HIDDEN_ROW_HEIGHT).abs() < 1.0e-3);
+        // Only the shown rows draw: one arc, one feature, and both names are written.
+        assert_eq!(scene.arcs.len(), 1);
+        assert_eq!(scene.arcs[0].row, 1);
+        assert_eq!(scene.features.len(), 1);
+        assert_eq!(scene.features[0].row, 1);
+        let texts = scene
+            .shapes
+            .iter()
+            .filter_map(|shape| match shape {
+                Shape::Text { text, .. } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert!(
+            texts.contains(&"hidden sample") && texts.contains(&"hidden.bed"),
+            "{texts:?}"
+        );
     }
 
     #[test]

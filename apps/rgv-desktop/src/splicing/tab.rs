@@ -27,6 +27,8 @@ pub(crate) struct SplicingRowFrame {
     pub(crate) height: Option<f32>,
     /// The sample of the sample table this file is, when it is one.
     pub(crate) sample: Option<String>,
+    /// The row is hidden: it is a strip with its name, and nothing is counted for it.
+    pub(crate) hidden: bool,
     pub(crate) name: String,
     pub(crate) state: CountsState,
 }
@@ -45,6 +47,8 @@ pub(crate) struct SplicingRowChoice {
 #[derive(Clone, Debug)]
 pub(crate) struct SplicingAnnotationFrame {
     pub(crate) track_id: TrackId,
+    /// The row is hidden: it is a strip with its name, and nothing is read for it.
+    pub(crate) hidden: bool,
     pub(crate) name: String,
     pub(crate) state: FeaturesState,
 }
@@ -656,7 +660,20 @@ impl Viewer {
                 .and_then(|(_, sample)| sample.clone())
         };
         let mut rows = Vec::with_capacity(view.tracks.len());
-        for track_id in &view.tracks {
+        // A row for every alignment file: a hidden one is a strip and is not counted.
+        for choice in all_rows.iter().filter(|row| row.alignment) {
+            let track_id = &choice.track_id;
+            if !choice.shown {
+                rows.push(SplicingRowFrame {
+                    track_id: choice.track_id,
+                    height: None,
+                    sample: None,
+                    hidden: true,
+                    name: choice.name.clone(),
+                    state: CountsState::Loading,
+                });
+                continue;
+            }
             let Some(track) = self
                 .session
                 .alignment_tracks
@@ -675,6 +692,7 @@ impl Viewer {
                     track_id: *track_id,
                     height: None,
                     sample: sample_of(*track_id),
+                    hidden: false,
                     name,
                     state: if track.dictionary.is_some() {
                         CountsState::Failed(format!("this file has no {}", view.contig).into())
@@ -727,6 +745,7 @@ impl Viewer {
                     .find(|(row, _)| row == track_id)
                     .map(|(_, height)| *height),
                 sample: sample_of(*track_id),
+                hidden: false,
                 name,
                 state: self
                     .splice_counts
@@ -737,7 +756,17 @@ impl Viewer {
         }
         self.splice_annotations.poll();
         let mut annotations = Vec::with_capacity(view.annotations.len());
-        for track_id in &view.annotations {
+        for choice in all_rows.iter().filter(|row| !row.alignment) {
+            let track_id = &choice.track_id;
+            if !choice.shown {
+                annotations.push(SplicingAnnotationFrame {
+                    track_id: choice.track_id,
+                    hidden: true,
+                    name: choice.name.clone(),
+                    state: FeaturesState::Loading,
+                });
+                continue;
+            }
             let Some(track) = self
                 .session
                 .tracks
@@ -775,6 +804,7 @@ impl Viewer {
             }
             annotations.push(SplicingAnnotationFrame {
                 track_id: *track_id,
+                hidden: false,
                 name: track.name.clone(),
                 state: self
                     .splice_annotations
@@ -1106,7 +1136,13 @@ impl Viewer {
             .iter()
             .position(|id| *id == track_id)
             .context("that track has no row in the comparison")?;
-        let reads = match frame.rows.get(row).map(|row| &row.state) {
+        // The frame's rows include the hidden ones, so the row is found by its track.
+        let reads = match frame
+            .rows
+            .iter()
+            .find(|row| row.track_id == track_id)
+            .map(|row| &row.state)
+        {
             Some(CountsState::Ready(counts)) => counts
                 .junctions
                 .iter()
@@ -1360,6 +1396,8 @@ struct RowSpot<'a> {
     name: &'a str,
     /// A sample's row; otherwise an annotation's.
     alignment: bool,
+    /// The row is hidden and drawn as a strip.
+    hidden: bool,
     top: f32,
     bottom: f32,
 }
@@ -1393,6 +1431,7 @@ fn show_row_controls(
             track_id: row.track_id,
             name: &row.name,
             alignment: true,
+            hidden: row.hidden,
             top: bounds[0],
             bottom: bounds[1],
         })
@@ -1405,6 +1444,7 @@ fn show_row_controls(
                     track_id: row.track_id,
                     name: &row.name,
                     alignment: false,
+                    hidden: row.hidden,
                     top: bounds[0],
                     bottom: bounds[1],
                 }),
@@ -1425,7 +1465,14 @@ fn show_row_controls(
             egui::pos2(origin.x, origin.y + spot.top),
             egui::pos2(gutter_right, origin.y + spot.bottom),
         );
-        let header_y = row.top() + if spot.alignment { 22.0 } else { 20.0 };
+        let header_y = row.top()
+            + if spot.hidden {
+                13.0
+            } else if spot.alignment {
+                22.0
+            } else {
+                20.0
+            };
         let settings_rect = egui::Rect::from_center_size(
             egui::pos2(gutter_right - 16.0, header_y),
             egui::vec2(18.0, 18.0),
@@ -1438,7 +1485,10 @@ fn show_row_controls(
         let strip_width = crate::ui::frame::sample_strip::strip_width(frame.strip_columns);
         let name_rect = egui::Rect::from_min_max(
             egui::pos2(row.left() + 4.0, row.top() + 6.0),
-            egui::pos2(eye_rect.left() - 4.0 - strip_width, row.top() + 38.0),
+            egui::pos2(
+                eye_rect.left() - 4.0 - strip_width,
+                row.top() + if spot.hidden { 24.0 } else { 38.0 },
+            ),
         )
         .intersect(row);
         let settings = SplicingRequest::RowSettings {
@@ -1508,8 +1558,11 @@ fn show_row_controls(
                 renaming = Some((spot.track_id, spot.name.to_owned(), true));
                 ui.close();
             }
-            if ui.button("Hide Row").clicked() {
-                request = Some(SplicingRequest::RowShown(spot.track_id, false));
+            if ui
+                .button(if spot.hidden { "Show Row" } else { "Hide Row" })
+                .clicked()
+            {
+                request = Some(SplicingRequest::RowShown(spot.track_id, spot.hidden));
                 ui.close();
             }
             if ui.button("Display Settings…").clicked() {
@@ -1526,13 +1579,21 @@ fn show_row_controls(
             painter,
             eye_rect,
             id.with("eye"),
-            false,
-            format!("{} row visible", spot.name),
+            spot.hidden,
+            format!(
+                "{} row {}",
+                spot.name,
+                if spot.hidden { "hidden" } else { "visible" }
+            ),
         )
-        .on_hover_text("Hide this row; bring it back from Rows in the bar above")
+        .on_hover_text(if spot.hidden {
+            "Show this row"
+        } else {
+            "Hide this row"
+        })
         .clicked()
         {
-            request = Some(SplicingRequest::RowShown(spot.track_id, false));
+            request = Some(SplicingRequest::RowShown(spot.track_id, spot.hidden));
         }
         if settings_button(ui, painter, settings_rect, id.with("settings"), spot.name)
             .on_hover_text("Display settings")
@@ -1540,7 +1601,7 @@ fn show_row_controls(
         {
             request = Some(settings);
         }
-        if !spot.alignment {
+        if !spot.alignment || spot.hidden {
             continue;
         }
         // A sample's row is resized by its bottom edge. The height being dragged to is kept
@@ -1615,9 +1676,30 @@ fn scene_rows(frame: &SplicingFrame) -> Vec<Row<'_>> {
             name: &row.name,
             color: sample_color(frame, row.track_id, index),
             data: match &row.state {
+                _ if row.hidden => RowData::Hidden,
                 CountsState::Loading => RowData::Loading,
                 CountsState::Failed(message) => RowData::Failed(message),
                 CountsState::Ready(counts) => RowData::Ready(counts),
+            },
+        })
+        .collect()
+}
+
+/// The annotation rows of a frame as the scene takes them.
+fn scene_annotation_rows(frame: &SplicingFrame) -> Vec<AnnotationRow<'_>> {
+    frame
+        .annotations
+        .iter()
+        .map(|row| AnnotationRow {
+            name: &row.name,
+            data: match &row.state {
+                _ if row.hidden => AnnotationData::Hidden,
+                FeaturesState::Loading => AnnotationData::Loading,
+                FeaturesState::Failed(message) => AnnotationData::Failed(message),
+                FeaturesState::Ready(found) => AnnotationData::Ready {
+                    features: &found.features,
+                    truncated: found.truncated,
+                },
             },
         })
         .collect()
@@ -1690,37 +1772,23 @@ pub(crate) fn show_splicing_tab(
         };
         let gene = gene_model(&frame.view, frame.shown);
         let rows = scene_rows(frame);
-        let annotation_rows = frame
-            .annotations
-            .iter()
-            .map(|row| AnnotationRow {
-                name: &row.name,
-                data: match &row.state {
-                    FeaturesState::Loading => AnnotationData::Loading,
-                    FeaturesState::Failed(message) => AnnotationData::Failed(message),
-                    FeaturesState::Ready(found) => AnnotationData::Ready {
-                        features: &found.features,
-                        truncated: found.truncated,
-                    },
-                },
-            })
-            .collect::<Vec<_>>();
+        let annotation_rows = scene_annotation_rows(frame);
         let loading = frame
             .rows
             .iter()
-            .any(|row| matches!(row.state, CountsState::Loading));
+            .any(|row| !row.hidden && matches!(row.state, CountsState::Loading));
         let reading = frame
             .annotations
             .iter()
-            .any(|row| matches!(row.state, FeaturesState::Loading));
+            .any(|row| !row.hidden && matches!(row.state, FeaturesState::Loading));
         let failed = frame
             .rows
             .iter()
-            .any(|row| matches!(row.state, CountsState::Failed(_)))
+            .any(|row| !row.hidden && matches!(row.state, CountsState::Failed(_)))
             || frame
                 .annotations
                 .iter()
-                .any(|row| matches!(row.state, FeaturesState::Failed(_)));
+                .any(|row| !row.hidden && matches!(row.state, FeaturesState::Failed(_)));
         // The bar runs the width of the window, over the toolbar it stands in for; the plot
         // under it stops at the right-hand panel. They are two areas, so that the panel beside
         // the plot still takes the pointer.
@@ -2065,10 +2133,15 @@ pub(crate) fn show_splicing_tab(
                     build_scene_with(&gene, &rows, &annotation_rows, zoomed, options, palette);
                 if export_clicked {
                     // The exported figure is the one on screen, on a light ground.
+                    // A figure has no use for the strips of hidden rows.
+                    let mut shown_rows = scene_rows(frame);
+                    shown_rows.retain(|row| !matches!(row.data, RowData::Hidden));
+                    let mut shown_annotations = scene_annotation_rows(frame);
+                    shown_annotations.retain(|row| !matches!(row.data, AnnotationData::Hidden));
                     let figure = build_scene_with(
                         &gene,
-                        &rows,
-                        &annotation_rows,
+                        &shown_rows,
+                        &shown_annotations,
                         wanted,
                         options,
                         Palette::LIGHT,
@@ -2224,7 +2297,11 @@ pub(crate) fn show_splicing_tab(
                                         None => SplicingRequest::OpenJunction {
                                             start: arc.start,
                                             end: arc.end,
-                                            row: arc.row,
+                                            // Its place among the rows that show.
+                                            row: frame.rows[..arc.row.min(frame.rows.len())]
+                                                .iter()
+                                                .filter(|row| !row.hidden)
+                                                .count(),
                                             reads: arc.depth,
                                         },
                                     });
@@ -2548,6 +2625,7 @@ fn sample_lines(
         .rows
         .iter()
         .enumerate()
+        .filter(|(_, row)| !row.hidden)
         .map(|(index, row)| CardLine {
             swatch: Some(sample_color(frame, row.track_id, index)),
             name: row.name.clone(),
