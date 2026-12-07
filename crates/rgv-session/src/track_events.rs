@@ -226,6 +226,7 @@ mod tests {
             name: "peaks".to_owned(),
             data: TrackSnapshotData::Features(records),
             contig_absent: false,
+            nearest: None,
         }
     }
 

@@ -482,6 +482,19 @@ impl Viewer {
         if let Some(panel_id) = st.genome_enter_chromosome.take() {
             self.enter_chromosome_at_view(panel_id);
         }
+        if let Some((panel_id, locus)) = st.lane_goto.take() {
+            match self.navigate_to_locus(panel_id, &locus) {
+                Ok(()) => {
+                    if panel_id == self.session.panels.active().id {
+                        self.locus_editor = locus;
+                    }
+                }
+                Err(error) => self.report_error(error.to_string()),
+            }
+        }
+        if let Some((track_id, forward)) = st.feature_step.take() {
+            self.request_adjacent_feature_of(Some(track_id), forward);
+        }
         if let Some((panel_id, track_id)) = st.read_notice_retry.take() {
             self.request_alignment_scene_camera_update(panel_id, track_id);
             self.mark_display_dirty("read panel retry requested");

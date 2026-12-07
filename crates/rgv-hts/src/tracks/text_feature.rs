@@ -5,6 +5,10 @@ use super::gene_model::{Assembly, Placement};
 #[allow(clippy::wildcard_imports)]
 use super::*;
 
+/// What a file holds on one contig: its name, how many features (when counted) and the span
+/// they cover (zero-based, half-open).
+pub type ContigHoldings = (String, Option<usize>, Option<(u64, u64)>);
+
 pub struct TextFeatureSource {
     pub(super) features: HashMap<String, FeatureIndex>,
     /// Name index of a fully loaded source; empty for an indexed one.
@@ -820,6 +824,39 @@ impl TextFeatureSource {
                 .iter()
                 .flat_map(|indexed| indexed.contigs.iter().map(String::as_str)),
         )
+    }
+
+    /// Whether the whole file was read at open, so that it can be counted and stepped through
+    /// without further reading. An indexed file is read on demand.
+    #[must_use]
+    pub fn fully_loaded(&self) -> bool {
+        self.indexed.is_none()
+    }
+
+    /// Every contig the file names, sorted by name: for a fully loaded file with how many
+    /// features it holds there and the span they cover; for an indexed one the names alone.
+    #[must_use]
+    pub fn contig_summaries(&self) -> Vec<ContigHoldings> {
+        let mut contigs = self
+            .features
+            .iter()
+            .map(|(name, index)| {
+                let span = index
+                    .records
+                    .first()
+                    .zip(index.prefix_max_end.last())
+                    .map(|(first, end)| (first.start, *end));
+                (name.clone(), Some(index.records.len()), span)
+            })
+            .chain(self.indexed.iter().flat_map(|indexed| {
+                indexed
+                    .contigs
+                    .iter()
+                    .map(|name| (name.clone(), None, None))
+            }))
+            .collect::<Vec<_>>();
+        contigs.sort_by(|left, right| left.0.cmp(&right.0));
+        contigs
     }
 
     #[must_use]

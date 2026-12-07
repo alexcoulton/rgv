@@ -1717,6 +1717,17 @@ impl Viewer {
             ));
             ui.add_space(4.0);
             ui.separator();
+            // What the file holds and where, with the ways to go there.
+            if let Some(about) = st.tracks.track_abouts.get(&id).cloned() {
+                let (about_panel, about_contig) = st.tracks.about_panel.clone();
+                let (go, step) = about_file_section_ui(ui, id, &about, &about_contig);
+                if let Some(locus) = go {
+                    st.lane_goto = Some((about_panel, locus));
+                }
+                if let Some(forward) = step {
+                    st.feature_step = Some((id, forward));
+                }
+            }
             if let Some(identity) = st.tracks.builtin_track_identities.get(&id) {
                 match identity.asset_role {
                     LandmarkAssetRole::RepresentativeGenes => {
@@ -2200,4 +2211,206 @@ fn mapping_quality_display_ui(ui: &mut egui::Ui, display: &mut rgv_core::Mapping
 /// A genetic code as the settings list names it: NCBI table number and name.
 fn genetic_code_label(code: GeneticCode) -> String {
     format!("{}. {}", code.ncbi_id(), code.name())
+}
+
+/// Most contigs listed in the "About this file" table; a file naming more says how many.
+const ABOUT_FILE_CONTIG_ROWS: usize = 400;
+
+/// The "About this file" section of an annotation track's Display tab: how much was read,
+/// what could not be, whether its contigs are the genome's, and what it holds on each contig.
+/// Returns the locus to go to, when a contig or "first feature" was clicked, and the direction
+/// to step in, when Previous or Next was.
+fn about_file_section_ui(
+    ui: &mut egui::Ui,
+    id: TrackId,
+    about: &crate::ui::frame::lane_notices::TrackAbout,
+    view_contig: &str,
+) -> (Option<String>, Option<bool>) {
+    use crate::splicing::scene::grouped;
+    use crate::ui::frame::lane_notices::first_feature_locus;
+    let summary = &about.summary;
+    let headline = match summary.records {
+        Some(1) => "1 feature".to_owned(),
+        Some(records) => format!("{} features", grouped(records as u64)),
+        None => "Read as needed".to_owned(),
+    };
+    let mut go = None;
+    let mut step = None;
+    display_section(ui, "about-file", "About this file", &headline, true, |ui| {
+        let contigs = summary.contigs.len();
+        ui.label(match summary.records {
+            Some(records) => format!(
+                "{} {} on {} {} read from this file.",
+                grouped(records as u64),
+                if records == 1 { "feature" } else { "features" },
+                grouped(contigs as u64),
+                if contigs == 1 {
+                    "contig was"
+                } else {
+                    "contigs were"
+                },
+            ),
+            None => format!(
+                "This file is read as it is needed, so its features are not counted. It names \
+                 {} {}.",
+                grouped(contigs as u64),
+                if contigs == 1 { "contig" } else { "contigs" },
+            ),
+        });
+        if about.skipped_lines > 0 {
+            let first = about
+                .first_skipped
+                .as_ref()
+                .map_or_else(String::new, |(line, error)| {
+                    format!(" The first was line {}: {error}.", grouped(*line as u64))
+                });
+            ui.colored_label(
+                ui.visuals().warn_fg_color,
+                format!(
+                    "{} {} could not be read and {} left out.{first}",
+                    grouped(about.skipped_lines as u64),
+                    if about.skipped_lines == 1 {
+                        "line"
+                    } else {
+                        "lines"
+                    },
+                    if about.skipped_lines == 1 {
+                        "was"
+                    } else {
+                        "were"
+                    },
+                ),
+            );
+        }
+        if !about.unknown_contigs.is_empty() {
+            let shown = about
+                .unknown_contigs
+                .iter()
+                .take(3)
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+                .join(", ");
+            let more = about.unknown_contigs.len().saturating_sub(3);
+            ui.colored_label(
+                ui.visuals().warn_fg_color,
+                format!(
+                    "{} of its contigs {} not in this genome, so what is on {} cannot be shown: \
+                     {shown}{}.",
+                    grouped(about.unknown_contigs.len() as u64),
+                    if about.unknown_contigs.len() == 1 {
+                        "is"
+                    } else {
+                        "are"
+                    },
+                    if about.unknown_contigs.len() == 1 {
+                        "it"
+                    } else {
+                        "them"
+                    },
+                    if more == 0 {
+                        String::new()
+                    } else {
+                        format!(" and {} more", grouped(more as u64))
+                    },
+                ),
+            );
+        }
+        let held = about.contig(view_contig);
+        ui.label(match held {
+            Some(held) => match (held.records, held.span) {
+                (Some(records), Some((start, end))) => format!(
+                    "On {view_contig}: {} {}, from {} to {}.",
+                    grouped(records as u64),
+                    if records == 1 { "feature" } else { "features" },
+                    grouped(start + 1),
+                    grouped(end),
+                ),
+                _ => format!("{view_contig} is in this file."),
+            },
+            None => format!("This file has nothing on {view_contig}."),
+        });
+        ui.horizontal_wrapped(|ui| {
+            let first = held.and_then(first_feature_locus);
+            if ui
+                .add_enabled(first.is_some(), egui::Button::new("First on this contig"))
+                .on_hover_text("Go to the first feature of this file on the contig in view")
+                .clicked()
+            {
+                go = first;
+            }
+            if ui
+                .button("Previous")
+                .on_hover_text("Go to this file's nearest feature before the view")
+                .clicked()
+            {
+                step = Some(false);
+            }
+            if ui
+                .button("Next")
+                .on_hover_text("Go to this file's nearest feature after the view")
+                .clicked()
+            {
+                step = Some(true);
+            }
+        });
+        if summary.contigs.is_empty() {
+            return;
+        }
+        ui.add_space(4.0);
+        egui::ScrollArea::vertical()
+            .id_salt(("about-file-contigs", id))
+            .max_height(220.0)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                egui::Grid::new(("about-file-contig-grid", id))
+                    .num_columns(3)
+                    .striped(true)
+                    .spacing(egui::vec2(14.0, 3.0))
+                    .show(ui, |ui| {
+                        ui.weak("Contig");
+                        ui.weak("Features");
+                        ui.weak("From and to");
+                        ui.end_row();
+                        for contig in summary.contigs.iter().take(ABOUT_FILE_CONTIG_ROWS) {
+                            let unknown = about.unknown_contigs.contains(&contig.name);
+                            match first_feature_locus(contig).filter(|_| !unknown) {
+                                Some(locus) => {
+                                    if ui
+                                        .link(&contig.name)
+                                        .on_hover_text(format!("Go to {locus}"))
+                                        .clicked()
+                                    {
+                                        go = Some(locus);
+                                    }
+                                }
+                                None if unknown => {
+                                    ui.weak(&contig.name)
+                                        .on_hover_text("Not in the genome on screen");
+                                }
+                                None => {
+                                    ui.label(&contig.name);
+                                }
+                            }
+                            ui.label(
+                                contig.records.map_or_else(
+                                    || "not counted".to_owned(),
+                                    |n| grouped(n as u64),
+                                ),
+                            );
+                            ui.label(contig.span.map_or_else(String::new, |(start, end)| {
+                                format!("{} to {}", grouped(start + 1), grouped(end))
+                            }));
+                            ui.end_row();
+                        }
+                    });
+                if summary.contigs.len() > ABOUT_FILE_CONTIG_ROWS {
+                    ui.weak(format!(
+                        "The first {} of {} contigs are listed.",
+                        grouped(ABOUT_FILE_CONTIG_ROWS as u64),
+                        grouped(summary.contigs.len() as u64)
+                    ));
+                }
+            });
+    });
+    (go, step)
 }

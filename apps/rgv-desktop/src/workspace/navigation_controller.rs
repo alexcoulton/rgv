@@ -180,6 +180,21 @@ impl Viewer {
     }
 
     pub(crate) fn request_adjacent_feature(&mut self, forward: bool) {
+        // With an annotation or variant track selected, the jump stays within it, as in IGV;
+        // otherwise it goes to the nearest feature of any track.
+        let only = match self.session.panels.active().selected_track {
+            Some(crate::ui::TrackFrameKey::Auxiliary(track_id)) => Some(track_id),
+            _ => None,
+        };
+        self.request_adjacent_feature_of(only, forward);
+    }
+
+    /// Steps the active panel to the next or previous feature of `only`, or of any track.
+    pub(crate) fn request_adjacent_feature_of(
+        &mut self,
+        only: Option<rgv_core::TrackId>,
+        forward: bool,
+    ) {
         let Some(engine) = &self.session.track_engine else {
             NO_SEARCHABLE_TRACKS.clone_into(&mut self.session.data_status);
             return;
@@ -191,12 +206,6 @@ impl Viewer {
             interval.end()
         } else {
             interval.start()
-        };
-        // With an annotation or variant track selected, the jump stays within it, as in IGV;
-        // otherwise it goes to the nearest feature of any track.
-        let only = match self.session.panels.active().selected_track {
-            Some(crate::ui::TrackFrameKey::Auxiliary(track_id)) => Some(track_id),
-            _ => None,
         };
         if let Err(error) = engine.try_adjacent_feature(
             self.annotation_navigation_generation,

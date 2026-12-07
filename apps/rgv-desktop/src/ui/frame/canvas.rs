@@ -300,6 +300,7 @@ impl Viewer {
             self.paint_modification_legends(ui, geometry.genomic);
             self.paint_sampling_marks(ui, st, geometry.genomic);
             self.paint_read_notice_banners(ui, st, geometry.genomic);
+            self.paint_lane_notices(ui, st, geometry.genomic);
             // Labels of lanes drawn by the experimental tile pipeline; none under `Legacy`.
             let tile_label_texts = self.track_tiles.label_texts().cloned().collect::<Vec<_>>();
             if !tile_label_texts.is_empty() {

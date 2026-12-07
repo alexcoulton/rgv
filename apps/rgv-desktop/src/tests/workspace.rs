@@ -2236,12 +2236,14 @@ fn auxiliary_removal_clears_every_track_owned_panel_reference() {
             name: "removed".to_owned(),
             data: TrackSnapshotData::Features(Vec::new()),
             contig_absent: false,
+            nearest: None,
         },
         TrackSnapshot {
             id: surviving_id,
             name: "surviving".to_owned(),
             data: TrackSnapshotData::Features(Vec::new()),
             contig_absent: false,
+            nearest: None,
         },
     ];
     for id in [removed_id, surviving_id] {

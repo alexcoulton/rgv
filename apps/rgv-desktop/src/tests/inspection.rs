@@ -148,6 +148,7 @@ fn junction_annotation_requires_adjacent_exons_from_the_same_transcript() {
             exon(500, 600, "tx2", "GENE2"),
         ]),
         contig_absent: false,
+        nearest: None,
     }];
     let loaded = GenomicInterval::new(ContigId::new(0), 0, 1_000).unwrap();
     let viewport = GenomicInterval::new(ContigId::new(0), 50, 900).unwrap();
@@ -213,6 +214,7 @@ fn junction_annotation_keeps_the_transcripts_of_one_gene_apart() {
             transcript(vec![(150, 250), (500, 600)], "tx2"),
         ]),
         contig_absent: false,
+        nearest: None,
     }];
     let loaded = GenomicInterval::new(ContigId::new(0), 0, 1_000).unwrap();
     let viewport = GenomicInterval::new(ContigId::new(0), 50, 900).unwrap();

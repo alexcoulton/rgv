@@ -743,6 +743,11 @@ impl Viewer {
             interaction_settings_controls,
             variant_settings_queries,
             track_counts,
+            track_abouts: self.track_abouts(),
+            about_panel: (
+                self.session.panels.active().id,
+                self.session.panels.active().contig_name.clone(),
+            ),
             track_move,
             track_ui_actions,
             rendered_track_settings_panel,

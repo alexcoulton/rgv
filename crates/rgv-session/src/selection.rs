@@ -264,6 +264,7 @@ mod tests {
             name: "genes".to_owned(),
             data: TrackSnapshotData::Features(records),
             contig_absent: false,
+            nearest: None,
         }
     }
 
@@ -334,6 +335,7 @@ mod tests {
             name: "calls".to_owned(),
             data: TrackSnapshotData::Mutations(std::sync::Arc::default()),
             contig_absent: false,
+            nearest: None,
         };
         assert_eq!(
             reresolve_auxiliary_selections(selected(4, 0), Some(&before), &after),

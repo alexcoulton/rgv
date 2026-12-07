@@ -5,6 +5,15 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- **An empty annotation lane says why.** Where a BED, GTF or other annotation file held in
+  memory has nothing in view, its lane says so and links to its nearest features either side;
+  where the file has nothing on the contig, it says which contigs it does have, or that its
+  contigs are not in the genome on screen; and a file that could not be opened says why in its
+  lane, where before the lane was simply blank and the reason was in the error log.
+- **About this file.** The Display tab of an annotation track has a section saying how many
+  features were read, how many lines could not be, which of the file's contigs the genome
+  lacks, and what it holds on each contig, with a click on a contig going to its first
+  feature and buttons for the first, previous and next feature of that file.
 - **A minimum mapping quality no longer removes reads whose quality is 255.** STAR gives 255
   to every uniquely mapped read, and SAM uses the same value for "not available"; RGV took
   it as no quality at all and dropped such reads at any minimum, even zero, so the filter

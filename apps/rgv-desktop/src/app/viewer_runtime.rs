@@ -1110,6 +1110,7 @@ impl Viewer {
             sampling_inspection: None,
             splice_counts: crate::splicing::counts::SpliceCountsLoader::default(),
             splice_annotations: crate::splicing::annotations::AnnotationLoader::default(),
+            track_open_failures: std::collections::BTreeMap::new(),
             splicing_origin_visibility: HashMap::new(),
             every_read: crate::workspace::every_read::EveryReadRequests::default(),
             index_build_tasks: Vec::new(),

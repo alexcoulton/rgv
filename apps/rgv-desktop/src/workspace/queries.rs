@@ -1076,6 +1076,26 @@ impl Viewer {
                     AutomationAuxiliaryOpenState::Failed(message.clone()),
                 );
             }
+            // A file that could not be opened keeps its lane, which says why; a failure of
+            // one query does not count, and a later open or a removal clears it.
+            match &event {
+                TrackEngineEvent::Error {
+                    request: None,
+                    track: Some(track_id),
+                    message,
+                } => {
+                    self.track_open_failures.insert(*track_id, message.clone());
+                }
+                TrackEngineEvent::TrackAdded { id, .. } => {
+                    self.track_open_failures.remove(id);
+                }
+                TrackEngineEvent::TracksRemoved { ids } => {
+                    for id in ids {
+                        self.track_open_failures.remove(id);
+                    }
+                }
+                _ => {}
+            }
             let event = match self.session.route_track_event(event) {
                 TrackEventRoute::PanelChanged { panel_id } => {
                     self.mark_display_dirty("explicit display invalidation");

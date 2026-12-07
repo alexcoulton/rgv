@@ -1070,6 +1070,7 @@ mod tests {
                 name: format!("track {track}"),
                 data: TrackSnapshotData::Features(records),
                 contig_absent: false,
+                nearest: None,
             },
         }
     }

@@ -69,8 +69,9 @@ pub use source_actor::{
     SourceOwnerId, SourceScheduleError, SourceWork, SourceWorkId, SourceYieldReason,
 };
 pub use track_engine::{
-    TrackEngine, TrackEngineEvent, TrackSearchHit, TrackSearchResults, TrackSnapshot,
-    TrackSnapshotData, TrackSourceDiagnostics, TrackSpec, TrackSpecKind,
+    NearestFeatures, TrackContigSummary, TrackEngine, TrackEngineEvent, TrackSearchHit,
+    TrackSearchResults, TrackSnapshot, TrackSnapshotData, TrackSourceDiagnostics, TrackSpec,
+    TrackSpecKind, TrackSummary,
 };
 pub use track_tile_engine::{
     DEFAULT_TRACK_TILE_CACHE_BYTES, LaidOutTrackTile, MAXIMUM_TRACK_TILE_HELPERS,

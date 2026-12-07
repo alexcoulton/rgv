@@ -62,14 +62,61 @@ pub struct TrackSourceDiagnostics {
     pub truncated_search_index: Option<rgv_model::tracks::FeatureSearchIndexCoverage>,
 }
 
-/// Latest diagnostics of every open track that reports any, shared with the engine handle.
-type SharedTrackDiagnostics = Arc<Mutex<BTreeMap<TrackId, TrackSourceDiagnostics>>>;
+/// What one contig of a track's file holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TrackContigSummary {
+    pub name: String,
+    /// Features on it; `None` when the file is read on demand and not counted.
+    pub records: Option<usize>,
+    /// From the start of its first feature to the furthest end; zero-based, half-open.
+    pub span: Option<(u64, u64)>,
+}
+
+/// What a track's file holds: every contig it names, and how much was read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TrackSummary {
+    /// Features read in all; `None` when the file is read on demand and not counted.
+    pub records: Option<usize>,
+    /// Sorted by name.
+    pub contigs: Vec<TrackContigSummary>,
+}
+
+/// Where the features nearest an empty view are, either side of it: zero-based, half-open.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct NearestFeatures {
+    pub before: Option<(u64, u64)>,
+    pub after: Option<(u64, u64)>,
+}
+
+/// What the engine's worker tells its handle about the open tracks, outside any query.
+#[derive(Default)]
+struct TrackReports {
+    /// Latest diagnostics of every open track that reports any.
+    diagnostics: Mutex<BTreeMap<TrackId, TrackSourceDiagnostics>>,
+    /// What each open track's file holds, for the kinds that can say.
+    summaries: Mutex<BTreeMap<TrackId, Arc<TrackSummary>>>,
+}
+
+type SharedTrackDiagnostics = Arc<TrackReports>;
 
 fn record_track_diagnostics(diagnostics: &SharedTrackDiagnostics, track: &OpenTrack) {
+    // What the file holds is settled when it opens: it is taken once.
+    {
+        let mut summaries = diagnostics
+            .summaries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !summaries.contains_key(&track.id)
+            && let Some(summary) = track.source.summary()
+        {
+            summaries.insert(track.id, Arc::new(summary));
+        }
+    }
     let Some(report) = track.source.diagnostics() else {
         return;
     };
     let mut diagnostics = diagnostics
+        .diagnostics
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     if report.malformed_lines == 0 && report.truncated_search_index.is_none() {
@@ -169,6 +216,9 @@ pub struct TrackSnapshot {
     /// because the file does not cover this contig, not because nothing lies in view. `false`
     /// for a source that cannot list its contigs.
     pub contig_absent: bool,
+    /// For a feature lane that came back empty from a file held in memory: where its nearest
+    /// features are, either side of the view. `None` otherwise.
+    pub nearest: Option<NearestFeatures>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -388,7 +438,25 @@ impl TrackEngine {
     /// a track event is handled.
     #[must_use]
     pub fn source_diagnostics(&self) -> Vec<(TrackId, TrackSourceDiagnostics)> {
+        self.source_diagnostics_now()
+    }
+
+    /// What the file of each open track holds, for the kinds that can say (text annotation
+    /// files). Ordered by track.
+    #[must_use]
+    pub fn source_summaries(&self) -> Vec<(TrackId, Arc<TrackSummary>)> {
         self.diagnostics
+            .summaries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .map(|(id, summary)| (*id, Arc::clone(summary)))
+            .collect()
+    }
+
+    fn source_diagnostics_now(&self) -> Vec<(TrackId, TrackSourceDiagnostics)> {
+        self.diagnostics
+            .diagnostics
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .iter()
@@ -786,13 +854,22 @@ fn worker_loop(
                     ids,
                 );
                 if !removed.is_empty() {
-                    let mut diagnostics = diagnostics
+                    let mut reported = diagnostics
+                        .diagnostics
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
                     for id in &removed {
-                        diagnostics.remove(id);
+                        reported.remove(id);
                     }
-                    drop(diagnostics);
+                    drop(reported);
+                    let mut summaries = diagnostics
+                        .summaries
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    for id in &removed {
+                        summaries.remove(id);
+                    }
+                    drop(summaries);
                     send_event(output, TrackEngineEvent::TracksRemoved { ids: removed });
                 }
             }
@@ -1328,6 +1405,25 @@ fn query_one(
             // `query_contig` is already the source's own spelling where it has one.
             snapshot.contig_absent =
                 context.genome.is_none() && contig_is_absent(track, query_contig);
+            // An empty lane is told where its nearest features are, where finding them costs
+            // no reading.
+            if context.genome.is_none()
+                && matches!(&snapshot.data, TrackSnapshotData::Features(found) if found.is_empty())
+                && track.source.steps_from_memory()
+            {
+                let mut step = |position: u64, forward: bool| {
+                    track
+                        .source
+                        .adjacent_feature(query_contig, position, forward)
+                        .ok()
+                        .flatten()
+                        .map(|record| (record.start, record.end))
+                };
+                snapshot.nearest = Some(NearestFeatures {
+                    before: step(context.interval.start(), false),
+                    after: step(context.interval.end(), true),
+                });
+            }
             let id = snapshot.id;
             send_event(
                 &context.output,
@@ -1725,6 +1821,7 @@ fn query_track(
             name: track.name.clone(),
             data,
             contig_absent: false,
+            nearest: None,
         })
         .map_err(|message| (id, message))
 }
@@ -1793,6 +1890,7 @@ fn query_track_genome(
             name,
             data,
             contig_absent: false,
+            nearest: None,
         }),
         (None, Some(message)) => Err((id, message)),
         // No chromosome of the axis is in this file: an empty lane of the track's own kind

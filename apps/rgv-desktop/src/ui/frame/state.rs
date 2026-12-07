@@ -224,6 +224,10 @@ pub(super) struct TrackControlsDraft {
     pub(super) interaction_settings_controls: Vec<(TrackId, InteractionTrackSettings)>,
     pub(super) variant_settings_queries: Vec<(TrackId, Arc<rgv_hts::VariantQuery>)>,
     pub(super) track_counts: Vec<(TrackId, usize)>,
+    /// What is known of each annotation track's file, for the kinds that can say.
+    pub(super) track_abouts: BTreeMap<TrackId, crate::ui::frame::lane_notices::TrackAbout>,
+    /// The panel a jump from the Display tab moves, and the contig it shows.
+    pub(super) about_panel: (PanelId, String),
     pub(super) track_move: Option<(TrackId, usize)>,
     pub(super) track_ui_actions: Vec<TrackUiAction>,
     pub(super) rendered_track_settings_panel: Option<TrackFrameKey>,
@@ -492,6 +496,11 @@ pub(super) struct ShellFrame {
     pub(super) sashimi_clear_filters: Option<PanelId>,
     /// The button into a chromosome was clicked on a panel showing the whole genome.
     pub(super) genome_enter_chromosome: Option<PanelId>,
+    /// A panel is to go to a locus: a link of an empty lane's notice, or a contig of a file's
+    /// summary, was clicked.
+    pub(super) lane_goto: Option<(PanelId, String)>,
+    /// Step to the next (`true`) or previous feature of one track.
+    pub(super) feature_step: Option<(TrackId, bool)>,
     /// Retry was clicked on a read panel's failure banner: request that view again.
     pub(super) read_notice_retry: Option<(PanelId, TrackId)>,
     /// A way out clicked on a read panel's notice, applied after the frame.

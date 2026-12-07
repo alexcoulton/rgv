@@ -1629,6 +1629,7 @@ fn shared_quantitative_range_uses_visible_compatible_participants_only() {
             source_metadata: None,
         })),
         contig_absent: false,
+        nearest: None,
     };
     let snapshots = vec![
         snapshot(1, -2.0),
@@ -1821,6 +1822,7 @@ fn shared_quantitative_scale_groups_are_independent() {
             source_metadata: None,
         })),
         contig_absent: false,
+        nearest: None,
     };
     let snapshots = vec![snapshot(1, -2.0), snapshot(2, 8.0), snapshot(3, 100.0)];
     let viewport = Viewport::new(
@@ -1882,6 +1884,7 @@ fn shared_copy_number_range_uses_only_visible_semantically_compatible_matrices()
             provenance: rgv_hts::CopyNumberQueryProvenance::default(),
         })),
         contig_absent: false,
+        nearest: None,
     };
     let snapshots = vec![
         snapshot(1, 1.0),

@@ -35,6 +35,7 @@ pub(crate) mod annotation_parts;
 mod apply_gene_lists;
 pub(crate) mod coverage_hover;
 mod cursor_guide;
+pub(crate) mod lane_notices;
 mod menus;
 mod prepare;
 mod read_hover_overlay;
@@ -388,6 +389,8 @@ impl Viewer {
                 request: None,
             },
             genome_enter_chromosome: None,
+            lane_goto: None,
+            feature_step: None,
             gene_lists: self.gene_lists_ui.clone(),
             sample_strip_sort: None,
         };

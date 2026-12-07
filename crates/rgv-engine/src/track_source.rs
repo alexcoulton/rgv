@@ -102,6 +102,17 @@ pub(crate) trait TrackSource: Send {
         None
     }
 
+    /// What the source holds, contig by contig; `None` for kinds that cannot say.
+    fn summary(&self) -> Option<crate::TrackSummary> {
+        None
+    }
+
+    /// Whether [`Self::adjacent_feature`] answers from memory. Where it does, an empty lane
+    /// is told where its nearest features are.
+    fn steps_from_memory(&self) -> bool {
+        false
+    }
+
     /// Governs the remote reads of the operations that follow: `keep_going` abandons them once
     /// it returns false, and `budget` is a fresh allowance of requests and bytes. `None` lifts
     /// either. Sources that read no remote data through RGV's range reader ignore both.
@@ -198,6 +209,16 @@ impl TrackSource for SharedTrackSource {
         self.reader.lock().ok()?.has_contig(name)
     }
 
+    fn summary(&self) -> Option<crate::TrackSummary> {
+        self.reader.lock().ok()?.summary()
+    }
+
+    fn steps_from_memory(&self) -> bool {
+        self.reader
+            .lock()
+            .is_ok_and(|reader| reader.steps_from_memory())
+    }
+
     fn query(
         &mut self,
         contig: &str,
@@ -265,6 +286,28 @@ impl TrackSource for ClosedTrackSource {
 impl TrackSource for TextFeatureSource {
     fn has_contig(&self, name: &str) -> Option<bool> {
         Some(self.contigs().any(|contig| contig == name))
+    }
+
+    fn summary(&self) -> Option<crate::TrackSummary> {
+        let contigs = self
+            .contig_summaries()
+            .into_iter()
+            .map(|(name, records, span)| crate::TrackContigSummary {
+                name,
+                records,
+                span,
+            })
+            .collect::<Vec<_>>();
+        Some(crate::TrackSummary {
+            records: self
+                .fully_loaded()
+                .then(|| contigs.iter().filter_map(|contig| contig.records).sum()),
+            contigs,
+        })
+    }
+
+    fn steps_from_memory(&self) -> bool {
+        self.fully_loaded()
     }
 
     fn query(

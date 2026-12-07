@@ -510,6 +510,20 @@ members. If parent columns are unavailable, RGV states that it is retaining VCF 
   seconds. Tabs are saved in projects with their names, panels and scroll, and the project
   reopens on the tab it was saved on. Replacing the genome closes the tabs that are not on
   screen.
+- **When an annotation lane is empty.** A lane of a BED, GTF, GFF3 or similar file that has
+  nothing in view says why, in small text at its top left. *No features in view* comes with
+  links to the file's nearest features to the left and right; click one to go there. *This
+  file has nothing on chr5* names the contigs the file does have, with a link to the first,
+  or says that its contigs are not in the genome on screen (a file that says `1` where the
+  genome says `chr1` is matched; one made for another assembly or organism is not). *This
+  file could not be read* gives the reason, such as the first line that is not valid. The
+  track's Display tab has the same in full under **About this file**: how many features were
+  read, how many lines could not be and the first of them, which of its contigs the genome
+  lacks, and a table of what it holds on each contig; click a contig to go to its first
+  feature, or use **First on this contig**, **Previous** and **Next** to step through that
+  file's features. This is known for files RGV reads whole. A file read through an index
+  (bgzip with tabix, bigBed) is not counted and its lanes stay silent, as do tracks on a
+  paired server.
 - **Comparing splicing between samples.** Select a gene (or put one at the middle of the
   view) and choose **View > Compare Splicing in New Tab**. The new tab shows one row for each
   alignment track that was showing: its coverage across the gene, and an arc for each splice
