@@ -899,234 +899,21 @@ impl GutterChromePass<'_> {
         }
         response.clone().on_hover_text(tooltip);
         context_menu_at_once(ui, &response, |ui| {
-            if editable_track_name(frame).is_some() && ui.button("Rename…").clicked() {
-                *rename_state = begin_track_rename(frame);
-                ui.ctx().request_repaint();
-                ui.close();
-            }
-            if !group_header && ui.button("Display settings…").clicked() {
-                // The tab shows the side of the file this was opened from.
-                ui.data_mut(|data| {
-                    data.insert_temp(
-                        super::gutter::alignment_display_side_id(),
-                        if read_pane_frame {
-                            super::gutter::AlignmentDisplaySide::Reads
-                        } else {
-                            super::gutter::AlignmentDisplaySide::Summaries
-                        },
-                    );
-                });
-                result.actions.push(TrackUiAction::OpenSettings(frame.key));
-                ui.close();
-            }
-            // What is drawn on the reads, ticked when on: the changes made most often, without
-            // opening the settings.
-            if let TrackFrameKey::Alignment(track_id) = frame.key
-                && let Some(state) = ui
-                    .data(|data| {
-                        data.get_temp::<std::sync::Arc<
-                            std::collections::BTreeMap<
-                                rgv_core::TrackId,
-                                super::gutter::AlignmentQuickState,
-                            >,
-                        >>(super::gutter::alignment_quick_state_id())
-                    })
-                    .and_then(|states| states.get(&track_id).copied())
-            {
-                use super::gutter::AlignmentQuickToggle;
-                ui.separator();
-                ui.weak("On the reads");
-                let mut toggles = vec![(
-                    state.mismatches,
-                    "Mismatches",
-                    AlignmentQuickToggle::Mismatches,
-                )];
-                if state.has_modifications {
-                    toggles.push((
-                        state.modifications,
-                        "Base modifications",
-                        AlignmentQuickToggle::Modifications,
-                    ));
-                }
-                toggles.push((
-                    state.soft_clipped_bases,
-                    "Soft-clipped bases",
-                    AlignmentQuickToggle::SoftClippedBases,
-                ));
-                for (mut on, label, toggle) in toggles {
-                    if ui.checkbox(&mut on, label).changed() {
-                        result
-                            .actions
-                            .push(TrackUiAction::QuickToggle(track_id, toggle));
-                        ui.close();
-                    }
-                }
-                ui.separator();
-            }
-            if let TrackFrameKey::Alignment(track_id) = frame.key
-                && ui
-                    .button("Focus on this file (show or hide the others)")
-                    .clicked()
-            {
-                result.actions.push(TrackUiAction::FocusTrack(track_id));
-                ui.close();
-            }
-            // The track's lanes, ticked when shown: the complete list, hidden ones included.
-            if !read_pane_frame && let TrackFrameKey::Alignment(track_id) = frame.key {
-                for subtrack in &frame.subtracks {
-                    let Some(lane) = subtrack.alignment_subtrack else {
-                        continue;
-                    };
-                    if !alignment_subtrack_has_independent_visibility(frame, lane) {
-                        continue;
-                    }
-                    let mut shown = !subtrack.collapsed;
-                    if ui.checkbox(&mut shown, lane.label()).clicked() {
-                        result
-                            .actions
-                            .push(TrackUiAction::ToggleAlignmentSubtrack(track_id, lane));
-                        ui.close();
-                    }
-                }
-            }
-            if read_pane_frame
-                && let TrackFrameKey::Alignment(track_id) = frame.key
-                && ui
-                    .button(if content_hidden {
-                        "Show reads"
-                    } else {
-                        "Hide reads"
-                    })
-                    .clicked()
-            {
-                result.actions.push(TrackUiAction::SetNodeVisibility(
-                    PresentationNodeId::Track {
-                        channel: TrackPane::Reads,
-                        track_id,
-                    },
+            lane_menu(
+                ui,
+                LaneMenu {
+                    frame,
+                    frame_pane,
+                    read_pane_frame,
+                    group_header,
+                    track_group,
+                    pane_selection,
+                    is_composite,
                     content_hidden,
-                ));
-                ui.close();
-            }
-            if !read_pane_frame
-                && !matches!(
-                    frame.key,
-                    TrackFrameKey::Reference | TrackFrameKey::Group { .. }
-                )
-                && ui
-                    .button(if content_hidden {
-                        "Show track"
-                    } else {
-                        "Hide track"
-                    })
-                    .clicked()
-            {
-                let target = match frame.key {
-                    TrackFrameKey::Alignment(track_id) | TrackFrameKey::Auxiliary(track_id) => {
-                        PresentationNodeId::Track {
-                            channel: frame_pane,
-                            track_id,
-                        }
-                    }
-                    TrackFrameKey::Reference | TrackFrameKey::Group { .. } => unreachable!(),
-                };
-                result
-                    .actions
-                    .push(TrackUiAction::SetNodeVisibility(target, content_hidden));
-                ui.close();
-            }
-            if let TrackFrameKey::Alignment(track_id) | TrackFrameKey::Auxiliary(track_id) =
-                frame.key
-                && pane_selection.len() > 1
-                && pane_selection.contains(&track_id)
-                && ui
-                    .button(format!("Group {} selected tracks", pane_selection.len()))
-                    .clicked()
-            {
-                result
-                    .actions
-                    .push(TrackUiAction::GroupSelectedTracks(frame_pane));
-                ui.close();
-            }
-            if let Some(group) = track_group
-                && group_header
-                && ui
-                    .button(if group.collapsed {
-                        "Expand group"
-                    } else {
-                        "Minimize group"
-                    })
-                    .clicked()
-            {
-                result
-                    .actions
-                    .push(TrackUiAction::ToggleTrackGroup(frame_pane, group.id));
-                ui.close();
-            }
-            if let Some(group) = track_group
-                && ui.button("Ungroup tracks").clicked()
-            {
-                result
-                    .actions
-                    .push(TrackUiAction::UngroupTracks(frame_pane, group.id));
-                ui.close();
-            }
-            if !read_pane_frame
-                && (frame.visible || is_composite)
-                && !group_header
-                && ui
-                    .button(if is_composite {
-                        if content_hidden {
-                            "Show overlay content"
-                        } else {
-                            "Hide overlay content"
-                        }
-                    } else if frame.collapsed {
-                        "Expand track"
-                    } else {
-                        "Collapse track"
-                    })
-                    .clicked()
-            {
-                result.actions.push(if is_composite {
-                    TrackUiAction::ToggleCompositeVisibility(frame.key)
-                } else {
-                    TrackUiAction::ToggleCollapsed(frame.key)
-                });
-                ui.close();
-            }
-            if !group_header
-                && !frame.collapsed
-                && matches!(frame.key, TrackFrameKey::Auxiliary(_))
-                && ui
-                    .button("Fit height to content")
-                    .on_hover_text(
-                        "Makes the track as tall as what it shows needs. Double-clicking the \
-                         track's bottom edge does the same.",
-                    )
-                    .clicked()
-            {
-                result.actions.push(TrackUiAction::FitAnnotation(frame.key));
-                ui.close();
-            }
-            // This track's row only, across every panel. The whole view is File > Export.
-            if !group_header && ui.button("Export track as PNG…").clicked() {
-                result.actions.push(TrackUiAction::Export(frame.key));
-                ui.close();
-            }
-            if !group_header && ui.button("Export track as SVG…").clicked() {
-                result.actions.push(TrackUiAction::ExportSvg(frame.key));
-                ui.close();
-            }
-            if !matches!(
-                frame.key,
-                TrackFrameKey::Reference | TrackFrameKey::Group { .. }
-            ) && !matches!(frame.key, TrackFrameKey::Alignment(id) if id.get() == 0)
-                && ui.button("Remove track").clicked()
-            {
-                result.actions.push(TrackUiAction::Remove(frame.key));
-                ui.close();
-            }
+                },
+                rename_state,
+                result,
+            );
         });
         let text_color = if frame.visible {
             crate::theme::adapt(Color32::from_gray(45))
@@ -1316,245 +1103,19 @@ impl GutterChromePass<'_> {
                     .push(TrackUiAction::RenameTrack(frame.key, name));
             }
         }
-        for subtrack in &frame.subtracks {
-            let (raw_subtrack_top, raw_subtrack_bottom) =
-                subtrack_screen_bounds(frame, subtrack, frame_scroll);
-            let subtrack_clip_top = frame_clip_top;
-            let subtrack_top = raw_subtrack_top
-                .max(header_top + 19.0)
-                .max(subtrack_clip_top)
-                .max(geometry.viewport.top());
-            let subtrack_bottom = raw_subtrack_bottom
-                .min(label_rect.bottom())
-                .min(frame_clip_bottom)
-                .min(geometry.viewport.bottom());
-            if subtrack_bottom <= subtrack_top {
-                continue;
-            }
-            if frame.key == TrackFrameKey::Reference
-                && let Some((accessible_name, tooltip)) =
-                    reference_orientation_accessibility(&subtrack.label)
-            {
-                let orientation = ui.interact(
-                    Rect::from_min_max(
-                        pos2(label_rect.left(), subtrack_top),
-                        pos2(label_rect.right(), subtrack_bottom),
-                    ),
-                    egui::Id::new("reference-sequence-orientation"),
-                    Sense::hover(),
-                );
-                orientation.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::WidgetType::Label, true, accessible_name)
-                });
-                orientation.on_hover_text(tooltip);
-            }
-            // A lane that starts beside the track's name has its label on the line below it.
-            let y = (raw_subtrack_top.max(header_top + 19.0) + 9.0).min(raw_subtrack_bottom - 2.0);
-            if y < subtrack_top || y >= subtrack_bottom {
-                continue;
-            }
-            let alignment_subtrack = match frame.key {
-                TrackFrameKey::Alignment(_) => subtrack.alignment_subtrack,
-                TrackFrameKey::Reference
-                | TrackFrameKey::Group { .. }
-                | TrackFrameKey::Auxiliary(_) => None,
-            };
-            if let (TrackFrameKey::Alignment(track_id), Some(alignment_subtrack)) =
-                (frame.key, alignment_subtrack)
-                && alignment_subtrack_has_independent_visibility(frame, alignment_subtrack)
-            {
-                if subtrack.collapsed {
-                    painter.rect_filled(
-                        Rect::from_min_max(
-                            pos2(geometry.gutter.left(), subtrack_top),
-                            pos2(geometry.gutter.right(), subtrack_bottom),
-                        ),
-                        0.0,
-                        crate::theme::adapt(Color32::from_gray(242)),
-                    );
-                    painter.line_segment(
-                        [
-                            pos2(geometry.gutter.left(), subtrack_bottom),
-                            pos2(geometry.gutter.right(), subtrack_bottom),
-                        ],
-                        Stroke::new(1.0, crate::theme::adapt(Color32::from_gray(218))),
-                    );
-                }
-                let eye_rect = Rect::from_center_size(
-                    pos2(label_rect.left() + 11.0, y),
-                    egui::vec2(16.0, 16.0),
-                );
-                let eye = eye_response(
-                    ui,
-                    eye_rect.intersect(Rect::from_min_max(
-                        pos2(label_rect.left(), subtrack_top),
-                        pos2(label_rect.right(), subtrack_bottom),
-                    )),
-                    egui::Id::new((
-                        "alignment-subtrack-visibility",
-                        track_id,
-                        alignment_subtrack,
-                        read_pane_frame,
-                    )),
-                );
-                describe_eye(
-                    &eye,
-                    !subtrack.collapsed,
-                    format!(
-                        "{} subtrack {}",
-                        alignment_subtrack.label(),
-                        if subtrack.collapsed {
-                            "hidden"
-                        } else {
-                            "visible"
-                        }
-                    ),
-                );
-                if eye.clicked() {
-                    result.actions.push(TrackUiAction::ToggleAlignmentSubtrack(
-                        track_id,
-                        alignment_subtrack,
-                    ));
-                }
-                let visibility_action = if subtrack.collapsed { "Show" } else { "Hide" };
-                eye.clone().on_hover_text(format!(
-                    "{visibility_action} {} subtrack",
-                    alignment_subtrack.label()
-                ));
-                eye.context_menu(|ui| {
-                    if ui
-                        .button(format!(
-                            "{visibility_action} {}",
-                            alignment_subtrack.label()
-                        ))
-                        .clicked()
-                    {
-                        result.actions.push(TrackUiAction::ToggleAlignmentSubtrack(
-                            track_id,
-                            alignment_subtrack,
-                        ));
-                        ui.close();
-                    }
-                });
-                paint_eye(
-                    &label_painter,
-                    eye_rect,
-                    subtrack.collapsed,
-                    eye.hovered(),
-                    115,
-                );
-            }
-            if let Some(member_id) = subtrack.composite_member {
-                if subtrack.collapsed {
-                    painter.rect_filled(
-                        Rect::from_min_max(
-                            pos2(geometry.gutter.left(), subtrack_top),
-                            pos2(geometry.gutter.right(), subtrack_bottom),
-                        ),
-                        0.0,
-                        crate::theme::adapt(Color32::from_gray(242)),
-                    );
-                }
-                let eye_rect = Rect::from_center_size(
-                    pos2(label_rect.left() + 11.0, y),
-                    egui::vec2(16.0, 16.0),
-                );
-                let eye = eye_response(
-                    ui,
-                    eye_rect.intersect(Rect::from_min_max(
-                        pos2(label_rect.left(), subtrack_top),
-                        pos2(label_rect.right(), subtrack_bottom),
-                    )),
-                    egui::Id::new(("composite-member-visibility", member_id, read_pane_frame)),
-                );
-                describe_eye(
-                    &eye,
-                    !subtrack.collapsed,
-                    format!(
-                        "{} composite member {}",
-                        subtrack.label,
-                        if subtrack.collapsed {
-                            "hidden"
-                        } else {
-                            "visible"
-                        }
-                    ),
-                );
-                if eye.clicked() {
-                    result
-                        .actions
-                        .push(TrackUiAction::ToggleCompositeMember(member_id));
-                }
-                let visibility_action = if subtrack.collapsed { "Show" } else { "Hide" };
-                eye.clone().on_hover_text(format!(
-                    "{visibility_action} {} in this overlay",
-                    subtrack.label
-                ));
-                eye.context_menu(|ui| {
-                    if ui
-                        .button(format!("{visibility_action} {}", subtrack.label))
-                        .clicked()
-                    {
-                        result
-                            .actions
-                            .push(TrackUiAction::ToggleCompositeMember(member_id));
-                        ui.close();
-                    }
-                });
-                paint_eye(
-                    &label_painter,
-                    eye_rect,
-                    subtrack.collapsed,
-                    eye.hovered(),
-                    115,
-                );
-            }
-            let label_font = FontId::proportional(10.0);
-            let detail_font = FontId::proportional(9.0);
-            let label_color = crate::theme::adapt(Color32::from_gray(if subtrack.collapsed {
-                115
-            } else {
-                75
-            }));
-            let detail_color = crate::theme::adapt(Color32::from_gray(if subtrack.collapsed {
-                135
-            } else {
-                105
-            }));
-            let label_width = label_painter
-                .layout_no_wrap(subtrack.label.clone(), label_font.clone(), label_color)
-                .size()
-                .x;
-            let detail_width = subtrack.detail.as_ref().map_or(0.0, |detail| {
-                label_painter
-                    .layout_no_wrap(detail.clone(), detail_font.clone(), detail_color)
-                    .size()
-                    .x
-            });
-            let available_width = (label_rect.width() - 29.0).max(0.0);
-            let (label_width, detail_width) =
-                gutter_row_widths(label_width, detail_width, available_width);
-            paint_elided_text(
-                &label_painter,
-                &subtrack.label,
-                label_font,
-                label_color,
-                label_width,
-                pos2(label_rect.left() + 22.0, y),
-                false,
-            );
-            if let Some(detail) = &subtrack.detail {
-                paint_elided_text(
-                    &label_painter,
-                    detail,
-                    detail_font,
-                    detail_color,
-                    detail_width,
-                    pos2(label_rect.right() - 7.0, y),
-                    true,
-                );
-            }
-        }
+        let lane = LaneHeader {
+            frame,
+            geometry,
+            read_pane_frame,
+            only_read_data_panel,
+            frame_scroll,
+            frame_clip_top,
+            frame_clip_bottom,
+            header_top,
+            bottom,
+            label_rect,
+        };
+        paint_lane_subrows(ui, painter, &label_painter, lane, result);
         if !only_read_data_panel && boundary_inside_clip(bottom, frame_clip_top, frame_clip_bottom)
         {
             painter.line_segment(
@@ -1566,90 +1127,7 @@ impl GutterChromePass<'_> {
             );
         }
 
-        if frame.collapsed || only_read_data_panel {
-            return;
-        }
-        let resize_id = egui::Id::new(("track-resize", frame.key, read_pane_frame));
-        // A resize in progress keeps its handle wherever the edge has gone: dragged past
-        // the bottom of the pane (onto the reads below), the edge is out of sight, and a
-        // handle that vanished with it would end the drag under the pointer.
-        let resizing = ui.ctx().is_being_dragged(resize_id);
-        if !resizing && !boundary_inside_clip(bottom, frame_clip_top, frame_clip_bottom) {
-            return;
-        }
-        let handle_y = resize_handle_y(bottom, frame_clip_top, frame_clip_bottom);
-        let handle = Rect::from_min_max(
-            pos2(geometry.gutter.left(), handle_y - RESIZE_HANDLE_REACH),
-            pos2(geometry.gutter.right(), handle_y + RESIZE_HANDLE_REACH),
-        )
-        .intersect(Rect::from_min_max(
-            pos2(geometry.gutter.left(), frame_clip_top),
-            pos2(geometry.gutter.right(), frame_clip_bottom),
-        ));
-        // The double-click that fits a lane takes the whole boundary, across the names and the
-        // data, and a little more of the lane above it than the drag does.
-        let fit_zone = Rect::from_min_max(
-            pos2(geometry.gutter.left(), handle_y - FIT_DOUBLE_CLICK_REACH),
-            pos2(geometry.viewport.right(), handle_y + RESIZE_HANDLE_REACH),
-        )
-        .intersect(Rect::from_min_max(
-            pos2(geometry.gutter.left(), frame_clip_top),
-            pos2(geometry.viewport.right(), frame_clip_bottom),
-        ));
-        if double_clicked_in(ui, fit_zone)
-            && !read_pane_frame
-            && matches!(frame.key, TrackFrameKey::Auxiliary(_))
-        {
-            result.actions.push(TrackUiAction::FitAnnotation(frame.key));
-        }
-        let events = resize_edge(
-            ui,
-            painter,
-            handle,
-            resize_id,
-            format!(
-                "Resize {} track; arrow up or down changes height, double-click fits its content",
-                frame.name
-            ),
-        );
-        let height = frame.bottom - frame.top;
-        for event in events {
-            // A read lane is resized as its file's reads; any other lane as itself. Group
-            // headers are not resized.
-            let action = if read_pane_frame {
-                let TrackFrameKey::Alignment(id) = frame.key else {
-                    return;
-                };
-                match event {
-                    ResizeEdgeEvent::Keyboard(delta) => {
-                        Some(TrackUiAction::ResizeReadTrackKeyboard(id, height, delta))
-                    }
-                    ResizeEdgeEvent::Started => {
-                        Some(TrackUiAction::ResizeReadTrackStarted(id, height))
-                    }
-                    ResizeEdgeEvent::Dragged(delta) => {
-                        (delta != 0.0).then_some(TrackUiAction::ResizeReadTrackDragged(id, delta))
-                    }
-                    ResizeEdgeEvent::Stopped => Some(TrackUiAction::ResizeReadTrackStopped(id)),
-                }
-            } else if matches!(frame.key, TrackFrameKey::Group { .. }) {
-                None
-            } else {
-                Some(match event {
-                    ResizeEdgeEvent::Keyboard(delta) => {
-                        TrackUiAction::ResizeAnnotationKeyboard(frame.key, height, delta)
-                    }
-                    ResizeEdgeEvent::Started => {
-                        TrackUiAction::ResizeAnnotationStarted(frame.key, height)
-                    }
-                    ResizeEdgeEvent::Dragged(delta) => {
-                        TrackUiAction::ResizeAnnotationDragged(frame.key, delta)
-                    }
-                    ResizeEdgeEvent::Stopped => TrackUiAction::ResizeAnnotationStopped(frame.key),
-                })
-            };
-            result.actions.extend(action);
-        }
+        lane_resize_edge(ui, painter, lane, result);
     }
 
     /// Step 4: the draggable divider between the annotation and read panes.
@@ -1770,6 +1248,648 @@ impl GutterChromePass<'_> {
                 data.remove::<TrackRenameState>(rename_state_id);
             }
         });
+    }
+}
+
+/// What the parts of one lane's header are placed by: the lane, and where on screen it and
+/// its header are once scrolled and clipped to its pane.
+#[derive(Clone, Copy)]
+struct LaneHeader<'a> {
+    frame: &'a TrackFrame,
+    geometry: CanvasGeometry,
+    read_pane_frame: bool,
+    /// The lane is the only read panel: it has no header of its own and no edge to drag.
+    only_read_data_panel: bool,
+    frame_scroll: f32,
+    frame_clip_top: f32,
+    frame_clip_bottom: f32,
+    header_top: f32,
+    bottom: f32,
+    label_rect: Rect,
+}
+
+/// The rows under a lane's header: a file's Coverage, Sashimi and Modifications lanes, the
+/// members of an overlay, the reference's bases and translations. Each has its label and
+/// detail, and an eye where it can be hidden by itself.
+#[allow(clippy::too_many_lines)]
+fn paint_lane_subrows(
+    ui: &mut Ui,
+    painter: &egui::Painter,
+    label_painter: &egui::Painter,
+    lane: LaneHeader<'_>,
+    result: &mut TrackGutterResult,
+) {
+    let LaneHeader {
+        frame,
+        geometry,
+        read_pane_frame,
+        only_read_data_panel: _,
+        frame_scroll,
+        frame_clip_top,
+        frame_clip_bottom,
+        header_top,
+        bottom: _,
+        label_rect,
+    } = lane;
+    for subtrack in &frame.subtracks {
+        let (raw_subtrack_top, raw_subtrack_bottom) =
+            subtrack_screen_bounds(frame, subtrack, frame_scroll);
+        let subtrack_clip_top = frame_clip_top;
+        let subtrack_top = raw_subtrack_top
+            .max(header_top + 19.0)
+            .max(subtrack_clip_top)
+            .max(geometry.viewport.top());
+        let subtrack_bottom = raw_subtrack_bottom
+            .min(label_rect.bottom())
+            .min(frame_clip_bottom)
+            .min(geometry.viewport.bottom());
+        if subtrack_bottom <= subtrack_top {
+            continue;
+        }
+        if frame.key == TrackFrameKey::Reference
+            && let Some((accessible_name, tooltip)) =
+                reference_orientation_accessibility(&subtrack.label)
+        {
+            let orientation = ui.interact(
+                Rect::from_min_max(
+                    pos2(label_rect.left(), subtrack_top),
+                    pos2(label_rect.right(), subtrack_bottom),
+                ),
+                egui::Id::new("reference-sequence-orientation"),
+                Sense::hover(),
+            );
+            orientation.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::WidgetType::Label, true, accessible_name)
+            });
+            orientation.on_hover_text(tooltip);
+        }
+        // A lane that starts beside the track's name has its label on the line below it.
+        let y = (raw_subtrack_top.max(header_top + 19.0) + 9.0).min(raw_subtrack_bottom - 2.0);
+        if y < subtrack_top || y >= subtrack_bottom {
+            continue;
+        }
+        let alignment_subtrack = match frame.key {
+            TrackFrameKey::Alignment(_) => subtrack.alignment_subtrack,
+            TrackFrameKey::Reference
+            | TrackFrameKey::Group { .. }
+            | TrackFrameKey::Auxiliary(_) => None,
+        };
+        if let (TrackFrameKey::Alignment(track_id), Some(alignment_subtrack)) =
+            (frame.key, alignment_subtrack)
+            && alignment_subtrack_has_independent_visibility(frame, alignment_subtrack)
+        {
+            if subtrack.collapsed {
+                painter.rect_filled(
+                    Rect::from_min_max(
+                        pos2(geometry.gutter.left(), subtrack_top),
+                        pos2(geometry.gutter.right(), subtrack_bottom),
+                    ),
+                    0.0,
+                    crate::theme::adapt(Color32::from_gray(242)),
+                );
+                painter.line_segment(
+                    [
+                        pos2(geometry.gutter.left(), subtrack_bottom),
+                        pos2(geometry.gutter.right(), subtrack_bottom),
+                    ],
+                    Stroke::new(1.0, crate::theme::adapt(Color32::from_gray(218))),
+                );
+            }
+            let eye_rect =
+                Rect::from_center_size(pos2(label_rect.left() + 11.0, y), egui::vec2(16.0, 16.0));
+            let eye = eye_response(
+                ui,
+                eye_rect.intersect(Rect::from_min_max(
+                    pos2(label_rect.left(), subtrack_top),
+                    pos2(label_rect.right(), subtrack_bottom),
+                )),
+                egui::Id::new((
+                    "alignment-subtrack-visibility",
+                    track_id,
+                    alignment_subtrack,
+                    read_pane_frame,
+                )),
+            );
+            describe_eye(
+                &eye,
+                !subtrack.collapsed,
+                format!(
+                    "{} subtrack {}",
+                    alignment_subtrack.label(),
+                    if subtrack.collapsed {
+                        "hidden"
+                    } else {
+                        "visible"
+                    }
+                ),
+            );
+            if eye.clicked() {
+                result.actions.push(TrackUiAction::ToggleAlignmentSubtrack(
+                    track_id,
+                    alignment_subtrack,
+                ));
+            }
+            let visibility_action = if subtrack.collapsed { "Show" } else { "Hide" };
+            eye.clone().on_hover_text(format!(
+                "{visibility_action} {} subtrack",
+                alignment_subtrack.label()
+            ));
+            eye.context_menu(|ui| {
+                if ui
+                    .button(format!(
+                        "{visibility_action} {}",
+                        alignment_subtrack.label()
+                    ))
+                    .clicked()
+                {
+                    result.actions.push(TrackUiAction::ToggleAlignmentSubtrack(
+                        track_id,
+                        alignment_subtrack,
+                    ));
+                    ui.close();
+                }
+            });
+            paint_eye(
+                label_painter,
+                eye_rect,
+                subtrack.collapsed,
+                eye.hovered(),
+                115,
+            );
+        }
+        if let Some(member_id) = subtrack.composite_member {
+            if subtrack.collapsed {
+                painter.rect_filled(
+                    Rect::from_min_max(
+                        pos2(geometry.gutter.left(), subtrack_top),
+                        pos2(geometry.gutter.right(), subtrack_bottom),
+                    ),
+                    0.0,
+                    crate::theme::adapt(Color32::from_gray(242)),
+                );
+            }
+            let eye_rect =
+                Rect::from_center_size(pos2(label_rect.left() + 11.0, y), egui::vec2(16.0, 16.0));
+            let eye = eye_response(
+                ui,
+                eye_rect.intersect(Rect::from_min_max(
+                    pos2(label_rect.left(), subtrack_top),
+                    pos2(label_rect.right(), subtrack_bottom),
+                )),
+                egui::Id::new(("composite-member-visibility", member_id, read_pane_frame)),
+            );
+            describe_eye(
+                &eye,
+                !subtrack.collapsed,
+                format!(
+                    "{} composite member {}",
+                    subtrack.label,
+                    if subtrack.collapsed {
+                        "hidden"
+                    } else {
+                        "visible"
+                    }
+                ),
+            );
+            if eye.clicked() {
+                result
+                    .actions
+                    .push(TrackUiAction::ToggleCompositeMember(member_id));
+            }
+            let visibility_action = if subtrack.collapsed { "Show" } else { "Hide" };
+            eye.clone().on_hover_text(format!(
+                "{visibility_action} {} in this overlay",
+                subtrack.label
+            ));
+            eye.context_menu(|ui| {
+                if ui
+                    .button(format!("{visibility_action} {}", subtrack.label))
+                    .clicked()
+                {
+                    result
+                        .actions
+                        .push(TrackUiAction::ToggleCompositeMember(member_id));
+                    ui.close();
+                }
+            });
+            paint_eye(
+                label_painter,
+                eye_rect,
+                subtrack.collapsed,
+                eye.hovered(),
+                115,
+            );
+        }
+        let label_font = FontId::proportional(10.0);
+        let detail_font = FontId::proportional(9.0);
+        let label_color = crate::theme::adapt(Color32::from_gray(if subtrack.collapsed {
+            115
+        } else {
+            75
+        }));
+        let detail_color = crate::theme::adapt(Color32::from_gray(if subtrack.collapsed {
+            135
+        } else {
+            105
+        }));
+        let label_width = label_painter
+            .layout_no_wrap(subtrack.label.clone(), label_font.clone(), label_color)
+            .size()
+            .x;
+        let detail_width = subtrack.detail.as_ref().map_or(0.0, |detail| {
+            label_painter
+                .layout_no_wrap(detail.clone(), detail_font.clone(), detail_color)
+                .size()
+                .x
+        });
+        let available_width = (label_rect.width() - 29.0).max(0.0);
+        let (label_width, detail_width) =
+            gutter_row_widths(label_width, detail_width, available_width);
+        paint_elided_text(
+            label_painter,
+            &subtrack.label,
+            label_font,
+            label_color,
+            label_width,
+            pos2(label_rect.left() + 22.0, y),
+            false,
+        );
+        if let Some(detail) = &subtrack.detail {
+            paint_elided_text(
+                label_painter,
+                detail,
+                detail_font,
+                detail_color,
+                detail_width,
+                pos2(label_rect.right() - 7.0, y),
+                true,
+            );
+        }
+    }
+}
+
+/// The bottom edge of a lane, dragged to resize it, and the double-click that fits an
+/// annotation track to its contents.
+fn lane_resize_edge(
+    ui: &mut Ui,
+    painter: &egui::Painter,
+    lane: LaneHeader<'_>,
+    result: &mut TrackGutterResult,
+) {
+    let LaneHeader {
+        frame,
+        geometry,
+        read_pane_frame,
+        only_read_data_panel,
+        frame_scroll: _,
+        frame_clip_top,
+        frame_clip_bottom,
+        header_top: _,
+        bottom,
+        label_rect: _,
+    } = lane;
+    if frame.collapsed || only_read_data_panel {
+        return;
+    }
+    let resize_id = egui::Id::new(("track-resize", frame.key, read_pane_frame));
+    // A resize in progress keeps its handle wherever the edge has gone: dragged past
+    // the bottom of the pane (onto the reads below), the edge is out of sight, and a
+    // handle that vanished with it would end the drag under the pointer.
+    let resizing = ui.ctx().is_being_dragged(resize_id);
+    if !resizing && !boundary_inside_clip(bottom, frame_clip_top, frame_clip_bottom) {
+        return;
+    }
+    let handle_y = resize_handle_y(bottom, frame_clip_top, frame_clip_bottom);
+    let handle = Rect::from_min_max(
+        pos2(geometry.gutter.left(), handle_y - RESIZE_HANDLE_REACH),
+        pos2(geometry.gutter.right(), handle_y + RESIZE_HANDLE_REACH),
+    )
+    .intersect(Rect::from_min_max(
+        pos2(geometry.gutter.left(), frame_clip_top),
+        pos2(geometry.gutter.right(), frame_clip_bottom),
+    ));
+    // The double-click that fits a lane takes the whole boundary, across the names and the
+    // data, and a little more of the lane above it than the drag does.
+    let fit_zone = Rect::from_min_max(
+        pos2(geometry.gutter.left(), handle_y - FIT_DOUBLE_CLICK_REACH),
+        pos2(geometry.viewport.right(), handle_y + RESIZE_HANDLE_REACH),
+    )
+    .intersect(Rect::from_min_max(
+        pos2(geometry.gutter.left(), frame_clip_top),
+        pos2(geometry.viewport.right(), frame_clip_bottom),
+    ));
+    if double_clicked_in(ui, fit_zone)
+        && !read_pane_frame
+        && matches!(frame.key, TrackFrameKey::Auxiliary(_))
+    {
+        result.actions.push(TrackUiAction::FitAnnotation(frame.key));
+    }
+    let events = resize_edge(
+        ui,
+        painter,
+        handle,
+        resize_id,
+        format!(
+            "Resize {} track; arrow up or down changes height, double-click fits its content",
+            frame.name
+        ),
+    );
+    let height = frame.bottom - frame.top;
+    for event in events {
+        // A read lane is resized as its file's reads; any other lane as itself. Group
+        // headers are not resized.
+        let action = if read_pane_frame {
+            let TrackFrameKey::Alignment(id) = frame.key else {
+                return;
+            };
+            match event {
+                ResizeEdgeEvent::Keyboard(delta) => {
+                    Some(TrackUiAction::ResizeReadTrackKeyboard(id, height, delta))
+                }
+                ResizeEdgeEvent::Started => Some(TrackUiAction::ResizeReadTrackStarted(id, height)),
+                ResizeEdgeEvent::Dragged(delta) => {
+                    (delta != 0.0).then_some(TrackUiAction::ResizeReadTrackDragged(id, delta))
+                }
+                ResizeEdgeEvent::Stopped => Some(TrackUiAction::ResizeReadTrackStopped(id)),
+            }
+        } else if matches!(frame.key, TrackFrameKey::Group { .. }) {
+            None
+        } else {
+            Some(match event {
+                ResizeEdgeEvent::Keyboard(delta) => {
+                    TrackUiAction::ResizeAnnotationKeyboard(frame.key, height, delta)
+                }
+                ResizeEdgeEvent::Started => {
+                    TrackUiAction::ResizeAnnotationStarted(frame.key, height)
+                }
+                ResizeEdgeEvent::Dragged(delta) => {
+                    TrackUiAction::ResizeAnnotationDragged(frame.key, delta)
+                }
+                ResizeEdgeEvent::Stopped => TrackUiAction::ResizeAnnotationStopped(frame.key),
+            })
+        };
+        result.actions.extend(action);
+    }
+}
+
+/// What a lane's right-click menu is decided by.
+#[derive(Clone, Copy)]
+struct LaneMenu<'a> {
+    frame: &'a TrackFrame,
+    frame_pane: TrackPane,
+    read_pane_frame: bool,
+    group_header: bool,
+    track_group: Option<&'a TrackGroupChrome>,
+    /// The tracks selected in the lane's pane, which grouping acts on.
+    pane_selection: &'a [TrackId],
+    is_composite: bool,
+    content_hidden: bool,
+}
+
+/// What a lane's right-click menu offers.
+#[allow(clippy::too_many_lines)]
+fn lane_menu(
+    ui: &mut Ui,
+    menu: LaneMenu<'_>,
+    rename_state: &mut Option<TrackRenameState>,
+    result: &mut TrackGutterResult,
+) {
+    let LaneMenu {
+        frame,
+        frame_pane,
+        read_pane_frame,
+        group_header,
+        track_group,
+        pane_selection,
+        is_composite,
+        content_hidden,
+    } = menu;
+    if editable_track_name(frame).is_some() && ui.button("Rename…").clicked() {
+        *rename_state = begin_track_rename(frame);
+        ui.ctx().request_repaint();
+        ui.close();
+    }
+    if !group_header && ui.button("Display settings…").clicked() {
+        // The tab shows the side of the file this was opened from.
+        ui.data_mut(|data| {
+            data.insert_temp(
+                super::gutter::alignment_display_side_id(),
+                if read_pane_frame {
+                    super::gutter::AlignmentDisplaySide::Reads
+                } else {
+                    super::gutter::AlignmentDisplaySide::Summaries
+                },
+            );
+        });
+        result.actions.push(TrackUiAction::OpenSettings(frame.key));
+        ui.close();
+    }
+    // What is drawn on the reads, ticked when on: the changes made most often, without
+    // opening the settings.
+    if let TrackFrameKey::Alignment(track_id) = frame.key
+        && let Some(state) = ui
+            .data(|data| {
+                data.get_temp::<std::sync::Arc<
+                    std::collections::BTreeMap<
+                        rgv_core::TrackId,
+                        super::gutter::AlignmentQuickState,
+                    >,
+                >>(super::gutter::alignment_quick_state_id())
+            })
+            .and_then(|states| states.get(&track_id).copied())
+    {
+        use super::gutter::AlignmentQuickToggle;
+        ui.separator();
+        ui.weak("On the reads");
+        let mut toggles = vec![(
+            state.mismatches,
+            "Mismatches",
+            AlignmentQuickToggle::Mismatches,
+        )];
+        if state.has_modifications {
+            toggles.push((
+                state.modifications,
+                "Base modifications",
+                AlignmentQuickToggle::Modifications,
+            ));
+        }
+        toggles.push((
+            state.soft_clipped_bases,
+            "Soft-clipped bases",
+            AlignmentQuickToggle::SoftClippedBases,
+        ));
+        for (mut on, label, toggle) in toggles {
+            if ui.checkbox(&mut on, label).changed() {
+                result
+                    .actions
+                    .push(TrackUiAction::QuickToggle(track_id, toggle));
+                ui.close();
+            }
+        }
+        ui.separator();
+    }
+    if let TrackFrameKey::Alignment(track_id) = frame.key
+        && ui
+            .button("Focus on this file (show or hide the others)")
+            .clicked()
+    {
+        result.actions.push(TrackUiAction::FocusTrack(track_id));
+        ui.close();
+    }
+    // The track's lanes, ticked when shown: the complete list, hidden ones included.
+    if !read_pane_frame && let TrackFrameKey::Alignment(track_id) = frame.key {
+        for subtrack in &frame.subtracks {
+            let Some(lane) = subtrack.alignment_subtrack else {
+                continue;
+            };
+            if !alignment_subtrack_has_independent_visibility(frame, lane) {
+                continue;
+            }
+            let mut shown = !subtrack.collapsed;
+            if ui.checkbox(&mut shown, lane.label()).clicked() {
+                result
+                    .actions
+                    .push(TrackUiAction::ToggleAlignmentSubtrack(track_id, lane));
+                ui.close();
+            }
+        }
+    }
+    if read_pane_frame
+        && let TrackFrameKey::Alignment(track_id) = frame.key
+        && ui
+            .button(if content_hidden {
+                "Show reads"
+            } else {
+                "Hide reads"
+            })
+            .clicked()
+    {
+        result.actions.push(TrackUiAction::SetNodeVisibility(
+            PresentationNodeId::Track {
+                channel: TrackPane::Reads,
+                track_id,
+            },
+            content_hidden,
+        ));
+        ui.close();
+    }
+    if !read_pane_frame
+        && !matches!(
+            frame.key,
+            TrackFrameKey::Reference | TrackFrameKey::Group { .. }
+        )
+        && ui
+            .button(if content_hidden {
+                "Show track"
+            } else {
+                "Hide track"
+            })
+            .clicked()
+    {
+        let target = match frame.key {
+            TrackFrameKey::Alignment(track_id) | TrackFrameKey::Auxiliary(track_id) => {
+                PresentationNodeId::Track {
+                    channel: frame_pane,
+                    track_id,
+                }
+            }
+            TrackFrameKey::Reference | TrackFrameKey::Group { .. } => unreachable!(),
+        };
+        result
+            .actions
+            .push(TrackUiAction::SetNodeVisibility(target, content_hidden));
+        ui.close();
+    }
+    if let TrackFrameKey::Alignment(track_id) | TrackFrameKey::Auxiliary(track_id) = frame.key
+        && pane_selection.len() > 1
+        && pane_selection.contains(&track_id)
+        && ui
+            .button(format!("Group {} selected tracks", pane_selection.len()))
+            .clicked()
+    {
+        result
+            .actions
+            .push(TrackUiAction::GroupSelectedTracks(frame_pane));
+        ui.close();
+    }
+    if let Some(group) = track_group
+        && group_header
+        && ui
+            .button(if group.collapsed {
+                "Expand group"
+            } else {
+                "Minimize group"
+            })
+            .clicked()
+    {
+        result
+            .actions
+            .push(TrackUiAction::ToggleTrackGroup(frame_pane, group.id));
+        ui.close();
+    }
+    if let Some(group) = track_group
+        && ui.button("Ungroup tracks").clicked()
+    {
+        result
+            .actions
+            .push(TrackUiAction::UngroupTracks(frame_pane, group.id));
+        ui.close();
+    }
+    if !read_pane_frame
+        && (frame.visible || is_composite)
+        && !group_header
+        && ui
+            .button(if is_composite {
+                if content_hidden {
+                    "Show overlay content"
+                } else {
+                    "Hide overlay content"
+                }
+            } else if frame.collapsed {
+                "Expand track"
+            } else {
+                "Collapse track"
+            })
+            .clicked()
+    {
+        result.actions.push(if is_composite {
+            TrackUiAction::ToggleCompositeVisibility(frame.key)
+        } else {
+            TrackUiAction::ToggleCollapsed(frame.key)
+        });
+        ui.close();
+    }
+    if !group_header
+        && !frame.collapsed
+        && matches!(frame.key, TrackFrameKey::Auxiliary(_))
+        && ui
+            .button("Fit height to content")
+            .on_hover_text(
+                "Makes the track as tall as what it shows needs. Double-clicking the \
+                 track's bottom edge does the same.",
+            )
+            .clicked()
+    {
+        result.actions.push(TrackUiAction::FitAnnotation(frame.key));
+        ui.close();
+    }
+    // This track's row only, across every panel. The whole view is File > Export.
+    if !group_header && ui.button("Export track as PNG…").clicked() {
+        result.actions.push(TrackUiAction::Export(frame.key));
+        ui.close();
+    }
+    if !group_header && ui.button("Export track as SVG…").clicked() {
+        result.actions.push(TrackUiAction::ExportSvg(frame.key));
+        ui.close();
+    }
+    if !matches!(
+        frame.key,
+        TrackFrameKey::Reference | TrackFrameKey::Group { .. }
+    ) && !matches!(frame.key, TrackFrameKey::Alignment(id) if id.get() == 0)
+        && ui.button("Remove track").clicked()
+    {
+        result.actions.push(TrackUiAction::Remove(frame.key));
+        ui.close();
     }
 }
 
