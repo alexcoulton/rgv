@@ -1,6 +1,8 @@
 use crate::ui::CanvasGeometry;
 use crate::ui::tracks::TrackGutterResult;
-use crate::ui::tracks::controls::{describe_eye, eye_response, paint_eye, paint_settings_button};
+use crate::ui::tracks::controls::{
+    ResizeEdgeEvent, describe_eye, eye_response, paint_eye, paint_settings_button, resize_edge,
+};
 use crate::ui::tracks::geometry::{
     boundary_inside_clip, frame_screen_bounds, reference_orientation_accessibility,
     subtrack_screen_bounds,
@@ -1629,9 +1631,6 @@ impl GutterChromePass<'_> {
             pos2(geometry.gutter.left(), frame_clip_top),
             pos2(geometry.gutter.right(), frame_clip_bottom),
         ));
-        let resize = ui
-            .interact(handle, resize_id, Sense::drag())
-            .on_hover_cursor(egui::CursorIcon::ResizeVertical);
         // The double-click that fits a lane takes the whole boundary, across the names and the
         // data, and a little more of the lane above it than the drag does.
         let fit_zone = Rect::from_min_max(
@@ -1648,119 +1647,53 @@ impl GutterChromePass<'_> {
         {
             result.actions.push(TrackUiAction::FitAnnotation(frame.key));
         }
-        resize.widget_info(|| {
-            egui::WidgetInfo::labeled(
-                egui::WidgetType::ResizeHandle,
-                true,
-                format!(
-                    "Resize {} track; arrow up or down changes height, double-click fits its content",
-                    frame.name
-                ),
-            )
-        });
-        if resize.has_focus() {
-            let delta = ui.input_mut(|input| {
-                if input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp) {
-                    -10.0
-                } else if input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown) {
-                    10.0
-                } else {
-                    0.0
-                }
-            });
-            if delta != 0.0 {
-                if read_pane_frame {
-                    let TrackFrameKey::Alignment(id) = frame.key else {
-                        return;
-                    };
-                    result.actions.push(TrackUiAction::ResizeReadTrackKeyboard(
-                        id,
-                        frame.bottom - frame.top,
-                        delta,
-                    ));
-                } else {
-                    match frame.key {
-                        TrackFrameKey::Reference
-                        | TrackFrameKey::Alignment(_)
-                        | TrackFrameKey::Auxiliary(_) => {
-                            result.actions.push(TrackUiAction::ResizeAnnotationKeyboard(
-                                frame.key,
-                                frame.bottom - frame.top,
-                                delta,
-                            ));
-                        }
-                        TrackFrameKey::Group { .. } => {}
+        let events = resize_edge(
+            ui,
+            painter,
+            handle,
+            resize_id,
+            format!(
+                "Resize {} track; arrow up or down changes height, double-click fits its content",
+                frame.name
+            ),
+        );
+        let height = frame.bottom - frame.top;
+        for event in events {
+            // A read lane is resized as its file's reads; any other lane as itself. Group
+            // headers are not resized.
+            let action = if read_pane_frame {
+                let TrackFrameKey::Alignment(id) = frame.key else {
+                    return;
+                };
+                match event {
+                    ResizeEdgeEvent::Keyboard(delta) => {
+                        Some(TrackUiAction::ResizeReadTrackKeyboard(id, height, delta))
                     }
-                }
-            }
-            painter.line_segment(
-                [handle.left_center(), handle.right_center()],
-                Stroke::new(2.0, crate::theme::adapt(Color32::BLACK)),
-            );
-        }
-        if resize.drag_started() {
-            if read_pane_frame {
-                let TrackFrameKey::Alignment(id) = frame.key else {
-                    return;
-                };
-                result.actions.push(TrackUiAction::ResizeReadTrackStarted(
-                    id,
-                    frame.bottom - frame.top,
-                ));
-            } else {
-                match frame.key {
-                    TrackFrameKey::Reference
-                    | TrackFrameKey::Alignment(_)
-                    | TrackFrameKey::Auxiliary(_) => {
-                        result.actions.push(TrackUiAction::ResizeAnnotationStarted(
-                            frame.key,
-                            frame.bottom - frame.top,
-                        ));
+                    ResizeEdgeEvent::Started => {
+                        Some(TrackUiAction::ResizeReadTrackStarted(id, height))
                     }
-                    TrackFrameKey::Group { .. } => {}
+                    ResizeEdgeEvent::Dragged(delta) => {
+                        (delta != 0.0).then_some(TrackUiAction::ResizeReadTrackDragged(id, delta))
+                    }
+                    ResizeEdgeEvent::Stopped => Some(TrackUiAction::ResizeReadTrackStopped(id)),
                 }
-            }
-        }
-        if resize.dragged() {
-            if read_pane_frame {
-                let TrackFrameKey::Alignment(id) = frame.key else {
-                    return;
-                };
-                let delta = resize.drag_delta().y;
-                if delta != 0.0 {
-                    result
-                        .actions
-                        .push(TrackUiAction::ResizeReadTrackDragged(id, delta));
-                }
+            } else if matches!(frame.key, TrackFrameKey::Group { .. }) {
+                None
             } else {
-                match frame.key {
-                    TrackFrameKey::Reference
-                    | TrackFrameKey::Alignment(_)
-                    | TrackFrameKey::Auxiliary(_) => result.actions.push(
-                        TrackUiAction::ResizeAnnotationDragged(frame.key, resize.drag_delta().y),
-                    ),
-                    TrackFrameKey::Group { .. } => {}
-                }
-            }
-        }
-        if resize.drag_stopped() {
-            if read_pane_frame {
-                let TrackFrameKey::Alignment(id) = frame.key else {
-                    return;
-                };
-                result
-                    .actions
-                    .push(TrackUiAction::ResizeReadTrackStopped(id));
-            } else {
-                match frame.key {
-                    TrackFrameKey::Reference
-                    | TrackFrameKey::Alignment(_)
-                    | TrackFrameKey::Auxiliary(_) => result
-                        .actions
-                        .push(TrackUiAction::ResizeAnnotationStopped(frame.key)),
-                    TrackFrameKey::Group { .. } => {}
-                }
-            }
+                Some(match event {
+                    ResizeEdgeEvent::Keyboard(delta) => {
+                        TrackUiAction::ResizeAnnotationKeyboard(frame.key, height, delta)
+                    }
+                    ResizeEdgeEvent::Started => {
+                        TrackUiAction::ResizeAnnotationStarted(frame.key, height)
+                    }
+                    ResizeEdgeEvent::Dragged(delta) => {
+                        TrackUiAction::ResizeAnnotationDragged(frame.key, delta)
+                    }
+                    ResizeEdgeEvent::Stopped => TrackUiAction::ResizeAnnotationStopped(frame.key),
+                })
+            };
+            result.actions.extend(action);
         }
     }
 

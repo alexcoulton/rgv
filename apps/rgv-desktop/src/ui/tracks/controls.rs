@@ -113,3 +113,63 @@ pub(crate) fn settings_button(
     paint_settings_button(painter, rect, response.hovered());
     response
 }
+
+/// What was done to a resize edge this frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum ResizeEdgeEvent {
+    /// An arrow key was pressed while the edge had the focus: move it by this much.
+    Keyboard(f32),
+    /// A drag of the edge began.
+    Started,
+    /// The edge was dragged this far down since the last frame; zero while held still.
+    Dragged(f32),
+    /// The drag ended.
+    Stopped,
+}
+
+/// The bottom edge of a row, dragged to resize it: sensed over `handle` under `id`, with a
+/// resize cursor, arrow keys while it has the focus, and a line along it then. Returns what
+/// was done to it this frame, in the order it happened. `description` says what it resizes.
+pub(crate) fn resize_edge(
+    ui: &Ui,
+    painter: &Painter,
+    handle: Rect,
+    id: egui::Id,
+    description: String,
+) -> Vec<ResizeEdgeEvent> {
+    let mut events = Vec::new();
+    let resize = ui
+        .interact(handle, id, Sense::drag())
+        .on_hover_cursor(egui::CursorIcon::ResizeVertical);
+    resize.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::ResizeHandle, true, description.clone())
+    });
+    if resize.has_focus() {
+        let delta = ui.input_mut(|input| {
+            if input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp) {
+                -10.0
+            } else if input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown) {
+                10.0
+            } else {
+                0.0
+            }
+        });
+        if delta != 0.0 {
+            events.push(ResizeEdgeEvent::Keyboard(delta));
+        }
+        painter.line_segment(
+            [handle.left_center(), handle.right_center()],
+            Stroke::new(2.0, crate::theme::adapt(Color32::BLACK)),
+        );
+    }
+    if resize.drag_started() {
+        events.push(ResizeEdgeEvent::Started);
+    }
+    if resize.dragged() {
+        events.push(ResizeEdgeEvent::Dragged(resize.drag_delta().y));
+    }
+    if resize.drag_stopped() {
+        events.push(ResizeEdgeEvent::Stopped);
+    }
+    events
+}
