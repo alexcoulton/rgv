@@ -157,6 +157,10 @@ fn cover(
             );
             content.set_clip_rect(rect);
             add_contents(&mut content);
+            #[cfg(test)]
+            context.data_mut(|data| {
+                data.insert_temp(egui::Id::new((id, "used")), content.min_rect());
+            });
         });
 }
 
@@ -191,6 +195,12 @@ pub(crate) fn show_side(context: &egui::Context, add_contents: impl FnOnce(&mut 
         egui::vec2(8.0, 6.0),
         add_contents,
     );
+}
+
+/// The space a side tab's content took when it was last drawn, to check it against the panel.
+#[cfg(test)]
+pub(crate) fn side_used_rect(context: &egui::Context) -> Option<egui::Rect> {
+    context.data(|data| data.get_temp::<egui::Rect>(egui::Id::new(("side-tab", "used"))))
 }
 
 #[cfg(test)]

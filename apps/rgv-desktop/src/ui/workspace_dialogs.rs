@@ -440,11 +440,8 @@ pub(crate) fn show_workspace_dialogs(ui: &mut egui::Ui, draft: &mut WorkspaceDia
                 );
             }
             // The list may hold 100,000 regions: only the rows in view are laid out.
-            let row_height = list_row_height(ui, 1, 1, 0);
-            let mut managed_locus_requested = None;
-            let mut region_to_relocate = None;
-            let mut region_to_delete = None;
-            let mut region_command = None;
+            let row_height = region_row_height(ui);
+            let mut requests = RowRequests::default();
             let regions = &mut draft.regions;
             egui::ScrollArea::vertical()
                 .id_salt("regions-of-interest-list")
@@ -452,92 +449,21 @@ pub(crate) fn show_workspace_dialogs(ui: &mut egui::Ui, draft: &mut WorkspaceDia
                 .show_rows(ui, row_height, regions.len(), |ui, rows| {
                     for region in &mut regions[rows] {
                         fixed_height_row(ui, row_height, |ui| {
-                            ui.horizontal_wrapped(|ui| {
-                                let name_label = ui.label("Name");
-                                ui.text_edit_singleline(&mut region.name)
-                                    .labelled_by(name_label.id);
-                                let mut color = egui::Color32::from_rgba_unmultiplied(
-                                    region.color[0],
-                                    region.color[1],
-                                    region.color[2],
-                                    region.color[3],
-                                );
-                                let color_button = ui.color_edit_button_srgba(&mut color);
-                                color_button.widget_info(|| {
-                                    egui::WidgetInfo::labeled(
-                                        egui::WidgetType::ColorButton,
-                                        true,
-                                        format!("Colour for region {}", region.name),
-                                    )
-                                });
-                                if color_button.changed() {
-                                    region.color = color.to_array();
-                                }
-                                if ui.button("Go").clicked() {
-                                    managed_locus_requested = Some(format!(
-                                        "{}:{}-{}",
-                                        region.locus.contig,
-                                        region.locus.start.saturating_add(1),
-                                        region.locus.end
-                                    ));
-                                }
-                                if ui.button("Use current view").clicked() {
-                                    region_to_relocate = Some(region.id);
-                                }
-                                ui.menu_button("More", |ui| {
-                                    use crate::workspace::region_tools::RegionCommand;
-                                    use rgv_core::CopyNumberSortMode;
-                                    if ui
-                                        .button("Copy sequence")
-                                        .on_hover_text(
-                                            "The forward-strand reference bases of the \
-                                                 region. Goes to the region first if its \
-                                                 bases are not loaded.",
-                                        )
-                                        .clicked()
-                                    {
-                                        region_command =
-                                            Some((region.id, RegionCommand::CopySequence));
-                                        ui.close();
-                                    }
-                                    ui.separator();
-                                    ui.label("Sort copy-number samples by this region");
-                                    for (label, mode) in [
-                                        ("Most amplified first", CopyNumberSortMode::Amplification),
-                                        ("Most deleted first", CopyNumberSortMode::Deletion),
-                                        ("Back to file order", CopyNumberSortMode::FileOrder),
-                                    ] {
-                                        if ui.button(label).clicked() {
-                                            region_command =
-                                                Some((region.id, RegionCommand::SortSamples(mode)));
-                                            ui.close();
-                                        }
-                                    }
-                                });
-                                if ui.button("Delete").clicked() {
-                                    region_to_delete = Some(region.id);
-                                }
-                            });
-                            ui.label(format!(
-                                "{}:{}-{}",
-                                region.locus.contig,
-                                region.locus.start.saturating_add(1),
-                                region.locus.end
-                            ));
+                            region_row_contents(ui, region, &mut requests);
                         });
                     }
                 });
-            if managed_locus_requested.is_some() {
-                draft.managed_locus_requested = managed_locus_requested;
+            if requests.go.is_some() {
+                draft.managed_locus_requested = requests.go;
             }
-            if region_to_relocate.is_some() {
-                draft.region_to_relocate = region_to_relocate;
+            if requests.relocate.is_some() {
+                draft.region_to_relocate = requests.relocate;
             }
-            if region_command.is_some() {
-                draft.region_command = region_command;
+            if requests.command.is_some() {
+                draft.region_command = requests.command;
             }
-            if region_to_delete.is_some() {
-                draft.region_to_delete = region_to_delete;
+            if requests.delete.is_some() {
+                draft.region_to_delete = requests.delete;
             }
         });
     }
@@ -580,31 +506,6 @@ pub(crate) fn show_workspace_dialogs(ui: &mut egui::Ui, draft: &mut WorkspaceDia
                 {
                     draft.review_export_requested = true;
                 }
-                egui::ComboBox::from_label("Status filter")
-                    .selected_text(draft.review_status_filter.map_or(
-                        "All",
-                        |status| match status {
-                            ReviewStatus::Pending => "Pending",
-                            ReviewStatus::InProgress => "In progress",
-                            ReviewStatus::Complete => "Complete",
-                            ReviewStatus::Skipped => "Skipped",
-                        },
-                    ))
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut draft.review_status_filter, None, "All");
-                        for (status, label) in [
-                            (ReviewStatus::Pending, "Pending"),
-                            (ReviewStatus::InProgress, "In progress"),
-                            (ReviewStatus::Complete, "Complete"),
-                            (ReviewStatus::Skipped, "Skipped"),
-                        ] {
-                            ui.selectable_value(
-                                &mut draft.review_status_filter,
-                                Some(status),
-                                label,
-                            );
-                        }
-                    });
             });
             if draft.review_items.is_empty() {
                 ui.add_space(6.0);
@@ -614,118 +515,339 @@ pub(crate) fn show_workspace_dialogs(ui: &mut egui::Ui, draft: &mut WorkspaceDia
                          the list.",
                 );
             } else {
-                ui.weak(match draft.review_items.len() {
-                    1 => "1 item".to_owned(),
-                    count => format!("{count} items"),
-                })
-                .on_hover_text(format!(
-                    "A project holds up to {MAXIMUM_REVIEW_ITEMS} review items."
-                ));
+                // The filter has a line of its own. A combo box is a row of widgets, which a
+                // wrapping row of buttons does not wrap, so there it ran past the panel's edge.
+                let count = draft.review_items.len();
+                let filter = &mut draft.review_status_filter;
+                row_line(
+                    ui,
+                    |ui| {
+                        ui.weak(match count {
+                            1 => "1 item".to_owned(),
+                            count => format!("{count} items"),
+                        })
+                        .on_hover_text(format!(
+                            "A project holds up to {MAXIMUM_REVIEW_ITEMS} review items."
+                        ));
+                    },
+                    |ui| {
+                        let shown = egui::ComboBox::from_id_salt("review-status-filter")
+                            .width(140.0_f32.min(ui.available_width()))
+                            .selected_text(match *filter {
+                                None => "Show: all",
+                                Some(ReviewStatus::Pending) => "Show: pending",
+                                Some(ReviewStatus::InProgress) => "Show: in progress",
+                                Some(ReviewStatus::Complete) => "Show: complete",
+                                Some(ReviewStatus::Skipped) => "Show: skipped",
+                            })
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(filter, None, "All");
+                                for (status, label) in [
+                                    (ReviewStatus::Pending, "Pending"),
+                                    (ReviewStatus::InProgress, "In progress"),
+                                    (ReviewStatus::Complete, "Complete"),
+                                    (ReviewStatus::Skipped, "Skipped"),
+                                ] {
+                                    ui.selectable_value(filter, Some(status), label);
+                                }
+                            });
+                        shown
+                            .response
+                            .on_hover_text("Show only the items with this status.")
+                            .widget_info(|| {
+                                egui::WidgetInfo::labeled(
+                                    egui::WidgetType::ComboBox,
+                                    true,
+                                    "Status filter",
+                                )
+                            });
+                    },
+                );
             }
             // Up to 100,000 items: only the rows in view are laid out.
             let visible = filtered_review_indices(&draft.review_items, draft.review_status_filter);
-            let notes_height = 2.0 * ui.text_style_height(&egui::TextStyle::Body) + 10.0;
-            let row_height = list_row_height(ui, 2, 2, 0) + notes_height;
-            let mut managed_locus_requested = None;
-            let mut review_to_relocate = None;
-            let mut review_to_delete = None;
+            let notes_height = review_notes_height(ui);
+            let row_height = review_row_height(ui);
+            let mut requests = RowRequests::default();
             let items = &mut draft.review_items;
             egui::ScrollArea::vertical()
                 .id_salt("review-queue-list")
                 .auto_shrink(false)
                 .show_rows(ui, row_height, visible.len(), |ui, rows| {
                     for &index in &visible[rows] {
-                        let item = &mut items[index];
                         fixed_height_row(ui, row_height, |ui| {
-                            ui.horizontal_wrapped(|ui| {
-                                let label = ui.label("Label");
-                                ui.text_edit_singleline(&mut item.label)
-                                    .labelled_by(label.id);
-                                let status =
-                                    egui::ComboBox::from_id_salt(("review-status", item.id))
-                                        .selected_text(review_status_label(item.status))
-                                        .show_ui(ui, |ui| {
-                                            for status in [
-                                                ReviewStatus::Pending,
-                                                ReviewStatus::InProgress,
-                                                ReviewStatus::Complete,
-                                                ReviewStatus::Skipped,
-                                            ] {
-                                                ui.selectable_value(
-                                                    &mut item.status,
-                                                    status,
-                                                    review_status_label(status),
-                                                );
-                                            }
-                                        });
-                                status.response.widget_info(|| {
-                                    egui::WidgetInfo::labeled(
-                                        egui::WidgetType::ComboBox,
-                                        true,
-                                        format!(
-                                            "Review status; {}",
-                                            review_status_label(item.status)
-                                        ),
-                                    )
-                                });
-                                if ui.button("Go").clicked() {
-                                    managed_locus_requested = Some(format!(
-                                        "{}:{}-{}",
-                                        item.locus.contig,
-                                        item.locus.start.saturating_add(1),
-                                        item.locus.end
-                                    ));
-                                }
-                                if ui.button("Use current view").clicked() {
-                                    review_to_relocate = Some(item.id);
-                                }
-                                if ui.button("Delete").clicked() {
-                                    review_to_delete = Some(item.id);
-                                }
-                            });
-                            ui.horizontal_wrapped(|ui| {
-                                ui.monospace(session_locus_text(&item.locus));
-                                let label = ui.label("Assigned to");
-                                let assignment = item.assignment.get_or_insert_default();
-                                ui.text_edit_singleline(assignment).labelled_by(label.id);
-                                if assignment.trim().is_empty() {
-                                    item.assignment = None;
-                                }
-                            });
-                            // Notes of any length scroll inside a fixed-height box so every
-                            // row has the same height.
-                            egui::ScrollArea::vertical()
-                                .id_salt(("review-notes", item.id))
-                                .max_height(notes_height)
-                                .show(ui, |ui| {
-                                    ui.add(
-                                        egui::TextEdit::multiline(&mut item.notes)
-                                            .desired_rows(2)
-                                            .desired_width(f32::INFINITY)
-                                            .hint_text("Notes"),
-                                    )
-                                    .widget_info(|| {
-                                        egui::WidgetInfo::labeled(
-                                            egui::WidgetType::TextEdit,
-                                            true,
-                                            "Notes",
-                                        )
-                                    });
-                                });
+                            review_row_contents(ui, &mut items[index], notes_height, &mut requests);
                         });
                     }
                 });
-            if managed_locus_requested.is_some() {
-                draft.managed_locus_requested = managed_locus_requested;
+            if requests.go.is_some() {
+                draft.managed_locus_requested = requests.go;
             }
-            if review_to_relocate.is_some() {
-                draft.review_to_relocate = review_to_relocate;
+            if requests.relocate.is_some() {
+                draft.review_to_relocate = requests.relocate;
             }
-            if review_to_delete.is_some() {
-                draft.review_to_delete = review_to_delete;
+            if requests.delete.is_some() {
+                draft.review_to_delete = requests.delete;
             }
         });
     }
+}
+
+/// Height of one line of controls in a list row.
+fn row_line_height(ui: &egui::Ui) -> f32 {
+    ui.spacing()
+        .interact_size
+        .y
+        .max(ui.text_style_height(&egui::TextStyle::Body) + 6.0)
+}
+
+/// Height of a list row of `lines` lines of controls and `extra` points more.
+fn row_height(ui: &egui::Ui, lines: u8, extra: f32) -> f32 {
+    f32::from(lines) * (row_line_height(ui) + ui.spacing().item_spacing.y) + extra + 6.0
+}
+
+fn region_row_height(ui: &egui::Ui) -> f32 {
+    row_height(ui, 2, 0.0)
+}
+
+/// Height of the box a review item's notes scroll in.
+fn review_notes_height(ui: &egui::Ui) -> f32 {
+    2.0 * ui.text_style_height(&egui::TextStyle::Body) + 10.0
+}
+
+fn review_row_height(ui: &egui::Ui) -> f32 {
+    row_height(ui, 3, review_notes_height(ui) + ui.spacing().item_spacing.y)
+}
+
+/// What the rows of a list asked for this frame.
+#[derive(Default)]
+struct RowRequests {
+    go: Option<String>,
+    relocate: Option<u64>,
+    delete: Option<u64>,
+    command: Option<(u64, crate::workspace::region_tools::RegionCommand)>,
+}
+
+/// One line of a list row, exactly as wide as the list. `trailing` adds the controls at the
+/// right-hand end, rightmost first; `filling` then has the width that is left, so a row never
+/// depends on how its controls happen to wrap. The lists sit in a panel that can be 300 points
+/// wide, where a row of controls laid out in a line does not fit.
+fn row_line(
+    ui: &mut egui::Ui,
+    trailing: impl FnOnce(&mut egui::Ui),
+    filling: impl FnOnce(&mut egui::Ui),
+) {
+    let size = egui::vec2(ui.available_width(), row_line_height(ui));
+    ui.allocate_ui_with_layout(
+        size,
+        egui::Layout::right_to_left(egui::Align::Center),
+        |ui| {
+            trailing(ui);
+            let rest = egui::vec2(ui.available_width().max(0.0), size.y);
+            ui.allocate_ui_with_layout(
+                rest,
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    ui.set_max_width(rest.x);
+                    filling(ui);
+                },
+            );
+        },
+    );
+}
+
+/// A one-line text box as wide as the space left, named by `name` for a screen reader and by
+/// the same words as a hint while it is empty.
+fn filling_text_edit(ui: &mut egui::Ui, text: &mut String, name: &'static str) -> egui::Response {
+    let response = ui.add(
+        egui::TextEdit::singleline(text)
+            .desired_width(ui.available_width())
+            .hint_text(name),
+    );
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, name));
+    response
+}
+
+/// A place, shortened with an ellipsis when the list is narrow; the whole of it on hover.
+fn locus_label(ui: &mut egui::Ui, locus: &str) {
+    ui.add(egui::Label::new(egui::RichText::new(locus).monospace()).truncate())
+        .on_hover_text(locus);
+}
+
+/// One region of interest: its name and colour, then its place and what can be done with it.
+fn region_row_contents(
+    ui: &mut egui::Ui,
+    region: &mut RegionOfInterest,
+    requests: &mut RowRequests,
+) {
+    let locus = format!(
+        "{}:{}-{}",
+        region.locus.contig,
+        region.locus.start.saturating_add(1),
+        region.locus.end
+    );
+    let color_name = format!("Colour for region {}", region.name);
+    row_line(
+        ui,
+        |ui| {
+            let mut color = egui::Color32::from_rgba_unmultiplied(
+                region.color[0],
+                region.color[1],
+                region.color[2],
+                region.color[3],
+            );
+            let color_button = ui.color_edit_button_srgba(&mut color);
+            color_button.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::WidgetType::ColorButton, true, color_name.clone())
+            });
+            if color_button.changed() {
+                region.color = color.to_array();
+            }
+        },
+        |ui| {
+            filling_text_edit(ui, &mut region.name, "Name");
+        },
+    );
+    row_line(
+        ui,
+        |ui| {
+            ui.menu_button("More", |ui| {
+                use crate::workspace::region_tools::RegionCommand;
+                use rgv_core::CopyNumberSortMode;
+                if ui
+                    .button("Use current view")
+                    .on_hover_text("Moves this region to the place on screen.")
+                    .clicked()
+                {
+                    requests.relocate = Some(region.id);
+                    ui.close();
+                }
+                if ui
+                    .button("Copy sequence")
+                    .on_hover_text(
+                        "The forward-strand reference bases of the region. Goes to the \
+                         region first if its bases are not loaded.",
+                    )
+                    .clicked()
+                {
+                    requests.command = Some((region.id, RegionCommand::CopySequence));
+                    ui.close();
+                }
+                ui.separator();
+                ui.label("Sort copy-number samples by this region");
+                for (label, mode) in [
+                    ("Most amplified first", CopyNumberSortMode::Amplification),
+                    ("Most deleted first", CopyNumberSortMode::Deletion),
+                    ("Back to file order", CopyNumberSortMode::FileOrder),
+                ] {
+                    if ui.button(label).clicked() {
+                        requests.command = Some((region.id, RegionCommand::SortSamples(mode)));
+                        ui.close();
+                    }
+                }
+                ui.separator();
+                if ui.button("Delete").clicked() {
+                    requests.delete = Some(region.id);
+                    ui.close();
+                }
+            });
+            if ui.button("Go").clicked() {
+                requests.go = Some(locus.clone());
+            }
+        },
+        |ui| locus_label(ui, &locus),
+    );
+}
+
+/// One review item: its label and status, its place, who it is assigned to, and its notes.
+fn review_row_contents(
+    ui: &mut egui::Ui,
+    item: &mut ReviewItem,
+    notes_height: f32,
+    requests: &mut RowRequests,
+) {
+    row_line(
+        ui,
+        |ui| {
+            let status = egui::ComboBox::from_id_salt(("review-status", item.id))
+                .width(96.0)
+                .selected_text(review_status_label(item.status))
+                .show_ui(ui, |ui| {
+                    for status in [
+                        ReviewStatus::Pending,
+                        ReviewStatus::InProgress,
+                        ReviewStatus::Complete,
+                        ReviewStatus::Skipped,
+                    ] {
+                        ui.selectable_value(&mut item.status, status, review_status_label(status));
+                    }
+                });
+            status.response.widget_info(|| {
+                egui::WidgetInfo::labeled(
+                    egui::WidgetType::ComboBox,
+                    true,
+                    format!("Review status; {}", review_status_label(item.status)),
+                )
+            });
+        },
+        |ui| {
+            filling_text_edit(ui, &mut item.label, "Label");
+        },
+    );
+    let locus = session_locus_text(&item.locus);
+    row_line(
+        ui,
+        |ui| {
+            if ui.button("Go").clicked() {
+                requests.go = Some(format!(
+                    "{}:{}-{}",
+                    item.locus.contig,
+                    item.locus.start.saturating_add(1),
+                    item.locus.end
+                ));
+            }
+        },
+        |ui| locus_label(ui, &locus),
+    );
+    row_line(
+        ui,
+        |ui| {
+            ui.menu_button("More", |ui| {
+                if ui
+                    .button("Use current view")
+                    .on_hover_text("Moves this item to the place on screen.")
+                    .clicked()
+                {
+                    requests.relocate = Some(item.id);
+                    ui.close();
+                }
+                if ui.button("Delete").clicked() {
+                    requests.delete = Some(item.id);
+                    ui.close();
+                }
+            });
+        },
+        |ui| {
+            let assignment = item.assignment.get_or_insert_default();
+            filling_text_edit(ui, assignment, "Assigned to");
+            if assignment.trim().is_empty() {
+                item.assignment = None;
+            }
+        },
+    );
+    // Notes of any length scroll inside a fixed-height box so every row has the same height.
+    egui::ScrollArea::vertical()
+        .id_salt(("review-notes", item.id))
+        .max_height(notes_height)
+        .show(ui, |ui| {
+            ui.add(
+                egui::TextEdit::multiline(&mut item.notes)
+                    .desired_rows(2)
+                    .desired_width(f32::INFINITY)
+                    .hint_text("Notes"),
+            )
+            .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Notes"));
+        });
 }
 
 /// Indices of the review items shown under `filter`, in list order.
@@ -741,24 +863,14 @@ pub(crate) fn filtered_review_indices(
         .collect()
 }
 
-/// Height of one virtualised list row holding `control_lines` rows of widgets and `text_lines`
-/// rows of plain text, plus `extra` points.
-fn list_row_height(ui: &egui::Ui, control_lines: u8, text_lines: u8, extra: u8) -> f32 {
-    let spacing = ui.spacing();
-    let controls = spacing
-        .interact_size
-        .y
-        .max(ui.text_style_height(&egui::TextStyle::Body) + 6.0);
-    f32::from(control_lines) * controls
-        + f32::from(text_lines) * ui.text_style_height(&egui::TextStyle::Body)
-        + f32::from(control_lines + text_lines) * spacing.item_spacing.y
-        + f32::from(extra)
-        + 6.0
-}
-
 /// Lays `contents` out in exactly `height` points so `ScrollArea::show_rows` can skip rows that
-/// are out of view. A rule separates the row from the one above it.
-fn fixed_height_row(ui: &mut egui::Ui, height: f32, contents: impl FnOnce(&mut egui::Ui)) {
+/// are out of view. A rule separates the row from the one above it. Returns the row's rectangle
+/// and the space its contents took, which fits inside it when the row is laid out correctly.
+fn fixed_height_row(
+    ui: &mut egui::Ui,
+    height: f32,
+    contents: impl FnOnce(&mut egui::Ui),
+) -> (egui::Rect, egui::Rect) {
     let (rect, _) = ui.allocate_exact_size(
         egui::vec2(ui.available_width(), height),
         egui::Sense::hover(),
@@ -775,6 +887,7 @@ fn fixed_height_row(ui: &mut egui::Ui, height: f32, contents: impl FnOnce(&mut e
     );
     row.set_clip_rect(rect.intersect(ui.clip_rect()));
     contents(&mut row);
+    (rect, row.min_rect())
 }
 
 #[cfg(test)]
@@ -824,7 +937,17 @@ mod tests {
                     )),
                     ..egui::RawInput::default()
                 },
-                |ui| show_workspace_dialogs(ui, draft),
+                |ui| {
+                    // The shell says where a side tab is drawn; without it nothing is.
+                    crate::ui::docked::set_side_rect(
+                        ui.ctx(),
+                        Some(egui::Rect::from_min_size(
+                            egui::pos2(920.0, 60.0),
+                            egui::vec2(360.0, 700.0),
+                        )),
+                    );
+                    show_workspace_dialogs(ui, draft);
+                },
             );
             if let Some(update) = output.platform_output.accesskit_update {
                 nodes = nodes.max(update.nodes.len());
@@ -874,6 +997,151 @@ mod tests {
             nodes < 1_000,
             "100,000 review items laid out {nodes} widgets"
         );
+    }
+
+    /// The row's rectangle and the space its contents took, in a list `width` points wide.
+    fn row_fit(
+        width: f32,
+        row_height: impl Fn(&egui::Ui) -> f32,
+        mut contents: impl FnMut(&mut egui::Ui),
+    ) -> (egui::Rect, egui::Rect) {
+        let context = egui::Context::default();
+        let mut fit = (egui::Rect::NOTHING, egui::Rect::NOTHING);
+        for _ in 0..3 {
+            let _ = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1280.0, 800.0),
+                    )),
+                    ..egui::RawInput::default()
+                },
+                |ui| {
+                    let list =
+                        egui::Rect::from_min_size(egui::pos2(20.0, 20.0), egui::vec2(width, 600.0));
+                    ui.scope_builder(
+                        egui::UiBuilder::new()
+                            .max_rect(list)
+                            .layout(egui::Layout::top_down(egui::Align::Min)),
+                        |ui| {
+                            let height = row_height(ui);
+                            fit = fixed_height_row(ui, height, &mut contents);
+                        },
+                    );
+                },
+            );
+        }
+        fit
+    }
+
+    fn assert_fits(what: &str, width: f32, (row, used): (egui::Rect, egui::Rect)) {
+        assert!(
+            used.right() <= row.right() + 0.5 && used.bottom() <= row.bottom() + 0.5,
+            "{what} at {width} points wide: contents took {used:?}, the row is {row:?}"
+        );
+    }
+
+    /// The lists sit in the right-hand panel, which is 300 to 560 points wide.
+    const LIST_WIDTHS: [f32; 4] = [262.0, 330.0, 420.0, 540.0];
+
+    /// How far the content of the open side tab runs past a panel `width` points wide.
+    fn side_tab_overflow(draft: &mut WorkspaceDialogDraft, width: f32) -> f32 {
+        let context = egui::Context::default();
+        let side = egui::Rect::from_min_size(egui::pos2(900.0, 60.0), egui::vec2(width, 700.0));
+        for _ in 0..3 {
+            let _ = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1600.0, 800.0),
+                    )),
+                    ..egui::RawInput::default()
+                },
+                |ui| {
+                    crate::ui::docked::set_side_rect(ui.ctx(), Some(side));
+                    show_workspace_dialogs(ui, draft);
+                },
+            );
+        }
+        let used = crate::ui::docked::side_used_rect(&context).expect("the side tab was drawn");
+        used.right() - side.right()
+    }
+
+    #[test]
+    fn the_review_tab_stays_inside_the_panel_at_every_width() {
+        for width in [284.0, 344.0, 544.0] {
+            for items in [0, 3] {
+                let mut draft = WorkspaceDialogDraft {
+                    review_open: true,
+                    review_items: (1..=items)
+                        .map(|id| review(id, ReviewStatus::Pending))
+                        .collect(),
+                    ..WorkspaceDialogDraft::default()
+                };
+                let overflow = side_tab_overflow(&mut draft, width);
+                assert!(
+                    overflow <= 0.5,
+                    "with {items} items in a panel {width} points wide, the Review tab runs \
+                     {overflow} points past its right edge"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_regions_tab_stays_inside_the_panel_at_every_width() {
+        for width in [284.0, 344.0, 544.0] {
+            for regions in [0, 3] {
+                let mut draft = WorkspaceDialogDraft {
+                    regions_open: true,
+                    regions: (1..=regions).map(region).collect(),
+                    ..WorkspaceDialogDraft::default()
+                };
+                let overflow = side_tab_overflow(&mut draft, width);
+                assert!(
+                    overflow <= 0.5,
+                    "with {regions} regions in a panel {width} points wide, the Regions tab \
+                     runs {overflow} points past its right edge"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_review_item_fits_its_row_at_every_panel_width() {
+        for width in LIST_WIDTHS {
+            let mut item = review(1, ReviewStatus::InProgress);
+            item.locus = SessionLocus {
+                contig: "chr20".to_owned(),
+                start: 58_830_000,
+                end: 58_920_000,
+            };
+            item.label = "A long label for a locus that needs a second look".to_owned();
+            item.assignment = Some("Somebody with a long name".to_owned());
+            let mut requests = RowRequests::default();
+            let fit = row_fit(width, review_row_height, |ui| {
+                let notes = review_notes_height(ui);
+                review_row_contents(ui, &mut item, notes, &mut requests);
+            });
+            assert_fits("a review item", width, fit);
+        }
+    }
+
+    #[test]
+    fn a_region_fits_its_row_at_every_panel_width() {
+        for width in LIST_WIDTHS {
+            let mut item = region(1);
+            item.locus = SessionLocus {
+                contig: "chr20".to_owned(),
+                start: 58_830_000,
+                end: 58_920_000,
+            };
+            let mut requests = RowRequests::default();
+            let fit = row_fit(width, region_row_height, |ui| {
+                region_row_contents(ui, &mut item, &mut requests)
+            });
+            assert_fits("a region", width, fit);
+        }
     }
 
     #[test]
