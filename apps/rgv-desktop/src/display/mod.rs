@@ -779,6 +779,12 @@ impl Viewer {
             annotation_content_height,
             &alignment_track_groups,
         );
+        // Every lane's place is settled before any lane is drawn.
+        pass.lane_tops = self
+            .annotation_lane_frames(panel_id, &pass, &alignment_track_groups)
+            .iter()
+            .map(|frame| (frame.key, frame.top))
+            .collect();
         self.push_reference_lane(panel_id, &mut pass);
         self.push_pinned_gene_lanes(panel_id, &mut pass);
         self.push_primary_alignment_annotation_frame(

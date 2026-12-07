@@ -4,6 +4,7 @@ use crate::display::auxiliary::{
     shared_copy_number_range, shared_quantitative_range, snapshot_data_record_count,
     strip_object_ids, track_options_with_object_ids,
 };
+use crate::display::genomic_pass::lane_top;
 use crate::display::{GenomicDisplayPass, primary_pinned_gene_id};
 use crate::ui::gestures::retained_data_overlaps;
 use crate::ui::{TrackFrame, TrackFrameKey, TrackSubtrack};
@@ -212,7 +213,8 @@ impl Viewer {
         let unavailable_context_lanes = &mut pass.unavailable_context_lanes;
         let context_lane_drafts = &mut pass.context_lane_drafts;
         let object_ids = &mut pass.object_ids;
-        let mut top = pass.top;
+        // Where the next lane would start if the lanes were stacked in the order made.
+        let mut next_top = pass.top;
         let display_configs = effective_auxiliary_configs
             .iter()
             .filter(|track| Some(track.id) != pinned_gene_id)
@@ -229,6 +231,12 @@ impl Viewer {
             } else {
                 vec![*config]
             };
+            // Drawn where the layout puts the lane.
+            let top = lane_top(
+                &pass.lane_tops,
+                TrackFrameKey::Auxiliary(config.id),
+                next_top,
+            );
             let overlay_group = config.quantitative.overlay_group;
             let AuxiliaryLaneShape {
                 composite_visible,
@@ -428,9 +436,9 @@ impl Viewer {
                     frozen_bottom: None,
                     subtracks,
                 });
-            top = bottom;
+            next_top += bottom - top;
         }
-        pass.top = top;
+        pass.top = next_top;
     }
 
     /// Index of the record selected on `track_id` in the active panel,

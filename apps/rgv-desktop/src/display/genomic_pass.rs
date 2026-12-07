@@ -53,6 +53,21 @@ pub(super) struct GenomicDisplayPass {
     /// Hands every contextual track a disjoint block of pickable object ids
     /// for this pass, sized to its record count.
     pub(super) object_ids: ObjectIdAllocator,
+    /// Where the layout puts each annotation lane, worked out before any is drawn. Empty
+    /// while the annotation section is folded.
+    pub(super) lane_tops: Vec<(TrackFrameKey, f32)>,
+}
+
+/// Where the layout puts the lane `key`, or `otherwise` when it has no place for it.
+pub(super) fn lane_top(
+    lane_tops: &[(TrackFrameKey, f32)],
+    key: TrackFrameKey,
+    otherwise: f32,
+) -> f32 {
+    lane_tops
+        .iter()
+        .find(|(placed, _)| *placed == key)
+        .map_or(otherwise, |(_, top)| *top)
 }
 
 impl Viewer {
@@ -309,6 +324,7 @@ impl Viewer {
             unavailable_context_lanes: BTreeSet::new(),
             read_panel_displays: Vec::new(),
             object_ids: ObjectIdAllocator::starting_at(FIRST_CONTEXT_TRACK_OBJECT_ID),
+            lane_tops: Vec::new(),
         }
     }
 
@@ -333,9 +349,11 @@ impl Viewer {
         let top = if pass.annotation_section_expanded {
             let mut frames =
                 std::mem::take(&mut self.session.panels.panel_mut(panel_id).track_frames);
+            // The lanes that draw were drawn where the layout put them, so nothing drawn is
+            // moved here: only the frames are put in order.
             let top = self.settle_annotation_frame_list(
                 &mut frames,
-                &mut pass.annotation_display,
+                &mut DisplayList::default(),
                 pass.top,
                 annotation_clip_top,
                 alignment_track_groups,

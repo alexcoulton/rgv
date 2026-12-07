@@ -2,6 +2,7 @@ use crate::display::auxiliary::{
     feature_presentation, measured_feature_label_widths, pinned_gene_layout_maximum_rows,
     strip_object_ids, track_options_with_object_ids,
 };
+use crate::display::genomic_pass::lane_top;
 use crate::display::{
     GenomicDisplayPass, pinned_gene_track_height, primary_pinned_gene_id, reference_bases_label,
 };
@@ -84,7 +85,8 @@ impl Viewer {
         let context_lane_drafts = &mut pass.context_lane_drafts;
         let mut top = pass.top;
         if self.session.reference_engine.is_some() {
-            let frame_top = top;
+            // Drawn where the layout puts the lane; `top` still counts the lanes made so far.
+            let frame_top = lane_top(&pass.lane_tops, TrackFrameKey::Reference, top);
             let reference_expanded = self.session.track_presentation.reference_content_visible;
             let sequence_top = frame_top + 25.0;
             let translation_top = sequence_top + 23.0;
@@ -266,7 +268,7 @@ impl Viewer {
                 .panel_mut(panel_id)
                 .track_frames
                 .push(frame);
-            top = bottom;
+            top += bottom - frame_top;
         }
         pass.top = top;
     }
@@ -303,7 +305,7 @@ impl Viewer {
             .cloned()
             .collect::<Vec<_>>();
         for config in pinned_gene_configs {
-            let frame_top = top;
+            let frame_top = lane_top(&pass.lane_tops, TrackFrameKey::Auxiliary(config.id), top);
             // A density gesture may resize the scrollable stack, but persistent
             // context must not move the scroll clip boundary underneath it.
             let height = self.pinned_gene_lane_height(&config);
@@ -437,7 +439,7 @@ impl Viewer {
                     frozen_bottom: None,
                     subtracks: Vec::new(),
                 });
-            top = bottom;
+            top += bottom - frame_top;
         }
         pass.top = top;
     }
