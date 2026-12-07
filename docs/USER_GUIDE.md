@@ -516,7 +516,11 @@ members. If parent columns are unavailable, RGV states that it is retaining VCF 
   file has nothing on chr5* names the contigs the file does have, with a link to the first,
   or says that its contigs are not in the genome on screen (a file that says `1` where the
   genome says `chr1` is matched; one made for another assembly or organism is not). *This
-  file could not be read* gives the reason, such as the first line that is not valid. The
+  file was not loaded*, in red, gives the reason: the first line that is not valid, or that
+  the file has more than 2,000,000 features, which is the most read into memory from one
+  file. Such a file is sorted by position, compressed with bgzip and indexed with tabix
+  (`sort -k1,1 -k2,2n file.bed | bgzip > file.bed.gz; tabix -p bed file.bed.gz`), and the
+  `.gz` file opened: it is then read as it is needed, whatever its size. The
   track's Display tab has the same in full under **About this file**: how many features were
   read, how many lines could not be and the first of them, which of its contigs the genome
   lacks, and a table of what it holds on each contig; click a contig to go to its first

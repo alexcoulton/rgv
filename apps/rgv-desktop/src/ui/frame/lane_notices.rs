@@ -52,6 +52,23 @@ pub(crate) fn first_feature_locus(contig: &rgv_engine::TrackContigSummary) -> Op
     ))
 }
 
+/// What the lane of a file that could not be opened says. The engine's message begins with
+/// the track's name and the kind of error, which the lane has no need to repeat.
+pub(crate) fn failure_notice(track_name: &str, message: &str) -> LaneNotice {
+    let reason = message
+        .strip_prefix(track_name)
+        .and_then(|rest| rest.strip_prefix(": "))
+        .unwrap_or(message);
+    let reason = reason
+        .strip_prefix("track resource limit: ")
+        .unwrap_or(reason);
+    LaneNotice {
+        failure: true,
+        text: format!("This file was not loaded: {reason}."),
+        links: Vec::new(),
+    }
+}
+
 /// Up to three of `names`, then how many more there are.
 fn some_names(names: &[&str]) -> String {
     match names {
@@ -66,6 +83,8 @@ fn some_names(names: &[&str]) -> String {
 /// What an empty lane says, and the loci it offers to go to with what each is called.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct LaneNotice {
+    /// The file could not be opened: said plainly, in the colour of an error.
+    pub(crate) failure: bool,
     pub(crate) text: String,
     pub(crate) links: Vec<(String, String)>,
 }
@@ -80,6 +99,7 @@ pub(crate) fn lane_notice(
 ) -> Option<LaneNotice> {
     if about.summary.records == Some(0) {
         return Some(LaneNotice {
+            failure: false,
             text: match about.skipped_lines {
                 0 => "No features were read from this file.".to_owned(),
                 1 => {
@@ -108,6 +128,7 @@ pub(crate) fn lane_notice(
             .filter(|contig| !about.unknown_contigs.contains(&contig.name))
             .collect::<Vec<_>>();
         return Some(LaneNotice {
+            failure: false,
             text: if known.is_empty() && !names.is_empty() {
                 format!(
                     "This file has nothing on {contig}. Its contigs ({}) are not in this genome.",
@@ -160,6 +181,7 @@ pub(crate) fn lane_notice(
     .flatten()
     .collect::<Vec<_>>();
     (!links.is_empty()).then(|| LaneNotice {
+        failure: false,
         text: "No features in view. Nearest:".to_owned(),
         links,
     })
@@ -255,10 +277,7 @@ impl Viewer {
                         lane,
                         panel.id,
                         track_id,
-                        &LaneNotice {
-                            text: format!("This file could not be read. {message}"),
-                            links: Vec::new(),
-                        },
+                        &failure_notice(&frame.name, message),
                     );
                     continue;
                 }
@@ -316,9 +335,13 @@ fn show_lane_notice(
         ui.set_clip_rect(lane);
         ui.set_max_width(lane.width() - 20.0);
         let mut go = None;
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
-            ui.label(egui::RichText::new(&notice.text).small().weak());
+            if notice.failure {
+                ui.label(egui::RichText::new(&notice.text).color(ui.visuals().error_fg_color));
+            } else {
+                ui.label(egui::RichText::new(&notice.text).small().weak());
+            }
             for (name, locus) in &notice.links {
                 if ui
                     .link(egui::RichText::new(name).small())
@@ -357,6 +380,24 @@ mod tests {
             first_skipped: None,
             unknown_contigs: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_file_that_was_not_loaded_says_why_without_repeating_its_name() {
+        let notice = failure_notice(
+            "big.bed",
+            "big.bed: track resource limit: it has more than 2,000,000 features",
+        );
+        assert!(notice.failure);
+        assert_eq!(
+            notice.text,
+            "This file was not loaded: it has more than 2,000,000 features."
+        );
+        // A message of another shape is given whole.
+        assert_eq!(
+            failure_notice("big.bed", "no such file").text,
+            "This file was not loaded: no such file."
+        );
     }
 
     #[test]

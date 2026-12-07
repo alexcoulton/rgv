@@ -8,8 +8,10 @@ versions follow Semantic Versioning.
 - **An empty annotation lane says why.** Where a BED, GTF or other annotation file held in
   memory has nothing in view, its lane says so and links to its nearest features either side;
   where the file has nothing on the contig, it says which contigs it does have, or that its
-  contigs are not in the genome on screen; and a file that could not be opened says why in its
-  lane, where before the lane was simply blank and the reason was in the error log.
+  contigs are not in the genome on screen; and a file that was not loaded says so in red in
+  its lane, with the reason and what to do, where before the lane was simply blank and the
+  reason was in the error log. A file over the limit of 2,000,000 features is told to be
+  sorted, compressed with bgzip and indexed with tabix.
 - **About this file.** The Display tab of an annotation track has a section saying how many
   features were read, how many lines could not be, which of the file's contigs the genome
   lacks, and what it holds on each contig, with a click on a contig going to its first

@@ -704,8 +704,17 @@ impl TextFeatureSource {
             };
             if source_records == MAX_FEATURE_SOURCE_RECORDS {
                 return Err(TrackError::ResourceLimit(format!(
-                    "feature source exceeds the {MAX_FEATURE_SOURCE_RECORDS}-record limit; \
-                     compress it with bgzip and index it with tabix to open it on demand"
+                    "it has more than {} features, the most read into memory from one file. \
+                     Sort it by position, compress it with bgzip and index it with tabix, then \
+                     open the .gz file: it is then read as it is needed, whatever its size",
+                    MAX_FEATURE_SOURCE_RECORDS
+                        .to_string()
+                        .as_bytes()
+                        .rchunks(3)
+                        .rev()
+                        .map(|digits| std::str::from_utf8(digits).unwrap_or_default())
+                        .collect::<Vec<_>>()
+                        .join(",")
                 )));
             }
             source_records = source_records.saturating_add(1);
