@@ -18,3 +18,13 @@
 /crates/rgv-hts/variants.bcf.csi
 /tools/landmarks/.venv/
 /tools/landmarks/__pycache__/
+
+# Annotation files dropped into the working directory while testing are never repository
+# content.
+/*.bed
+/*.bed.gz
+/*.bed.gz.tbi
+/*.gtf
+/*.gtf.gz
+/*.gff3
+/*.gff3.gz
