@@ -45,7 +45,12 @@ impl Viewer {
             }
             // The draft is prepared for the track a frame after it is chosen.
             TrackFrameKey::Alignment(_) => {}
-            TrackFrameKey::Auxiliary(id) => Self::auxiliary_track_settings_ui(ui, st, id),
+            TrackFrameKey::Auxiliary(id) => Self::auxiliary_track_settings_ui(
+                ui,
+                st,
+                id,
+                self.session.tabs.current_splicing().is_some(),
+            ),
         }
     }
 
@@ -138,6 +143,23 @@ impl Viewer {
             &st.align.available_modification_codes,
         ));
         ui.add_space(4.0);
+        // A splicing comparison draws its own picture from counts: of this track's settings
+        // only the filters, which decide what is counted, and its name mean anything there.
+        if self.session.tabs.current_splicing().is_some() {
+            ui.weak(
+                "In a splicing comparison only the filters apply: they decide which reads \
+                 are counted, and a change counts the row again. How this track is drawn in \
+                 a tab of tracks is set from that tab.",
+            );
+            ui.separator();
+            display_section(ui, "comparison-filters", "Filters", "", true, |ui| {
+                self.filters_section_ui(ui, st);
+            });
+            display_section(ui, "comparison-track", "Track", "", false, |ui| {
+                Self::track_identity_section_ui(ui, st);
+            });
+            return;
+        }
         ui.horizontal_wrapped(|ui| {
             ui.label("Settings for");
             ui.selectable_value(
@@ -1653,7 +1675,12 @@ impl Viewer {
     }
 
     #[allow(clippy::too_many_lines)]
-    pub(super) fn auxiliary_track_settings_ui(ui: &mut egui::Ui, st: &mut ShellFrame, id: TrackId) {
+    pub(super) fn auxiliary_track_settings_ui(
+        ui: &mut egui::Ui,
+        st: &mut ShellFrame,
+        id: TrackId,
+        comparison: bool,
+    ) {
         let track_control_count = st.tracks.track_controls.len();
         if let Some((index, control)) = st
             .tracks
@@ -1669,6 +1696,21 @@ impl Viewer {
                 .find(|(candidate, _)| *candidate == id)
                 .map_or(0, |(_, count)| *count);
             ui.strong(control.name.clone());
+            // A splicing comparison reads this track itself and draws its features as a row:
+            // of the track's settings only its name means anything there.
+            if comparison {
+                ui.add_space(4.0);
+                ui.weak(
+                    "In a splicing comparison this track is a row of its features. How it is \
+                     drawn in a tab of tracks is set from that tab.",
+                );
+                ui.separator();
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Name");
+                    ui.text_edit_singleline(&mut control.name);
+                });
+                return;
+            }
             ui.weak(format!(
                 "{count} {} in this view",
                 if count == 1 { "record" } else { "records" }

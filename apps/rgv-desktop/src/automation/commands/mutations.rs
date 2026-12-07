@@ -877,6 +877,12 @@ impl Viewer {
                         height as f32,
                     ));
                 }
+                if let Some(name) = value.get("name").and_then(serde_json::Value::as_str) {
+                    self.apply_splicing_request(SplicingRequest::RowRenamed(
+                        track_id,
+                        name.to_owned(),
+                    ));
+                }
                 if value.get("before").is_some() {
                     self.apply_splicing_request(SplicingRequest::RowMoved {
                         track_id,

@@ -156,7 +156,11 @@ struct StripHover {
 impl Viewer {
     /// The sample a whole track shows: its own sample key, else the sample table's mapping
     /// for its name, else its name where that is a sample's.
-    fn track_sample(&self, table: &SampleMetadataTable, key: TrackFrameKey) -> Option<String> {
+    pub(crate) fn track_sample(
+        &self,
+        table: &SampleMetadataTable,
+        key: TrackFrameKey,
+    ) -> Option<String> {
         let (name, sample_key) = match key {
             TrackFrameKey::Alignment(track_id) => self
                 .session

@@ -547,8 +547,15 @@ members. If parent columns are unavailable, RGV states that it is retaining VCF 
   decide which reads are counted. **Rows** in the bar lists every row and brings a hidden one
   back. Drag a row by its name to reorder it (this is the order of the tracks everywhere),
   drag the bottom edge of a sample's row to make it taller or shorter, and right-click a name
-  for the same choices. A sample keeps its colour when rows are hidden or reordered. Which
-  rows are hidden and how tall they are belong to the comparison and are saved with it. **Export SVG** saves the figure as it is on screen, on a light ground. The
+  for the same choices. Double-click a name, or choose **Rename…**, to rename the track. A
+  sample keeps its colour when rows are hidden or reordered. Which rows are hidden and how
+  tall they are belong to the comparison and are saved with it. While a comparison is on
+  screen the Display panel shows only what applies to it: an alignment file's filters and
+  name, and a gene or feature track's name. Where a sample table is loaded and the sample
+  strip is on, each sample's attributes are drawn beside its name as they are beside a lane.
+  A group of tracks is listed under **Rows**, where it is shown or hidden whole; the rows
+  themselves are not gathered under group headings. In a narrow window the bar puts **Same
+  scale** and **Squeeze introns** under **View**. **Export SVG** saves the figure as it is on screen, on a light ground. The
   comparison covers one gene and does not pan or zoom; open another for another gene. Its
   counts are of every read that passes each track's filters, taken in one pass that keeps no
   read, so it works however deep the gene and costs almost no memory. It is a tab like any

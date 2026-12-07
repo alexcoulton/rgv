@@ -461,5 +461,31 @@ impl Viewer {
         {
             st.splicing_request = Some(request);
         }
+        // The sample strip beside the comparison's sample rows, painted over it by the same
+        // code that paints it beside the lanes of a tab of tracks.
+        if st.splicing.is_some()
+            && let Some((rows, columns)) = ui.data(|data| {
+                data.get_temp::<crate::splicing::tab::SampleStripPlacement>(
+                    crate::splicing::tab::sample_strip_placement_id(),
+                )
+            })
+        {
+            for (index, (band, row)) in rows.iter().enumerate() {
+                egui::Area::new(egui::Id::new(("splicing-sample-strip-area", index)))
+                    .order(egui::Order::Middle)
+                    .fade_in(false)
+                    .fixed_pos(band.min)
+                    .show(ui.ctx(), |ui| {
+                        ui.allocate_exact_size(band.size(), egui::Sense::hover());
+                        self.paint_sample_strip(
+                            ui,
+                            *band,
+                            std::slice::from_ref(row),
+                            columns,
+                            band.bottom(),
+                        );
+                    });
+            }
+        }
     }
 }

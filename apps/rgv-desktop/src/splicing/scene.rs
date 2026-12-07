@@ -318,7 +318,13 @@ pub(crate) struct SceneOptions {
     pub(crate) minimum_reads: u32,
     pub(crate) shared_scale: bool,
     pub(crate) squeeze: bool,
+    /// Most characters of a sample's name written before it is cut short: fewer where
+    /// something stands beside the names.
+    pub(crate) name_characters: usize,
 }
+
+/// The characters of a sample's name written when nothing stands beside the names.
+pub(crate) const NAME_CHARACTERS: usize = 20;
 
 /// The colours of everything that is not a sample.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -613,7 +619,7 @@ pub(crate) fn build_scene_with(
         });
         shapes.push(Shape::Text {
             at: [32.0, top + 27.0],
-            text: elided(row.name, 20),
+            text: elided(row.name, options.name_characters),
             size: 13.0,
             anchor: Anchor::Start,
             color: palette.text,
@@ -1401,6 +1407,7 @@ mod tests {
         minimum_reads: 10,
         shared_scale: true,
         squeeze: true,
+        name_characters: NAME_CHARACTERS,
     };
 
     #[test]

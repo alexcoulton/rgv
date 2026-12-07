@@ -11,6 +11,10 @@ versions follow Semantic Versioning.
   and a track's display settings open in the panel beside the comparison. The rows are the
   project's tracks, so one loaded later appears, and a sample keeps its colour whatever the
   order. Automation: workspace option `splicing_row`.
+  A row is renamed by a double-click on its name. With a comparison on screen the Display
+  panel shows only the settings that apply to it (an alignment file's filters and name). The
+  sample attribute strip is drawn beside each sample's name, track groups are shown or hidden
+  whole from **Rows**, and the bar folds two of its choices into **View** in a narrow window.
 - Under the hood, a lane's controls (eye, settings button, name, resize edge, menu) and the
   working out of lane positions are parts of their own, which the comparison's rows use.
 - **The splicing comparison reaches past the gene.** **Flank** in its bar shows and counts

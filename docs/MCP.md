@@ -179,8 +179,8 @@ arc in that track's row does: selected in that track's Sashimi lane, with that s
 top, and the tab named after it. The workspace option `splicing_flank` (a number of bases, 0
 to 2,000,000) sets how far either side of its gene the comparison on screen shows and counts.
 The workspace option `splicing_row` takes a `track_id` and any of `shown` (true or false),
-`height` (points, for a sample's row), `before` (the track to put its row before, or null for
-last) and `settings` (true opens its display settings).
+`height` (points, for a sample's row), `name` (renames the track), `before` (the track to put
+its row before, or null for last) and `settings` (true opens its display settings).
 Row visibility (`presentation_node_visible`, `presentation_group_visible`,
 `presentation_composite_visible`) belongs to the tab on screen; every other presentation
 setting is shared by all tabs.

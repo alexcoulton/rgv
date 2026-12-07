@@ -25,6 +25,8 @@ pub(crate) struct SplicingRowFrame {
     pub(crate) track_id: TrackId,
     /// The height the row was dragged to, if it was.
     pub(crate) height: Option<f32>,
+    /// The sample of the sample table this file is, when it is one.
+    pub(crate) sample: Option<String>,
     pub(crate) name: String,
     pub(crate) state: CountsState,
 }
@@ -58,6 +60,11 @@ pub(crate) struct SplicingFrame {
     pub(crate) annotations: Vec<SplicingAnnotationFrame>,
     /// Every track that can have a row, shown or hidden: what the Rows menu lists.
     pub(crate) all_rows: Vec<SplicingRowChoice>,
+    /// The track groups of the project that have rows here: name and members.
+    pub(crate) groups: Vec<(String, Vec<TrackId>)>,
+    /// How many attribute columns the sample strip shows beside the sample rows; none when
+    /// the strip is off or no sample table is loaded.
+    pub(crate) strip_columns: usize,
     /// The reference bases of the span shown, forward strand, from `shown.0`: for the sequence
     /// drawn when zoomed in and the motif at each end of a junction.
     pub(crate) reference: Option<std::sync::Arc<Vec<u8>>>,
@@ -169,6 +176,21 @@ fn read_gene_reference(
     reference.fetch(interval).map_err(|error| error.to_string())
 }
 
+/// Room at the right of a row's name for its eye and settings button.
+const ROW_BUTTONS_WIDTH: f32 = 52.0;
+
+/// Where the comparison wants the sample strip painted: a band and its row for each sample
+/// that has attributes, and how many attribute columns.
+pub(crate) type SampleStripPlacement = (
+    Vec<(egui::Rect, crate::ui::frame::sample_strip::StripRow)>,
+    usize,
+);
+
+/// Where the comparison leaves its [`SampleStripPlacement`] for the window.
+pub(crate) fn sample_strip_placement_id() -> egui::Id {
+    egui::Id::new("splicing-sample-strip")
+}
+
 /// Where the frame says where the right-hand panel is, so the comparison stops short of it.
 pub(crate) fn properties_panel_rect_id() -> egui::Id {
     egui::Id::new("properties-panel-rect")
@@ -234,6 +256,8 @@ pub(crate) enum SplicingRequest {
     Flank(u64),
     /// Show or hide the row of a track.
     RowShown(TrackId, bool),
+    /// Show or hide the rows of several tracks: a group's.
+    RowsShown(Vec<TrackId>, bool),
     /// Give a sample's row this height, in points.
     RowHeight(TrackId, f32),
     /// Put a track's row before another's, or last among its kind.
@@ -241,6 +265,8 @@ pub(crate) enum SplicingRequest {
         track_id: TrackId,
         before: Option<TrackId>,
     },
+    /// Give a row's track another name.
+    RowRenamed(TrackId, String),
     /// Open the display settings of a row's track beside the comparison.
     RowSettings {
         track_id: TrackId,
@@ -600,6 +626,35 @@ impl Viewer {
                 sequence_length.map_or(end, |length| end.min(length).max(view.end)),
             )
         };
+        // The sample attribute strip, as a tab of tracks shows it beside each sample's lane.
+        let sample_table = self
+            .session
+            .sample_metadata
+            .as_ref()
+            .filter(|table| self.session.settings.sample_strip && !table.columns.is_empty());
+        let table_columns = sample_table.map_or(0, |table| {
+            table
+                .columns
+                .len()
+                .min(crate::ui::frame::sample_strip::MAX_STRIP_COLUMNS)
+        });
+        let samples = view
+            .tracks
+            .iter()
+            .map(|track_id| {
+                let sample = sample_table.and_then(|table| {
+                    self.track_sample(table, crate::ui::TrackFrameKey::Alignment(*track_id))
+                        .filter(|sample| table.row(sample).is_some())
+                });
+                (*track_id, sample)
+            })
+            .collect::<Vec<_>>();
+        let sample_of = |track_id: TrackId| {
+            samples
+                .iter()
+                .find(|(other, _)| *other == track_id)
+                .and_then(|(_, sample)| sample.clone())
+        };
         let mut rows = Vec::with_capacity(view.tracks.len());
         for track_id in &view.tracks {
             let Some(track) = self
@@ -619,6 +674,7 @@ impl Viewer {
                 rows.push(SplicingRowFrame {
                     track_id: *track_id,
                     height: None,
+                    sample: sample_of(*track_id),
                     name,
                     state: if track.dictionary.is_some() {
                         CountsState::Failed(format!("this file has no {}", view.contig).into())
@@ -670,6 +726,7 @@ impl Viewer {
                     .iter()
                     .find(|(row, _)| row == track_id)
                     .map(|(_, height)| *height),
+                sample: sample_of(*track_id),
                 name,
                 state: self
                     .splice_counts
@@ -732,10 +789,35 @@ impl Viewer {
             reference_path.as_deref(),
             remote_reference_index_url.as_deref(),
         );
+        let strip_columns = if rows.iter().any(|row| row.sample.is_some()) {
+            table_columns
+        } else {
+            0
+        };
         Some(SplicingFrame {
             view,
             shown,
             rows,
+            strip_columns,
+            groups: self
+                .session
+                .track_presentation
+                .groups
+                .iter()
+                .filter(|group| group.channel == TrackChannel::Annotation)
+                .map(|group| {
+                    (
+                        group.label.clone(),
+                        group
+                            .members
+                            .iter()
+                            .copied()
+                            .filter(|member| all_rows.iter().any(|row| row.track_id == *member))
+                            .collect::<Vec<_>>(),
+                    )
+                })
+                .filter(|(_, members)| !members.is_empty())
+                .collect(),
             annotations,
             all_rows,
             reference,
@@ -838,6 +920,13 @@ impl Viewer {
                     view.set_row_hidden(track_id, !shown);
                 }
             }
+            SplicingRequest::RowsShown(track_ids, shown) => {
+                if let Some(view) = self.session.tabs.current_splicing_mut() {
+                    for track_id in track_ids {
+                        view.set_row_hidden(track_id, !shown);
+                    }
+                }
+            }
             SplicingRequest::RowHeight(track_id, height) => {
                 if let Some(view) = self.session.tabs.current_splicing_mut() {
                     let height = height.clamp(
@@ -859,6 +948,23 @@ impl Viewer {
                     target: node(track_id),
                     before: before.map(node),
                 }]) {
+                    self.report_error(error.to_string());
+                }
+            }
+            SplicingRequest::RowRenamed(track_id, name) => {
+                // The same path a rename in a tab of tracks takes, so it can be undone.
+                let renamed = crate::action::translate::track_label_actions(
+                    &self.session,
+                    track_id,
+                    crate::action::translate::TrackLabelEdit::Name(name),
+                )
+                .and_then(|actions| {
+                    for action in actions {
+                        self.apply_action(action)?;
+                    }
+                    Ok(())
+                });
+                if let Err(error) = renamed {
                     self.report_error(error.to_string());
                 }
             }
@@ -1271,10 +1377,14 @@ fn show_row_controls(
     frame: &SplicingFrame,
 ) -> Option<SplicingRequest> {
     use crate::ui::tracks::controls::{
-        ResizeEdgeEvent, context_menu_at_once, eye_button, resize_edge, row_name_events,
-        row_name_response, settings_button,
+        ResizeEdgeEvent, context_menu_at_once, eye_button, rename_editor, resize_edge,
+        row_name_events, row_name_response, settings_button,
     };
     let mut request = None;
+    // The row whose name is being edited: its track, the text so far, and whether the editor
+    // has yet to take the focus.
+    let rename_id = egui::Id::new("splicing-row-rename");
+    let mut renaming = ui.data(|data| data.get_temp::<(TrackId, String, bool)>(rename_id));
     let spots = frame
         .rows
         .iter()
@@ -1324,17 +1434,50 @@ fn show_row_controls(
             egui::pos2(gutter_right - 38.0, header_y),
             egui::vec2(16.0, 16.0),
         );
+        // The name stops short of the sample strip, where there is one.
+        let strip_width = crate::ui::frame::sample_strip::strip_width(frame.strip_columns);
         let name_rect = egui::Rect::from_min_max(
             egui::pos2(row.left() + 4.0, row.top() + 6.0),
-            egui::pos2(eye_rect.left() - 4.0, row.top() + 38.0),
+            egui::pos2(eye_rect.left() - 4.0 - strip_width, row.top() + 38.0),
         )
         .intersect(row);
         let settings = SplicingRequest::RowSettings {
             track_id: spot.track_id,
             alignment: spot.alignment,
         };
-        let name = row_name_response(ui, name_rect, id.with("name"), false);
-        let events = row_name_events(ui, &name, false, egui::Rect::NOTHING, false);
+        let renaming_this = renaming
+            .as_ref()
+            .is_some_and(|(track_id, _, _)| *track_id == spot.track_id);
+        let name = row_name_response(ui, name_rect, id.with("name"), renaming_this);
+        let events = row_name_events(ui, &name, renaming_this, name_rect, true);
+        if events.rename_by_double_click {
+            renaming = Some((spot.track_id, spot.name.to_owned(), true));
+        }
+        if renaming_this && let Some((_, draft, request_focus)) = renaming.as_mut() {
+            let editor = egui::Rect::from_min_max(
+                egui::pos2(
+                    row.left() + if spot.alignment { 30.0 } else { 12.0 },
+                    header_y - 11.0,
+                ),
+                egui::pos2(eye_rect.left() - 6.0, header_y + 11.0),
+            );
+            // Over the name the scene has written.
+            ui.painter()
+                .rect_filled(editor.expand(2.0), 2.0, ui.visuals().panel_fill.to_opaque());
+            if let Some(entered) = rename_editor(
+                ui,
+                editor,
+                id.with("rename"),
+                draft,
+                request_focus,
+                egui::FontId::proportional(13.0),
+            ) {
+                if let Some(entered) = entered.filter(|entered| entered != spot.name) {
+                    request = Some(SplicingRequest::RowRenamed(spot.track_id, entered));
+                }
+                renaming = None;
+            }
+        }
         if let Some(pointer) = events.carried {
             // A line where the row would land.
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
@@ -1361,6 +1504,10 @@ fn show_row_controls(
             });
         }
         context_menu_at_once(ui, &name, |ui| {
+            if ui.button("Rename…").clicked() {
+                renaming = Some((spot.track_id, spot.name.to_owned(), true));
+                ui.close();
+            }
             if ui.button("Hide Row").clicked() {
                 request = Some(SplicingRequest::RowShown(spot.track_id, false));
                 ui.close();
@@ -1371,7 +1518,7 @@ fn show_row_controls(
             }
         });
         name.on_hover_text(format!(
-            "{}\nDrag to reorder; right-click for more",
+            "{}\nDrag to reorder, double-click to rename, right-click for more",
             spot.name
         ));
         if eye_button(
@@ -1431,6 +1578,12 @@ fn show_row_controls(
             }
         }
     }
+    ui.data_mut(|data| match renaming {
+        Some(state) => {
+            data.insert_temp(rename_id, state);
+        }
+        None => data.remove::<(TrackId, String, bool)>(rename_id),
+    });
     request
 }
 
@@ -1523,6 +1676,17 @@ pub(crate) fn show_splicing_tab(
             minimum_reads: frame.view.minimum_reads,
             shared_scale: frame.view.shared_scale,
             squeeze: frame.view.squeeze,
+            // A sample's name is cut shorter where the sample strip stands beside it.
+            name_characters: if frame.strip_columns == 0 {
+                super::scene::NAME_CHARACTERS
+            } else {
+                (((GUTTER_WIDTH
+                    - ROW_BUTTONS_WIDTH
+                    - crate::ui::frame::sample_strip::strip_width(frame.strip_columns)
+                    - 38.0)
+                    / 7.6) as usize)
+                    .clamp(6, super::scene::NAME_CHARACTERS)
+            },
         };
         let gene = gene_model(&frame.view, frame.shown);
         let rows = scene_rows(frame);
@@ -1597,7 +1761,22 @@ pub(crate) fn show_splicing_tab(
                         .weak(),
                     );
                     bar_ui.separator();
-                    bar_ui.label("Minimum junction reads");
+                    // Where the controls do not fit beside Export, the two drawing choices
+                    // go into a menu and the longest label is shortened. Their full width is
+                    // remembered from when they were last laid out in full.
+                    let full_width_id = egui::Id::new("splicing-bar-full-width");
+                    let room = bar.width() - 24.0 - 130.0;
+                    let compact = bar_ui
+                        .ctx()
+                        .data(|data| data.get_temp::<f32>(full_width_id))
+                        .is_some_and(|full| full > room);
+                    bar_ui
+                        .label(if compact {
+                            "Min reads"
+                        } else {
+                            "Minimum junction reads"
+                        })
+                        .on_hover_text("Junctions with fewer reads than this are not drawn");
                     let mut minimum = frame.view.minimum_reads;
                     if bar_ui
                         .add(
@@ -1609,20 +1788,28 @@ pub(crate) fn show_splicing_tab(
                     {
                         request = Some(SplicingRequest::MinimumReads(minimum));
                     }
-                    let mut shared = frame.view.shared_scale;
-                    if bar_ui
-                        .checkbox(&mut shared, "Same scale")
-                        .on_hover_text(
-                            "One depth scale and one arc-width scale for every sample, so rows \
-                             compare directly",
-                        )
-                        .changed()
-                    {
-                        request = Some(SplicingRequest::SharedScale(shared));
-                    }
-                    let mut squeeze = frame.view.squeeze;
-                    if bar_ui.checkbox(&mut squeeze, "Squeeze introns").changed() {
-                        request = Some(SplicingRequest::Squeeze(squeeze));
+                    let drawing_choices =
+                        |ui: &mut egui::Ui, request: &mut Option<SplicingRequest>| {
+                            let mut shared = frame.view.shared_scale;
+                            if ui
+                                .checkbox(&mut shared, "Same scale")
+                                .on_hover_text(
+                                    "One depth scale and one arc-width scale for every sample, \
+                                     so rows compare directly",
+                                )
+                                .changed()
+                            {
+                                *request = Some(SplicingRequest::SharedScale(shared));
+                            }
+                            let mut squeeze = frame.view.squeeze;
+                            if ui.checkbox(&mut squeeze, "Squeeze introns").changed() {
+                                *request = Some(SplicingRequest::Squeeze(squeeze));
+                            }
+                        };
+                    if compact {
+                        bar_ui.menu_button("View", |ui| drawing_choices(ui, &mut request));
+                    } else {
+                        drawing_choices(bar_ui, &mut request);
                     }
                     // The ground either side of the gene: what is upstream and downstream of it.
                     let flank_text = |flank: u64| {
@@ -1716,6 +1903,31 @@ pub(crate) fn show_splicing_tab(
                                         }
                                     }
                                 }
+                                // A group of tracks is shown or hidden whole.
+                                if !frame.groups.is_empty() {
+                                    ui.separator();
+                                    ui.label(egui::RichText::new("Groups").weak());
+                                }
+                                for (label, members) in &frame.groups {
+                                    let mut shown = members.iter().all(|member| {
+                                        frame
+                                            .all_rows
+                                            .iter()
+                                            .any(|row| row.track_id == *member && row.shown)
+                                    });
+                                    if ui
+                                        .checkbox(
+                                            &mut shown,
+                                            format!("{label} · {} tracks", members.len()),
+                                        )
+                                        .changed()
+                                    {
+                                        request = Some(SplicingRequest::RowsShown(
+                                            members.clone(),
+                                            shown,
+                                        ));
+                                    }
+                                }
                             },
                         )
                         .response
@@ -1772,6 +1984,12 @@ pub(crate) fn show_splicing_tab(
                         .clicked()
                     {
                         camera = Camera::WHOLE_GENE;
+                    }
+                    if !compact {
+                        let full = bar_ui.min_rect().width();
+                        bar_ui
+                            .ctx()
+                            .data_mut(|data| data.insert_temp(full_width_id, full));
                     }
                     let export = bar_ui
                         .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1935,6 +2153,48 @@ pub(crate) fn show_splicing_tab(
                         {
                             request = Some(asked);
                         }
+                        // Where the sample strip goes this frame, for the window to paint: a band beside the
+                        // names, a row to each sample that has attributes.
+                        let strip_width =
+                            crate::ui::frame::sample_strip::strip_width(frame.strip_columns);
+                        let strip = (strip_width > 0.0).then(|| {
+                            let right = rect.left() + GUTTER_WIDTH - ROW_BUTTONS_WIDTH;
+                            let rows = frame
+                                .rows
+                                .iter()
+                                .zip(&scene.rows)
+                                .filter_map(|(row, bounds)| {
+                                    // Beside the name, as tall as the name's line.
+                                    let band = egui::Rect::from_min_max(
+                                        egui::pos2(
+                                            right - strip_width,
+                                            rect.top() + bounds[0] + 10.0,
+                                        ),
+                                        egui::pos2(right, rect.top() + bounds[0] + 34.0),
+                                    )
+                                    .intersect(plot);
+                                    (band.height() > 4.0).then_some((
+                                        band,
+                                        crate::ui::frame::sample_strip::StripRow {
+                                            sample: row.sample.clone()?,
+                                            top: band.top(),
+                                            bottom: band.bottom(),
+                                            clip: band.y_range(),
+                                            cohort_track: None,
+                                        },
+                                    ))
+                                })
+                                .collect::<Vec<_>>();
+                            (rows, frame.strip_columns)
+                        });
+                        ui.data_mut(|data| match strip {
+                            Some(strip) => {
+                                data.insert_temp(sample_strip_placement_id(), strip);
+                            }
+                            None => {
+                                data.remove::<SampleStripPlacement>(sample_strip_placement_id())
+                            }
+                        });
                         let origin = rect.min - egui::vec2(pan, 0.0);
                         paint_scene(&painter, origin, &scene, picked);
                         if let Some(reference) = frame.reference.as_deref() {
