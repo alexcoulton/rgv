@@ -1,4 +1,5 @@
 mod chrome;
+pub(crate) mod controls;
 mod geometry;
 mod gutter;
 mod model;

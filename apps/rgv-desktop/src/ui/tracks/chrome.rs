@@ -1,6 +1,6 @@
 use crate::ui::CanvasGeometry;
-use crate::ui::icons::{AppIcon, paint_icon};
 use crate::ui::tracks::TrackGutterResult;
+use crate::ui::tracks::controls::{describe_eye, eye_response, paint_eye, paint_settings_button};
 use crate::ui::tracks::geometry::{
     boundary_inside_clip, frame_screen_bounds, reference_orientation_accessibility,
     subtrack_screen_bounds,
@@ -608,10 +608,10 @@ impl GutterChromePass<'_> {
                 Sense::click_and_drag()
             },
         );
-        let eye = ui.interact(
+        let eye = eye_response(
+            ui,
             eye_rect.intersect(header_rect),
             egui::Id::new(("track-collapse", frame.key, read_pane_frame)),
-            Sense::click(),
         );
         let group_toggle = group_header.then(|| {
             ui.interact(
@@ -653,32 +653,29 @@ impl GutterChromePass<'_> {
             };
             TrackUiAction::SetNodeVisibility(target, content_hidden)
         };
-        eye.widget_info(|| {
-            egui::WidgetInfo::selected(
-                egui::WidgetType::Checkbox,
-                true,
-                !content_hidden,
-                if read_pane_frame {
-                    format!(
-                        "{} read content {}",
-                        display_name,
-                        if content_hidden { "hidden" } else { "visible" }
-                    )
-                } else if is_composite {
-                    format!(
-                        "{} composite {}",
-                        display_name,
-                        if content_hidden { "hidden" } else { "visible" }
-                    )
-                } else {
-                    format!(
-                        "{} track content {}",
-                        display_name,
-                        if content_hidden { "hidden" } else { "visible" }
-                    )
-                },
-            )
-        });
+        describe_eye(
+            &eye,
+            !content_hidden,
+            if read_pane_frame {
+                format!(
+                    "{} read content {}",
+                    display_name,
+                    if content_hidden { "hidden" } else { "visible" }
+                )
+            } else if is_composite {
+                format!(
+                    "{} composite {}",
+                    display_name,
+                    if content_hidden { "hidden" } else { "visible" }
+                )
+            } else {
+                format!(
+                    "{} track content {}",
+                    display_name,
+                    if content_hidden { "hidden" } else { "visible" }
+                )
+            },
+        );
         if eye.clicked() {
             // Option-click shows only this file, as it does a layer in a drawing program.
             if let (true, TrackFrameKey::Alignment(track_id)) =
@@ -1164,27 +1161,7 @@ impl GutterChromePass<'_> {
             crate::theme::adapt(Color32::from_gray(145))
         };
         let label_painter = painter.with_clip_rect(label_rect.shrink2(egui::vec2(3.0, 1.0)));
-        let eye_color = if eye.hovered() {
-            crate::theme::adapt(Color32::from_rgb(45, 92, 175))
-        } else {
-            crate::theme::adapt(Color32::from_gray(105))
-        };
-        label_painter.add(egui::epaint::Shape::ellipse_stroke(
-            eye_rect.center(),
-            egui::vec2(5.0, 3.2),
-            Stroke::new(1.0, eye_color),
-        ));
-        if content_hidden {
-            label_painter.line_segment(
-                [
-                    eye_rect.left_top() + egui::vec2(2.5, 2.5),
-                    eye_rect.right_bottom() - egui::vec2(2.5, 2.5),
-                ],
-                Stroke::new(1.4, eye_color),
-            );
-        } else {
-            label_painter.circle_filled(eye_rect.center(), 1.6, eye_color);
-        }
+        paint_eye(&label_painter, eye_rect, content_hidden, eye.hovered(), 105);
         if let (Some(toggle), Some(group)) = (&group_toggle, track_group.filter(|_| group_header)) {
             let chevron_color = if toggle.hovered() {
                 crate::theme::adapt(Color32::from_rgb(45, 92, 175))
@@ -1292,23 +1269,7 @@ impl GutterChromePass<'_> {
             );
         }
         if !group_header {
-            if settings.hovered() {
-                label_painter.rect_filled(
-                    settings_rect,
-                    3.0,
-                    crate::theme::adapt(Color32::from_rgba_unmultiplied(45, 92, 175, 24)),
-                );
-            }
-            paint_icon(
-                &label_painter,
-                settings_rect.shrink(3.0),
-                AppIcon::Settings,
-                if settings.hovered() {
-                    crate::theme::adapt(Color32::from_rgb(45, 92, 175))
-                } else {
-                    crate::theme::adapt(Color32::from_gray(95))
-                },
-            );
+            paint_settings_button(&label_painter, settings_rect, settings.hovered());
         }
         let mut rename_resolution = None;
         if let Some(state) = rename_state
@@ -1466,7 +1427,8 @@ impl GutterChromePass<'_> {
                     pos2(label_rect.left() + 11.0, y),
                     egui::vec2(16.0, 16.0),
                 );
-                let eye = ui.interact(
+                let eye = eye_response(
+                    ui,
                     eye_rect.intersect(Rect::from_min_max(
                         pos2(label_rect.left(), subtrack_top),
                         pos2(label_rect.right(), subtrack_bottom),
@@ -1477,24 +1439,20 @@ impl GutterChromePass<'_> {
                         alignment_subtrack,
                         read_pane_frame,
                     )),
-                    Sense::click(),
                 );
-                eye.widget_info(|| {
-                    egui::WidgetInfo::selected(
-                        egui::WidgetType::Checkbox,
-                        true,
-                        !subtrack.collapsed,
-                        format!(
-                            "{} subtrack {}",
-                            alignment_subtrack.label(),
-                            if subtrack.collapsed {
-                                "hidden"
-                            } else {
-                                "visible"
-                            }
-                        ),
-                    )
-                });
+                describe_eye(
+                    &eye,
+                    !subtrack.collapsed,
+                    format!(
+                        "{} subtrack {}",
+                        alignment_subtrack.label(),
+                        if subtrack.collapsed {
+                            "hidden"
+                        } else {
+                            "visible"
+                        }
+                    ),
+                );
                 if eye.clicked() {
                     result.actions.push(TrackUiAction::ToggleAlignmentSubtrack(
                         track_id,
@@ -1521,27 +1479,13 @@ impl GutterChromePass<'_> {
                         ui.close();
                     }
                 });
-                let eye_color = if eye.hovered() {
-                    crate::theme::adapt(Color32::from_rgb(45, 92, 175))
-                } else {
-                    crate::theme::adapt(Color32::from_gray(115))
-                };
-                label_painter.add(egui::epaint::Shape::ellipse_stroke(
-                    eye_rect.center(),
-                    egui::vec2(5.0, 3.2),
-                    Stroke::new(1.0, eye_color),
-                ));
-                if subtrack.collapsed {
-                    label_painter.line_segment(
-                        [
-                            eye_rect.left_top() + egui::vec2(2.5, 2.5),
-                            eye_rect.right_bottom() - egui::vec2(2.5, 2.5),
-                        ],
-                        Stroke::new(1.4, eye_color),
-                    );
-                } else {
-                    label_painter.circle_filled(eye_rect.center(), 1.6, eye_color);
-                }
+                paint_eye(
+                    &label_painter,
+                    eye_rect,
+                    subtrack.collapsed,
+                    eye.hovered(),
+                    115,
+                );
             }
             if let Some(member_id) = subtrack.composite_member {
                 if subtrack.collapsed {
@@ -1558,30 +1502,27 @@ impl GutterChromePass<'_> {
                     pos2(label_rect.left() + 11.0, y),
                     egui::vec2(16.0, 16.0),
                 );
-                let eye = ui.interact(
+                let eye = eye_response(
+                    ui,
                     eye_rect.intersect(Rect::from_min_max(
                         pos2(label_rect.left(), subtrack_top),
                         pos2(label_rect.right(), subtrack_bottom),
                     )),
                     egui::Id::new(("composite-member-visibility", member_id, read_pane_frame)),
-                    Sense::click(),
                 );
-                eye.widget_info(|| {
-                    egui::WidgetInfo::selected(
-                        egui::WidgetType::Checkbox,
-                        true,
-                        !subtrack.collapsed,
-                        format!(
-                            "{} composite member {}",
-                            subtrack.label,
-                            if subtrack.collapsed {
-                                "hidden"
-                            } else {
-                                "visible"
-                            }
-                        ),
-                    )
-                });
+                describe_eye(
+                    &eye,
+                    !subtrack.collapsed,
+                    format!(
+                        "{} composite member {}",
+                        subtrack.label,
+                        if subtrack.collapsed {
+                            "hidden"
+                        } else {
+                            "visible"
+                        }
+                    ),
+                );
                 if eye.clicked() {
                     result
                         .actions
@@ -1603,27 +1544,13 @@ impl GutterChromePass<'_> {
                         ui.close();
                     }
                 });
-                let eye_color = if eye.hovered() {
-                    crate::theme::adapt(Color32::from_rgb(45, 92, 175))
-                } else {
-                    crate::theme::adapt(Color32::from_gray(115))
-                };
-                label_painter.add(egui::epaint::Shape::ellipse_stroke(
-                    eye_rect.center(),
-                    egui::vec2(5.0, 3.2),
-                    Stroke::new(1.0, eye_color),
-                ));
-                if subtrack.collapsed {
-                    label_painter.line_segment(
-                        [
-                            eye_rect.left_top() + egui::vec2(2.5, 2.5),
-                            eye_rect.right_bottom() - egui::vec2(2.5, 2.5),
-                        ],
-                        Stroke::new(1.4, eye_color),
-                    );
-                } else {
-                    label_painter.circle_filled(eye_rect.center(), 1.6, eye_color);
-                }
+                paint_eye(
+                    &label_painter,
+                    eye_rect,
+                    subtrack.collapsed,
+                    eye.hovered(),
+                    115,
+                );
             }
             let label_font = FontId::proportional(10.0);
             let detail_font = FontId::proportional(9.0);
