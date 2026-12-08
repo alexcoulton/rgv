@@ -3402,7 +3402,13 @@ impl SessionDocument {
             let TrackSource::Local { path } = source else {
                 continue;
             };
-            if path.is_empty() || Path::new(path.as_str()).is_absolute() || path.contains('\\') {
+            // A leading `/` is a machine path on any platform; Windows alone would not call
+            // it absolute, since it names no drive.
+            if path.is_empty()
+                || path.starts_with('/')
+                || Path::new(path.as_str()).is_absolute()
+                || path.contains('\\')
+            {
                 continue;
             }
             // `Url::join` drops the base query, so a signed session URL does not leak its

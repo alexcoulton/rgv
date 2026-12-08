@@ -5,6 +5,10 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+- On Windows, a session opened from a URL no longer looks on the web for a file it names by a
+  path starting with `/`. Such a path is another computer's own and is now left alone, as on
+  macOS and Linux.
+
 ## 0.1.7 — 2026-12-08
 
 RGV 0.1.7 needs `rgv-serve` 0.1.7 on the server: the two must match.
