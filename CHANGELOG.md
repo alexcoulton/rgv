@@ -5,6 +5,10 @@ versions follow Semantic Versioning.
 
 ## Unreleased
 
+## 0.1.7 — 2026-12-08
+
+RGV 0.1.7 needs `rgv-serve` 0.1.7 on the server: the two must match.
+
 - **Connect to server opens any number of files and remembers them.** The dialog's three
   fixed fields (one reads file, a reference, tracks by click only) are one list, **Files to
   open**: a row a file, with what it is opened as, its path and a button to take it off. Any
